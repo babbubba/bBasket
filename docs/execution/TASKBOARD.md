@@ -10,8 +10,8 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T04](tasks/M0.md#t04) | M0 | DONE | contracts | T01 | [contratti](../evidence/T04-M0-contracts.md) | — | 2026-11-29 | Unknown |
 | [T05](tasks/M1.md#t05) | M1 | DONE | M1-B | T04 | [handoff](../handoffs/20261130-T05-backend.md) | — | 2026-11-30 | Unknown |
 | [T06](tasks/M1.md#t06) | M1 | DONE | M1-P | T04 | [handoff](../handoffs/20261130-T06-pwa.md) | — | 2026-11-30 | Unknown |
-| [T07](tasks/M1.md#t07) | M1 | IN_PROGRESS | M1-DB | T05 | — | — | 2026-11-30 | Unknown |
-| [T08](tasks/M1.md#t08) | M1 | TODO | — | T05,T07 | — | prerequisiti di milestone/task | — | — |
+| [T07](tasks/M1.md#t07) | M1 | DONE | M1-DB | T05 | [handoff](../handoffs/20261130-T07-schema.md) | — | 2026-11-30 | Unknown |
+| [T08](tasks/M1.md#t08) | M1 | IN_PROGRESS | M1-AUTH | T05,T07 | — | — | 2026-11-30 | Unknown |
 | [T09](tasks/M1.md#t09) | M1 | TODO | — | T05,T07,T08 | — | prerequisiti di milestone/task | — | — |
 | [T10](tasks/M1.md#t10) | M1 | TODO | — | T05,T07,T08 | — | prerequisiti di milestone/task | — | — |
 | [T11](tasks/M1.md#t11) | M1 | TODO | — | T05,T06,T07,T08,T09,T10 | — | prerequisiti di milestone/task | — | — |
@@ -56,7 +56,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| M1-DB | T07 | contracts | codex/t07-schema | 2026-11-30 | persistence/migrations and fixture tests | T07 | Sol/high | Unknown |
+| M1-AUTH | T08 | vision | codex/t08-identity | 2026-11-30 | backend auth endpoints and tests | T08 | Sol/high | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
