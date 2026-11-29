@@ -1,0 +1,5 @@
+# Evidence index
+
+Contiene prove ripetibili sanitizzate, non dati reali. Nominare YYYYMMDD-Txx-test-or-gate.md, link dal taskboard/handoff; test logs grandi fuori Git o artifact CI autorizzato. Ogni report: timestamp, commit, environment/package/model versions, test IDs, command, exit code, expected/actual, pass/fail/not run, sample counts, artifact location/hash, reviewer, blocker. Nessuna dichiarazione verde senza prova. Non includere originali scontrini/etichette, raw AI payload, IP privati, credenziali, identità personali, path sensibili. Dataset reale in storage locale autorizzato; manifest sintetico o redatto. CI usa fixture sintetiche e fake provider.
+Gate evidence G0…G6: collegare tutti task e test pertinenti, decisioni ADR, approvazione se richiesta. Report benchmark A/B/C registra holdout, catalog snapshot, prompt/schema/model settings, cold/warm, metrics, errors and limitations. Report Android registra device/OS/build/network (senza indirizzi privati), camera/permission/retry. Restore report verifica DB/blob consistency e checksum. Nessuna evidenza runtime presente nella baseline iniziale.
+

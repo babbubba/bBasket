@@ -1,0 +1,21 @@
+# 02 — Architettura e infrastruttura
+
+## Stack
+ASP.NET Core .NET 10 LTS, EF Core/Npgsql, PostgreSQL, Angular standalone/Signals, Ionic UI mobile-first, Capacitor Android, REST/OpenAPI e client TS generato, Docker Compose, GitHub Actions, xUnit/Testcontainers/Playwright. Versioni stabili reciprocamente compatibili da verificare/pinnare in M0: SDK, Node, TS, Angular, Ionic, Capacitor, JDK/Android SDK. Lockfile e build riproducibili. No Bootstrap/AdminLTE, repository generico obbligatorio, MediatR obbligatorio, microservizi, broker, Redis, Kubernetes, Qdrant. ILogger strutturato, OpenTelemetry minimale. Interfacce per IO, non ogni classe.
+M0: verificare convenzioni dei repository precedenti solo se autorizzati, nessuna copia di segreti; licenza modello/uso hardware, compatibilità vision, Android camera, HTTPS. Gate bloccato se accesso non disponibile; fake/manuale separato non prova live.
+
+## Moduli e percorsi
+src/backend (pochi progetti, feature modules), src/frontend (Ionic/Angular, feature routes, generated API client), tests/unit, integration, e2e, fixtures sintetiche, deploy, .github/workflows.
+Retailers/Catalog possiedono identità globali; Receipts possiede eventi acquisto; Pricing pubblica proiezioni; Nutrition possiede capture e profili; Processing coda; AI non possiede transazioni business; Platform contesto/storages. Dipendenze acicliche. API/worker inizialmente stesso processo o stesso codebase, separabili dopo; browser mai verso provider AI direttamente.
+
+## Tenancy
+IWorkspaceContext risolto server-side da identità/config fidata in Slice 01; nessuna fiducia in header/query tenant. Accesso localhost/VPN/reverse proxy autenticato, HTTPS attendibile su device; nessun servizio non autenticato pubblico. Policy curatore distinta. EF global query filters utili ma insufficienti: guardie scrittura, composite FK (workspace_id,id) tra privati, autorizzazione su letture, job, immagini, export, cache. Worker ricrea scope da job e verifica target. Nessun metadata privato in DTO globali, log/error o URL. Test ID indovinati, read/write/retry/download su due workspace. Schemi non sono boundary di sicurezza. RLS possibile in futuro.
+
+## Storage
+IObjectStorage WriteAsync(stream,metadata), OpenReadAsync, DeleteAsync, Exists. Chiavi opache; DB hash SHA256, MIME reale, byte/pixel, ruolo, ordine, stato; no base64 persistente in DB. Originali immutabili, derivati separati. Filesystem volume; temp + rename, staging/finalization e cleanup orfani con grace period (file/DB non transazione unica), mai cancellare blob referenziati. Protezione traversal/symlink, decompression bomb, limiti configurabili proposti: 10 foto/job, 15 MiB/foto, 40 MP. JPEG/PNG/WebP; HEIC solo testato. Dedup per workspace, niente leak hash. Retention derivati/run; originali secondo policy. S3-compatible futuro. Backup consistente DB+blob (quiesce/snapshot + manifest), restore provato su ambiente isolato.
+
+## Coda persistente
+processing.jobs UUID, workspaceId, targetType/Id/version, idempotencyKey, status, attempt/maxAttempts, nextAttemptAt, leaseUntil, leaseToken, workerId, timestamps, lastErrorCode; indice claim; unique job attivo per target/tipo/versione. Claim atomico breve FOR UPDATE SKIP LOCKED o equivalente, lease/heartbeat e fencing token su ogni write; scaduti recuperati; niente DB transaction durante inferenza. Retry transient con backoff/jitter e cap (proposta 3), cancel cooperativo, failure terminale visibile, retry manuale. Budget totale evita retry HTTP × worker. Checkpoint input version, stage idempotenti; crash non duplica conferme/alias/prezzi. Reprocess nuova bozza, non modifica confermato. GPU concurrency 1 iniziale: limite condiviso o singolo worker garantito. Polling UI backoff, niente SignalR necessario.
+
+## Operazioni
+Dev Compose + fake provider CI; experiment privato HTTPS, secret config, volumi, health/readiness, log redatti, backup/restore. .env.example solo placeholder. Provider URL/key/model configurati localmente; nessun endpoint aziendale in repo. CI build/lint/typecheck/unit/integration/e2e smoke/container/secret scanning; no accesso a hardware privato da CI pubblica. Documentare comandi reali e rollback migrazioni; non eseguire operazioni distruttive o deploy senza autorizzazione.

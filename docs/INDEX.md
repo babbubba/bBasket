@@ -1,0 +1,24 @@
+# Indice e routing del contesto
+
+Avvio: AGENTS + INDEX + TASKBOARD + LATEST. Poi leggere soltanto i documenti del task, i contratti confinanti e gli handoff dei predecessori. Cercare con rg per ID R-xx/Txx/Gx. Non caricare tutta la cronologia.
+
+| Documento | Caricare quando |
+|---|---|
+| [01-scope](spec/01-scope.md) | scope e requisiti R-01…R-14 |
+| [02-architecture](spec/02-architecture.md) | setup, storage, worker, tenancy, deploy |
+| [03-domain](spec/03-domain.md) | schema, catalogo globale, alias, revisioni |
+| [04-receipts](spec/04-receipts.md) | upload, parsing, riconciliazione, revisione |
+| [05-ai-harness](spec/05-ai-harness.md) | provider, specialisti, contratti, eval |
+| [06-prices-nutrition](spec/06-prices-nutrition.md) | prezzi, unità, nutrizione |
+| [07-api-ui](spec/07-api-ui.md) | API, mobile, frontend |
+| [08-quality-release](spec/08-quality-release.md) | test, gate, benchmark, rilascio |
+| [DECISIONS](adr/DECISIONS.md) | ADR e decisioni da confermare |
+| [WORKFLOW](execution/WORKFLOW.md) | collaborazione, context management |
+| [BACKLOG](execution/BACKLOG.md) | T01–T36, dipendenze, acceptance |
+| [TASKBOARD](execution/TASKBOARD.md) | stato operativo unico |
+| [TRACEABILITY](execution/TRACEABILITY.md) | mappa R/T/G |
+| [LATEST](handoffs/LATEST.md) | ripresa sessione |
+| [TEMPLATE](handoffs/TEMPLATE.md) | handoff obbligatorio |
+| [EVIDENCE](evidence/README.md) | prove e report sanitizzati |
+
+Precedenza: prompt/approvazioni definiscono autorizzazione; AGENTS definisce processo; scope e ADR vincoli; specifiche comportamento; backlog/test concretizzano; board/handoff descrivono stato e non modificano requisiti. Conflitti: bloccare task interessato, registrare ADR e richiedere decisione. Aggiornare le fonti coinvolte senza addendum contraddittori. Questa baseline sostituisce le bozze precedenti (non importarle come normative).
