@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <ProjectReference Include="../bBasket.Domain/bBasket.Domain.csproj" />
     <ProjectReference Include="../bBasket.Infrastructure/bBasket.Infrastructure.csproj" />
   </ItemGroup>
