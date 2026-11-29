@@ -9,7 +9,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T03](tasks/M6.md#t03) | M6 | TODO | — | T01,T29,T32 | [spike](../evidence/T03-android.md) | differito a M6 | 2026-11-30 | Unknown |
 | [T04](tasks/M0.md#t04) | M0 | DONE | contracts | T01 | [contratti](../evidence/T04-M0-contracts.md) | — | 2026-11-29 | Unknown |
 | [T05](tasks/M1.md#t05) | M1 | IN_PROGRESS | M1 | T04 | — | — | 2026-11-30 | Unknown |
-| [T06](tasks/M1.md#t06) | M1 | IN_PROGRESS | M1 | T04 | — | — | 2026-11-30 | Unknown |
+| [T06](tasks/M1.md#t06) | M1 | DONE | M1-P | T04 | [handoff](../handoffs/20261130-T06-pwa.md) | — | 2026-11-30 | Unknown |
 | [T07](tasks/M1.md#t07) | M1 | TODO | — | T05 | — | prerequisiti di milestone/task | — | — |
 | [T08](tasks/M1.md#t08) | M1 | TODO | — | T05,T07 | — | prerequisiti di milestone/task | — | — |
 | [T09](tasks/M1.md#t09) | M1 | TODO | — | T05,T07,T08 | — | prerequisiti di milestone/task | — | — |
@@ -57,7 +57,6 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
 | M1-B | T05 | backend | codex/t05-backend | 2026-11-30 | backend, solution/tests | T05 | Luna/medium | Unknown |
-| M1-P | T06 | frontend | codex/t06-pwa | 2026-11-30 | src/frontend | T06 | Sol/medium | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
