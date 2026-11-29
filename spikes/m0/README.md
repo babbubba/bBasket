@@ -1,0 +1,7 @@
+# Sorgenti degli spike M0
+
+- **T02** è già disponibile come probe .NET isolato. [Sorgente e istruzioni](../../docs/evidence/T02-vision.md).
+- **T03** include l’app Ionic/Capacitor, il server Identity effimero e i runner. Per mantenere generati e credenziali fuori da Git, copiare `t03` in una cartella temporanea. Sullo stesso host si può usare il runner già predisposto in `%TEMP%\bbasket-m0-t03`. [Evidenza e checklist fisica](../../docs/evidence/T03-android.md).
+- **T04** include il probe Quartz, il runner PostgreSQL e l’oracolo aritmetico. Preparare `quartz.sql` dal DDL ufficiale indicato nei contratti e verificare l’hash. Il runner va eseguito dalla cartella del probe dopo la compilazione Debug `net10.0` con SDK 10.0.404. Passare `docs/evidence/T04-fixtures.json` a `Test-Golden.ps1 -FixturePath`. [Contratti ed evidenze](../../docs/evidence/T04-M0-contracts.md).
+
+Per ricostruire T03 in una nuova cartella temporanea, predisporre JDK, SDK e ADB sotto `jdk`, `sdk` e `platform-tools` come indicato nel report. Pubblicare `identity/identity.csproj` in `published`. Da `mobile` eseguire `npm ci` e `npx --no-install cap add android`. Per il debug, il runner genera il certificato effimero e applica il manifest e la configurazione TLS inclusi prima del build. Usare un PNG sintetico per il fallback file. Il wrapper Gradle e i file nativi standard si rigenerano con Capacitor. Questa procedura di ricostruzione dai file archiviati non è stata rieseguita durante la chiusura.

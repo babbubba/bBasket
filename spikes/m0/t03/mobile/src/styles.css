@@ -1,0 +1,8 @@
+@import '@ionic/angular/css/core.css';
+@import '@ionic/angular/css/normalize.css';
+@import '@ionic/angular/css/structure.css';
+@import '@ionic/angular/css/typography.css';
+@import '@ionic/angular/css/palettes/dark.system.css';
+
+label { display: inline-block; margin: .5rem 0; }
+input { margin-left: .5rem; }

@@ -8,8 +8,8 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T02](tasks/M0.md#t02) | M0 | BLOCKED | vision | T01 | [spike](../evidence/T02-vision.md) | configurazione locale Sparky mancante | 2026-11-29 | Unknown |
 | [T03](tasks/M0.md#t03) | M0 | BLOCKED | android | T01 | [spike](../evidence/T03-android.md) | nessun Android rilevato | 2026-11-29 | Unknown |
 | [T04](tasks/M0.md#t04) | M0 | DONE | contracts | T01 | [contratti](../evidence/T04-M0-contracts.md) | — | 2026-11-29 | Unknown |
-| [T05](tasks/M1.md#t05) | M1 | TODO | — | T04 | — | prerequisiti di milestone/task | — | — |
-| [T06](tasks/M1.md#t06) | M1 | TODO | — | T04 | — | prerequisiti di milestone/task | — | — |
+| [T05](tasks/M1.md#t05) | M1 | READY | — | T04 | [eccezione](../handoffs/20261129-1804Z-M0-closure.md) | — | 2026-11-29 | — |
+| [T06](tasks/M1.md#t06) | M1 | READY | — | T04 | [eccezione](../handoffs/20261129-1804Z-M0-closure.md) | — | 2026-11-29 | — |
 | [T07](tasks/M1.md#t07) | M1 | TODO | — | T05 | — | prerequisiti di milestone/task | — | — |
 | [T08](tasks/M1.md#t08) | M1 | TODO | — | T05,T07 | — | prerequisiti di milestone/task | — | — |
 | [T09](tasks/M1.md#t09) | M1 | TODO | — | T05,T07,T08 | — | prerequisiti di milestone/task | — | — |
@@ -60,7 +60,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
-- M0: Sparky e Android fisico richiesti per G0b; M1 in attesa.
+- M0: Sparky e Android fisico richiesti per G0b; Eccezione fake/manuale M1/M2 autorizzata dal committente il 2026-11-29. Stop prima di T18/G2 in assenza delle prove obbligatorie. G0b resta BLOCKED.
 
 ## Assignment metadata
 [Routing T01–T36](AGENT-ROUTING.md) gives recommendations, not live assignments. Before spawn record requested model/effort, role, reason, lock and session; update actual ID/effort once exposed, Unknown if not exposed. Subtask IDs Txx.n in packet/handoff and active sessions, parent DONE only after all required acceptance. Escalations and token/credit metrics (if exposed) in linked handoffs; no invented metrics.
