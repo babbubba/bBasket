@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <ProjectReference Include="../bBasket.Domain/bBasket.Domain.csproj" />
+    <ProjectReference Include="../bBasket.Infrastructure/bBasket.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>
