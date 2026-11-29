@@ -9,3 +9,5 @@ Ricevere prompt operativo separato con permessi Git/hardware; partire da [T01](.
 Locale Docker, AI remota Sparky (accesso e modello da verificare), ASP.NET Core Identity, catalogo/prezzi globali, opt-in prezzi automatico, originali senza TTL, UI light/dark, APK locale, admin AI modello per specialista. Test minimi risk-based e primo verticale M2, no A/B/C obbligatorio. No segreti/endpoint/foto nel repo. Android e versioni da verificare; fake/manuale solo eccezione autorizzata. No Slice 02.
 
 Quartz.NET persistent store PostgreSQL, no custom lease queue; Qwen 3.5 vision candidato primario, schema JSON semantico comune e raw abbreviato, OCR CPU facoltativo solo se necessario. [Riutilizzo e dipendenze](../spec/09-reuse-and-dependencies.md). Nessuna nuova prova runtime.
+
+Chiusura documentale: quattro dipendenze prioritarie fissate in ADR-31 e 09; T02/T09/T12 le adottano salvo incompatibilità dimostrata. Approvazione/merge e prompt operativo ancora distinti; nessun gate passato.
