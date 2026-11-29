@@ -5,6 +5,9 @@
 - Handoff file destination and transfer to coordinator (source + canonical path):
 - Active lock paths / claimed UTC:
 - Autore/role (coordinator/subagent):
+- Requested / actual model ID and effort (Unknown if not exposed), profile, routing reason:
+- Escalation (prior attempts, cause, next model) / delegation count:
+- Usage metrics if exposed (input/cached/output/reasoning tokens, credits, compactions; distinguish parent vs children and avoid double counting); otherwise NOT AVAILABLE:
 - Branch/worktree, start HEAD, end HEAD (or uncommitted diff):
 - Assigned task, R IDs, gate, owner:
 - Stato proposto (DONE candidate / REVIEW / BLOCKED / INCOMPLETE):

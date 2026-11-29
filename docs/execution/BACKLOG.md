@@ -13,7 +13,7 @@ Indice compatto; leggere solo il file della milestone e le sezioni del task. T01
 | [M6 — Consolidamento](tasks/M6.md) | T33–T36 | G6 | 6–13 |
 | Totale | 36 | | 66–128 |
 
-Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungono lavoro; eval comparativo non obbligatorio. Quartz riduce infrastruttura custom e vision-first evita doppia pipeline; nessun risparmio misurato, stima 66–128 h invariata provvisoriamente. M0 ricalibra dopo spike; priorità primo verticale M2, test minimi risk-based. G4/G5 paralleli dopo G3, ownership separata. Non comprimere gli invarianti di integrità/sicurezza.
+Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungono lavoro; eval comparativo non obbligatorio. Quartz riduce infrastruttura custom e vision-first evita doppia pipeline; nessun risparmio misurato, stima 66–128 h invariata provvisoriamente. M0 ricalibra dopo spike, includendo bootstrap agentico di T01 (effort non misurato); priorità primo verticale M2, test minimi risk-based. G4/G5 paralleli dopo G3, ownership separata. Non comprimere gli invarianti di integrità/sicurezza.
 
 ## Indice task (ricerca rapida)
 - [T01 — Audit repository e baseline](tasks/M0.md#t01)
@@ -52,3 +52,5 @@ Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungo
 - [T34 — Security e restore](tasks/M6.md#t34)
 - [T35 — Android e regressioni finali](tasks/M6.md#t35)
 - [T36 — Acceptance G6 e handoff Slice 01](tasks/M6.md#t36)
+
+Routing iniziale per tutti i task: [AGENT-ROUTING](AGENT-ROUTING.md). Il coordinatore delega task READY, non milestone intere; sottotask operativi Txx.n non cambiano la matrice canonica. [Token e toolchain Windows](TOKEN-OPTIMIZATION.md).

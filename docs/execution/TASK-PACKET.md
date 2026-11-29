@@ -2,7 +2,9 @@
 
 Persistire in session worktree/notes (sanitizzati) o consegnare come istruzione strutturata; board mantiene lock, stato e link. Non duplicare normative.
 
-- Session ID / parent session / task ID / owner / role
+- Session ID / parent session / task ID (optional Txx.n) / owner / role
+- Requested model ID + reasoning effort / execution profile / risk and short routing rationale / actual model+effort if exposed / escalation history
+- Context: exact relevant sections, predecessor handoff paths; do not clone parent chat unless needed/unsupported; concise output target 300–500 words max indicative
 - Authorization & gate status (no repeated functional approval), dependencies verified (evidence links); gate-closing task vs previous gates; explicit fake/manual exception if any
 - Objective; scope/non-scope; R IDs; spec/ADR section pointers; frozen contract/version
 - Branch/worktree/base HEAD; owned paths and shared contract locks; read-only neighboring paths

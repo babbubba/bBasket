@@ -15,10 +15,13 @@ Avvio: AGENTS + INDEX + TASKBOARD + LATEST. Poi leggere soltanto i documenti del
 | [09-reuse-and-dependencies](spec/09-reuse-and-dependencies.md) | Quartz, librerie candidate, licenze e policy vision-first |
 | [DECISIONS](adr/DECISIONS.md) | ADR approvati e decisioni tecniche M0 (caricare solo pertinenti) |
 | [WORKFLOW](execution/WORKFLOW.md) | collaborazione, context management |
+| [AGENT-ROUTING](execution/AGENT-ROUTING.md) | coordinatore: modello/effort per task, escalation, bootstrap T01 |
+| [TOKEN-OPTIMIZATION](execution/TOKEN-OPTIMIZATION.md) | T01 e attività pertinenti: CLI Windows, skill/plugin, log, hook, checkpoint |
 | [BACKLOG](execution/BACKLOG.md) | indice T01–T36, stime e link ai 7 file per milestone |
 | [TASK-PACKET](execution/TASK-PACKET.md) | delega e lock di ownership |
 | [Glossario](spec/GLOSSARY.md) | termini canonici e invarianti |
 | [Audit passata 2](reviews/PASS-02-AUDIT.md) / [correzioni passata 3](reviews/PASS-03-CORRECTIONS.md) / [rapporto finale](reviews/PASS-04-FINAL.md) / [consolidamento 3.3](reviews/BASELINE-3.3.md) / [consolidamento 3.4](reviews/BASELINE-3.4.md) | storico non normativo, non caricare per task ordinari |
+| [Consolidamento agentico](reviews/AGENTIC-EXECUTION.md) | storico operativo, non necessario per task ordinari |
 | [TASKBOARD](execution/TASKBOARD.md) | stato operativo unico |
 | [TRACEABILITY](execution/TRACEABILITY.md) | mappa R/T/G |
 | [LATEST](handoffs/LATEST.md) | ripresa sessione |
