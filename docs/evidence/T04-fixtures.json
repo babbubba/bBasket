@@ -1,0 +1,145 @@
+{
+  "fixtureVersion": "ledger-m0-v1",
+  "currency": "EUR",
+  "cases": [
+    {
+      "id": "counted-line-discount",
+      "layout": "synthetic-a",
+      "fragments": ["RIGA TEST", "SC. -2,00"],
+      "declaredDue": "8.00",
+      "components": [
+        {"key": "base", "source": 0, "inclusion": "Counted", "amount": "10.00"},
+        {"key": "discount", "source": 1, "inclusion": "Counted", "amount": "-2.00"}
+      ],
+      "expectedDue": "8.00",
+      "expectedStatus": "Reconciled"
+    },
+    {
+      "id": "already-included-discount",
+      "layout": "synthetic-b",
+      "fragments": ["SC. INC. -2,00", "NETTO 8,00"],
+      "declaredDue": "8.00",
+      "components": [
+        {"key": "base", "source": 1, "inclusion": "Counted", "amount": "8.00"},
+        {"key": "discount", "source": 0, "inclusion": "IncludedInOther", "parent": "base", "amount": "-2.00"}
+      ],
+      "expectedDue": "8.00",
+      "expectedStatus": "Reconciled"
+    },
+    {
+      "id": "payment-applied-without-double-counting",
+      "fragments": ["TOT. 45,28", "BUONO 5,00", "CARD 40,28", "VOCI 45,28"],
+      "declaredDue": "45.28",
+      "components": [
+        {"key": "base", "source": 3, "inclusion": "Counted", "amount": "45.28"}
+      ],
+      "payments": [
+        {"kind": "Voucher", "applied": "5.00"},
+        {"kind": "Card", "applied": "40.28"}
+      ],
+      "expectedApplied": "45.28",
+      "expectedDue": "45.28",
+      "expectedStatus": "Reconciled"
+    },
+    {
+      "id": "return-and-change",
+      "fragments": ["RIGA TEST 10,00", "RESO -1,00", "CONT. 20,00", "RESTO 11,00"],
+      "declaredDue": "9.00",
+      "components": [
+        {"key": "base", "source": 0, "inclusion": "Counted", "amount": "10.00"},
+        {"key": "return", "source": 1, "inclusion": "Counted", "amount": "-1.00"}
+      ],
+      "payments": [
+        {"kind": "Cash", "applied": "9.00", "tendered": "20.00", "change": "11.00"}
+      ],
+      "expectedApplied": "9.00",
+      "expectedDue": "9.00",
+      "expectedStatus": "Reconciled"
+    },
+    {
+      "id": "one-cent-mismatch",
+      "fragments": ["RIGA TEST 8,00"],
+      "declaredDue": "8.01",
+      "components": [
+        {"key": "base", "source": 0, "inclusion": "Counted", "amount": "8.00"}
+      ],
+      "expectedDue": "8.00",
+      "expectedStatus": "NeedsReview",
+      "expectedCode": "TotalMismatch",
+      "expectedAuthorizedExceptionStatus": "Discrepancy"
+    },
+    {
+      "id": "unknown-inclusion-not-zero",
+      "fragments": ["RIGA TEST 8,00", "RET…"],
+      "declaredDue": "8.00",
+      "components": [
+        {"key": "base", "source": 0, "inclusion": "Counted", "amount": "8.00"},
+        {"key": "unknown", "source": 1, "inclusion": "Unknown", "amount": null}
+      ],
+      "expectedDue": "8.00",
+      "expectedStatus": "NeedsReview",
+      "expectedCode": "UnknownEconomicKind"
+    },
+    {
+      "id": "same-event-duplicate-source",
+      "fragments": ["RIGA TEST 8,00"],
+      "declaredDue": "8.00",
+      "components": [
+        {"key": "base", "source": 0, "inclusion": "Counted", "amount": "8.00"},
+        {"key": "base", "source": 0, "inclusion": "Counted", "amount": "8.00"}
+      ],
+      "expectedStatus": "Invalid",
+      "expectedCode": "DuplicateCanonicalEvent"
+    },
+    {
+      "id": "repeated-purchase-two-fragments",
+      "fragments": ["RIGA TEST 4,00", "RIGA TEST 4,00"],
+      "declaredDue": "8.00",
+      "components": [
+        {"key": "base-A", "source": 0, "inclusion": "Counted", "amount": "4.00"},
+        {"key": "base-B", "source": 1, "inclusion": "Counted", "amount": "4.00"}
+      ],
+      "expectedDue": "8.00",
+      "expectedStatus": "Reconciled"
+    },
+    {
+      "id": "missing-page-blocks-exact",
+      "fragments": ["RIGA TEST 8,00"],
+      "declaredDue": "8.00",
+      "coverageComplete": false,
+      "components": [
+        {"key": "base", "source": 0, "inclusion": "Counted", "amount": "8.00"}
+      ],
+      "expectedDue": "8.00",
+      "expectedStatus": "NeedsReview",
+      "expectedCode": "IncompleteCoverage"
+    },
+    {
+      "id": "multi-fragment-verified-format",
+      "fragments": ["POMOD.PEL.", "6 X 0,59", "3,54"],
+      "declaredDue": "3.54",
+      "components": [
+        {"key": "base", "source": 2, "additionalSources": [0, 1], "inclusion": "Counted", "amount": "3.54"}
+      ],
+      "quantity": "6",
+      "unitPrice": "0.59",
+      "verifiedFormatKgEach": "0.4",
+      "expectedLineAmount": "3.54",
+      "expectedNormalizedPerKg": "1.4750000000",
+      "expectedDue": "3.54",
+      "expectedStatus": "Reconciled"
+    },
+    {
+      "id": "signed-away-from-zero",
+      "quantity": "1",
+      "unitPrice": "-1.005",
+      "expectedLineAmount": "-1.01"
+    },
+    {
+      "id": "positive-away-from-zero",
+      "quantity": "1",
+      "unitPrice": "1.005",
+      "expectedLineAmount": "1.01"
+    }
+  ]
+}

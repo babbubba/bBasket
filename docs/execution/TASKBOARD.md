@@ -5,9 +5,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Task | Milestone | Stato | Owner/session | Dipendenze | Evidenza/handoff | Blocco | Updated UTC | Model/effort effettivi |
 |---|---|---|---|---|---|---|---|---|
 | [T01](tasks/M0.md#t01) | M0 | DONE | M0-A | — | [audit](../handoffs/20261129-1724Z-M0A-T01-coordinator.md) | — | 2026-11-29 | — |
-| [T02](tasks/M0.md#t02) | M0 | IN_PROGRESS | vision | T01 | — | — | — | — |
-| [T03](tasks/M0.md#t03) | M0 | IN_PROGRESS | android | T01 | — | — | — | — |
-| [T04](tasks/M0.md#t04) | M0 | IN_PROGRESS | contracts | T01 | — | — | — | — |
+| [T02](tasks/M0.md#t02) | M0 | BLOCKED | vision | T01 | [spike](../evidence/T02-vision.md) | configurazione locale Sparky mancante | 2026-11-29 | Unknown |
+| [T03](tasks/M0.md#t03) | M0 | BLOCKED | android | T01 | [spike](../evidence/T03-android.md) | nessun Android rilevato | 2026-11-29 | Unknown |
+| [T04](tasks/M0.md#t04) | M0 | DONE | contracts | T01 | [contratti](../evidence/T04-M0-contracts.md) | — | 2026-11-29 | Unknown |
 | [T05](tasks/M1.md#t05) | M1 | TODO | — | T04 | — | prerequisiti di milestone/task | — | — |
 | [T06](tasks/M1.md#t06) | M1 | TODO | — | T04 | — | prerequisiti di milestone/task | — | — |
 | [T07](tasks/M1.md#t07) | M1 | TODO | — | T05 | — | prerequisiti di milestone/task | — | — |
@@ -44,8 +44,8 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Gate
 | Gate | Stato | Evidenze/decisione |
 |---|---|---|
-| G0a | PENDING | — |
-| G0b | PENDING | — |
+| G0a | PASS | [Decisione e review](../handoffs/20261129-1743Z-M0-coordinator.md) |
+| G0b | BLOCKED | T02 senza prova live e T03 senza device fisico. |
 | G1 | PENDING | — |
 | G2 | PENDING | — |
 | G3 | PENDING | — |
@@ -56,13 +56,11 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| M0-vision | T02 | vision | codex/m0-preflight | 2026-11-29 | evidence/T02*, handoff T02* | M0-T02-vision | gpt-6.2-sol/high | Unknown |
-| M0-android | T03 | android | codex/m0-preflight | 2026-11-29 | evidence/T03*, handoff T03* | M0-T03-android | gpt-6.2-sol/medium | Unknown |
-| M0-contracts | T04 | contracts | codex/m0-preflight | 2026-11-29 | evidence/T04*, handoff T04* | M0-T04-contracts | gpt-6.2-sol/high | Unknown |
+| — | — | — | — | — | — | — | — | — |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
-- M0: hardware autorizzazione/versioni, device, fixture, identity mechanism, session transport Identity, TTL tecnici, provider/fixture/limiti da verificare.
+- M0: Sparky e Android fisico richiesti per G0b; M1 in attesa.
 
 ## Assignment metadata
 [Routing T01–T36](AGENT-ROUTING.md) gives recommendations, not live assignments. Before spawn record requested model/effort, role, reason, lock and session; update actual ID/effort once exposed, Unknown if not exposed. Subtask IDs Txx.n in packet/handoff and active sessions, parent DONE only after all required acceptance. Escalations and token/credit metrics (if exposed) in linked handoffs; no invented metrics.
