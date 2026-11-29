@@ -1,16 +1,16 @@
 # Backlog esecutivo — Slice 01 (3.4 — consolidata)
 
-Indice compatto; leggere solo il file della milestone e le sezioni del task. T01–T36 restano stabili. Effort = ore di lavoro assistito Codex + verifica umana, non elapsed time garantito. Decisioni funzionali approvate; esecuzione solo con prompt operativo separato. Autonomia per milestone, stop solo blocker reale/materiale o permesso mancante. G0a precede codice produttivo; T02/T03 spike autorizzati indipendenti. M1 richiede G0a+G0b PASS, salvo eccezione esplicita G0a PASS per fake/manuale M1/M2, stop prima di T18/G2 PASS. G0b PASS non sostituibile da mock. G1→G2→G3; dopo G3, G4 e G5 indipendenti/paralleli con ownership distinta; G6 richiede entrambi. Dipendenze task nei file, gate policy in [quality](../spec/08-quality-release.md). Nessun task DONE nel backlog.
+Indice compatto; leggere solo il file della milestone e le sezioni del task. T01–T36 restano stabili. Effort = ore di lavoro assistito Codex + verifica umana, non elapsed time garantito. Decisioni funzionali approvate; esecuzione solo con prompt operativo separato. Autonomia per milestone, stop solo blocker reale/materiale o permesso mancante. G0a precede codice produttivo; T02 è lo spike live M0, T03 è differito a M6. M1 richiede G0a+G0b PASS, salvo eccezione esplicita G0a PASS per fake/manuale M1/M2, stop prima di T18/G2 PASS. G0b PASS non sostituibile da mock. G1→G2→G3; dopo G3, G4 e G5 indipendenti/paralleli con ownership distinta; G6 richiede entrambi. Dipendenze task nei file, gate policy in [quality](../spec/08-quality-release.md). Nessun task DONE nel backlog.
 
 | Milestone | Task | Gate | Ore (range) |
 |---|---|---|---|
-| [M0 — Fattibilità e decisioni](tasks/M0.md) | T01–T04 | G0a/G0b | 8–15 |
+| [M0 — Fattibilità e decisioni](tasks/M0.md) | T01,T02,T04 | G0a/G0b | 8–15 |
 | [M1 — Fondamenta](tasks/M1.md) | T05–T11 | G1 | 13–24 |
 | [M2 — Scontrino personale E2E](tasks/M2.md) | T12–T18 | G2 | 16–29 |
 | [M3 — Catalogo e specialisti](tasks/M3.md) | T19–T26 | G3 | 15–28 |
 | [M4 — Prezzi e spesa](tasks/M4.md) | T27–T29 | G4 | 5–10 |
 | [M5 — Nutrizione](tasks/M5.md) | T30–T32 | G5 | 3–9 |
-| [M6 — Consolidamento](tasks/M6.md) | T33–T36 | G6 | 6–13 |
+| [M6 — Consolidamento](tasks/M6.md) | T03,T33–T36 | G6 | 6–13 |
 | Totale | 36 | | 66–128 |
 
 Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungono lavoro; eval comparativo non obbligatorio. Quartz riduce infrastruttura custom e vision-first evita doppia pipeline; nessun risparmio misurato, stima 66–128 h invariata provvisoriamente. M0 ricalibra dopo spike, includendo bootstrap agentico di T01 (effort non misurato); priorità primo verticale M2, test minimi risk-based. G4/G5 paralleli dopo G3, ownership separata. Non comprimere gli invarianti di integrità/sicurezza.
@@ -18,7 +18,7 @@ Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungo
 ## Indice task (ricerca rapida)
 - [T01 — Audit repository e baseline](tasks/M0.md#t01)
 - [T02 — Spike Sparky vision](tasks/M0.md#t02)
-- [T03 — Spike Ionic Android](tasks/M0.md#t03)
+- [T03 — Spike Ionic Android](tasks/M6.md#t03)
 - [T04 — Contratti e gate G0](tasks/M0.md#t04)
 - [T05 — Skeleton backend](tasks/M1.md#t05)
 - [T06 — Skeleton frontend](tasks/M1.md#t06)

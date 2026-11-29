@@ -6,10 +6,10 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 |---|---|---|---|---|---|---|---|---|
 | [T01](tasks/M0.md#t01) | M0 | DONE | M0-A | — | [audit](../handoffs/20261129-1724Z-M0A-T01-coordinator.md) | — | 2026-11-29 | — |
 | [T02](tasks/M0.md#t02) | M0 | BLOCKED | vision | T01 | [spike](../evidence/T02-vision.md) | configurazione locale Sparky mancante | 2026-11-29 | Unknown |
-| [T03](tasks/M0.md#t03) | M0 | BLOCKED | android | T01 | [spike](../evidence/T03-android.md) | nessun Android rilevato | 2026-11-29 | Unknown |
+| [T03](tasks/M6.md#t03) | M6 | TODO | — | T01,T29,T32 | [spike](../evidence/T03-android.md) | differito a M6 | 2026-11-30 | Unknown |
 | [T04](tasks/M0.md#t04) | M0 | DONE | contracts | T01 | [contratti](../evidence/T04-M0-contracts.md) | — | 2026-11-29 | Unknown |
-| [T05](tasks/M1.md#t05) | M1 | READY | — | T04 | [eccezione](../handoffs/20261129-1804Z-M0-closure.md) | — | 2026-11-29 | — |
-| [T06](tasks/M1.md#t06) | M1 | READY | — | T04 | [eccezione](../handoffs/20261129-1804Z-M0-closure.md) | — | 2026-11-29 | — |
+| [T05](tasks/M1.md#t05) | M1 | IN_PROGRESS | M1 | T04 | — | — | 2026-11-30 | Unknown |
+| [T06](tasks/M1.md#t06) | M1 | IN_PROGRESS | M1 | T04 | — | — | 2026-11-30 | Unknown |
 | [T07](tasks/M1.md#t07) | M1 | TODO | — | T05 | — | prerequisiti di milestone/task | — | — |
 | [T08](tasks/M1.md#t08) | M1 | TODO | — | T05,T07 | — | prerequisiti di milestone/task | — | — |
 | [T09](tasks/M1.md#t09) | M1 | TODO | — | T05,T07,T08 | — | prerequisiti di milestone/task | — | — |
@@ -38,14 +38,14 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T32](tasks/M5.md#t32) | M5 | TODO | — | T30,T31 | — | prerequisiti di milestone/task | — | — |
 | [T33](tasks/M6.md#t33) | M6 | TODO | — | T29,T32 | — | prerequisiti di milestone/task | — | — |
 | [T34](tasks/M6.md#t34) | M6 | TODO | — | T29,T32 | — | prerequisiti di milestone/task | — | — |
-| [T35](tasks/M6.md#t35) | M6 | TODO | — | T29,T32 | — | prerequisiti di milestone/task | — | — |
+| [T35](tasks/M6.md#t35) | M6 | TODO | — | T29,T32,T03 | — | prerequisiti di milestone/task | — | — |
 | [T36](tasks/M6.md#t36) | M6 | TODO | — | T33,T34,T35 | — | prerequisiti di milestone/task | — | — |
 
 ## Gate
 | Gate | Stato | Evidenze/decisione |
 |---|---|---|
 | G0a | PASS | [Decisione e review](../handoffs/20261129-1743Z-M0-coordinator.md) |
-| G0b | BLOCKED | T02 senza prova live e T03 senza device fisico. |
+| G0b | BLOCKED | T02 senza prova vision live su Sparky. |
 | G1 | PENDING | — |
 | G2 | PENDING | — |
 | G3 | PENDING | — |
@@ -56,11 +56,12 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — | — | — |
+| M1-B | T05 | backend | codex/t05-backend | 2026-11-30 | backend, solution/tests | T05 | Luna/medium | Unknown |
+| M1-P | T06 | frontend | codex/t06-pwa | 2026-11-30 | src/frontend | T06 | Sol/medium | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
-- M0: Sparky e Android fisico richiesti per G0b; Eccezione fake/manuale M1/M2 autorizzata dal committente il 2026-11-29. Stop prima di T18/G2 in assenza delle prove obbligatorie. G0b resta BLOCKED.
+- M0: Sparky richiesto per G0b. Android nativo richiesto in M6/G6; Eccezione fake/manuale M1/M2 autorizzata dal committente il 2026-11-29. Stop prima di T18/G2 in assenza delle prove obbligatorie. G0b resta BLOCKED.
 
 ## Assignment metadata
 [Routing T01–T36](AGENT-ROUTING.md) gives recommendations, not live assignments. Before spawn record requested model/effort, role, reason, lock and session; update actual ID/effort once exposed, Unknown if not exposed. Subtask IDs Txx.n in packet/handoff and active sessions, parent DONE only after all required acceptance. Escalations and token/credit metrics (if exposed) in linked handoffs; no invented metrics.

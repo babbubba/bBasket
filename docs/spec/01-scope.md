@@ -1,12 +1,12 @@
 # 01 — Prodotto, confini e requisiti
 
 ## Visione
-bBasket è un servizio consumer mobile-first per costruire conoscenza commerciale comune attraverso acquisti documentati. Scontrino = fonte probatoria; modello relazionale = base analitica. UI italiana, scontrini italiani ed EUR come perimetro di collaudo; schema estensibile con valuta esplicita, niente FX/conformità internazionale promessa. Web desktop (PWA opzionale) e APK Android installabile direttamente su device; iOS in futuro. Sviluppo locale con Docker e AI remota su Sparky; nessun deploy pubblico/VPS richiesto. Non è un OCR che salva Excel. L'AI assiste, il codice valida, l'utente conferma e il curatore approva i contributi globali.
+bBasket è un servizio consumer mobile-first per costruire conoscenza commerciale comune attraverso acquisti documentati. Scontrino = fonte probatoria; modello relazionale = base analitica. UI italiana, scontrini italiani ed EUR come perimetro di collaudo; schema estensibile con valuta esplicita, niente FX/conformità internazionale promessa. PWA installabile su desktop e smartphone. APK Android installabile direttamente su device in M6; iOS in futuro. Sviluppo locale con Docker e AI remota su Sparky; nessun deploy pubblico/VPS richiesto. Non è un OCR che salva Excel. L'AI assiste, il codice valida, l'utente conferma e il curatore approva i contributi globali.
 
 | ID | Requisito | Risultato osservabile |
 |---|---|---|
 | R-01 | Solo Slice 01 | no funzionalità slice successive |
-| R-02 | Frontend unico mobile-first | camera/file, review rapida responsive, tema chiaro/scuro, APK installabile su Android reale e desktop |
+| R-02 | Frontend unico mobile-first | camera/file, review rapida responsive, tema chiaro/scuro, PWA installabile su smartphone e desktop, APK su Android reale in M6 |
 | R-03 | Catalogo comune, dati personali isolati | A/B stessi ID globali, dati privati non accessibili reciprocamente |
 | R-04 | Acquisizione robusta | foto ordinate immutabili, job persistenti, retry, manuale |
 | R-05 | Identità commerciale | insegna/società/store distinti; marca, SKU, formato, GTIN opzionale |
@@ -31,7 +31,7 @@ Operatore autenticato acquisisce e conferma nel proprio workspace; curatore con 
 - U7 rettifica/annullamento → revisione pubblicata atomica, bozza indipendente → ritiro/rivalutazione fonti prezzo.
 - U8 spesa personale per periodo/negozio/valuta: dovuto, pagamenti, numero documenti; niente budget/forecast.
 
-Must: R-01…14, quattro specialisti e selezione modelli admin, piccolo campione annotato per smoke, curatore rapido anche contestuale, manuale, lookup, tema chiaro/scuro, web e APK Android reale. Should: PWA installabile se supportata; eventuale benchmark comparativo, OCR di supporto, repair e tool calling solo se necessari per problema misurato; non bloccanti. Deferred: dispensa/lotti/scadenze/consumi, budget avanzato, liste intelligenti, account self-service, sync offline, notifiche, barcode camera (GTIN manuale ora), iOS/store release, moderazione comunitaria, incasso/pagamenti del servizio (non i tender degli scontrini), geolocalizzazione automatica, cloud pubblico.
+Must: R-01…14, quattro specialisti e selezione modelli admin, piccolo campione annotato per smoke, curatore rapido anche contestuale, manuale, lookup, tema chiaro/scuro, PWA installabile su browser compatibili e APK Android reale in M6. Should: eventuale benchmark comparativo, OCR di supporto, repair e tool calling solo se necessari per problema misurato; non bloccanti. Deferred: dispensa/lotti/scadenze/consumi, budget avanzato, liste intelligenti, account self-service, sync offline, notifiche, barcode camera (GTIN manuale ora), iOS/store release, moderazione comunitaria, incasso/pagamenti del servizio (non i tender degli scontrini), geolocalizzazione automatica, cloud pubblico.
 Slice 02: Lot/StockMovement/PantryLocation referenzieranno identità di riga stabili, con lineage di split/merge e revisione d'origine; un acquisto non equivale a giacenza; scadenza del lotto. Cloud: identità e WorkspaceMembership, object storage, worker separabili, policy contributi e privacy. Desktop = web/PWA, non exe obbligatorio. Non implementare adesso.
 
 ## Gate futuro cloud (non parte della Slice 01)
