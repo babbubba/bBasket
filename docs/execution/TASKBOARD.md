@@ -5,9 +5,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Task | Milestone | Stato | Owner/session | Dipendenze | Evidenza/handoff | Blocco | Updated UTC | Model/effort effettivi |
 |---|---|---|---|---|---|---|---|---|
 | [T01](tasks/M0.md#t01) | M0 | DONE | M0-A | — | [audit](../handoffs/20261129-1724Z-M0A-T01-coordinator.md) | — | 2026-11-29 | — |
-| [T02](tasks/M0.md#t02) | M0 | READY | — | T01 | — | — | — | — |
-| [T03](tasks/M0.md#t03) | M0 | READY | — | T01 | — | — | — | — |
-| [T04](tasks/M0.md#t04) | M0 | READY | — | T01 | — | — | — | — |
+| [T02](tasks/M0.md#t02) | M0 | IN_PROGRESS | vision | T01 | — | — | — | — |
+| [T03](tasks/M0.md#t03) | M0 | IN_PROGRESS | android | T01 | — | — | — | — |
+| [T04](tasks/M0.md#t04) | M0 | IN_PROGRESS | contracts | T01 | — | — | — | — |
 | [T05](tasks/M1.md#t05) | M1 | TODO | — | T04 | — | prerequisiti di milestone/task | — | — |
 | [T06](tasks/M1.md#t06) | M1 | TODO | — | T04 | — | prerequisiti di milestone/task | — | — |
 | [T07](tasks/M1.md#t07) | M1 | TODO | — | T05 | — | prerequisiti di milestone/task | — | — |
@@ -56,7 +56,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — | — | — |
+| M0-vision | T02 | vision | codex/m0-preflight | 2026-11-29 | evidence/T02*, handoff T02* | M0-T02-vision | gpt-6.2-sol/high | Unknown |
+| M0-android | T03 | android | codex/m0-preflight | 2026-11-29 | evidence/T03*, handoff T03* | M0-T03-android | gpt-6.2-sol/medium | Unknown |
+| M0-contracts | T04 | contracts | codex/m0-preflight | 2026-11-29 | evidence/T04*, handoff T04* | M0-T04-contracts | gpt-6.2-sol/high | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
