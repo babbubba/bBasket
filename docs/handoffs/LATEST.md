@@ -1,7 +1,7 @@
-# Ultimo checkpoint — chiusura M0
+# Ultimo checkpoint — M1
 
-**G0a PASS, G0b BLOCKED.** T01 e T04 completati. T02 attende il profilo Sparky autorizzato, T03 un Android fisico con ADB autorizzato.
+T05 e T06 integrati e verificati su dev. Il backend risponde a health/readiness HTTP, la shell PWA ha superato build e smoke Chrome. Il login reale deve essere integrato in T08 e verificato in T11. T07 è in corso nel worktree codex/t07-schema.
 
-Il committente ha autorizzato il 29 novembre 2026 l’eccezione fake/manuale per M1 e M2. Partire da T05 e T06 e proseguire sul codice applicativo seguendo le dipendenze della board e i contratti T04 già congelati. Fermarsi prima di T18/G2 finché mancano le prove obbligatorie.
+G0a PASS. G0b BLOCKED fino alla prova vision reale su Sparky. L’eccezione fake/manuale consente M1/M2 fino a T17. PWA per desktop e smartphone, Android nativo in M6/G6.
 
-[Chiusura e istruzioni di ripresa](20261129-1804Z-M0-closure.md) · [Taskboard](../execution/TASKBOARD.md) · [Sorgenti degli spike](../../spikes/m0/README.md) · [Contratti T04](../evidence/T04-M0-contracts.md)
+[Taskboard](../execution/TASKBOARD.md) · [T05](20261130-T05-backend.md) · [T06](20261130-T06-pwa.md) · [ADR-32](../adr/DECISIONS.md#adr-32)
