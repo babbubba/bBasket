@@ -1,7 +1,5 @@
-# Checkpoint M0-A
+# Ultimo checkpoint — M0
 
-T01 accettato e integrato su dev (85fdfe1). [Audit](20261129-1724Z-M0A-T01-coordinator.md) e [inventario](20261129-1724Z-M0A-T01-inventory.md).
+**G0a PASS, G0b BLOCKED.** T01 e T04 accettati. T02 attende il profilo locale Sparky, T03 un Android fisico con ADB autorizzato. M1 attende G0b. Nessuna sessione con lock attivo.
 
-T02, T03 e T04 attivi nel worktree bBasket-m0. In attesa degli handoff individuali. Endpoint privato Sparky da individuare. ADB disponibile nello spike ma zero dispositivi collegati. DDL upstream Quartz 4.8.1 applicato su PostgreSQL 18.7 in istanza temporanea, 15 tabelle nello schema quartz. Nessun gate chiuso.
-
-Riprendere dai lock in [TASKBOARD](../execution/TASKBOARD.md) prima di avviare una sessione sostitutiva.
+[Decisione del coordinatore, handoff individuali e ripresa](20261129-1743Z-M0-coordinator.md) · [Taskboard](../execution/TASKBOARD.md) · [Probe Sparky](../evidence/T02-vision.md) · [Runner Android e prove host](../evidence/T03-android.md) · [Contratti congelati](../evidence/T04-M0-contracts.md).
