@@ -1,0 +1,32 @@
+model_verbosity = "low"
+tool_output_token_limit = 4000
+
+[skills]
+max_context_tokens = 2000
+
+[agents]
+enabled = true
+max_concurrent_threads_per_session = 3
+max_depth = 1
+default_subagent_model = "gpt-6.2-sol"
+default_subagent_reasoning_effort = "medium"
+
+[agents.worker-light]
+description = "Inventario e attività meccaniche circoscritte."
+config_file = "agents/worker-light.toml"
+
+[agents.worker-standard]
+description = "Implementazione ordinaria su contratti assegnati."
+config_file = "agents/worker-standard.toml"
+
+[agents.worker-complex]
+description = "Concorrenza, integrità, sicurezza e debugging."
+config_file = "agents/worker-complex.toml"
+
+[agents.visual-specialist]
+description = "Verifica UI, screenshot e osservazione visiva."
+config_file = "agents/visual-specialist.toml"
+
+[agents.expert-reviewer]
+description = "Revisione indipendente degli invarianti critici."
+config_file = "agents/expert-reviewer.toml"
