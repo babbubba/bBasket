@@ -1,0 +1,20 @@
+<ion-app>
+  <ion-content>
+    <header class="app-header">
+      <div class="shell-width header-row">
+        <span class="brand"><img src="icons/icon-192.png" width="36" height="36" alt=""> bBasket</span>
+        <label class="theme">
+          <span>Tema</span>
+          <select #themeSelect [value]="theme.preference()" (change)="theme.set(themeSelect.value)">
+            <option value="system">Sistema</option>
+            <option value="light">Chiaro</option>
+            <option value="dark">Scuro</option>
+          </select>
+        </label>
+      </div>
+    </header>
+    <main class="shell-width content">
+      <router-outlet />
+    </main>
+  </ion-content>
+</ion-app>
