@@ -2,7 +2,7 @@
 
 - Timestamp UTC:
 - Parent session ID / task packet path:
-- Handoff file destination and transfer to coordinator:
+- Handoff file destination and transfer to coordinator (source + canonical path):
 - Active lock paths / claimed UTC:
 - Autore/role (coordinator/subagent):
 - Branch/worktree, start HEAD, end HEAD (or uncommitted diff):

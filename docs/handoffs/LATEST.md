@@ -1,9 +1,9 @@
 # Latest handoff
 
-Data: 2026-11-29. Baseline 3.1-draft, passata 3: C-01…C-04 approvate dal committente e correzioni integrate; altre raccomandazioni documentali recepite come proposte da validare. [Audit](../reviews/PASS-02-AUDIT.md), [registro correzioni](../reviews/PASS-03-CORRECTIONS.md). Taskboard tutti TODO, G0a/G0b…G6 PENDING. Nessuna implementazione, test runtime o hardware eseguiti. Nessun gate approvato. Branch docs/slice-01-plan, base precedente c18ddf0. Nessuna sessione/subagente attivo.
+Data: 2026-11-29. Baseline 3.2 reviewed candidate, passata 4 completata. [Rapporto finale](../reviews/PASS-04-FINAL.md), [audit](../reviews/PASS-02-AUDIT.md), [registro passata 3](../reviews/PASS-03-CORRECTIONS.md). C-01…04 direzioni approvate; dettagli e altre decisioni M0 da verificare. Taskboard tutti TODO, G0a/G0b…G6 PENDING. Nessun test runtime o hardware, nessun codice applicativo, nessun gate approvato. Branch docs/slice-01-plan; precedente baseline 2869b9d. Nessuna sessione/subagente attivo.
 
 ## Prossimo passo
-Passata 4: verifica finale di coerenza, controlli R/T/gate/link, review di security/domain/accounting e contratti. Dopo approvazione esplicita e prompt separato iniziare T01. Non trattare le proposte M0 come validate.
+Con approvazione esplicita della baseline e prompt operativo separato, partire da T01, [M0](../execution/tasks/M0.md#t01); leggere AGENTS, INDEX, TASKBOARD, LATEST, solo i documenti del task. M0: analisi, decisioni, spike isolati autorizzati, non implementazione produttiva. Nessuna nuova passata documentale obbligatoria se la baseline è approvata.
 
 ## Vincoli e blocker
-Repo pubblico: no credenziali/endpoint/immagini reali. Sparky, modello vision, device Android, compatibilità framework, policy accesso/contribuzione/retention, metriche e stime da verificare. G0a/G0b separati, fake/manuale solo eccezione autorizzata. Catalogo e mercato globali, fonti/acquisti privati; niente Slice 02. [Task packet](../execution/TASK-PACKET.md), [handoff template](TEMPLATE.md).
+Repo pubblico: no credenziali/endpoint/immagini reali. Sparky/vision, Android, versioni, identity, policy retention/contribuzione, metriche/effort da validare. M1 richiede G0a+G0b PASS salvo eccezione fake/manuale esplicita, stop prima G2. Catalogo e mercato globali, fonti/acquisti privati; no Slice 02. [Task packet](../execution/TASK-PACKET.md), [handoff template](TEMPLATE.md).

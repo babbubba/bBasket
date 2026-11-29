@@ -1,6 +1,6 @@
 # Taskboard — stato operativo unico
 
-Baseline 3.1-draft, passata 3: documentazione corretta, passata 4 e autorizzazione pendenti. Nessuna implementazione avviata. Coordinatore unico writer. Stati TODO/READY/IN_PROGRESS/REVIEW/BLOCKED/DONE; READY solo autorizzazione+dipendenze+gate, DONE dopo evidenza. G0a/G0b separati, G0b bloccato consente solo eccezione fake/manuale esplicita; G4/G5 indipendenti dopo G3. [Backlog](BACKLOG.md).
+Baseline 3.2 reviewed candidate, passata 4 conclusa; approvazione del piano e autorizzazione M0 pendenti. Nessuna implementazione avviata. Coordinatore unico writer. Stati TODO/READY/IN_PROGRESS/REVIEW/BLOCKED/DONE; READY solo autorizzazione+dipendenze+gate, DONE dopo evidenza. G0a/G0b separati, M1 richiede G0a+G0b PASS; eccezione esplicita dopo G0a consente fake/manuale M1/M2, stop prima di G2; G4/G5 indipendenti dopo G3. [Backlog](BACKLOG.md).
 
 | Task | Milestone | Stato | Owner/session | Dipendenze | Evidenza/handoff | Blocco | Updated UTC |
 |---|---|---|---|---|---|---|---|
@@ -59,5 +59,5 @@ Baseline 3.1-draft, passata 3: documentazione corretta, passata 4 e autorizzazio
 | — | — | — | — | — | — | — |
 
 ## Blockers/decisions
-- DRAFT-03: passata 4 e approvazione piano/implementazione pendenti.
+- REVIEW-04: revisione documentale conclusa, [rapporto finale](../reviews/PASS-04-FINAL.md); approvazione esplicita/prompt operativo M0 pendenti. Nessuna autorizzazione al codice implicita.
 - M0: hardware autorizzazione/versioni, device, fixture, identity mechanism, policy retention, provider/eval thresholds da verificare.

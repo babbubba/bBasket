@@ -1,7 +1,7 @@
 # 01 — Prodotto, confini e requisiti
 
 ## Visione
-bBasket è un servizio consumer mobile-first per costruire conoscenza commerciale comune attraverso acquisti documentati. Scontrino = fonte probatoria; modello relazionale = base analitica. UI italiana, web desktop/PWA e Android debug; iOS in futuro. Non è un OCR che salva Excel. L'AI assiste, il codice valida, l'utente conferma e il curatore approva i contributi globali.
+bBasket è un servizio consumer mobile-first per costruire conoscenza commerciale comune attraverso acquisti documentati. Scontrino = fonte probatoria; modello relazionale = base analitica. UI italiana, scontrini italiani ed EUR come perimetro di collaudo; schema estensibile con valuta esplicita, niente FX/conformità internazionale promessa. Web desktop/PWA e Android debug; iOS in futuro. Non è un OCR che salva Excel. L'AI assiste, il codice valida, l'utente conferma e il curatore approva i contributi globali.
 
 | ID | Requisito | Risultato osservabile |
 |---|---|---|
@@ -21,17 +21,17 @@ bBasket è un servizio consumer mobile-first per costruire conoscenza commercial
 | R-14 | Evoluzione | ID stabili, API versionata, storage sostituibile, aggancio a lotti futuro |
 
 ## Attori e percorsi
-Operatore autenticato acquisisce e conferma nel proprio workspace; curatore fidato approva contributi esplicitamente autorizzati e conflitti; possono coincidere ma autorizzazioni distinte. Identità private pre-provisionate, nessuna registrazione pubblica. Worker autorizzato per workspace del job. In test due workspace e attori, nessun selettore arbitrario tenant nel browser.
+Operatore autenticato acquisisce e conferma nel proprio workspace; curatore con grant globale esplicito approva soltanto proiezioni sanitizzate dei contributi autorizzati e conflitti, senza accesso generico ad acquisti privati altrui; possono coincidere ma autorizzazioni distinte. Identità private pre-provisionate, nessuna registrazione pubblica. Worker autorizzato per workspace del job. In test due workspace e attori, nessun selettore arbitrario tenant nel browser.
 - U1 foto/upload → job → review → conferma → storico.
 - U2 sconosciuto → candidato/proposta privata riutilizzabile → conferma acquisto anche prima dell'approvazione → approvazione bundle → collegamento/revisione espliciti quando necessari → fonte prezzo rivalutata → alias globale riutilizzato da altri.
-- U3 formato mancante → arricchimento verificato → retroattività esplicita solo per righe compatibili.
+- U3 formato mancante → arricchimento manuale verificato → prossimo acquisto con alias valido recupera formato/marca/merceologia senza nuovo intervento; cambiamento/ambiguità → review; retroattività esplicita solo per righe compatibili.
 - U4 confronto merceologico fra marche/formati e negozi a parità di base.
 - U5 nutrizione manuale/foto → review → approvazione.
 - U6 AI non disponibile → manuale e retry.
 - U7 rettifica/annullamento → revisione pubblicata atomica, bozza indipendente → ritiro/rivalutazione fonti prezzo.
 - U8 spesa personale per periodo/negozio/valuta: dovuto, pagamenti, numero documenti; niente budget/forecast.
 
-Must: R-01…14, quattro specialisti, dataset annotato, curatore minimo, manuale, lookup, web/Android spike. Should: repair mirato e tool calling solo dopo benchmark; PWA installabile se supportata. Deferred: dispensa/lotti/scadenze/consumi, budget avanzato, liste intelligenti, account self-service, sync offline, notifiche, barcode camera (GTIN manuale ora), iOS/store release, moderazione comunitaria, pagamenti, geolocalizzazione automatica, cloud pubblico.
+Must: R-01…14, quattro specialisti, dataset annotato, curatore minimo, manuale, lookup, web/Android spike. Should: repair mirato e tool calling solo dopo benchmark; PWA installabile se supportata. Deferred: dispensa/lotti/scadenze/consumi, budget avanzato, liste intelligenti, account self-service, sync offline, notifiche, barcode camera (GTIN manuale ora), iOS/store release, moderazione comunitaria, incasso/pagamenti del servizio (non i tender degli scontrini), geolocalizzazione automatica, cloud pubblico.
 Slice 02: Lot/StockMovement/PantryLocation referenzieranno identità di riga stabili, con lineage di split/merge e revisione d'origine; un acquisto non equivale a giacenza; scadenza del lotto. Cloud: identità e WorkspaceMembership, object storage, worker separabili, policy contributi e privacy. Desktop = web/PWA, non exe obbligatorio. Non implementare adesso.
 
 ## Gate futuro cloud (non parte della Slice 01)

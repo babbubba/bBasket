@@ -1,6 +1,6 @@
-# Backlog esecutivo — Slice 01 (3.1-draft)
+# Backlog esecutivo — Slice 01 (3.2 — reviewed candidate)
 
-Indice compatto; leggere solo il file della milestone e le sezioni del task. T01–T36 restano stabili. Effort = ore di lavoro assistito Codex + verifica umana, non elapsed time garantito. Scope autorizzato solo con prompt separato e review finale. G0a precede codice produttivo; T02/T03 spike autorizzati indipendenti; G0b PASS necessario per G2/G6; se bloccato, fake/manuale soltanto con autorizzazione esplicita e stop prima del gate live. G1→G2→G3; dopo G3, G4 e G5 indipendenti/paralleli con ownership distinta; G6 richiede entrambi. Dipendenze task nei file, gate policy in [quality](../spec/08-quality-release.md). Nessun task DONE nel backlog.
+Indice compatto; leggere solo il file della milestone e le sezioni del task. T01–T36 restano stabili. Effort = ore di lavoro assistito Codex + verifica umana, non elapsed time garantito. Revisione documentale conclusa; scope autorizzato solo con approvazione/prompt separato. G0a precede codice produttivo; T02/T03 spike autorizzati indipendenti. M1 richiede G0a+G0b PASS, salvo eccezione esplicita G0a PASS per fake/manuale M1/M2, stop prima di T18/G2 PASS. G0b PASS non sostituibile da mock. G1→G2→G3; dopo G3, G4 e G5 indipendenti/paralleli con ownership distinta; G6 richiede entrambi. Dipendenze task nei file, gate policy in [quality](../spec/08-quality-release.md). Nessun task DONE nel backlog.
 
 | Milestone | Task | Gate | Ore (range) |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Indice compatto; leggere solo il file della milestone e le sezioni del task. T01
 | [M6 — Consolidamento](tasks/M6.md) | T33–T36 | G6 | 7–15 |
 | Totale | 36 | | 64–127 |
 
-Stima precedente 58–117 h; revisione conservativa per auth, ledger, revisioni e lifecycle contributi. Ricalibrare M0 dopo spike/riuso/fixture disponibili; non comprimere acceptance per rispettare il budget. Il parallelismo riduce durata calendario non necessariamente effort. Critical path: G0a→schema/auth→receipt/reconcile/revision→catalog/alias/specialists→prices e nutrition→regression; G0b verifica hardware in parallelo ma blocca G2 live. Freeze contratti prima dei writer concorrenti.
+Stima 64–127 h conservata dalla passata 3: le chiarificazioni della passata 4 non sono una nuova misurazione. Ricalibrare effort dei task auth/ledger/contribution/QA in M0; Ricalibrare M0 dopo spike/riuso/fixture disponibili; non comprimere acceptance per rispettare il budget. Il parallelismo riduce durata calendario non necessariamente effort. Critical path: G0a→schema/auth→receipt/reconcile/revision→catalog/alias/specialists→prices e nutrition→regression; G0b verifica hardware in parallelo ma blocca G2 live. Freeze contratti prima dei writer concorrenti.
 
 ## Indice task (ricerca rapida)
 - [T01 — Audit repository e baseline](tasks/M0.md#t01)
