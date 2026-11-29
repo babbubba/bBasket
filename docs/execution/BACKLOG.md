@@ -1,4 +1,4 @@
-# Backlog esecutivo — Slice 01 (3.3 — consolidata)
+# Backlog esecutivo — Slice 01 (3.4 — consolidata)
 
 Indice compatto; leggere solo il file della milestone e le sezioni del task. T01–T36 restano stabili. Effort = ore di lavoro assistito Codex + verifica umana, non elapsed time garantito. Decisioni funzionali approvate; esecuzione solo con prompt operativo separato. Autonomia per milestone, stop solo blocker reale/materiale o permesso mancante. G0a precede codice produttivo; T02/T03 spike autorizzati indipendenti. M1 richiede G0a+G0b PASS, salvo eccezione esplicita G0a PASS per fake/manuale M1/M2, stop prima di T18/G2 PASS. G0b PASS non sostituibile da mock. G1→G2→G3; dopo G3, G4 e G5 indipendenti/paralleli con ownership distinta; G6 richiede entrambi. Dipendenze task nei file, gate policy in [quality](../spec/08-quality-release.md). Nessun task DONE nel backlog.
 
@@ -13,7 +13,7 @@ Indice compatto; leggere solo il file della milestone e le sezioni del task. T01
 | [M6 — Consolidamento](tasks/M6.md) | T33–T36 | G6 | 6–13 |
 | Totale | 36 | | 66–128 |
 
-Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungono lavoro; eval comparativo non obbligatorio. M0 ricalibra dopo spike; priorità primo verticale M2, test minimi risk-based. G4/G5 paralleli dopo G3, ownership separata. Non comprimere gli invarianti di integrità/sicurezza.
+Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungono lavoro; eval comparativo non obbligatorio. Quartz riduce infrastruttura custom e vision-first evita doppia pipeline; nessun risparmio misurato, stima 66–128 h invariata provvisoriamente. M0 ricalibra dopo spike; priorità primo verticale M2, test minimi risk-based. G4/G5 paralleli dopo G3, ownership separata. Non comprimere gli invarianti di integrità/sicurezza.
 
 ## Indice task (ricerca rapida)
 - [T01 — Audit repository e baseline](tasks/M0.md#t01)
@@ -25,7 +25,7 @@ Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungo
 - [T07 — Migration iniziale globale/privato](tasks/M1.md#t07)
 - [T08 — Contesto workspace e curator policy](tasks/M1.md#t08)
 - [T09 — Storage originale e staging](tasks/M1.md#t09)
-- [T10 — Queue job persistente](tasks/M1.md#t10)
+- [T10 — Quartz.NET persistent scheduling](tasks/M1.md#t10)
 - [T11 — Compose e CI — G1](tasks/M1.md#t11)
 - [T12 — Harness e provider adapter](tasks/M2.md#t12)
 - [T13 — Receipt upload e manuale API](tasks/M2.md#t13)
