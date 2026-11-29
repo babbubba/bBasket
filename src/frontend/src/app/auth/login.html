@@ -1,0 +1,37 @@
+<div class="sign-in">
+  <div class="intro">
+    <h1>I tuoi scontrini,<br> in ordine.</h1>
+    <p>Accedi alla tua area personale di bBasket.</p>
+  </div>
+  <section class="panel" aria-labelledby="sign-in-title">
+    <h2 id="sign-in-title">Accedi</h2>
+    @if (session.phase() === 'signing-out') {
+      <p role="status">Chiusura della sessione in corso…</p>
+    } @else if (session.phase() === 'logout-failed') {
+      <p role="alert">{{ session.message() }}</p>
+      <button class="button button-primary" type="button" (click)="session.signOut()">Riprova uscita</button>
+    } @else {
+      <form (submit)="submit($event, email.value, password)" [attr.aria-busy]="pending()">
+        <div class="field">
+          <label for="email">Email</label>
+          <input #email id="email" name="email" type="email" autocomplete="username" inputmode="email" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <input #password id="password" name="password" type="password" autocomplete="current-password" required>
+        </div>
+        @if (session.message()) {
+          <p class="form-message" role="alert">{{ session.message() }}</p>
+        }
+        <button class="button button-primary" type="submit" [disabled]="pending()">
+          {{ pending() ? 'Accesso in corso…' : 'Accedi' }}
+        </button>
+        @if (session.phase() === 'unavailable') {
+          <button class="button button-secondary" type="button" [disabled]="pending()" (click)="retry()">
+            Verifica connessione
+          </button>
+        }
+      </form>
+    }
+  </section>
+</div>

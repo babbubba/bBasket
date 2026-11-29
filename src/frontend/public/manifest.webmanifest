@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "bBasket",
+  "short_name": "bBasket",
+  "lang": "it",
+  "description": "Il tuo spazio privato per gli scontrini della spesa.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f4ee",
+  "theme_color": "#f4f4ee",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

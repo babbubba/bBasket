@@ -1,0 +1,12 @@
+{
+  "$schema": "./node_modules/@angular/service-worker/config/schema.json",
+  "index": "/index.html",
+  "assetGroups": [{
+    "name": "public-shell",
+    "installMode": "prefetch",
+    "resources": {
+      "files": ["/index.html", "/manifest.webmanifest", "/icons/*.png", "/main-*.js", "/chunk-*.js", "/polyfills-*.js", "/styles-*.css"]
+    }
+  }],
+  "navigationUrls": ["/", "/accedi"]
+}
