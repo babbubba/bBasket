@@ -1,6 +1,8 @@
-using Microsoft.Extensions.Diagnostics.HealthChecks;
-using Microsoft.Extensions.DependencyInjection;
+using bBasket.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 namespace bBasket.Infrastructure;
 
@@ -11,6 +13,10 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        services.AddDbContext<BasketDbContext>(options =>
+            options.UseNpgsql(configuration.GetConnectionString(BasketDbContext.ConnectionStringName), postgres =>
+                postgres.SetPostgresVersion(18, 0)
+                    .MigrationsHistoryTable("__ef_migrations_history", "public")));
 
         services.AddHealthChecks()
             .AddCheck<StartupReadinessCheck>("application", tags: ["ready"]);
