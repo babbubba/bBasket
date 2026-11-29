@@ -3,7 +3,7 @@
 Persistire in session worktree/notes (sanitizzati) o consegnare come istruzione strutturata; board mantiene lock, stato e link. Non duplicare normative.
 
 - Session ID / parent session / task ID / owner / role
-- Authorization & gate status, dependencies verified (evidence links); gate-closing task vs previous gates; explicit fake/manual exception if any
+- Authorization & gate status (no repeated functional approval), dependencies verified (evidence links); gate-closing task vs previous gates; explicit fake/manual exception if any
 - Objective; scope/non-scope; R IDs; spec/ADR section pointers; frozen contract/version
 - Branch/worktree/base HEAD; owned paths and shared contract locks; read-only neighboring paths
 - Input fixture (synthetic or private reference), commands, expected acceptance and evidence output path

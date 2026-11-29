@@ -12,12 +12,12 @@ Avvio: AGENTS + INDEX + TASKBOARD + LATEST. Poi leggere soltanto i documenti del
 | [06-prices-nutrition](spec/06-prices-nutrition.md) | prezzi, unità, nutrizione |
 | [07-api-ui](spec/07-api-ui.md) | API, mobile, frontend |
 | [08-quality-release](spec/08-quality-release.md) | test, gate, benchmark, rilascio |
-| [DECISIONS](adr/DECISIONS.md) | ADR e decisioni da confermare |
+| [DECISIONS](adr/DECISIONS.md) | ADR approvati e decisioni tecniche M0 (caricare solo pertinenti) |
 | [WORKFLOW](execution/WORKFLOW.md) | collaborazione, context management |
 | [BACKLOG](execution/BACKLOG.md) | indice T01–T36, stime e link ai 7 file per milestone |
 | [TASK-PACKET](execution/TASK-PACKET.md) | delega e lock di ownership |
 | [Glossario](spec/GLOSSARY.md) | termini canonici e invarianti |
-| [Audit passata 2](reviews/PASS-02-AUDIT.md) / [correzioni passata 3](reviews/PASS-03-CORRECTIONS.md) / [rapporto finale](reviews/PASS-04-FINAL.md) | storico non normativo, non caricare per task ordinari |
+| [Audit passata 2](reviews/PASS-02-AUDIT.md) / [correzioni passata 3](reviews/PASS-03-CORRECTIONS.md) / [rapporto finale](reviews/PASS-04-FINAL.md) / [consolidamento 3.3](reviews/BASELINE-3.3.md) | storico non normativo, non caricare per task ordinari |
 | [TASKBOARD](execution/TASKBOARD.md) | stato operativo unico |
 | [TRACEABILITY](execution/TRACEABILITY.md) | mappa R/T/G |
 | [LATEST](handoffs/LATEST.md) | ripresa sessione |

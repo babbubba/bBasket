@@ -1,25 +1,38 @@
-# ADR register — baseline 3.2 — reviewed candidate
+# ADR register — baseline 3.3 consolidata
 
-Statuses: Accepted design direction (not implementation evidence), Proposed M0 validation, Superseded, Rejected. Change via dated ADR with context/options/tradeoffs/decision/consequences/tests/approver. No silent override.
-| ADR | Status | Decision / alternatives and rationale |
-|---|---|---|
-| ADR-01 | Accepted direction | Angular+Ionic+Capacitor vs Flutter/React Native/Angular Bootstrap: reuse expertise and web/mobile UI; test real camera/HTTPS; native desktop not required |
-| ADR-02 | Accepted direction | .NET 10 modular monolith + EF/Postgres vs microservices; fewer moving parts, modules separable |
-| ADR-03 | Accepted direction | shared catalog/pricing global from first migration; personal workspace isolation; no catalog clone; tenant tests mandatory |
-| ADR-04 | Accepted direction | single harness four specialists + deterministic orchestrator vs generalist or autonomous multi-agent; measure A/B, optional C |
-| ADR-05 | Proposed | lightweight OpenAI-compatible adapter default; MAF optional spike, tool calling/repair only proven |
-| ADR-06 | Accepted direction | original files immutable, filesystem behind object storage abstraction vs DB blobs/S3 now; consistency and restore tested |
-| ADR-07 | Proposed | PostgreSQL job queue lease/fencing, one GPU active, bounded retry; no external broker |
-| ADR-08 | Accepted direction | human confirm acquisition; curator separate global approvals; no automatic AI writes |
-| ADR-09 | Accepted direction C-02 | independent draft and published immutable revision pointer, stable line identity with lineage, immutable format snapshots, audited revisions; no silent historical recalculation |
-| ADR-10 | Accepted direction C-01; mechanism M0 | real private authentication and server-side actor/workspace mapping, distinct curator; pre-provisioned accounts, standard ASP.NET auth, no signup. Validate concrete cookie/native bearer/proxy trust at G0a/G0b |
-| ADR-11 | Accepted direction C-04; policy details M0 | authorization for all contribution types, private evidence, global approved knowledge; pending→approved/re-evaluated/withdrawn lifecycle, no auto change of historical records; public privacy/aggregation deferred |
-| ADR-12 | Accepted direction C-03; details M0 | canonical economic component ledger, raw evidence separate, counted/included/unknown, decimal strings, positive qty returns negative amount, explicit rounding/tolerance, unknown store personal-only |
-| ADR-13 | Proposed | model/capability, image/job budgets, dataset/metrics targets, package versions from M0 |
-| ADR-14 | Accepted direction | scope Slice 01 only; web/PWA desktop; no inventory or store publishing |
+Decisioni funzionali approvate dal committente 2026-11-29 (C-01…04 e 12 risposte). Accepted = vincolo progettuale, non prova di implementazione. Accepted direction = direzione fissata, dettaglio tecnico da verificare. Proposed default = scelta reversibile raccomandata, Codex può adottarla e documentarla entro i vincoli. Technical validation = verificare in M0, non riproporre domande funzionali già risolte. Cambi sostanziali richiedono approvazione; dettagli tecnici non bloccano per approvazione rituale. Nessun gate passato.
 
-User approval 2026-11-29: C-01, C-02, C-03, C-04 design directions explicitly approved. Implementation details and additional 3.2 clarifications remain proposed where M0 proof/decision needed; no gate has passed. M0 must record verified versions, hardware/network authorization, benchmark thresholds, schema/API decisions and actual spike evidence. Open question log with owner, deadline/gate, alternatives, recommendation; no fake approvals. Source references for agent verification: https://angular.dev/ ; https://ionicframework.com/docs/angular/overview ; https://capacitorjs.com/docs ; https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core ; https://www.postgresql.org/docs/current/pgtrgm.html ; https://github.com/ggml-org/llama.cpp ; https://learn.microsoft.com/en-us/ef/core/querying/filters . These are documentation entry points, not proof of installed compatibility.
+| ADR | Status | Decision / rationale | Dettaglio o verifica residua |
+|---|---|---|---|
+| ADR-01 | Accepted direction | Angular+Ionic+Capacitor, web desktop, APK Android, iOS futuro; reuse stack | version matrix, real device |
+| ADR-02 | Accepted direction | .NET 10 modular monolith + EF/Postgres; no microservices | versions/mapping |
+| ADR-03 | Accepted | shared catalog/pricing global, private workspace; no copies | physical constraints |
+| ADR-04 | Accepted | single harness four specialists + deterministic orchestrator; no autonomous multi-agent | per-specialist smoke; comparative A/B/C optional |
+| ADR-05 | Proposed default | lightweight OpenAI-compatible adapter; no MAF/tools by default | capability probe; optional only if real benefit |
+| ADR-06 | Accepted | immutable originals retained indefinitely until explicit authorized deletion; filesystem abstraction | staging/raw TTL, restore/purge procedure |
+| ADR-07 | Proposed default | PostgreSQL queue lease/fencing, single worker/GPU concurrent 1; no broker | job limits/transaction proof |
+| ADR-08 | Accepted | rapid review anomaly-first, one explicit confirm; admin-curator approval may be contextual, audited | UX smoke and access |
+| ADR-09 | Accepted C-02 | independent draft and immutable published revision; stable line identity/lineage | FK/transaction tests |
+| ADR-10 | Accepted C-01 | ASP.NET Core Identity, pre-provisioned accounts, distinct grants, no signup | standard web/mobile session transport, HTTPS/device, CSRF/CORS |
+| ADR-11 | Accepted C-04 | authorized private contribution source, curated global catalog; general price opt-in revocable default off | transaction/revoke policy details |
+| ADR-12 | Accepted C-03 | canonical ledger, raw evidence, counted/included/unknown, decimal strings, exact normal confirmation | decimal scale/rounding technical default, tests |
+| ADR-13 | Technical validation | model/capability, image/job budgets, versions, small annotated pilot | actual M0, no statistical benchmark gate |
+| ADR-14 | Accepted | Slice 01 only; no public account, inventory/store release, cloud | scope guard |
+| ADR-15 | Accepted direction | G0a/G0b split; scoped fake/manual exception explicit, G4/G5 parallel | evidence; no repeated approval for routine milestone |
+| ADR-16 | Accepted direction | typed price bases, attribution/snapshot, multi-basis nutrition, global DTO allowlists | schema details |
+| ADR-17 | Proposed default | feature-level contract freeze/additive migrations, single worker | M0 ERD/lock owner |
+| ADR-18 | Accepted direction | future cloud readiness checklist only | deferred |
+| ADR-19 | Accepted direction | verified alias recovers valid known format, private pending reuse; review conflict | provenance and A/B user test |
+| ADR-20 | Accepted | automatic deterministic price publish after validated acquisition and general opt-in; pending/revoke/backfill; no curator per price | rule version, idempotency and revoke |
+| ADR-21 | Accepted direction | curator sanitized review only, no tenant impersonation; distinct AI admin | security matrix |
+| ADR-22 | Accepted direction | Italy/EUR pilot, currency explicit, no FX | rounding/detail |
+| ADR-23 | Accepted | local Docker Compose, backend only remote Sparky private; no VPS/public deploy | reachability, authorization, network/device |
+| ADR-24 | Accepted | essential Italian taxonomy seed, expand via AI proposals and validation | seed names/synonyms |
+| ADR-25 | Accepted | modern Ionic mobile-first, light/dark system default + override; APK directly installable | design tokens, actual APK |
+| ADR-26 | Accepted | admin panel independent model per specialist, backend provider/allowlist, no secrets exposed, immutable version snapshot | capability validation, job pinning, secure role |
+| ADR-27 | Accepted | lean risk-based testing, first working vertical, no excessive benchmark/suite; essential security/accounting/data checks remain | select small fixture pilot and regression plan |
+| ADR-28 | Accepted | Codex autonomy per milestone; stop only real blocker/material decision or unauthorized operation; persistent handoffs | prompt authorizes actions; final user acceptance |
+| ADR-29 | Accepted | main stable, dev integration, feature branches for parallel work | integrate docs/branch setup only after explicit authorization |
 
-ADR-15 (proposed, passata 3): split G0a/G0b; explicit fake/manual exception; G4/G5 parallel after G3. ADR-16 (proposed): typed price bases and attribution/derivation snapshot, multi-basis nutrition, all global DTO allowlists. ADR-17 (proposed): feature-level contract freeze/additive migrations, minimal single worker, no extra infrastructure. ADR-18 (proposed): future cloud readiness checklist in scope, no implementation now.
-
-ADR-19 (proposed M0, passata 4): discriminating verified alias reuses verified format even when not printed; source VerifiedAlias; private confirmed pending reuse; review conflict, no AI auto-approval. ADR-20 (proposed M0): deterministic authorized price publication for ordinary eligible observations, one source per observation, pending/backfill/revoke lifecycle; curator reviews anomalies. ADR-21 (proposed M0): curator global grant with sanitized contribution DTO only, no implicit tenant impersonation; revocation/void fencing. ADR-22 (proposed M0): test domain Italy/EUR, generic schema preserves currency, no FX. No new public cloud features. See [final report](../reviews/PASS-04-FINAL.md) for review status. M0 records owner, source/version, decision/approval and evidence; candidate is not approval.
+## M0 — only technical items still open
+Owner/decision/version/evidence and blocker status in decision log. Verify pinned package/toolchain matrix, Sparky authorized reachable model and image/JSON protocol, Android APK HTTPS auth mechanism, budgets/limits/retention of technical artifacts, physical ERD/FK/lock order, decimal precision/rounding, OpenAPI/JSON schemas per feature, small pilot and revised estimate. Adopt reversible defaults (ADR-05/07/17) unless evidence contraindicates; no separate user question. User intervention only for unavailable resources/permission, material scope/cost/security changes or incompatible stack. G0a technical closure by coordinator inside approved baseline after evidence; G0b real proof, no bypass except explicit scoped exception. No auth, sharing, UI, retention, Git or testing preference to ask again. Official docs entry points for verification: https://angular.dev/ ; https://ionicframework.com/docs/angular/overview ; https://capacitorjs.com/docs ; https://dotnet.microsoft.com/en-us/platform/support/policy/dotnet-core ; https://www.postgresql.org/docs/current/pgtrgm.html ; https://github.com/ggml-org/llama.cpp ; https://learn.microsoft.com/en-us/aspnet/core/security/authentication/identity . No installed version proof implied.

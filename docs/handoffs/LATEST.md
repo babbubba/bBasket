@@ -1,9 +1,9 @@
 # Latest handoff
 
-Data: 2026-11-29. Baseline 3.2 reviewed candidate, passata 4 completata. [Rapporto finale](../reviews/PASS-04-FINAL.md), [audit](../reviews/PASS-02-AUDIT.md), [registro passata 3](../reviews/PASS-03-CORRECTIONS.md). C-01…04 direzioni approvate; dettagli e altre decisioni M0 da verificare. Taskboard tutti TODO, G0a/G0b…G6 PENDING. Nessun test runtime o hardware, nessun codice applicativo, nessun gate approvato. Branch docs/slice-01-plan; precedente baseline 2869b9d. Nessuna sessione/subagente attivo.
+Data: 2026-11-29. Baseline 3.3 consolidata: 12 decisioni funzionali del committente integrate, C-01…04 mantenute. [ADR](../adr/DECISIONS.md), [consolidamento](../reviews/BASELINE-3.3.md). Nessun codice, task 36 TODO, 8 gate PENDING, nessuna sessione/subagente attivo. Branch docs/slice-01-plan. main/dev/feature strategia approvata, nessun merge/creazione branch autorizzato da questa passata.
 
 ## Prossimo passo
-Con approvazione esplicita della baseline e prompt operativo separato, partire da T01, [M0](../execution/tasks/M0.md#t01); leggere AGENTS, INDEX, TASKBOARD, LATEST, solo i documenti del task. M0: analisi, decisioni, spike isolati autorizzati, non implementazione produttiva. Nessuna nuova passata documentale obbligatoria se la baseline è approvata.
+Ricevere prompt operativo separato con permessi Git/hardware; partire da [T01](../execution/tasks/M0.md#t01). Leggere AGENTS, INDEX, TASKBOARD, LATEST e file task. Non riproporre decisioni funzionali né nuova review generale. M0 con sole verifiche tecniche e spike autorizzati; G0a tecnico nel perimetro approvato, G0b reale. Poi procedere per milestone, stop solo blocker reale/materiale o permesso mancante. G6 richiede accettazione finale.
 
 ## Vincoli e blocker
-Repo pubblico: no credenziali/endpoint/immagini reali. Sparky/vision, Android, versioni, identity, policy retention/contribuzione, metriche/effort da validare. M1 richiede G0a+G0b PASS salvo eccezione fake/manuale esplicita, stop prima G2. Catalogo e mercato globali, fonti/acquisti privati; no Slice 02. [Task packet](../execution/TASK-PACKET.md), [handoff template](TEMPLATE.md).
+Locale Docker, AI remota Sparky (accesso e modello da verificare), ASP.NET Core Identity, catalogo/prezzi globali, opt-in prezzi automatico, originali senza TTL, UI light/dark, APK locale, admin AI modello per specialista. Test minimi risk-based e primo verticale M2, no A/B/C obbligatorio. No segreti/endpoint/foto nel repo. Android e versioni da verificare; fake/manuale solo eccezione autorizzata. No Slice 02.

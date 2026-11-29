@@ -1,19 +1,19 @@
-# Backlog esecutivo — Slice 01 (3.2 — reviewed candidate)
+# Backlog esecutivo — Slice 01 (3.3 — consolidata)
 
-Indice compatto; leggere solo il file della milestone e le sezioni del task. T01–T36 restano stabili. Effort = ore di lavoro assistito Codex + verifica umana, non elapsed time garantito. Revisione documentale conclusa; scope autorizzato solo con approvazione/prompt separato. G0a precede codice produttivo; T02/T03 spike autorizzati indipendenti. M1 richiede G0a+G0b PASS, salvo eccezione esplicita G0a PASS per fake/manuale M1/M2, stop prima di T18/G2 PASS. G0b PASS non sostituibile da mock. G1→G2→G3; dopo G3, G4 e G5 indipendenti/paralleli con ownership distinta; G6 richiede entrambi. Dipendenze task nei file, gate policy in [quality](../spec/08-quality-release.md). Nessun task DONE nel backlog.
+Indice compatto; leggere solo il file della milestone e le sezioni del task. T01–T36 restano stabili. Effort = ore di lavoro assistito Codex + verifica umana, non elapsed time garantito. Decisioni funzionali approvate; esecuzione solo con prompt operativo separato. Autonomia per milestone, stop solo blocker reale/materiale o permesso mancante. G0a precede codice produttivo; T02/T03 spike autorizzati indipendenti. M1 richiede G0a+G0b PASS, salvo eccezione esplicita G0a PASS per fake/manuale M1/M2, stop prima di T18/G2 PASS. G0b PASS non sostituibile da mock. G1→G2→G3; dopo G3, G4 e G5 indipendenti/paralleli con ownership distinta; G6 richiede entrambi. Dipendenze task nei file, gate policy in [quality](../spec/08-quality-release.md). Nessun task DONE nel backlog.
 
 | Milestone | Task | Gate | Ore (range) |
 |---|---|---|---|
 | [M0 — Fattibilità e decisioni](tasks/M0.md) | T01–T04 | G0a/G0b | 8–15 |
-| [M1 — Fondamenta](tasks/M1.md) | T05–T11 | G1 | 12–23 |
-| [M2 — Scontrino personale E2E](tasks/M2.md) | T12–T18 | G2 | 15–28 |
-| [M3 — Catalogo e specialisti](tasks/M3.md) | T19–T26 | G3 | 14–27 |
+| [M1 — Fondamenta](tasks/M1.md) | T05–T11 | G1 | 13–24 |
+| [M2 — Scontrino personale E2E](tasks/M2.md) | T12–T18 | G2 | 16–29 |
+| [M3 — Catalogo e specialisti](tasks/M3.md) | T19–T26 | G3 | 15–28 |
 | [M4 — Prezzi e spesa](tasks/M4.md) | T27–T29 | G4 | 5–10 |
 | [M5 — Nutrizione](tasks/M5.md) | T30–T32 | G5 | 3–9 |
-| [M6 — Consolidamento](tasks/M6.md) | T33–T36 | G6 | 7–15 |
-| Totale | 36 | | 64–127 |
+| [M6 — Consolidamento](tasks/M6.md) | T33–T36 | G6 | 6–13 |
+| Totale | 36 | | 66–128 |
 
-Stima 64–127 h conservata dalla passata 3: le chiarificazioni della passata 4 non sono una nuova misurazione. Ricalibrare effort dei task auth/ledger/contribution/QA in M0; Ricalibrare M0 dopo spike/riuso/fixture disponibili; non comprimere acceptance per rispettare il budget. Il parallelismo riduce durata calendario non necessariamente effort. Critical path: G0a→schema/auth→receipt/reconcile/revision→catalog/alias/specialists→prices e nutrition→regression; G0b verifica hardware in parallelo ma blocca G2 live. Freeze contratti prima dei writer concorrenti.
+Effort aggiornato indicativo 66–128 h, non benchmark. Admin AI e tema aggiungono lavoro; eval comparativo non obbligatorio. M0 ricalibra dopo spike; priorità primo verticale M2, test minimi risk-based. G4/G5 paralleli dopo G3, ownership separata. Non comprimere gli invarianti di integrità/sicurezza.
 
 ## Indice task (ricerca rapida)
 - [T01 — Audit repository e baseline](tasks/M0.md#t01)
@@ -48,7 +48,7 @@ Stima 64–127 h conservata dalla passata 3: le chiarificazioni della passata 4 
 - [T30 — Nutrition domain/manuale](tasks/M5.md#t30)
 - [T31 — NutritionExtractor](tasks/M5.md#t31)
 - [T32 — Nutrition UI — G5](tasks/M5.md#t32)
-- [T33 — Eval A/B e optional C](tasks/M6.md#t33)
+- [T33 — Smoke ed eval mirati specialisti](tasks/M6.md#t33)
 - [T34 — Security e restore](tasks/M6.md#t34)
 - [T35 — Android e regressioni finali](tasks/M6.md#t35)
 - [T36 — Acceptance G6 e handoff Slice 01](tasks/M6.md#t36)
