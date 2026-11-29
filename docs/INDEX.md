@@ -14,7 +14,10 @@ Avvio: AGENTS + INDEX + TASKBOARD + LATEST. Poi leggere soltanto i documenti del
 | [08-quality-release](spec/08-quality-release.md) | test, gate, benchmark, rilascio |
 | [DECISIONS](adr/DECISIONS.md) | ADR e decisioni da confermare |
 | [WORKFLOW](execution/WORKFLOW.md) | collaborazione, context management |
-| [BACKLOG](execution/BACKLOG.md) | T01–T36, dipendenze, acceptance |
+| [BACKLOG](execution/BACKLOG.md) | indice T01–T36, stime e link ai 7 file per milestone |
+| [TASK-PACKET](execution/TASK-PACKET.md) | delega e lock di ownership |
+| [Glossario](spec/GLOSSARY.md) | termini canonici e invarianti |
+| [Audit passata 2](reviews/PASS-02-AUDIT.md) / [correzioni passata 3](reviews/PASS-03-CORRECTIONS.md) | storico non normativo, solo per review |
 | [TASKBOARD](execution/TASKBOARD.md) | stato operativo unico |
 | [TRACEABILITY](execution/TRACEABILITY.md) | mappa R/T/G |
 | [LATEST](handoffs/LATEST.md) | ripresa sessione |

@@ -1,11 +1,9 @@
 # Latest handoff
 
-Data: 2026-11-29. Baseline 3.0-draft, passata 1 produzione documentazione. Nessuna sessione di sviluppo applicativo avviata. Taskboard: tutti TODO; G0–G6 PENDING. Nessun test runtime o hardware eseguito. Nessuna approvazione gate.
+Data: 2026-11-29. Baseline 3.1-draft, passata 3: C-01…C-04 approvate dal committente e correzioni integrate; altre raccomandazioni documentali recepite come proposte da validare. [Audit](../reviews/PASS-02-AUDIT.md), [registro correzioni](../reviews/PASS-03-CORRECTIONS.md). Taskboard tutti TODO, G0a/G0b…G6 PENDING. Nessuna implementazione, test runtime o hardware eseguiti. Nessun gate approvato. Branch docs/slice-01-plan, base precedente c18ddf0. Nessuna sessione/subagente attivo.
 
 ## Prossimo passo
-Passata 2: verifica critica indipendente della documentazione (completezza, contraddizioni, R/T/G, schema/contabilità/tenant/AI/UX, effort, riferimenti). Passata 3: correzione; passata 4: final review. Solo dopo approvazione e prompt separato, iniziare T01. Non trattare le stime o i parametri proposti come benchmark.
+Passata 4: verifica finale di coerenza, controlli R/T/gate/link, review di security/domain/accounting e contratti. Dopo approvazione esplicita e prompt separato iniziare T01. Non trattare le proposte M0 come validate.
 
 ## Vincoli e blocker
-Repo pubblico: nessuna credenziale, endpoint privato o scontrino reale in Git. Accesso Sparky/modello e device Android non verificato; M0. Policy contribuzione, soglie, versioni e budget proposti da validare. Catalogo e mercato globali da prima migration, acquisti/fonti private. Non implementare Slice 02.
-Handoff operativi futuri: [template](TEMPLATE.md), [workflow](../execution/WORKFLOW.md).
-
+Repo pubblico: no credenziali/endpoint/immagini reali. Sparky, modello vision, device Android, compatibilità framework, policy accesso/contribuzione/retention, metriche e stime da verificare. G0a/G0b separati, fake/manuale solo eccezione autorizzata. Catalogo e mercato globali, fonti/acquisti privati; niente Slice 02. [Task packet](../execution/TASK-PACKET.md), [handoff template](TEMPLATE.md).

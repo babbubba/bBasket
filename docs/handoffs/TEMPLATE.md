@@ -1,6 +1,9 @@
 # Handoff <session-id> / <task-id> / <role>
 
 - Timestamp UTC:
+- Parent session ID / task packet path:
+- Handoff file destination and transfer to coordinator:
+- Active lock paths / claimed UTC:
 - Autore/role (coordinator/subagent):
 - Branch/worktree, start HEAD, end HEAD (or uncommitted diff):
 - Assigned task, R IDs, gate, owner:
@@ -21,7 +24,7 @@ File/linea o symbol, migrazioni/API/schema, decisioni e impatto. Commit SHAs o g
 Test non eseguiti e motivo. Live vs fake dichiarato. Nessuna prova inventata.
 
 ## Blocchi/rischi
-Errori effettivi, workaround autorizzato, debito e limiti, richiesta approvazione. Ownership rilasciata o file ancora occupati. Conflitti con altri task.
+Errori effettivi, workaround autorizzato, debito e limiti, richiesta approvazione. Ownership rilasciata o file ancora occupati; coordinatore conferma ricezione del file dal worktree. Conflitti con altri task.
 
 ## Ripresa
 Prossimo passo atomico (path, command, task), dipendenze/gate, dati necessari non sensibili; cosa NON rifare. Checklist: diff reviewed, tests recorded, secrets excluded, handoff persisted, coordinator notified. Il coordinatore aggiorna board/LATEST; subagente non li modifica. 
