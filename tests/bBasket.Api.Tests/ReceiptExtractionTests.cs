@@ -43,13 +43,18 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         var draft = await db.ReceiptDrafts.AsNoTracking().SingleAsync(row => row.Id == compact.DraftId);
         Assert.Equal(3.00m, draft.DeclaredTotal);
         Assert.Equal(new DateOnly(2026, 11, 30), draft.PurchaseDate);
+        Assert.Equal("EUR", draft.Currency);
+        Assert.Equal("S01", draft.ReceiptNumber);
+        Assert.Equal("TEST MARKET", draft.MerchantName);
+        Assert.Equal("VIA SINT. 1", draft.MerchantAddress);
         Assert.NotNull(draft.FiscalFingerprint);
         Assert.Null(draft.StoreId);
         var lines = await db.ReceiptLineVersions.AsNoTracking().Where(row => row.DraftId == draft.Id).ToArrayAsync();
         var line = Assert.Single(lines);
-        Assert.Equal("POMOD.PEL.\n6 X 0,59\n3,54", line.RawText);
+        Assert.Equal("POMOD.PEL.\n6 X 0,59\n3,54 4%", line.RawText);
         Assert.Equal(6m, line.Quantity);
         Assert.Equal(3.54m, line.PrintedAmount);
+        Assert.Equal(4m, line.VatRate);
         Assert.Null(line.ProductId);
         Assert.Null(line.FormatId);
         var components = await db.EconomicComponents.AsNoTracking().Where(row => row.DraftId == draft.Id).ToArrayAsync();
@@ -97,6 +102,44 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         Assert.Equal(retainedId, retainedSource.GetProperty("lineIdentityId").GetGuid());
         Assert.Equal(retained.GetProperty("fragmentIds")[0].GetGuid(), retainedSource.GetProperty("fragmentIds")[0].GetGuid());
         fixtures.Remove(owner.WorkspaceId.Value);
+    }
+
+    [PostgresFact]
+    public async Task Missing_or_unrelated_fiscal_fragment_references_leave_header_for_review()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        var layout = CompactLayout();
+        var invalidHeader = layout with
+        {
+            Merchant = layout.Merchant with { Evidence = ["missing", "h"] },
+            Document = layout.Document with { Evidence = new("h", "missing", "c") }
+        };
+        fixtures.Set(workspace, (_, _) => Task.FromResult(Replay(invalidHeader)));
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(220, 170));
+            await WaitAsync(owner, run, "Succeeded");
+            var review = await ReadReviewAsync(client, run);
+            Assert.Contains(review.GetProperty("review").GetProperty("warnings").EnumerateArray(),
+                row => row.GetString() == "UnverifiedFiscalHeader");
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var draft = await db.ReceiptDrafts.AsNoTracking().SingleAsync(row => row.Id == run.DraftId);
+            Assert.Null(draft.MerchantName);
+            Assert.Null(draft.PurchaseDate);
+            Assert.Null(draft.DeclaredTotal);
+            Assert.Null(draft.Currency);
+            Assert.Null(draft.FiscalFingerprint);
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
     }
 
     [PostgresFact]
@@ -334,7 +377,7 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
     private static string DraftUrl(Started run) => $"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}";
     private static string ReviewUrl(Started run) => DraftUrl(run) + "/extraction";
     private static readonly JsonSerializerOptions WireJson = new(JsonSerializerOptions.Web) { Converters = { new WireBoundingBox() } };
-    private static AiProviderResult Replay(AiReceiptExtraction value) => new(JsonSerializer.Serialize(value, WireJson), null);
+    private static AiProviderResult Replay(AiReceiptWireExtraction value) => new(JsonSerializer.Serialize(value, WireJson), null);
 
     /// <summary>Writes canonical boxes the way a model emits them: bbox_2d integers on a 0..1000 grid.</summary>
     private sealed class WireBoundingBox : System.Text.Json.Serialization.JsonConverter<AiBoundingBox>
@@ -359,56 +402,52 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         return encoded.ToArray();
     }
 
-    private static AiReceiptExtraction CompactLayout()
+    private static AiReceiptWireExtraction CompactLayout()
     {
-        var merchant = new AiReceiptMerchant("TEST MARKET", null, null, "VIA SINT. 1", null,
-            [Evidence("merchant.chainName", "TEST MARKET"), Evidence("merchant.storeAddress", "VIA SINT. 1")]);
-        var document = new AiReceiptDocument("2026-11-30", null, null, "S01", "EUR", "3.00", null,
-            [Evidence("document.localDate", "30/11/2026"), Evidence("document.number", "S01"),
-             Evidence("document.currency", "EUR"), Evidence("document.total", "TOTALE 3,00 EUR")]);
-        AiReceiptFragment[] fragments = [Fragment("a", 0, "TEST MARKET"), Fragment("b", 1, "VIA SINT. 1"),
-            Fragment("c", 2, "30/11/2026 S01"), Fragment("d", 3, "POMOD.PEL.", "Product"),
-            Fragment("e", 4, "6 X 0,59"), Fragment("f", 5, "3,54"), Fragment("g", 6, "SC. -0,54", "Discount"),
-            Fragment("h", 7, "TOTALE 3,00 EUR"), Fragment("p", 8, "CONT. 3,00", "Payment")];
-        return new AiReceiptExtraction(merchant, document, new AiReceiptCoverage([0], false), fragments,
-            [Line(1, "POMOD.PEL.", "3.54", ["d", "e", "f"]) with { Quantity = "6", QuantitySource = "Printed", UnitPrice = "0.59", UnitPriceSource = "Printed" }],
-            [new(["g"], "SC. -0,54", null, "-0.54", "Discount", "Counted", "Unknown", [])],
-            [new(["p"], "Cash", "3.00", null, null, "CONT. 3,00", [])], []);
+        var merchant = new AiReceiptWireMerchant("TEST MARKET", null, null, "VIA SINT. 1", null, ["a", "b"]);
+        var document = new AiReceiptWireDocument("2026-11-30", null, null, "S01", "EUR", "3.00", null, new("c", "h", "c"));
+        AiReceiptWireFragment[] fragments = [Fragment("a", 0, "TEST MARKET"), Fragment("b", 1, "VIA SINT. 1"),
+            Fragment("c", 2, "30-11-26 S01"), Fragment("d", 3, "POMOD.PEL."),
+            Fragment("e", 4, "6 X 0,59"), Fragment("f", 5, "3,54 4%"), Fragment("g", 6, "SC. -0,54"),
+            Fragment("h", 7, "TOTALE 3,00 €"), Fragment("p", 8, "CONT. 3,00")];
+        return new AiReceiptWireExtraction(merchant, document, new AiReceiptCoverage([0], false), fragments,
+            [Line(1, "POMOD.PEL.", "3.54", ["d", "e", "f"]) with
+                { Quantity = "6", QuantitySource = "Printed", UnitPrice = "0.59", UnitPriceSource = "Printed", VatRate = 4m }],
+            [new(["g"], "SC. -0,54", null, "-0.54", "Discount", "Counted", "Unknown")],
+            [new(["p"], "Cash", "3.00", null, null, "CONT. 3,00")], []);
     }
 
-    private static AiReceiptExtraction TallLayout(AiInput input)
+    private static AiReceiptWireExtraction TallLayout(AiInput input)
     {
         const string row = "BISC. 2,50";
-        var header = new AiReceiptMerchant(null, null, null, null, null, []);
-        var document = new AiReceiptDocument(null, null, null, null, null, null, null, []);
+        var header = new AiReceiptWireMerchant(null, null, null, null, null, []);
+        var document = new AiReceiptWireDocument(null, null, null, null, null, null, null, new(null, null));
         using var tile = SKBitmap.Decode(input.Images[0].Bytes.ToArray());
         if (input.Text.Contains("segmentId=p0-s0", StringComparison.Ordinal))
         {
             Assert.Equal(1024, tile.Height);
             return new(header, document, new AiReceiptCoverage([0], false),
-                [Fragment("x", 0, row, "Product") with { Bbox = Box(930m / 1024) }],
+                [Fragment("x", 0, row) with { Bbox = Box(930m / 1024) }],
                 [Line(1, row, "2.50", ["x"])], [], [], []);
         }
         if (input.Text.Contains("segmentId=p0-s1", StringComparison.Ordinal))
         {
             Assert.Equal(1024, tile.Height);
             return new(header, document, new AiReceiptCoverage([0], false),
-                [Fragment("x", 0, row, "Product", "p0-s1") with { Bbox = Box(34m / 1024) },
-                 Fragment("y", 1, row, "Product", "p0-s1") with { Bbox = Box(604m / 1024) }],
+                [Fragment("x", 0, row, "p0-s1") with { Bbox = Box(34m / 1024) },
+                 Fragment("y", 1, row, "p0-s1") with { Bbox = Box(604m / 1024) }],
                 [Line(1, row, "2.50", ["x"]), Line(2, row, "2.50", ["y"])], [], [], []);
         }
         Assert.Equal(308, tile.Height);
-        return new(header, document, new AiReceiptCoverage([0], true), [Fragment("z", 0, "ILLEG. 7,00", "Unknown", "p0-s2")],
+        return new(header, document, new AiReceiptCoverage([0], true), [Fragment("z", 0, "ILLEG. 7,00", "p0-s2")],
             [Line(1, "ILLEG. 7,00", "42.00", ["z"])], [], [], []);
     }
 
-    private static AiReceiptFragment Fragment(string id, int order, string text, string kind = "Informational", string segment = "p0-s0")
-        => new(id, 0, segment, order, text, kind, null);
+    private static AiReceiptWireFragment Fragment(string id, int order, string text, string segment = "p0-s0")
+        => new(id, 0, segment, order, text, null);
     private static AiBoundingBox Box(decimal y) => new(.1m, y, .4m, 20m / 1024);
-    private static AiEvidence Evidence(string path, string text, decimal? y = null)
-        => new(path, 0, text, y is null ? null : new AiBoundingBox(.1m, y.Value, .4m, 20m / 1024), "Exact");
-    private static AiReceiptLine Line(int sequence, string text, string amount, string[] refs)
-        => new(sequence, text, "Product", null, "Unknown", null, null, "Unknown", amount, null, null, 0, refs, []);
+    private static AiReceiptWireLine Line(int sequence, string text, string amount, string[] refs)
+        => new(sequence, text, "Product", null, "Unknown", null, null, "Unknown", amount, null, null, 0, refs);
     private sealed record Started(Guid ReceiptId, Guid DraftId, Guid JobId);
 }
 
@@ -424,12 +463,12 @@ internal sealed class FixtureReceiptExtractor(ReceiptExtractionFixtures fixtures
     public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, AiInput input, CancellationToken ct)
     {
         if (!fixtures.Results.TryGetValue(execution.WorkspaceId, out var fixture))
-            return await harness.RunForJobAsync(execution, AiContracts.Receipt, input, ct);
+            return await new HarnessReceiptExtractor(harness).ExtractAsync(execution, input, ct);
         if (!await jobs.ReserveCallAsync(execution, ct))
             return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
         var replay = new AiHarness(new FixtureProvider(fixture), NullLogger<AiHarness>.Instance);
         var pin = new AiModelPin(AiSpecialist.ReceiptExtractor, AiProviderKind.Fake, "synthetic-receipt", "synthetic-receipt", true, AiContracts.Receipt.Version);
-        return await replay.RunAsync(AiContracts.Receipt, pin, execution.JobId, input, ct);
+        return ReceiptExtractionWireMapper.ToCheckpoint(await replay.RunAsync(AiContracts.Receipt, pin, execution.JobId, input, ct));
     }
 
     private sealed class FixtureProvider(Func<AiInput, CancellationToken, Task<AiProviderResult>> fixture) : IAiProvider

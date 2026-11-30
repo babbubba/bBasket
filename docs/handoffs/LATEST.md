@@ -1,7 +1,7 @@
 # Ultimo checkpoint — T18 live
 
-T17 integrato su `dev`. T18 INCOMPLETE: contratto AI compatto (`bbox_2d` convertito al confine del provider) committato su `codex/t18-live` (non ancora su `dev`). La prova PWA live raggiunge Sparky ma l'estrazione reale restituisce poche righe e intestazione non verificata (1 run su 8 validato), quindi conferma e persistenza non sono provate. G2 in attesa.
+T17 integrato su `dev` a `513d186`. Nell'ultimo lavoro locale su `codex/t18-live`, il contratto vision in una chiamata è stato semplificato, il checkpoint applicativo resta compatibile e 68 test .NET passano. Le due nuove prove live raggiungono la revisione con 25 frammenti localizzati e solo tre righe semantiche. L'intestazione resta non verificata e la conferma indisponibile. T18 e G2 BLOCKED.
 
-Ripartire dall'[handoff T18](20261130-T18-live-coordinator.md): opzione B (alleggerire wire format) poi A (due chiamate per segmento, da confermare con l'utente). Report live: [T18-live-pwa](../evidence/T18-live-pwa.md).
+Il prossimo tentativo proposto separa trascrizione con riquadri e strutturazione fiscale in due chiamate per segmento. Serve la decisione su questa modifica dell'harness. T19 e T20 restano subordinati a G2.
 
-[Taskboard](../execution/TASKBOARD.md) · [Misura T02](../evidence/20261130-T02-T18-bbox.md)
+[Taskboard](../execution/TASKBOARD.md) · [Evidenza live](../evidence/20261130-T18-wire-live.md) · [Coordinamento e ripresa](20261130-2007Z-T18-codex-coordinator.md) · [Handoff wire](20261130-T18-wire-codex.md) · [Handoff live](20261130-T18-verify-codex.md)

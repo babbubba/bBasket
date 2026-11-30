@@ -17,11 +17,12 @@ public sealed class AiHarnessTests
 {
     private const string Receipt = """
         {"merchant":{"chainName":null,"legalName":null,"vatNumber":null,"storeAddress":null,"storeCode":null,"evidence":[]},
-         "document":{"localDate":null,"localTime":null,"timezone":null,"number":null,"currency":"EUR","total":"1.00","taxTotal":null,"evidence":[]},
+         "document":{"localDate":null,"localTime":null,"timezone":null,"number":null,"currency":"EUR","total":"1.00","taxTotal":null,
+          "evidence":{"localDate":null,"total":null,"number":null,"localTime":null,"currency":null}},
          "coverage":{"pages":[0],"incomplete":false},
-         "fragments":[{"fragmentId":"p0-1","pageIndex":0,"segmentId":null,"order":1,"rawText":"LAT. INT. 8,00","kind":"Product","bbox":null}],
+         "fragments":[{"fragmentId":"p0-1","pageIndex":0,"segmentId":null,"order":1,"rawText":"LAT. INT. 8,00","bbox":null}],
          "lines":[{"sequence":1,"rawText":"LAT. INT. 8,00","kind":"Product","quantity":null,"quantitySource":"Unknown","saleUnit":null,
-          "unitPrice":null,"unitPriceSource":"Unknown","lineAmount":"8.00","vatRate":null,"printedProductCode":null,"pageIndex":0,"fragmentIds":["p0-1"],"evidence":[]}],
+          "unitPrice":null,"unitPriceSource":"Unknown","lineAmount":"8.00","vatRate":null,"printedProductCode":null,"pageIndex":0,"fragmentIds":["p0-1"]}],
          "adjustments":[],"payments":[],"warnings":[]}
         """;
     private static readonly AiModelPin Pin = new(AiSpecialist.ReceiptExtractor, AiProviderKind.Sparky,
@@ -57,8 +58,7 @@ public sealed class AiHarnessTests
     public async Task Model_bbox_2d_is_converted_to_the_canonical_normalized_box_at_the_provider_boundary(string bbox,
         double x, double y, double width, double height)
     {
-        var body = Receipt.Replace("\"order\":1,\"rawText\":\"LAT. INT. 8,00\",\"kind\":\"Product\",\"bbox\":null",
-            $"\"order\":1,\"rawText\":\"LAT. INT. 8,00\",\"kind\":\"Product\",\"bbox\":{bbox}", StringComparison.Ordinal);
+        var body = Receipt.Replace("\"bbox\":null", $"\"bbox\":{bbox}", StringComparison.Ordinal);
         var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
         var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
         Assert.Null(result.Failure);
@@ -75,8 +75,7 @@ public sealed class AiHarnessTests
     [InlineData("[0,0,10]")]
     public async Task Model_boxes_outside_the_compact_contract_are_rejected(string bbox)
     {
-        var body = Receipt.Replace("\"order\":1,\"rawText\":\"LAT. INT. 8,00\",\"kind\":\"Product\",\"bbox\":null",
-            $"\"order\":1,\"rawText\":\"LAT. INT. 8,00\",\"kind\":\"Product\",\"bbox\":{bbox}", StringComparison.Ordinal);
+        var body = Receipt.Replace("\"bbox\":null", $"\"bbox\":{bbox}", StringComparison.Ordinal);
         var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
         var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
         Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
@@ -167,11 +166,30 @@ public sealed class AiHarnessTests
     [Fact]
     public async Task Invalid_schema_reports_keywords_and_paths_without_model_values()
     {
-        var harness = new AiHarness(new Replay("""{"merchant":"SYNTHETIC-SECRET-VALUE"}"""), NullLogger<AiHarness>.Instance);
+        var body = Receipt.Replace("\"vatRate\":null", """ "vatRate":"x?!@#", "PRIVATE-MODEL-KEY":"HIDDEN!?@" """,
+            StringComparison.Ordinal);
+        var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
         var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
         Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
         Assert.False(string.IsNullOrWhiteSpace(result.Failure?.Detail));
-        Assert.DoesNotContain("SYNTHETIC-SECRET-VALUE", result.Failure!.Detail);
+        Assert.DoesNotContain("PRIVATE-MODEL-KEY", result.Failure!.Detail);
+        Assert.DoesNotContain("HIDDEN!?@", result.Failure.Detail);
+        Assert.DoesNotContain("?!@#", result.Failure.Detail);
+    }
+
+    [Theory]
+    [InlineData("22.5", true)]
+    [InlineData("\"22%\"", false)]
+    [InlineData("\"22.5\"", false)]
+    [InlineData("-1", false)]
+    [InlineData("22.12345", false)]
+    public async Task Receipt_vat_rate_accepts_only_bounded_json_numbers(string token, bool valid)
+    {
+        var body = Receipt.Replace("\"vatRate\":null", $"\"vatRate\":{token}", StringComparison.Ordinal);
+        var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
+        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
+        if (valid) Assert.Equal(22.5m, Assert.Single(result.Value!.Lines).VatRate);
+        else Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
     }
 
     [Fact]

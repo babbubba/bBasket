@@ -12,6 +12,7 @@
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <EmbeddedResource Include="Processing/Sql/quartz_4_8_1_postgres.sql" />
     <InternalsVisibleTo Include="bBasket.Processing.Probe" />
+    <InternalsVisibleTo Include="bBasket.Api.Tests" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Ai/Schemas/*.json" />

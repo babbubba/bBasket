@@ -10,6 +10,9 @@ namespace bBasket.Infrastructure.Extraction;
 internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft draft, DateTimeOffset now)
 {
     private static readonly Regex PrintedNumber = new(@"(?<![0-9.,])[-−]?[0-9]+(?:[.,][0-9]+)?(?![0-9.,])", RegexOptions.CultureInvariant);
+    private static readonly Regex PrintedDate = new(
+        @"(?<![\p{L}0-9])(?:(?<year>[0-9]{4})-(?<month>[0-9]{2})-(?<day>[0-9]{2})|(?<day>[0-9]{1,2})(?<sep>[/.-])(?<month>[0-9]{1,2})\k<sep>(?<year>[0-9]{4}|[0-9]{2}))(?![\p{L}0-9])",
+        RegexOptions.CultureInvariant);
     private const NumberStyles DecimalStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
     private readonly SortedSet<string> warnings = new(StringComparer.Ordinal);
     private readonly List<ReceiptFieldEvidence> evidence = [];
@@ -78,7 +81,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             var box = ReceiptExtractionTiles.ToOriginal(fragment.Bbox, geometry);
             var overlaps = fragments.Where(prior => prior.Geometry.PageIndex == geometry.PageIndex &&
                 prior.Geometry.SegmentIndex != geometry.SegmentIndex && prior.Geometry.Top + prior.Geometry.Height > geometry.Top &&
-                prior.Fragment.Kind == kind && prior.Fragment.RawText == fragment.RawText).ToArray();
+                prior.Fragment.RawText == fragment.RawText).ToArray();
             var samePosition = overlaps.FirstOrDefault(prior => OverlapRatio(prior.Box, box) >= 0.8m);
             var row = samePosition?.Fragment;
             if (row is null)
@@ -93,6 +96,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
                 db.RawPrintedFragments.Add(row);
                 fragments.Add(new PrintedSource(row, geometry, box));
             }
+            else if (row.Kind == FragmentKind.Unknown) row.Kind = kind;
+            else if (kind != FragmentKind.Unknown && row.Kind != kind) MarkIncomplete("ConflictingOverlapClaims");
             if (!duplicated.Contains(fragment.FragmentId)) mapped.Add(fragment.FragmentId, row);
             // The box is the model's estimate of the printed line position; no box means position unknown, never invented.
             if (fragment.Bbox is not null)
@@ -294,8 +299,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         var merchant = value.Merchant;
         var doc = value.Document;
         var date = DateOnly.TryParseExact(doc.LocalDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate) &&
-            Supports("localDate", doc.Evidence, text => text.Contains(doc.LocalDate!, StringComparison.Ordinal) ||
-                text.Contains(parsedDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), StringComparison.Ordinal)) ? doc.LocalDate : null;
+            Supports("localDate", doc.Evidence, text => ContainsDate(text, parsedDate)) ? doc.LocalDate : null;
         var time = TimeOnly.TryParseExact(doc.LocalTime, ["HH:mm", "HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out _) &&
             Supports("localTime", doc.Evidence, text => text.Contains(doc.LocalTime!, StringComparison.Ordinal)) ? doc.LocalTime : null;
         var currency = doc.Currency is { Length: 3 } ? Text("currency", doc.Currency, doc.Evidence) : null;
@@ -345,9 +349,22 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         => decimal.TryParse(claim, DecimalStyle, CultureInfo.InvariantCulture, out var value) &&
            refs.Any(row => ContainsNumber(row.RawText, value)) ? value : null;
 
+    internal static decimal? SupportedNumber(string? claim, string raw)
+        => decimal.TryParse(claim, DecimalStyle, CultureInfo.InvariantCulture, out var value) &&
+           ContainsNumber(raw, value) ? value : null;
+
     private static bool ContainsNumber(string? text, decimal value) => text is not null && PrintedNumber.Matches(text)
         .Any(number => decimal.TryParse(number.Value.Replace(',', '.').Replace('−', '-'), DecimalStyle,
             CultureInfo.InvariantCulture, out var parsed) && parsed == value);
+
+    private static bool ContainsDate(string text, DateOnly expected) => PrintedDate.Matches(text).Any(match =>
+    {
+        var year = match.Groups["year"].ValueSpan;
+        var parsedYear = int.Parse(year, CultureInfo.InvariantCulture) + (year.Length == 2 ? 2000 : 0);
+        return parsedYear == expected.Year &&
+            int.Parse(match.Groups["month"].ValueSpan, CultureInfo.InvariantCulture) == expected.Month &&
+            int.Parse(match.Groups["day"].ValueSpan, CultureInfo.InvariantCulture) == expected.Day;
+    });
 
     private static decimal? NonNegative(decimal? value) => value >= 0 ? value : null;
 

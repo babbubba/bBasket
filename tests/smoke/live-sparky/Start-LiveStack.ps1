@@ -10,6 +10,7 @@ param(
     [switch]$SkipBuild
 )
 $ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $true
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $hex = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $project = "bbasket-t18-live-$hex"
@@ -42,6 +43,8 @@ $env:COMPOSE_FILE = (Join-Path $repo 'compose.yaml') + ';' + $override
 $env:COMPOSE_PATH_SEPARATOR = ';'
 $env:BBASKET_PRIVATE_DIR = $priv
 $env:BBASKET_HTTPS_PORT = [string]$Port
+$env:BBASKET_HTTPS_BIND = '127.0.0.1'
+$env:BBASKET_PUBLIC_ORIGIN = "https://localhost:$Port"
 $env:BBASKET_EDGE_SUBNET = $Subnet
 $env:BBASKET_PROXY_IP = $ProxyIp
 Set-Location $repo
@@ -67,4 +70,4 @@ Write-Output "SECRETS=$priv"
 Write-Output "ACCOUNT=$account"
 Write-Output "Next: set NODE_EXTRA_CA_CERTS=$priv/tls-root.pem and run verify-sparky-compose.mjs (selects the model for the four specialists); then"
 Write-Output "  `$env:SPKI = node tests/smoke/live-sparky/spki.mjs $priv/tls-certificate.pem"
-Write-Output "  node tests/smoke/live-sparky/receipt-live.mjs https://localhost:$Port $account <photo.jpeg> <playwright-core/index.mjs> <result.json>"
+Write-Output "  node tests/smoke/live-sparky/receipt-live.mjs https://localhost:$Port $account <photo.jpeg> <playwright-core/index.mjs> <result.json> --interactive"

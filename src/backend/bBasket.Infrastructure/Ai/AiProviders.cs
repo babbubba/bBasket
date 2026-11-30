@@ -97,7 +97,8 @@ public sealed class FakeAiProvider : IAiProvider
         {
             AiSpecialist.ReceiptExtractor => """
                 {"merchant":{"chainName":null,"legalName":null,"vatNumber":null,"storeAddress":null,"storeCode":null,"evidence":[]},
-                 "document":{"localDate":null,"localTime":null,"timezone":null,"number":null,"currency":null,"total":null,"taxTotal":null,"evidence":[]},
+                 "document":{"localDate":null,"localTime":null,"timezone":null,"number":null,"currency":null,"total":null,"taxTotal":null,
+                    "evidence":{"localDate":null,"total":null,"number":null,"localTime":null,"currency":null}},
                  "coverage":{"pages":[],"incomplete":true},"fragments":[],"lines":[],"adjustments":[],"payments":[],"warnings":["ManualReviewRequired"]}
                 """,
             AiSpecialist.NutritionExtractor => """{"bases":[],"warnings":["ManualReviewRequired"]}""",

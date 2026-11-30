@@ -16,8 +16,8 @@ public interface IReceiptExtractor
 
 internal sealed class HarnessReceiptExtractor(AiHarness harness) : IReceiptExtractor
 {
-    public Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, AiInput input, CancellationToken ct)
-        => harness.RunForJobAsync(execution, AiContracts.Receipt, input, ct);
+    public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, AiInput input, CancellationToken ct)
+        => ReceiptExtractionWireMapper.ToCheckpoint(await harness.RunForJobAsync(execution, AiContracts.Receipt, input, ct));
 }
 
 internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope scope, IObjectStorage objects,
@@ -61,9 +61,7 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     }
                     var bytes = ReceiptExtractionTiles.Crop(derived, image.Data, geometry);
                     var prompt = string.Create(CultureInfo.InvariantCulture, $"Current pageIndex={geometry.PageIndex}; segmentId={geometry.Id}. ") +
-                        "Every fragment must use this pageIndex and segmentId. Report this page in coverage if readable. " +
-                        "Boxes are bbox_2d integers 0..1000 on the supplied image. For fiscal fields include exact printed evidence and its fieldPath. " +
-                        "Never duplicate a payment or discount as a purchase line.";
+                        "Use this pageIndex and segmentId for all fragments. Include this page in coverage if readable.";
                     remaining--;
                     var result = await extractor.ExtractAsync(execution, new AiInput(prompt, [new AiImage(bytes, "image/jpeg")]), ct);
                     ct.ThrowIfCancellationRequested();

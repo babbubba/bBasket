@@ -96,7 +96,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             using var json = JsonDocument.Parse(response.Text, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var evaluation = contract.Validator.Evaluate(json.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
-            if (!evaluation.IsValid) return AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidSchema, Detail: SchemaViolations(evaluation, json.RootElement)));
+            if (!evaluation.IsValid) return AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidSchema, Detail: SchemaViolations(evaluation)));
             var value = json.RootElement.Deserialize<T>(OutputJson);
             if (value is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
             return HasAllowedReferences(value, input) ? AiResult<T>.Success(value)
@@ -108,27 +108,12 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         }
     }
 
-    // Keyword names, instance paths and the JSON kind/length of the offending node: never model-produced text.
-    private static string SchemaViolations(EvaluationResults evaluation, JsonElement root) => string.Join("; ", (evaluation.Details ?? [])
+    // Schema paths come from the trusted contract. Instance paths can contain model-generated property names.
+    private static string SchemaViolations(EvaluationResults evaluation) => string.Join("; ", (evaluation.Details ?? [])
         .Where(detail => !detail.IsValid && detail.Errors is { Count: > 0 } && !detail.EvaluationPath.ToString().Contains("/anyOf/"))
-        .SelectMany(detail => detail.Errors!.Keys.Where(keyword => keyword is not ("properties" or "items")).Select(keyword => $"{keyword}@{detail.InstanceLocation} {Describe(root, detail.InstanceLocation.ToString())}"))
+        .SelectMany(detail => detail.Errors!.Keys.Where(keyword => keyword is not ("properties" or "items"))
+            .Select(keyword => $"{keyword}@{detail.EvaluationPath}"))
         .Distinct().Take(30));
-
-    private static string Describe(JsonElement root, string pointer)
-    {
-        var node = root;
-        foreach (var part in pointer.Split('/', StringSplitOptions.RemoveEmptyEntries))
-        {
-            if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty(part, out var child)) node = child;
-            else if (node.ValueKind == JsonValueKind.Array && int.TryParse(part, out var index) && index >= 0 && index < node.GetArrayLength()) node = node[index];
-            else return "(absent)";
-        }
-        if (node.ValueKind != JsonValueKind.String) return $"({node.ValueKind})";
-        var text = node.GetString()!;
-        // Character classes only (digit/letter masks), so a format mismatch is diagnosable without the printed value.
-        var shape = text.Length <= 12 ? new string(text.Select(c => char.IsDigit(c) ? '9' : char.IsLetter(c) ? 'a' : c).ToArray()) : "";
-        return $"(string,len={text.Length},shape={shape})";
-    }
 
     private static bool HasAllowedReferences<T>(T value, AiInput input) => value switch
     {
