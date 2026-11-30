@@ -1,0 +1,335 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Processing;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using SkiaSharp;
+using Xunit;
+
+namespace bBasket.Api.Tests;
+
+[Collection(nameof(IdentityDatabase))]
+public sealed class ReceiptExtractionTests(IdentityDatabase factory)
+{
+    [PostgresFact]
+    public async Task Two_layouts_preserve_printed_grouping_payments_and_safe_overlap_evidence()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        using var foreign = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(foreign, await CreateOwnerAsync());
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        fixtures.Set(owner.WorkspaceId!.Value, (input, _) => Task.FromResult(Replay(input.Text.Contains("segmentId=p0-s0", StringComparison.Ordinal)
+            ? CompactLayout() : throw new InvalidOperationException("Compact fixture must have one segment."))));
+        var compact = await StartAsync(client, token, Jpeg(220, 170));
+        await WaitAsync(owner, compact, "Succeeded");
+        var first = await ReadReviewAsync(client, compact);
+        Assert.True(first.GetProperty("coverageComplete").GetBoolean());
+        using var concealed = await foreign.GetAsync(ReviewUrl(compact));
+        Assert.Equal(HttpStatusCode.NotFound, concealed.StatusCode);
+
+        await using var scope = Scoped(owner);
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        var draft = await db.ReceiptDrafts.AsNoTracking().SingleAsync(row => row.Id == compact.DraftId);
+        Assert.Equal(3.00m, draft.DeclaredTotal);
+        Assert.Equal(new DateOnly(2026, 11, 30), draft.PurchaseDate);
+        Assert.NotNull(draft.FiscalFingerprint);
+        Assert.Null(draft.StoreId);
+        var lines = await db.ReceiptLineVersions.AsNoTracking().Where(row => row.DraftId == draft.Id).ToArrayAsync();
+        var line = Assert.Single(lines);
+        Assert.Equal("POMOD.PEL.\n6 X 0,59\n3,54", line.RawText);
+        Assert.Equal(6m, line.Quantity);
+        Assert.Equal(3.54m, line.PrintedAmount);
+        Assert.Null(line.ProductId);
+        Assert.Null(line.FormatId);
+        var components = await db.EconomicComponents.AsNoTracking().Where(row => row.DraftId == draft.Id).ToArrayAsync();
+        Assert.Equal(2, components.Length);
+        Assert.All(components, row => Assert.Equal(EconomicInclusion.Counted, row.Inclusion));
+        Assert.Equal(3m, components.Sum(row => row.SignedAmount));
+        Assert.Equal(3m, (await db.ReceiptPayments.AsNoTracking().SingleAsync(row => row.DraftId == draft.Id)).AppliedAmount);
+        var baseComponentId = components.Single(item => item.Kind == EconomicComponentKind.Base).Id;
+        Assert.Equal(3, await db.EconomicEvidence.CountAsync(row => row.ComponentId == baseComponentId));
+
+        fixtures.Set(owner.WorkspaceId.Value, (input, _) => Task.FromResult(Replay(TallLayout(input))));
+        var tall = await StartAsync(client, token, Jpeg(220, 2100));
+        await WaitAsync(owner, tall, "Succeeded");
+        var second = await ReadReviewAsync(client, tall);
+        Assert.False(second.GetProperty("coverageComplete").GetBoolean());
+        Assert.Equal(3, second.GetProperty("review").GetProperty("segments").GetArrayLength());
+        var twice = second.GetProperty("fragments").EnumerateArray().Where(row => row.GetProperty("rawText").GetString() == "BISC. 2,50");
+        Assert.Equal(2, twice.Count());
+        var tallLedger = await db.EconomicComponents.Where(row => row.DraftId == tall.DraftId).ToArrayAsync();
+        Assert.Equal(2, tallLedger.Count(row => row.Inclusion == EconomicInclusion.Counted));
+        Assert.Contains(tallLedger, row => row.Inclusion == EconomicInclusion.Unknown && row.SignedAmount == null);
+        Assert.Contains(second.GetProperty("review").GetProperty("warnings").EnumerateArray(), row => row.GetString() == "IncompleteCoverage");
+        fixtures.Remove(owner.WorkspaceId.Value);
+    }
+
+    [PostgresFact]
+    public async Task Transient_retry_reuses_checkpoint_and_charges_only_new_calls()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var calls = new ConcurrentDictionary<int, int>();
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        fixtures.Set(owner.WorkspaceId!.Value, (input, _) =>
+        {
+            var index = input.Text.Contains("segmentId=p0-s0", StringComparison.Ordinal) ? 0
+                : input.Text.Contains("segmentId=p0-s1", StringComparison.Ordinal) ? 1 : 2;
+            var count = calls.AddOrUpdate(index, 1, (_, previous) => previous + 1);
+            return Task.FromResult(index == 1 && count == 1
+                ? AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Transient: true))
+                : Replay(TallLayout(input)));
+        });
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(220, 2100));
+            await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(25));
+            Assert.Equal(new[] { 1, 2, 1 }, calls.OrderBy(item => item.Key).Select(item => item.Value));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            Assert.Equal(4, job.CallsUsed);
+            Assert.Equal(3, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
+        }
+        finally
+        {
+            fixtures.Remove(owner.WorkspaceId.Value);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Result_after_draft_version_changes_cannot_apply_checkpoint_or_review()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        fixtures.Set(owner.WorkspaceId!.Value, async (_, ct) =>
+        {
+            entered.TrySetResult();
+            await release.Task.WaitAsync(ct);
+            return Replay(CompactLayout());
+        });
+        try
+        {
+            var receipt = await StartAsync(client, token, Jpeg(100, 100));
+            await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            await db.ReceiptDrafts.Where(row => row.Id == receipt.DraftId)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.Version, row => row.Version + 1));
+            release.TrySetResult();
+            await WaitAsync(owner, receipt, "Cancelled");
+            Assert.False(await db.ReceiptExtractionSegments.AnyAsync(row => row.JobId == receipt.JobId));
+            Assert.False(await db.RawPrintedFragments.AnyAsync(row => row.DraftId == receipt.DraftId));
+            using var hidden = await client.GetAsync(ReviewUrl(receipt));
+            Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
+        }
+        finally
+        {
+            release.TrySetResult();
+            fixtures.Remove(owner.WorkspaceId.Value);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Unusable_responses_go_to_manual_review_without_fabricating_lines()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var layout = CompactLayout();
+        var controlled = layout with { Fragments = [layout.Fragments[0] with { RawText = "UNSUPPORTED\0CONTROL" }] };
+        (string Code, AiProviderResult Response)[] examples =
+        [
+            (nameof(AiFailureCode.MalformedOutput), new AiProviderResult("{", null)),
+            (nameof(AiFailureCode.Truncated), AiProviderResult.Failed(new AiFailure(AiFailureCode.Truncated))),
+            ("UnsupportedPrintedControlCharacter", Replay(controlled))
+        ];
+        foreach (var (code, response) in examples)
+        {
+            fixtures.Set(owner.WorkspaceId!.Value, (_, _) => Task.FromResult(response));
+            var run = await StartAsync(client, token, Jpeg(100, 100));
+            await WaitAsync(owner, run, "Failed");
+            var review = await ReadReviewAsync(client, run);
+            Assert.False(review.GetProperty("coverageComplete").GetBoolean());
+            Assert.Empty(review.GetProperty("fragments").EnumerateArray());
+            Assert.Contains(review.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == code);
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            Assert.Equal(ReceiptDraftStatus.NeedsReview, await db.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
+        }
+        fixtures.Remove(owner.WorkspaceId!.Value);
+    }
+
+    private async Task<IdentityDatabase.TestAccount> CreateOwnerAsync()
+    {
+        var account = IdentityDatabase.TestAccount.Create(withWorkspace: true);
+        await using var scope = Scoped(account);
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<BasketUser>>();
+        Assert.True((await users.CreateAsync(new BasketUser { Id = account.Id, UserName = account.Email, Email = account.Email }, account.Password)).Succeeded);
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        var id = account.WorkspaceId!.Value;
+        db.Workspaces.Add(new Workspace { Id = id, Name = "Synthetic vision workspace" });
+        db.WorkspaceAccesses.Add(new WorkspaceAccess { UserId = account.Id, WorkspaceId = id });
+        await db.SaveChangesAsync();
+        return account;
+    }
+
+    private AsyncServiceScope Scoped(IdentityDatabase.TestAccount account)
+    {
+        var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<WorkspaceScope>().Bind(account.WorkspaceId!.Value);
+        return scope;
+    }
+
+    private async Task WaitAsync(IdentityDatabase.TestAccount owner, Started run, string status, TimeSpan? timeout = null)
+    {
+        await using var scope = Scoped(owner);
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        using var deadline = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(15));
+        ProcessingJobStatus observed;
+        do
+        {
+            observed = await db.ProcessingJobs.AsNoTracking().Where(row => row.Id == run.JobId).Select(row => row.Status).SingleAsync(deadline.Token);
+            if (observed is ProcessingJobStatus.Succeeded or ProcessingJobStatus.Failed or ProcessingJobStatus.Cancelled) break;
+            await Task.Delay(75, deadline.Token);
+        } while (true);
+        Assert.Equal(status, observed.ToString());
+    }
+
+    private static async Task<Started> StartAsync(HttpClient client, string token, byte[] image)
+    {
+        using var create = await ReceiptStorageTests.CreateAsync(client, token, Guid.NewGuid().ToString("N"));
+        var location = create.Headers.Location!.OriginalString;
+        using var put = await ReceiptStorageTests.PutAsync(client, location, image, token);
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        using var request = new HttpRequestMessage(HttpMethod.Post, location + "/complete")
+        {
+            Content = JsonContent.Create(new { mode = "Ai", pageHashes = new[] { Convert.ToHexStringLower(SHA256.HashData(image)) } })
+        };
+        request.Headers.Add("X-CSRF-TOKEN", token);
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        request.Headers.Add("If-Match", "\"2\"");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return new Started(body.RootElement.GetProperty("receiptId").GetGuid(), body.RootElement.GetProperty("draftId").GetGuid(),
+            body.RootElement.GetProperty("jobId").GetGuid());
+    }
+
+    private static async Task<JsonElement> ReadReviewAsync(HttpClient client, Started run)
+    {
+        using var response = await client.GetAsync(ReviewUrl(run));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return body.RootElement.Clone();
+    }
+
+    private static string ReviewUrl(Started run) => $"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}/extraction";
+    private static AiProviderResult Replay(AiReceiptExtraction value) => new(JsonSerializer.Serialize(value, JsonSerializerOptions.Web), null);
+    private static byte[] Jpeg(int width, int height)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.White);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+        return encoded.ToArray();
+    }
+
+    private static AiReceiptExtraction CompactLayout()
+    {
+        var merchant = new AiReceiptMerchant("TEST MARKET", null, null, "VIA SINT. 1", null,
+            [Evidence("merchant.chainName", "TEST MARKET"), Evidence("merchant.storeAddress", "VIA SINT. 1")]);
+        var document = new AiReceiptDocument("2026-11-30", null, null, "S01", "EUR", "3.00", null,
+            [Evidence("document.localDate", "30/11/2026"), Evidence("document.number", "S01"),
+             Evidence("document.currency", "EUR"), Evidence("document.total", "TOTALE 3,00 EUR")]);
+        AiReceiptFragment[] fragments = [Fragment("a", 0, "TEST MARKET"), Fragment("b", 1, "VIA SINT. 1"),
+            Fragment("c", 2, "30/11/2026 S01"), Fragment("d", 3, "POMOD.PEL.", "Product"),
+            Fragment("e", 4, "6 X 0,59"), Fragment("f", 5, "3,54"), Fragment("g", 6, "SC. -0,54", "Discount"),
+            Fragment("h", 7, "TOTALE 3,00 EUR"), Fragment("p", 8, "CONT. 3,00", "Payment")];
+        return new AiReceiptExtraction(merchant, document, new AiReceiptCoverage([0], false), fragments,
+            [Line(1, "POMOD.PEL.", "3.54", ["d", "e", "f"]) with { Quantity = "6", QuantitySource = "Printed", UnitPrice = "0.59", UnitPriceSource = "Printed" }],
+            [new(["g"], "SC. -0,54", null, "-0.54", "Discount", "Counted", "Unknown", [])],
+            [new(["p"], "Cash", "3.00", null, null, "CONT. 3,00", [])], []);
+    }
+
+    private static AiReceiptExtraction TallLayout(AiInput input)
+    {
+        const string row = "BISC. 2,50";
+        var header = new AiReceiptMerchant(null, null, null, null, null, []);
+        var document = new AiReceiptDocument(null, null, null, null, null, null, null, []);
+        using var tile = SKBitmap.Decode(input.Images[0].Bytes.ToArray());
+        if (input.Text.Contains("segmentId=p0-s0", StringComparison.Ordinal))
+        {
+            Assert.Equal(1024, tile.Height);
+            return new(header, document, new AiReceiptCoverage([0], false),
+                [Fragment("x", 0, row, "Product") with { Evidence = [Evidence("rawText", row, 930m / 1024)] }],
+                [Line(1, row, "2.50", ["x"])], [], [], []);
+        }
+        if (input.Text.Contains("segmentId=p0-s1", StringComparison.Ordinal))
+        {
+            Assert.Equal(1024, tile.Height);
+            return new(header, document, new AiReceiptCoverage([0], false),
+                [Fragment("x", 0, row, "Product", "p0-s1") with { Evidence = [Evidence("rawText", row, 34m / 1024)] },
+                 Fragment("y", 1, row, "Product", "p0-s1") with { Evidence = [Evidence("rawText", row, 604m / 1024)] }],
+                [Line(1, row, "2.50", ["x"]), Line(2, row, "2.50", ["y"])], [], [], []);
+        }
+        Assert.Equal(308, tile.Height);
+        return new(header, document, new AiReceiptCoverage([0], true), [Fragment("z", 0, "ILLEG. 7,00", "Unknown", "p0-s2")],
+            [Line(1, "ILLEG. 7,00", "42.00", ["z"])], [], [], []);
+    }
+
+    private static AiReceiptFragment Fragment(string id, int order, string text, string kind = "Informational", string segment = "p0-s0")
+        => new(id, 0, segment, order, text, kind, []);
+    private static AiEvidence Evidence(string path, string text, decimal? y = null)
+        => new(path, 0, text, y is null ? null : new AiBoundingBox(.1m, y.Value, .4m, 20m / 1024), "Exact");
+    private static AiReceiptLine Line(int sequence, string text, string amount, string[] refs)
+        => new(sequence, text, "Product", null, "Unknown", null, null, "Unknown", amount, null, null, 0, refs, []);
+    private sealed record Started(Guid ReceiptId, Guid DraftId, Guid JobId);
+}
+
+internal sealed class ReceiptExtractionFixtures
+{
+    public ConcurrentDictionary<Guid, Func<AiInput, CancellationToken, Task<AiProviderResult>>> Results { get; } = new();
+    public void Set(Guid workspace, Func<AiInput, CancellationToken, Task<AiProviderResult>> fixture) => Results[workspace] = fixture;
+    public void Remove(Guid workspace) => Results.TryRemove(workspace, out _);
+}
+
+internal sealed class FixtureReceiptExtractor(ReceiptExtractionFixtures fixtures, AiHarness harness, ProcessingJobStore jobs) : IReceiptExtractor
+{
+    public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, AiInput input, CancellationToken ct)
+    {
+        if (!fixtures.Results.TryGetValue(execution.WorkspaceId, out var fixture))
+            return await harness.RunForJobAsync(execution, AiContracts.Receipt, input, ct);
+        if (!await jobs.ReserveCallAsync(execution, ct))
+            return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
+        var replay = new AiHarness(new FixtureProvider(fixture), NullLogger<AiHarness>.Instance);
+        var pin = new AiModelPin(AiSpecialist.ReceiptExtractor, AiProviderKind.Fake, "synthetic-receipt", "synthetic-receipt", true, AiContracts.Receipt.Version);
+        return await replay.RunAsync(AiContracts.Receipt, pin, execution.JobId, input, ct);
+    }
+
+    private sealed class FixtureProvider(Func<AiInput, CancellationToken, Task<AiProviderResult>> fixture) : IAiProvider
+    {
+        public Task<AiProviderResult> InvokeAsync(AiRequest request, CancellationToken ct) => fixture(request.Input, ct);
+    }
+}

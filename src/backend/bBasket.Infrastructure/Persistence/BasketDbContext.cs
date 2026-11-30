@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Extraction;
 using bBasket.Infrastructure.Processing;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -39,6 +40,8 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<ReceiptOperation> ReceiptOperations => Set<ReceiptOperation>();
     public DbSet<ReceiptDuplicateAudit> ReceiptDuplicateAudits => Set<ReceiptDuplicateAudit>();
     public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
+    public DbSet<ReceiptExtractionSegment> ReceiptExtractionSegments => Set<ReceiptExtractionSegment>();
+    public DbSet<ReceiptDraftExtraction> ReceiptDraftExtractions => Set<ReceiptDraftExtraction>();
 
     public DbSet<ContributionAuthorization> ContributionAuthorizations => Set<ContributionAuthorization>();
     public DbSet<PriceObservationSource> PriceObservationSources => Set<PriceObservationSource>();
@@ -66,6 +69,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         model.ConfigureAiModels();
         StorageModel.Configure(model);
         ProcessingModel.Configure(model);
+        ReceiptExtractionModel.Configure(model);
 
         // Bind the filter to each DbContext instance so the cached EF model never captures a workspace.
         Expression<Func<IWorkspaceOwned, bool>> scope = row =>

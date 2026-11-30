@@ -1,4 +1,5 @@
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Extraction;
 
 namespace bBasket.Infrastructure.Processing;
 
@@ -39,9 +40,11 @@ public sealed record ProcessingExecution(
     int CallsUsed,
     DateTimeOffset DeadlineAt,
     string ConfigurationVersion,
-    ProcessingCheckpoint Checkpoint);
+    ProcessingCheckpoint Checkpoint,
+    int CallBudget = 8);
 
-public readonly record struct ProcessingResult(ProcessingOutcome Outcome, TimeSpan? RetryAfter = null);
+public readonly record struct ProcessingResult(ProcessingOutcome Outcome, TimeSpan? RetryAfter = null,
+    ReceiptExtractionOutput? Extraction = null);
 
 public interface IReceiptProcessingStage
 {
