@@ -1,5 +1,7 @@
-# Ultimo checkpoint — M2
+# Ultimo checkpoint — verticale PWA
 
-G1 PASS. T12–T16 integrati. Le API supportano bozza manuale, estrazione fake, riconciliazione, conferma versionata, storico e void. T17 collega questi percorsi nella PWA e verifica il flusso su desktop e smartphone. Prova live Sparky ancora necessaria per G0b e T18/G2.
+T17 integrato. Inserimento manuale e acquisizione multipagina fake verificati via HTTPS in Chromium desktop e mobile emulato. Il validatore mostra originale, righe, box stimate e quadratura. Android nativo resta in M6.
 
-[Taskboard](../execution/TASKBOARD.md) · [Contratto T13](../evidence/T13-receipts.md) · [Estrazione T14](../evidence/T14-extractor.md) · [Pubblicazione T16](../evidence/T16-revisions.md)
+G0a, G0b e G1 PASS. T02 ha verificato Sparky e misurato le box sulla foto reale con schema compatto. Il contratto completo non ha ancora superato la prova live. T18 è in corso, G2 in attesa.
+
+[Taskboard](../execution/TASKBOARD.md) · [T17](20261130-T17-pwa-receipts.md) · [Misura T02](../evidence/20261130-T02-T18-bbox.md)
