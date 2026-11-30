@@ -1,7 +1,7 @@
-# Ultimo checkpoint — M1
+# Ultimo checkpoint — G1 PASS
 
-T05 e T06 integrati e verificati su dev. Il backend risponde a health/readiness HTTP, la shell PWA ha superato build e smoke Chrome. Il login reale deve essere integrato in T08 e verificato in T11. T07 è in corso nel worktree codex/t07-schema.
+T05–T11 accettati. Compose privato PWA HTTPS, login/logout reali, isolamento A/B, storage e job stub verificati. GitHub Actions CI su ee7ef44 verde. Avviati T12 e T13 con eccezione fake/manuale.
 
-G0a PASS. G0b BLOCKED fino alla prova vision reale su Sparky. L’eccezione fake/manuale consente M1/M2 fino a T17. PWA per desktop e smartphone, Android nativo in M6/G6.
+G0a PASS. G0b BLOCKED per Sparky. Fermarsi prima di T18/G2 in assenza delle prove live. Android nativo differito a M6/G6.
 
-[Taskboard](../execution/TASKBOARD.md) · [T05](20261130-T05-backend.md) · [T06](20261130-T06-pwa.md) · [ADR-32](../adr/DECISIONS.md#adr-32)
+[Taskboard](../execution/TASKBOARD.md) · [Handoff T11](20261130-T11-compose.md) · [CI](https://github.com/babbubba/bBasket/actions/runs/46373349102)

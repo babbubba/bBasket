@@ -14,9 +14,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T08](tasks/M1.md#t08) | M1 | DONE | M1-AUTH | T05,T07 | [handoff](../handoffs/20261130-T08-identity.md) | — | 2026-11-30 | Unknown |
 | [T09](tasks/M1.md#t09) | M1 | DONE | M1-T09 | T05,T07,T08 | [handoff](../handoffs/20261130-T09-storage.md) | — | 2026-11-30 | Unknown |
 | [T10](tasks/M1.md#t10) | M1 | DONE | M1-T10 | T05,T07,T08 | [handoff](../handoffs/20261130-T10-quartz.md) | — | 2026-11-30 | Unknown |
-| [T11](tasks/M1.md#t11) | M1 | REVIEW | M1-OPS | T05,T06,T07,T08,T09,T10 | [handoff](../handoffs/20261130-T11-compose.md) | verifica CI remota | 2026-11-30 | Unknown |
-| [T12](tasks/M2.md#t12) | M2 | TODO | — | T11 | — | prerequisiti di milestone/task | — | — |
-| [T13](tasks/M2.md#t13) | M2 | TODO | — | T11 | — | prerequisiti di milestone/task | — | — |
+| [T11](tasks/M1.md#t11) | M1 | DONE | M1-OPS | T05,T06,T07,T08,T09,T10 | [handoff](../handoffs/20261130-T11-compose.md) | — | 2026-11-30 | Unknown |
+| [T12](tasks/M2.md#t12) | M2 | IN_PROGRESS | M2-T12 | T11 | — | — | 2026-11-30 | Unknown |
+| [T13](tasks/M2.md#t13) | M2 | IN_PROGRESS | M2-T13 | T11 | — | — | 2026-11-30 | Unknown |
 | [T14](tasks/M2.md#t14) | M2 | TODO | — | T12,T13 | — | prerequisiti di milestone/task | — | — |
 | [T15](tasks/M2.md#t15) | M2 | TODO | — | T13 | — | prerequisiti di milestone/task | — | — |
 | [T16](tasks/M2.md#t16) | M2 | TODO | — | T13,T15 | — | prerequisiti di milestone/task | — | — |
@@ -46,7 +46,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 |---|---|---|
 | G0a | PASS | [Decisione e review](../handoffs/20261129-1743Z-M0-coordinator.md) |
 | G0b | BLOCKED | T02 senza prova vision live su Sparky. |
-| G1 | PENDING | — |
+| G1 | PASS | [CI ee7ef44](https://github.com/babbubba/bBasket/actions/runs/46373349102) e [smoke HTTPS](../evidence/T11-compose.md). |
 | G2 | PENDING | — |
 | G3 | PENDING | — |
 | G4 | PENDING | — |
@@ -56,7 +56,8 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| M1-OPS | T11 | android | codex/t11-compose | 2026-11-30 | Compose, proxy, CI, smoke | T11 | Sol/medium | Unknown |
+| M2-T12 | T12 | vision | codex/t12-harness | 2026-11-30 | AI harness and admin, EF after T13 | T12 | Sol/high | Unknown |
+| M2-T13 | T13 | contracts | codex/t13-receipts | 2026-11-30 | receipt API/DB and first migration | T13 | Sol/high | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
