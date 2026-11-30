@@ -219,10 +219,9 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
         ReceiptDraft draft, string? attestation, CancellationToken ct)
     {
         var snapshot = (await ReceiptSnapshot.ReadAsync(db, receipt.Id, draft.Id, published: false, ct)).WithManualComponents(draft);
-        var (hasCoverage, paymentsComplete) = await ReadCoverageAsync(draft, snapshot, ct);
-        var coverage = attestation is not null || hasCoverage;
+        var coverage = attestation is not null || await HasCoverageAsync(draft, snapshot, ct);
         var duplicate = (await intake.DuplicateAsync(draft, ct))?.Pending == true;
-        var ledger = snapshot.Evaluate(draft, coverage, duplicate, paymentsComplete);
+        var ledger = snapshot.Evaluate(draft, coverage, duplicate, paymentsComplete: false);
         var editable = receipt.WorkingDraftId == draft.Id && receipt.Status != ReceiptStatus.Voided &&
             draft.Status is ReceiptDraftStatus.Draft or ReceiptDraftStatus.NeedsReview or ReceiptDraftStatus.Failed;
         return (snapshot, ledger, new ReceiptReviewResponse(draft.Version, draft.BasePublishedRevisionId, ledger.Status.ToString(),
@@ -233,12 +232,16 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
                 ReceiptInput.Format(issue.ExpectedAmount, 2), ReceiptInput.Format(issue.ActualAmount, 2))).ToArray()));
     }
 
-    private async Task<(bool Coverage, bool PaymentsComplete)> ReadCoverageAsync(ReceiptDraft draft, ReceiptSnapshot snapshot,
-        CancellationToken ct)
+    private async Task<bool> HasCoverageAsync(ReceiptDraft draft, ReceiptSnapshot snapshot, CancellationToken ct)
     {
-        var manualOnly = snapshot.HasManualCoverage() &&
-            !await db.ProcessingJobs.AnyAsync(row => row.ReceiptId == draft.ReceiptId && row.DraftId == draft.Id, ct);
-        return (manualOnly, false);
+        if (snapshot.HasManualCoverage() &&
+            !await db.ProcessingJobs.AnyAsync(row => row.ReceiptId == draft.ReceiptId && row.DraftId == draft.Id, ct))
+        {
+            return true;
+        }
+
+        return await db.ReceiptDraftExtractions.AnyAsync(row => row.ReceiptId == draft.ReceiptId && row.DraftId == draft.Id &&
+            row.AppliedDraftVersion == draft.Version && row.CoverageComplete, ct);
     }
 
     private Task<bool> MayConfirmDiscrepancyAsync(CancellationToken ct)

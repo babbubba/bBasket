@@ -65,6 +65,10 @@ public sealed class ApiSmokeTests : IClassFixture<ApiFactory>
         Assert.Equal(new[] { "Idempotency-Key", "If-Match" },
             headers.Select(parameter => parameter.GetProperty("name").GetString()).Order().ToArray());
         Assert.True(confirm.GetProperty("responses").TryGetProperty("201", out _));
+        var reprocess = paths.GetProperty("/api/v1/receipts/{receiptId}/reprocess").GetProperty("post");
+        var reprocessResponses = reprocess.GetProperty("responses");
+        Assert.True(reprocessResponses.TryGetProperty("202", out _));
+        Assert.False(reprocessResponses.TryGetProperty("200", out _));
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using Microsoft.EntityFrameworkCore;
@@ -39,15 +40,30 @@ public sealed class ReceiptPublicationTests(IdentityDatabase factory)
             new { basePublishedRevisionId = Guid.NewGuid() }, token, "1");
         Assert.Equal(HttpStatusCode.PreconditionFailed, wrongBase.StatusCode);
         var confirmKey = Key();
-        using var confirmed = await SendAsync(a, firstDraft + "/confirm", new { }, token, "1", confirmKey);
+        var concurrent = await Task.WhenAll(
+            SendAsync(a, firstDraft + "/confirm", new { }, token, "1", confirmKey),
+            SendAsync(a, firstDraft + "/confirm", new { mode = "Normal" }, token, "1", confirmKey));
+        using var confirmed = concurrent.First(response => response.StatusCode == HttpStatusCode.Created);
+        using var other = concurrent.Single(response => !ReferenceEquals(response, confirmed));
+        if (other.StatusCode == HttpStatusCode.Conflict)
+        {
+            Assert.Equal("idempotency_in_progress", (await BodyAsync(other)).GetProperty("code").GetString());
+            Assert.Equal(TimeSpan.FromSeconds(1), other.Headers.RetryAfter?.Delta);
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.Created, other.StatusCode);
+            Assert.Equal(await confirmed.Content.ReadAsStringAsync(), await other.Content.ReadAsStringAsync());
+        }
+        using var replay = await SendAsync(a, firstDraft + "/confirm", new { mode = "Normal" }, token, "1", confirmKey);
         Assert.Equal(HttpStatusCode.Created, confirmed.StatusCode);
         Assert.Equal("\"2\"", confirmed.Headers.ETag?.Tag);
         var first = await BodyAsync(confirmed);
         var revision1 = first.GetProperty("revisionId").GetGuid();
         var revisionUrl = confirmed.Headers.Location!.OriginalString;
-        using var replay = await SendAsync(a, firstDraft + "/confirm", new { mode = "Normal" }, token, "1", confirmKey);
         Assert.Equal(HttpStatusCode.Created, replay.StatusCode);
         Assert.Equal(confirmed.Headers.Location, replay.Headers.Location);
+        Assert.Equal(confirmed.Headers.ETag, replay.Headers.ETag);
         Assert.Equal(await confirmed.Content.ReadAsStringAsync(), await replay.Content.ReadAsStringAsync());
         using var foreign = await b.GetAsync(revisionUrl);
         Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
@@ -104,6 +120,28 @@ public sealed class ReceiptPublicationTests(IdentityDatabase factory)
         Assert.Equal(2, states.Count(row => row.RevisionId == revision1 && row.Status == PriceSourceStatus.Withdrawn));
         Assert.Equal(3, states.Count(row => row.RevisionId == revision2 && row.Status == PriceSourceStatus.PendingIdentity));
         Assert.Equal(3, await db.ReceiptLifecycleAudits.CountAsync(row => row.ReceiptId == receiptId));
+
+        using var mergeDraft = await SendAsync(a, receiptUrl + "/revise", new { reason = "Fixture merge" }, token, "4");
+        Assert.Equal(HttpStatusCode.Created, mergeDraft.StatusCode);
+        var mergeUrl = DraftUrl(await BodyAsync(mergeDraft));
+        using var editedMerge = await SendAsync(a, mergeUrl,
+            new { lines = new[] { Line("Kept", "5.00", kept), Line("Merged", "3.00") } }, token, "1", method: HttpMethod.Patch);
+        Assert.Equal(HttpStatusCode.OK, editedMerge.StatusCode);
+        var mergedIdentity = (await BodyAsync(editedMerge)).GetProperty("lines")[1].GetProperty("lineIdentityId").GetGuid();
+        var merge = lineage.Select(row => new
+        {
+            oldLineIdentityId = row.newLineIdentityId, newLineIdentityId = mergedIdentity, relation = "Merge", reason = "Fixture merge"
+        }).ToArray();
+        using var merged = await SendAsync(a, mergeUrl + "/confirm", new { basePublishedRevisionId = revision2, lineage = merge }, token, "2");
+        Assert.Equal(HttpStatusCode.Created, merged.StatusCode);
+        var mergedRevision = await ReadAsync(a, merged.Headers.Location!.OriginalString);
+        Assert.Equal(revision2, mergedRevision.GetProperty("previousRevisionId").GetGuid());
+        Assert.All(mergedRevision.GetProperty("lineage").EnumerateArray(), row =>
+        {
+            Assert.Equal("Merge", row.GetProperty("relation").GetString());
+            Assert.Equal(mergedIdentity, row.GetProperty("newLineIdentityId").GetGuid());
+        });
+        Assert.Equal(2, mergedRevision.GetProperty("lineage").GetArrayLength());
     }
 
     [PostgresFact]
@@ -183,17 +221,27 @@ public sealed class ReceiptPublicationTests(IdentityDatabase factory)
         Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
 
         var scheduler = await factory.Services.GetRequiredService<ISchedulerFactory>().GetScheduler();
-        await scheduler.Standby();
+        var workspace = factory.AccountA.WorkspaceId!.Value;
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        fixtures.Set(workspace, (_, _) => Task.FromResult(new AiProviderResult("{", null)));
         try
         {
-            using var processing = await SendAsync(client, receipt + "/reprocess", new { reason = "Fixture reprocess" }, token, "3");
+            var reprocessKey = Key();
+            var reprocessInput = new { reason = "Fixture reprocess" };
+            using var processing = await SendAsync(client, receipt + "/reprocess", reprocessInput, token, "3", reprocessKey);
             Assert.Equal(HttpStatusCode.Accepted, processing.StatusCode);
             var pending = await BodyAsync(processing);
             var jobId = pending.GetProperty("jobId").GetGuid();
-            var draftId = pending.GetProperty("draftId").GetGuid();
+            var jobUrl = processing.Headers.Location!.OriginalString;
+            Assert.Equal($"/api/v1/jobs/{jobId}", jobUrl);
             Assert.Equal(previous.GetProperty("draftId").GetGuid(), pending.GetProperty("previousDraftId").GetGuid());
             Assert.Equal(snapshot.GetProperty("revisionId").GetGuid(), pending.GetProperty("publishedRevisionId").GetGuid());
+            Assert.Equal("Failed", await WaitForTerminalJobAsync(client, jobUrl));
+            using var replay = await SendAsync(client, receipt + "/reprocess", reprocessInput, token, "3", reprocessKey);
+            Assert.Equal(HttpStatusCode.Accepted, replay.StatusCode);
+            Assert.Equal(jobId, (await BodyAsync(replay)).GetProperty("jobId").GetGuid());
             var working = await ReadAsync(client, DraftUrl(pending));
+            Assert.Equal("NeedsReview", working.GetProperty("status").GetString());
             Assert.Equal(1, working.GetProperty("images").GetArrayLength());
             Assert.Equal(0, working.GetProperty("lines").GetArrayLength());
             Assert.Equal("2.50", (await ReadAsync(client, published)).GetProperty("computedDue").GetString());
@@ -201,20 +249,27 @@ public sealed class ReceiptPublicationTests(IdentityDatabase factory)
             Assert.Equal("Superseded", superseded.GetProperty("status").GetString());
             Assert.Equal("Saved original working edit", superseded.GetProperty("lines")[0].GetProperty("description").GetString());
 
+            await scheduler.Standby();
+            using var recovery = await SendAsync(client, receipt + "/reprocess", new { reason = "Fixture recovery" }, token, "4");
+            Assert.Equal(HttpStatusCode.Accepted, recovery.StatusCode);
+            var replacement = await BodyAsync(recovery);
+            Assert.Equal(pending.GetProperty("draftId").GetGuid(), replacement.GetProperty("previousDraftId").GetGuid());
+            Assert.Equal(snapshot.GetProperty("revisionId").GetGuid(), replacement.GetProperty("publishedRevisionId").GetGuid());
+            jobId = replacement.GetProperty("jobId").GetGuid();
+            var draftId = replacement.GetProperty("draftId").GetGuid();
             await using var scope = DbScope(factory.AccountA);
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
-            var workspace = factory.AccountA.WorkspaceId!.Value;
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE processing.jobs SET status='Running', execution_generation=1, next_attempt_at=NULL
                 WHERE id={jobId} AND workspace_id={workspace}
                 """);
             var voidKey = Key();
-            using var voided = await SendAsync(client, receipt + "/void", new { reason = "Fixture void" }, token, "4", voidKey);
+            using var voided = await SendAsync(client, receipt + "/void", new { reason = "Fixture void" }, token, "5", voidKey);
             Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
             Assert.Equal("Voided", (await BodyAsync(voided)).GetProperty("status").GetString());
-            using var retry = await SendAsync(client, receipt + "/void", new { reason = "Fixture void" }, token, "4", voidKey);
+            using var retry = await SendAsync(client, receipt + "/void", new { reason = "Fixture void" }, token, "5", voidKey);
             Assert.Equal(await voided.Content.ReadAsStringAsync(), await retry.Content.ReadAsStringAsync());
-            using var resurrect = await SendAsync(client, receipt + "/reprocess", new { reason = "Fixture rejected" }, token, "5");
+            using var resurrect = await SendAsync(client, receipt + "/reprocess", new { reason = "Fixture rejected" }, token, "6");
             Assert.Equal(HttpStatusCode.Conflict, resurrect.StatusCode);
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == jobId);
             Assert.Equal((ProcessingJobStatus.Cancelled, 2L), (job.Status, job.ExecutionGeneration));
@@ -227,8 +282,22 @@ public sealed class ReceiptPublicationTests(IdentityDatabase factory)
         }
         finally
         {
+            fixtures.Remove(workspace);
             await scheduler.Start();
         }
+    }
+
+    private static async Task<string?> WaitForTerminalJobAsync(HttpClient client, string url)
+    {
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(75));
+        do
+        {
+            var job = await client.GetFromJsonAsync<JsonElement>(url, deadline.Token);
+            var status = job.GetProperty("status").GetString();
+            if (status is "Succeeded" or "Failed" or "Cancelled") return status;
+        } while (await timer.WaitForNextTickAsync(deadline.Token));
+        return null;
     }
 
     private AsyncServiceScope DbScope(IdentityDatabase.TestAccount account)

@@ -66,10 +66,17 @@ internal sealed record ReceiptSnapshot(RawPrintedFragment[] Fragments, ReceiptLi
     internal ReceiptLedgerResult Evaluate(ReceiptDraft draft, bool coverageComplete, bool duplicatePending, bool paymentsComplete)
     {
         var evidence = Evidence.ToLookup(row => row.ComponentId);
+        var fragments = Fragments.ToDictionary(row => row.Id);
+        // Grouped printed lines may carry the amount on a separate informational row. Keep that row
+        // as the primary source so the ledger can detect reuse of the same printed amount.
+        var groupedAmounts = Components.Where(row => row.LineVersionId.HasValue &&
+            fragments.GetValueOrDefault(row.PrimarySourceFragmentId) is { Origin: FragmentOrigin.Printed, Kind: FragmentKind.Informational } &&
+            evidence[row.Id].Any(item => IsPrintedLineEvidence(fragments.GetValueOrDefault(item.FragmentId), row.Kind)))
+            .Select(row => row.PrimarySourceFragmentId).ToHashSet();
         var input = new ReceiptLedgerInput(draft.PurchaseDate, draft.Currency, draft.DeclaredTotal,
             Fragments.Select(row => new LedgerFragment(row.Id, row.Kind switch
             {
-                FragmentKind.Informational => LedgerFragmentKind.Informational,
+                FragmentKind.Informational when !groupedAmounts.Contains(row.Id) => LedgerFragmentKind.Informational,
                 FragmentKind.Payment => LedgerFragmentKind.Payment,
                 FragmentKind.Unknown => LedgerFragmentKind.Unknown,
                 _ => LedgerFragmentKind.Economic
@@ -79,11 +86,17 @@ internal sealed record ReceiptSnapshot(RawPrintedFragment[] Fragments, ReceiptLi
             Components.Select(row => new LedgerComponent(row.Id, row.EventKey, row.PrimarySourceFragmentId,
                 Enum.Parse<LedgerComponentKind>(row.Kind.ToString()), Enum.Parse<LedgerInclusion>(row.Inclusion.ToString()),
                 row.SignedAmount, row.LineVersionId, row.ParentComponentId, row.Reason,
-                evidence[row.Id].Select(item => item.FragmentId).ToArray(), row.SourceAllocation)).ToArray(),
+                evidence[row.Id].Where(item => item.FragmentId != row.PrimarySourceFragmentId)
+                    .Select(item => item.FragmentId).ToArray(), row.SourceAllocation)).ToArray(),
             Payments.Select(row => new LedgerPayment(row.AppliedAmount, row.Tendered, row.Change, row.Id)).ToArray(),
             coverageComplete, duplicatePending, paymentsComplete);
         return ReceiptLedger.Evaluate(input);
     }
+
+    private static bool IsPrintedLineEvidence(RawPrintedFragment? fragment, EconomicComponentKind component)
+        => fragment?.Origin == FragmentOrigin.Printed && (fragment.Kind, component) is
+            (FragmentKind.Product, EconomicComponentKind.Base) or (FragmentKind.Service, EconomicComponentKind.Service) or
+            (FragmentKind.Deposit, EconomicComponentKind.Deposit) or (FragmentKind.Return, EconomicComponentKind.Return);
 
     /// <summary>Copies immutable content or a working baseline with remapped snapshot-local keys.</summary>
     internal ReceiptLineVersion[] CopyTo(BasketDbContext db, Guid snapshotId, bool published,
