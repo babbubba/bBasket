@@ -14,7 +14,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T08](tasks/M1.md#t08) | M1 | DONE | M1-AUTH | T05,T07 | [handoff](../handoffs/20261130-T08-identity.md) | — | 2026-11-30 | Unknown |
 | [T09](tasks/M1.md#t09) | M1 | DONE | M1-T09 | T05,T07,T08 | [handoff](../handoffs/20261130-T09-storage.md) | — | 2026-11-30 | Unknown |
 | [T10](tasks/M1.md#t10) | M1 | DONE | M1-T10 | T05,T07,T08 | [handoff](../handoffs/20261130-T10-quartz.md) | — | 2026-11-30 | Unknown |
-| [T11](tasks/M1.md#t11) | M1 | IN_PROGRESS | M1-OPS | T05,T06,T07,T08,T09,T10 | — | — | 2026-11-30 | Unknown |
+| [T11](tasks/M1.md#t11) | M1 | REVIEW | M1-OPS | T05,T06,T07,T08,T09,T10 | [handoff](../handoffs/20261130-T11-compose.md) | verifica CI remota | 2026-11-30 | Unknown |
 | [T12](tasks/M2.md#t12) | M2 | TODO | — | T11 | — | prerequisiti di milestone/task | — | — |
 | [T13](tasks/M2.md#t13) | M2 | TODO | — | T11 | — | prerequisiti di milestone/task | — | — |
 | [T14](tasks/M2.md#t14) | M2 | TODO | — | T12,T13 | — | prerequisiti di milestone/task | — | — |
