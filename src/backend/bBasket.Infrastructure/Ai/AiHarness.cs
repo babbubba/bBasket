@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using bBasket.Infrastructure.Processing;
+using Json.Schema;
 using Microsoft.Extensions.Logging;
 
 namespace bBasket.Infrastructure.Ai;
@@ -71,10 +72,10 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
                 contract.Schema, input, contract.MaxOutputTokens), timeout.Token);
             providerDuration.Stop();
             var result = Map(contract, input, response);
-            logger.LogInformation("AI {Specialist} {Provider} {Outcome}. Provider {ProviderMs} ms; total {ElapsedMs} ms; input {InputBytes} bytes; output {OutputBytes} bytes; tokens {InputTokens}/{OutputTokens}.",
+            logger.LogInformation("AI {Specialist} {Provider} {Outcome}. Provider {ProviderMs} ms; total {ElapsedMs} ms; input {InputBytes} bytes; output {OutputBytes} bytes; tokens {InputTokens}/{OutputTokens}. {Detail}",
                 contract.Specialist, pin.Provider, result.Failure?.Code.ToString() ?? "Validated", providerDuration.ElapsedMilliseconds,
                 elapsed.ElapsedMilliseconds, inputBytes, response.Text is null ? 0 : Encoding.UTF8.GetByteCount(response.Text),
-                response.InputTokens, response.OutputTokens);
+                response.InputTokens, response.OutputTokens, result.Failure?.Detail);
             return result;
         }
         catch (OperationCanceledException)
@@ -94,8 +95,8 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         try
         {
             using var json = JsonDocument.Parse(response.Text, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            if (!contract.Validator.Evaluate(json.RootElement).IsValid)
-                return AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidSchema));
+            var evaluation = contract.Validator.Evaluate(json.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
+            if (!evaluation.IsValid) return AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidSchema, Detail: SchemaViolations(evaluation, json.RootElement)));
             var value = json.RootElement.Deserialize<T>(OutputJson);
             if (value is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
             return HasAllowedReferences(value, input) ? AiResult<T>.Success(value)
@@ -105,6 +106,28 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             return AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
         }
+    }
+
+    // Keyword names, instance paths and the JSON kind/length of the offending node: never model-produced text.
+    private static string SchemaViolations(EvaluationResults evaluation, JsonElement root) => string.Join("; ", (evaluation.Details ?? [])
+        .Where(detail => !detail.IsValid && detail.Errors is { Count: > 0 } && !detail.EvaluationPath.ToString().Contains("/anyOf/"))
+        .SelectMany(detail => detail.Errors!.Keys.Where(keyword => keyword is not ("properties" or "items")).Select(keyword => $"{keyword}@{detail.InstanceLocation} {Describe(root, detail.InstanceLocation.ToString())}"))
+        .Distinct().Take(30));
+
+    private static string Describe(JsonElement root, string pointer)
+    {
+        var node = root;
+        foreach (var part in pointer.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty(part, out var child)) node = child;
+            else if (node.ValueKind == JsonValueKind.Array && int.TryParse(part, out var index) && index >= 0 && index < node.GetArrayLength()) node = node[index];
+            else return "(absent)";
+        }
+        if (node.ValueKind != JsonValueKind.String) return $"({node.ValueKind})";
+        var text = node.GetString()!;
+        // Character classes only (digit/letter masks), so a format mismatch is diagnosable without the printed value.
+        var shape = text.Length <= 12 ? new string(text.Select(c => char.IsDigit(c) ? '9' : char.IsLetter(c) ? 'a' : c).ToArray()) : "";
+        return $"(string,len={text.Length},shape={shape})";
     }
 
     private static bool HasAllowedReferences<T>(T value, AiInput input) => value switch

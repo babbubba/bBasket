@@ -51,6 +51,7 @@ internal sealed class AiDeployment
             throw new InvalidOperationException("Sparky requires a private OpenAI-compatible /v1 endpoint.");
         }
         Endpoint = new Uri(endpoint.AbsoluteUri.TrimEnd('/'));
+        DisableThinking = section.GetValue<bool>("Sparky:DisableThinking");
         Key = section["Sparky:ApiKey"];
         if (string.IsNullOrWhiteSpace(Key))
         {
@@ -68,6 +69,7 @@ internal sealed class AiDeployment
     public AiProviderKind Kind { get; }
     public Uri? Endpoint { get; }
     public string? Key { get; }
+    public bool DisableThinking { get; }
     public IReadOnlyList<AiModelDefinition> Models { get; }
 
     public static AiModelPin[] BuiltInFakeProfiles()

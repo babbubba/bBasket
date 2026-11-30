@@ -164,6 +164,40 @@ public sealed class AiHarnessTests
         Assert.Equal(0, replay.Calls);
     }
 
+    [Fact]
+    public async Task Invalid_schema_reports_keywords_and_paths_without_model_values()
+    {
+        var harness = new AiHarness(new Replay("""{"merchant":"SYNTHETIC-SECRET-VALUE"}"""), NullLogger<AiHarness>.Instance);
+        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
+        Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
+        Assert.False(string.IsNullOrWhiteSpace(result.Failure?.Detail));
+        Assert.DoesNotContain("SYNTHETIC-SECRET-VALUE", result.Failure!.Detail);
+    }
+
+    [Fact]
+    public async Task Disable_thinking_handler_adds_template_flag_only_to_chat_requests()
+    {
+        var capture = new CaptureTransport();
+        using var http = new HttpClient(new DisableThinkingHandler(capture));
+        await http.PostAsJsonAsync("https://synthetic.invalid/v1/chat/completions", new { model = "synthetic-model" });
+        await http.PostAsJsonAsync("https://synthetic.invalid/v1/other", new { model = "synthetic-model" });
+        using var chat = JsonDocument.Parse(capture.Bodies[0]);
+        Assert.False(chat.RootElement.GetProperty("chat_template_kwargs").GetProperty("enable_thinking").GetBoolean());
+        Assert.Equal("synthetic-model", chat.RootElement.GetProperty("model").GetString());
+        using var other = JsonDocument.Parse(capture.Bodies[1]);
+        Assert.False(other.RootElement.TryGetProperty("chat_template_kwargs", out _));
+    }
+
+    private sealed class CaptureTransport : HttpMessageHandler
+    {
+        public List<string> Bodies { get; } = [];
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
+        {
+            Bodies.Add(await request.Content!.ReadAsStringAsync(token));
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
     private static OpenAiCompatibleProvider Client(HttpClient transport) => new(new OpenAIClient(
         new ApiKeyCredential("synthetic-test-only"), new OpenAIClientOptions
         {

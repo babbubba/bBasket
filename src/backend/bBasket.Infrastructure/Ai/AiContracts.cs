@@ -58,8 +58,11 @@ public static class AiContracts
         "receipt-extract-v1", Rules + " Transcribe each printed physical line once as a fragment, exactly and in page order, " +
         "with its bbox as bbox_2d [left, top, right, bottom]: integers 0..1000 on each axis of the supplied image, from its top-left corner, or null. " +
         "Evidence entries belong only to merchant and document fields; lines, adjustments and payments reference fragmentIds and use evidence []. " +
-        "Write document.localDate as ISO yyyy-MM-dd and localTime as HH:mm only when printed, amounts as decimal strings with a dot, and keep the exact printed text in evidence. " +
-        "Group lines, adjustments, and payments separately. Do not infer identities, amounts, or coverage.", true, 4096);
+        "Write document.localDate only when printed, always as ISO yyyy-MM-dd with the year first and hyphens (for example 2026-03-07): convert a printed 07-03-2026, 07/03/26 or 7.3.2026 into that form, never copy the printed layout. Write localTime as HH:mm only when printed, amounts as decimal strings with a dot, and keep the exact printed text in evidence. " +
+        "Group lines, adjustments, and payments separately. Do not infer identities, amounts, or coverage. "  +
+        "Classify each fragment: Product for a purchased item, Discount, Payment, Informational for header, footer and tax text; use Other only when none fits. " +
+        "Create one line per purchased item with its printed lineAmount and the fragmentIds that carry it. " +
+        "Set an evidence readStatus to Exact when its printedText is legible and copied verbatim, Partial when only part is legible, Unreadable only when it cannot be read.", true, 8192);
     public static AiContract<AiProductResolution> Products { get; } = new(AiSpecialist.ProductResolver,
         "product-resolve-v1", Rules + " Restrict existing identities to candidate IDs in the request. " +
         "Use Ambiguous or Unknown when evidence is insufficient. Suggested names and formats are proposals.", false, 2048);

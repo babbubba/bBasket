@@ -11,7 +11,7 @@ public enum AiFailureCode
     UnsupportedCapability, RateLimited, BudgetExceeded, Truncated, ProviderFailure, InvalidOutputReference
 }
 
-public sealed record AiFailure(AiFailureCode Code, bool Transient = false, TimeSpan? RetryAfter = null);
+public sealed record AiFailure(AiFailureCode Code, bool Transient = false, TimeSpan? RetryAfter = null, string? Detail = null);
 public sealed record AiImage(ReadOnlyMemory<byte> Bytes, string MimeType);
 public sealed record AiInput(string Text, IReadOnlyList<AiImage> Images, IReadOnlySet<string>? AllowedSubjectIds = null,
     IReadOnlySet<string>? AllowedCandidateIds = null)

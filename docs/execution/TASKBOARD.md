@@ -21,7 +21,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T15](tasks/M2.md#t15) | M2 | DONE | M2-LEDGER | T13 | [handoff](../handoffs/20261130-T15-ledger.md) | — | 2026-11-30 | Unknown |
 | [T16](tasks/M2.md#t16) | M2 | DONE | M2-PUBLISH | T13,T15 | [handoff](../handoffs/20261130-T16-revisions.md) | — | 2026-11-30 | Unknown |
 | [T17](tasks/M2.md#t17) | M2 | DONE | M2-PWA | T06,T13,T15,T16 | [handoff](../handoffs/20261130-T17-pwa-receipts.md) | — | 2026-11-30 | Unknown |
-| [T18](tasks/M2.md#t18) | M2 | IN_PROGRESS | M2-LIVE | T14,T15,T16,T17 | — | verifica schema e flusso live | 2026-11-30 | Unknown |
+| [T18](tasks/M2.md#t18) | M2 | IN_PROGRESS | M2-LIVE | T14,T15,T16,T17 | [handoff](../handoffs/20261130-T18-live-coordinator.md) | qualità estrazione live: 3/22 righe, intestazione non verificata; conferma/ledger non provati | 2026-11-30 | Unknown |
 | [T19](tasks/M3.md#t19) | M3 | TODO | — | T18 | — | prerequisiti di milestone/task | — | — |
 | [T20](tasks/M3.md#t20) | M3 | TODO | — | T18 | — | prerequisiti di milestone/task | — | — |
 | [T21](tasks/M3.md#t21) | M3 | TODO | — | T19,T20 | — | prerequisiti di milestone/task | — | — |

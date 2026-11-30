@@ -49,12 +49,14 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
         this.deployment = deployment;
         this.fake = fake;
         if (deployment.Endpoint is null) return;
-        transport = new HttpClient(new BoundedAiResponseHandler(new SocketsHttpHandler
+        HttpMessageHandler socket = new SocketsHttpHandler
         {
             AllowAutoRedirect = false,
             UseProxy = false,
             ConnectCallback = AiDeployment.ConnectPrivateAsync
-        })) { Timeout = AiHarness.ProviderTimeout + TimeSpan.FromSeconds(15) };
+        };
+        if (deployment.DisableThinking) socket = new DisableThinkingHandler(socket);
+        transport = new HttpClient(new BoundedAiResponseHandler(socket)) { Timeout = AiHarness.ProviderTimeout + TimeSpan.FromSeconds(15) };
         sparky = OpenAiCompatibleProvider.Create(deployment.Endpoint, deployment.Key!, transport);
     }
 

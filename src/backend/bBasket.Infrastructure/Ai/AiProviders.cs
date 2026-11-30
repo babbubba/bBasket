@@ -107,6 +107,26 @@ public sealed class FakeAiProvider : IAiProvider
     }
 }
 
+/// <summary>
+/// Asks Qwen-style chat templates to skip the reasoning phase. Hidden reasoning otherwise consumes the
+/// output budget of whole-page vision extraction and ends the response as truncated.
+/// </summary>
+public sealed class DisableThinkingHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+{
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Method == HttpMethod.Post && request.Content is { } content &&
+            request.RequestUri?.AbsolutePath.EndsWith("/chat/completions", StringComparison.Ordinal) == true)
+        {
+            var body = System.Text.Json.Nodes.JsonNode.Parse(await content.ReadAsStringAsync(cancellationToken))!.AsObject();
+            body["chat_template_kwargs"] = new System.Text.Json.Nodes.JsonObject { ["enable_thinking"] = false };
+            request.Content = System.Net.Http.Json.JsonContent.Create(body);
+            content.Dispose();
+        }
+        return await base.SendAsync(request, cancellationToken);
+    }
+}
+
 internal sealed class BoundedAiResponseHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
