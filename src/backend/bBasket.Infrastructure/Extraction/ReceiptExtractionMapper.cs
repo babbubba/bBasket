@@ -1,0 +1,352 @@
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Processing;
+
+namespace bBasket.Infrastructure.Extraction;
+
+internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft draft, DateTimeOffset now)
+{
+    private static readonly Regex PrintedNumber = new(@"(?<![0-9.,])[-−]?[0-9]+(?:[.,][0-9]+)?(?![0-9.,])", RegexOptions.CultureInvariant);
+    private const NumberStyles DecimalStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
+    private readonly SortedSet<string> warnings = new(StringComparer.Ordinal);
+    private readonly List<ReceiptFieldEvidence> evidence = [];
+    private readonly List<PrintedSource> fragments = [];
+    private readonly HashSet<Guid> consumed = [];
+    private readonly Dictionary<string, (ReceiptLineVersion Line, ReceiptEconomicComponent? Component)> knownLines = new(StringComparer.Ordinal);
+    private int fragmentSequence;
+    private int lineSequence;
+    private bool ambiguousCoverage;
+
+    public static void Apply(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput output, DateTimeOffset now)
+        => new ReceiptExtractionMapper(db, draft, now).Apply(job, output);
+
+    private void Apply(ProcessingJob job, ReceiptExtractionOutput output)
+    {
+        fragmentSequence = (db.RawPrintedFragments.Where(row => row.DraftId == draft.Id).Max(row => (int?)row.Sequence) ?? -1) + 1;
+        var preserveExisting = fragmentSequence > 0 || db.ReceiptLineVersions.Any(row => row.DraftId == draft.Id) ||
+            db.EconomicComponents.Any(row => row.DraftId == draft.Id) || db.ReceiptPayments.Any(row => row.DraftId == draft.Id);
+        if (preserveExisting) MarkIncomplete("ExistingDraftValuesPreserved");
+
+        var ordered = output.Segments.OrderBy(item => item.Geometry.PageIndex).ThenBy(item => item.Geometry.SegmentIndex).ToArray();
+        var headers = new List<HeaderClaims>();
+        foreach (var segment in ordered)
+        {
+            if (segment.Error is not null) warnings.Add(segment.Error);
+            if (segment.Value is not { } value) continue;
+            var sources = AddFragments(segment.Geometry, value.Fragments);
+            headers.Add(ReadHeader(segment.Geometry, value, sources));
+            if (!preserveExisting) AddFiscalClaims(segment.Geometry, value, sources);
+        }
+
+        ApplyHeader(headers);
+        var complete = output.Complete && !ambiguousCoverage;
+        if (!complete) warnings.Add("IncompleteCoverage");
+        var review = new ReceiptReviewDetails(warnings.ToArray(), ordered.Select(item =>
+            new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray());
+        db.ReceiptDraftExtractions.Add(new ReceiptDraftExtraction
+        {
+            WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id, JobId = job.Id,
+            AppliedDraftVersion = draft.Version + 1, CoverageComplete = complete,
+            ReviewJson = JsonSerializer.Serialize(review, JsonSerializerOptions.Web)
+        });
+    }
+
+    private Dictionary<string, RawPrintedFragment> AddFragments(ReceiptSegmentGeometry geometry,
+        IReadOnlyList<AiReceiptFragment> input)
+    {
+        var mapped = new Dictionary<string, RawPrintedFragment>(StringComparer.Ordinal);
+        var duplicated = input.GroupBy(row => row.FragmentId, StringComparer.Ordinal)
+            .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
+        if (duplicated.Count > 0) MarkIncomplete("DuplicateFragmentReference");
+        foreach (var fragment in input.OrderBy(row => row.Order))
+        {
+            var kind = Enum.TryParse<FragmentKind>(fragment.Kind, out var recognized) ? recognized : FragmentKind.Unknown;
+            var box = fragment.Evidence.Where(item => item.ReadStatus == "Exact" && item.PageIndex == geometry.PageIndex)
+                .Select(item => ReceiptExtractionTiles.ToOriginal(item.Bbox, geometry)).FirstOrDefault(item => item is not null);
+            var overlaps = fragments.Where(prior => prior.Geometry.PageIndex == geometry.PageIndex &&
+                prior.Geometry.SegmentIndex != geometry.SegmentIndex && prior.Geometry.Top + prior.Geometry.Height > geometry.Top &&
+                prior.Fragment.Kind == kind && prior.Fragment.RawText == fragment.RawText).ToArray();
+            var samePosition = overlaps.FirstOrDefault(prior => OverlapRatio(prior.Box, box) >= 0.8m);
+            var row = samePosition?.Fragment;
+            if (row is null)
+            {
+                if (overlaps.Any(prior => prior.Box is null || box is null)) MarkIncomplete("UnresolvedOverlap");
+                row = new RawPrintedFragment
+                {
+                    Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, SnapshotId = draft.Id,
+                    PageIndex = geometry.PageIndex, SegmentIndex = geometry.SegmentIndex, Sequence = fragmentSequence++,
+                    Origin = FragmentOrigin.Printed, RawText = fragment.RawText, Kind = kind
+                };
+                db.RawPrintedFragments.Add(row);
+                fragments.Add(new PrintedSource(row, geometry, box));
+            }
+            if (!duplicated.Contains(fragment.FragmentId)) mapped.Add(fragment.FragmentId, row);
+            AddEvidence(fragment.Evidence, geometry, row.Id);
+        }
+        return mapped;
+    }
+
+    private void AddFiscalClaims(ReceiptSegmentGeometry geometry, AiReceiptExtraction value,
+        Dictionary<string, RawPrintedFragment> sources)
+    {
+        var parents = new Dictionary<int, (ReceiptLineVersion Line, ReceiptEconomicComponent? Component)>();
+        var ambiguousParents = value.Lines.GroupBy(line => line.Sequence).Where(group => group.Count() > 1)
+            .Select(group => group.Key).ToHashSet();
+        if (ambiguousParents.Count > 0) MarkIncomplete("DuplicateLineSequence");
+        foreach (var claim in value.Lines.OrderBy(line => line.Sequence))
+        {
+            var refs = Resolve(sources, claim.FragmentIds);
+            if (refs is null) continue;
+            AddEvidence(claim.Evidence, geometry, refs[0].Id);
+            var identity = string.Join(',', refs.Select(row => row.Id).Order());
+            var amount = SupportedNumber(claim.LineAmount, refs.Where(row => row.Kind is not
+                (FragmentKind.Payment or FragmentKind.Discount or FragmentKind.Rounding)));
+            if (knownLines.TryGetValue(identity, out var prior))
+            {
+                if (prior.Line.PrintedAmount != amount || prior.Line.Kind.ToString() != claim.Kind) MarkIncomplete("ConflictingOverlapClaims");
+                if (!ambiguousParents.Contains(claim.Sequence)) parents.TryAdd(claim.Sequence, prior);
+                continue;
+            }
+            var kind = Enum.TryParse<ReceiptLineKind>(claim.Kind, out var recognized) ? recognized : ReceiptLineKind.Unknown;
+            var quantity = claim.QuantitySource == "Printed" ? SupportedNumber(claim.Quantity, refs) : null;
+            var unitPrice = claim.UnitPriceSource == "Printed" ? SupportedNumber(claim.UnitPrice, refs) : null;
+            var saleUnit = claim.SaleUnit is { Length: <= 16 } ? ExactText(claim.SaleUnit, refs) : null;
+            var line = new ReceiptLineVersion
+            {
+                Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, SnapshotId = draft.Id,
+                LineIdentityId = Guid.NewGuid(), Sequence = lineSequence++, RawText = string.Join('\n', refs.Select(row => row.RawText)),
+                Kind = kind, PrintedCode = ExactText(claim.PrintedProductCode, refs), Quantity = quantity,
+                SaleUnit = saleUnit, QuantitySource = quantity.HasValue ? ValueOrigin.Printed : ValueOrigin.Unknown,
+                PrintedUnitPrice = unitPrice, UnitPriceSource = unitPrice.HasValue ? ValueOrigin.Printed : ValueOrigin.Unknown,
+                PrintedAmount = amount, VatRate = SupportedNumber(claim.VatRate, refs), ResolutionSource = ValueOrigin.Unknown
+            };
+            db.ReceiptLineIdentities.Add(new ReceiptLineIdentity
+                { Id = line.LineIdentityId, WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, CreatedAt = now });
+            db.ReceiptLineVersions.Add(line);
+            var economicKind = kind switch
+            {
+                ReceiptLineKind.Product => EconomicComponentKind.Base, ReceiptLineKind.Service => EconomicComponentKind.Service,
+                ReceiptLineKind.Deposit => EconomicComponentKind.Deposit, ReceiptLineKind.Return => EconomicComponentKind.Return,
+                _ => EconomicComponentKind.Unknown
+            };
+            var primary = PrimaryForLine(refs, economicKind, amount);
+            var component = AddComponent(refs, primary, economicKind, amount, primary is null ? EconomicInclusion.Unknown : EconomicInclusion.Counted,
+                line, null, DiscountAttribution.Unknown);
+            var mapped = (line, component);
+            knownLines.Add(identity, mapped);
+            if (!ambiguousParents.Contains(claim.Sequence)) parents.TryAdd(claim.Sequence, mapped);
+        }
+
+        foreach (var item in value.Adjustments)
+        {
+            var refs = Resolve(sources, item.FragmentIds);
+            if (refs is null) continue;
+            AddEvidence(item.Evidence, geometry, refs[0].Id);
+            var amount = SupportedNumber(item.Amount, refs);
+            var kind = item.Kind switch
+            {
+                "Discount" => EconomicComponentKind.Discount, "Rounding" => EconomicComponentKind.Rounding,
+                _ => EconomicComponentKind.Unknown
+            };
+            var expectedKind = kind == EconomicComponentKind.Discount ? FragmentKind.Discount : FragmentKind.Rounding;
+            var primary = amount is null || kind == EconomicComponentKind.Unknown ? null :
+                refs.FirstOrDefault(row => row.Kind == expectedKind && ContainsNumber(row.RawText, amount.Value));
+            var parent = item.LineSequence is { } sequence && parents.TryGetValue(sequence, out var match) ? match : default;
+            var inclusion = (primary, item.Inclusion, parent.Component?.Inclusion) switch
+            {
+                (not null, "Counted", _) => EconomicInclusion.Counted,
+                (not null, "IncludedInOther", EconomicInclusion.Counted) => EconomicInclusion.IncludedInOther,
+                _ => EconomicInclusion.Unknown
+            };
+            var attribution = item.PromotionKind switch
+            {
+                "GeneralPromotion" => DiscountAttribution.General, "Personal" => DiscountAttribution.Personal,
+                _ => DiscountAttribution.Unknown
+            };
+            AddComponent(refs, primary, kind, amount, inclusion, parent.Line, parent.Component, attribution);
+        }
+
+        foreach (var item in value.Payments)
+        {
+            var refs = Resolve(sources, item.FragmentIds);
+            if (refs is null) continue;
+            AddEvidence(item.Evidence, geometry, refs[0].Id);
+            var amount = SupportedNumber(item.Amount, refs);
+            var primary = amount is >= 0 ? refs.FirstOrDefault(row => row.Kind == FragmentKind.Payment && ContainsNumber(row.RawText, amount.Value)) : null;
+            if (primary is null)
+            {
+                warnings.Add("UnverifiedPaymentAmount");
+                continue;
+            }
+            if (!consumed.Add(primary.Id)) continue;
+            db.ReceiptPayments.Add(new ReceiptPayment
+            {
+                Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, SnapshotId = draft.Id,
+                Kind = Enum.TryParse<PaymentKind>(item.Method, out var method) ? method : PaymentKind.Unknown,
+                AppliedAmount = amount!.Value, Tendered = NonNegative(SupportedNumber(item.Tendered, refs)),
+                Change = NonNegative(SupportedNumber(item.Change, refs))
+            });
+        }
+    }
+
+    private ReceiptEconomicComponent? AddComponent(RawPrintedFragment[] refs, RawPrintedFragment? primary,
+        EconomicComponentKind kind, decimal? amount, EconomicInclusion inclusion, ReceiptLineVersion? line,
+        ReceiptEconomicComponent? parent, DiscountAttribution attribution)
+    {
+        if (amount is > 0 && kind is EconomicComponentKind.Discount or EconomicComponentKind.Return ||
+            amount is < 0 && kind is EconomicComponentKind.Base or EconomicComponentKind.Service or EconomicComponentKind.Deposit)
+        {
+            amount = null;
+            inclusion = EconomicInclusion.Unknown;
+        }
+        var primaryId = (primary ?? refs[0]).Id;
+        var eventKey = $"vision-{primaryId:N}-{kind}-{line?.Sequence ?? -1}";
+        var previous = db.EconomicComponents.Local.SingleOrDefault(row => row.EventKey == eventKey);
+        if (previous is not null)
+        {
+            if (previous.SignedAmount != amount || previous.Inclusion != inclusion ||
+                previous.Attribution != attribution)
+                MarkIncomplete("ConflictingOverlapClaims");
+            return previous;
+        }
+        if (primary is not null && inclusion != EconomicInclusion.Unknown && !consumed.Add(primary.Id))
+        {
+            MarkIncomplete("SharedFiscalSource");
+            inclusion = EconomicInclusion.Unknown;
+        }
+        if (inclusion == EconomicInclusion.Unknown) warnings.Add("UnknownEconomicClaim");
+        var component = new ReceiptEconomicComponent
+        {
+            Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, SnapshotId = draft.Id,
+            PrimarySourceFragmentId = primaryId, LineVersionId = line?.Id,
+            Kind = kind, SignedAmount = amount, Inclusion = inclusion, Attribution = attribution,
+            ParentComponentId = inclusion == EconomicInclusion.IncludedInOther ? parent?.Id : null,
+            Reason = inclusion == EconomicInclusion.IncludedInOther ? "Printed adjustment reported within its parent line; confirm in review." : null,
+            EventKey = eventKey
+        };
+        db.EconomicComponents.Add(component);
+        for (var index = 0; index < refs.Length; index++)
+            db.EconomicEvidence.Add(new EconomicEvidence
+            {
+                WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, SnapshotId = draft.Id,
+                ComponentId = component.Id, FragmentId = refs[index].Id, Sequence = index
+            });
+        return component;
+    }
+
+    private RawPrintedFragment[]? Resolve(Dictionary<string, RawPrintedFragment> local, IReadOnlyList<string> ids)
+    {
+        if (ids.Count == 0 || ids.Any(id => !local.ContainsKey(id)))
+        {
+            MarkIncomplete("InvalidFragmentReference");
+            return null;
+        }
+        return ids.Select(id => local[id]).DistinctBy(row => row.Id).OrderBy(row => row.Sequence).ToArray();
+    }
+
+    private void AddEvidence(IReadOnlyList<AiEvidence> items, ReceiptSegmentGeometry geometry, Guid? fragmentId = null)
+    {
+        foreach (var item in items)
+        {
+            if (item.PageIndex != geometry.PageIndex)
+            {
+                warnings.Add("InvalidEvidenceReference");
+                continue;
+            }
+            var original = ReceiptExtractionTiles.ToOriginal(item.Bbox, geometry);
+            if (item.Bbox is not null && original is null) warnings.Add("InvalidBoundingBox");
+            evidence.Add(new ReceiptFieldEvidence(item.FieldPath, fragmentId, geometry.PageIndex, geometry.SegmentIndex,
+                item.PrintedText, original, item.ReadStatus));
+        }
+    }
+
+    private HeaderClaims ReadHeader(ReceiptSegmentGeometry geometry, AiReceiptExtraction value,
+        Dictionary<string, RawPrintedFragment> sources)
+    {
+        AddEvidence(value.Merchant.Evidence, geometry);
+        AddEvidence(value.Document.Evidence, geometry);
+        var raw = sources.Values.ToArray();
+        bool Supports(string field, IReadOnlyList<AiEvidence> fields, Func<string, bool> predicate) => fields.Any(item =>
+            item.PageIndex == geometry.PageIndex && item.ReadStatus == "Exact" && item.PrintedText is { } printed &&
+            (item.FieldPath == field || item.FieldPath.EndsWith($".{field}", StringComparison.Ordinal) ||
+             item.FieldPath.EndsWith($"/{field}", StringComparison.Ordinal)) && predicate(printed) &&
+            raw.Any(source => source.RawText?.Contains(printed, StringComparison.Ordinal) == true));
+
+        string? Text(string field, string? claim, IReadOnlyList<AiEvidence> fields) => claim is not null &&
+            Supports(field, fields, text => text.Contains(claim, StringComparison.Ordinal)) ? claim : null;
+
+        var merchant = value.Merchant;
+        var doc = value.Document;
+        var date = DateOnly.TryParseExact(doc.LocalDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate) &&
+            Supports("localDate", doc.Evidence, text => text.Contains(doc.LocalDate!, StringComparison.Ordinal) ||
+                text.Contains(parsedDate.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture), StringComparison.Ordinal)) ? doc.LocalDate : null;
+        var time = TimeOnly.TryParseExact(doc.LocalTime, ["HH:mm", "HH:mm:ss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out _) &&
+            Supports("localTime", doc.Evidence, text => text.Contains(doc.LocalTime!, StringComparison.Ordinal)) ? doc.LocalTime : null;
+        var currency = doc.Currency is { Length: 3 } ? Text("currency", doc.Currency, doc.Evidence) : null;
+        if (currency is null && doc.Currency == "EUR" && Supports("currency", doc.Evidence, text => text.Contains('€'))) currency = "EUR";
+        var total = decimal.TryParse(doc.Total, DecimalStyle, CultureInfo.InvariantCulture, out var parsedTotal) &&
+            Supports("total", doc.Evidence, text => ContainsNumber(text, parsedTotal)) ? doc.Total : null;
+        if ((doc.Total is not null && total is null) || (doc.LocalDate is not null && date is null))
+            warnings.Add("UnverifiedFiscalHeader");
+        return new HeaderClaims(Text("legalName", merchant.LegalName, merchant.Evidence) ?? Text("chainName", merchant.ChainName, merchant.Evidence),
+            Text("storeAddress", merchant.StoreAddress, merchant.Evidence), Text("vatNumber", merchant.VatNumber, merchant.Evidence),
+            Text("number", doc.Number, doc.Evidence), date, time, currency, total);
+    }
+
+    private void ApplyHeader(List<HeaderClaims> claims)
+    {
+        draft.MerchantName ??= Agree(item => item.Name);
+        draft.MerchantAddress ??= Agree(item => item.Address);
+        draft.MerchantVatNumber ??= Agree(item => item.Vat);
+        draft.ReceiptNumber ??= Agree(item => item.Number);
+        draft.Currency ??= Agree(item => item.Currency);
+        if (draft.PurchaseDate is null && Agree(item => item.Date) is { } date)
+            draft.PurchaseDate = DateOnly.ParseExact(date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (draft.PurchaseTime is null && Agree(item => item.Time) is { } time)
+            draft.PurchaseTime = TimeOnly.Parse(time, CultureInfo.InvariantCulture);
+        if (draft.DeclaredTotal is null && Agree(item => item.Total) is { } total)
+            draft.DeclaredTotal = decimal.Parse(total, DecimalStyle, CultureInfo.InvariantCulture);
+        draft.FiscalFingerprint = ReceiptFingerprint.For(draft);
+
+        string? Agree(Func<HeaderClaims, string?> field)
+        {
+            var distinct = claims.Select(field).Where(value => value is not null).Distinct(StringComparer.Ordinal).ToArray();
+            if (distinct.Length > 1) MarkIncomplete("ConflictingFiscalHeader");
+            return distinct.Length == 1 ? distinct[0] : null;
+        }
+    }
+
+    private void MarkIncomplete(string code) { ambiguousCoverage = true; warnings.Add(code); }
+
+    private static RawPrintedFragment? PrimaryForLine(RawPrintedFragment[] refs, EconomicComponentKind kind, decimal? amount)
+        => kind == EconomicComponentKind.Unknown || !amount.HasValue ? null : refs.LastOrDefault(row =>
+            row.Kind is not (FragmentKind.Payment or FragmentKind.Discount or FragmentKind.Rounding) && ContainsNumber(row.RawText, amount.Value));
+
+    private static string? ExactText(string? claim, RawPrintedFragment[] refs)
+        => claim is not null && refs.Any(row => row.RawText?.Contains(claim, StringComparison.Ordinal) == true) ? claim : null;
+
+    private static decimal? SupportedNumber(string? claim, IEnumerable<RawPrintedFragment> refs)
+        => decimal.TryParse(claim, DecimalStyle, CultureInfo.InvariantCulture, out var value) &&
+           refs.Any(row => ContainsNumber(row.RawText, value)) ? value : null;
+
+    private static bool ContainsNumber(string? text, decimal value) => text is not null && PrintedNumber.Matches(text)
+        .Any(number => decimal.TryParse(number.Value.Replace(',', '.').Replace('−', '-'), DecimalStyle,
+            CultureInfo.InvariantCulture, out var parsed) && parsed == value);
+
+    private static decimal? NonNegative(decimal? value) => value >= 0 ? value : null;
+
+    private static decimal OverlapRatio(AiBoundingBox? left, AiBoundingBox? right)
+    {
+        if (left is null || right is null) return 0;
+        var intersection = Math.Max(0, Math.Min(left.X + left.Width, right.X + right.Width) - Math.Max(left.X, right.X)) *
+                           Math.Max(0, Math.Min(left.Y + left.Height, right.Y + right.Height) - Math.Max(left.Y, right.Y));
+        return intersection / (left.Width * left.Height + right.Width * right.Height - intersection);
+    }
+
+    private sealed record PrintedSource(RawPrintedFragment Fragment, ReceiptSegmentGeometry Geometry, AiBoundingBox? Box);
+    private sealed record HeaderClaims(string? Name, string? Address, string? Vat, string? Number, string? Date,
+        string? Time, string? Currency, string? Total);
+}

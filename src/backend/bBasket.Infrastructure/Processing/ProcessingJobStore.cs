@@ -1,6 +1,8 @@
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Extraction;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.Json;
 
 namespace bBasket.Infrastructure.Processing;
 
@@ -9,7 +11,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
     private static readonly TimeSpan JobDeadline = TimeSpan.FromMinutes(10);
 
     internal Task<ProcessingExecution?> BeginAsync(ProcessingDispatch dispatch, bool recovering, CancellationToken ct)
-        => WithLockedJobAsync<ProcessingExecution?>(dispatch.JobId, null, (job, receipt, draft, permitted, now) =>
+        => WithLockedJobAsync<ProcessingExecution?>(dispatch.JobId, null, (_, job, receipt, draft, permitted, now) =>
         {
             if (job.Attempt != dispatch.Attempt || job.DispatchGeneration != dispatch.Generation ||
                 !(IsDispatchable(job.Status) && job.NextAttemptAt <= now ||
@@ -36,12 +38,12 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
             job.NextAttemptAt = null;
             job.UpdatedAt = now;
             return new ProcessingExecution(job.Id, job.WorkspaceId, job.DraftId, job.ExecutionGeneration,
-                job.Attempt, job.CallsUsed, job.DeadlineAt.Value, job.ConfigurationVersion, job.Checkpoint);
+                job.Attempt, job.CallsUsed, job.DeadlineAt.Value, job.ConfigurationVersion, job.Checkpoint, job.CallBudget);
         }, ct);
 
     /// <summary>Reserves one durable unit of the provider budget before any external call.</summary>
     public Task<bool> ReserveCallAsync(ProcessingExecution execution, CancellationToken cancellationToken = default)
-        => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (job, receipt, draft, permitted, now) =>
+        => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (_, job, receipt, draft, permitted, now) =>
         {
             if (!MatchesExecution(job, execution) ||
                 !ValidateExecution(job, receipt, draft, permitted, now))
@@ -60,9 +62,23 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
             return true;
         }, cancellationToken);
 
+    internal Task<bool> RecordExtractionSegmentAsync(ProcessingExecution execution, ReceiptSegmentObservation observation,
+        CancellationToken ct)
+        => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (db, job, receipt, draft, permitted, now) =>
+        {
+            if (!MatchesExecution(job, execution) || !ValidateExecution(job, receipt, draft, permitted, now)) return false;
+            db.ReceiptExtractionSegments.Add(new ReceiptExtractionSegment
+            {
+                WorkspaceId = job.WorkspaceId, ReceiptId = job.ReceiptId, DraftId = job.DraftId, JobId = job.Id,
+                PageIndex = observation.Geometry.PageIndex, SegmentIndex = observation.Geometry.SegmentIndex,
+                ParsedJson = JsonSerializer.Serialize(observation, JsonSerializerOptions.Web)
+            });
+            return true;
+        }, ct);
+
     // True only when this commit created a retry that Quartz should schedule.
     internal Task<bool> CompleteAsync(ProcessingExecution execution, ProcessingResult result, CancellationToken ct)
-        => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (job, receipt, draft, permitted, now) =>
+        => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (db, job, receipt, draft, permitted, now) =>
         {
             if (!MatchesExecution(job, execution) ||
                 !ValidateExecution(job, receipt, draft, permitted, now))
@@ -89,8 +105,15 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
                     return true;
                 }
 
-                Finish(job, draft, ProcessingJobStatus.Failed, ProcessingError.DeadlineExpired, now);
+                if (result.Extraction is { } partial)
+                    ReceiptExtractionMapper.Apply(db, draft, job, partial, now);
+                Finish(job, draft, ProcessingJobStatus.Failed, ProcessingError.DeadlineExpired, now, review: result.Extraction is not null);
                 return false;
+            }
+
+            if (result.Extraction is { } extraction)
+            {
+                ReceiptExtractionMapper.Apply(db, draft, job, extraction, now);
             }
 
             switch (result.Outcome)
@@ -100,17 +123,17 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
                     break;
                 case ProcessingOutcome.TransientFailure:
                     var error = job.CallsUsed >= job.CallBudget ? ProcessingError.BudgetExceeded : ProcessingError.Transient;
-                    Finish(job, draft, ProcessingJobStatus.Failed, error, now);
+                    Finish(job, draft, ProcessingJobStatus.Failed, error, now, review: result.Extraction is not null);
                     break;
                 default:
-                    Finish(job, draft, ProcessingJobStatus.Failed, ProcessingError.StageFailed, now);
+                    Finish(job, draft, ProcessingJobStatus.Failed, ProcessingError.StageFailed, now, review: result.Extraction is not null);
                     break;
             }
             return false;
         }, ct);
 
     internal Task<bool> CancelAsync(Guid jobId, Guid workspaceId, CancellationToken ct)
-        => WithLockedJobAsync(jobId, workspaceId, (job, receipt, draft, _, now) =>
+        => WithLockedJobAsync(jobId, workspaceId, (_, job, receipt, draft, _, now) =>
         {
             if (!IsDispatchable(job.Status) && job.Status != ProcessingJobStatus.Running)
             {
@@ -123,7 +146,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
         }, ct);
 
     internal Task<bool> FailOrphanAsync(ProcessingDispatch dispatch, CancellationToken ct)
-        => WithLockedJobAsync(dispatch.JobId, null, (job, receipt, draft, permitted, now) =>
+        => WithLockedJobAsync(dispatch.JobId, null, (_, job, receipt, draft, permitted, now) =>
         {
             if (job.Status != ProcessingJobStatus.Running || job.DispatchGeneration != dispatch.Generation)
             {
@@ -170,7 +193,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
 
     private async Task<TResult> WithLockedJobAsync<TResult>(
         Guid id, Guid? requiredWorkspace,
-        Func<ProcessingJob, Receipt, ReceiptDraft, bool, DateTimeOffset, TResult> mutate,
+        Func<BasketDbContext, ProcessingJob, Receipt, ReceiptDraft, bool, DateTimeOffset, TResult> mutate,
         CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -206,7 +229,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
         var job = await db.ProcessingJobs.FromSqlInterpolated(
                 $"SELECT * FROM processing.jobs WHERE workspace_id = {route.WorkspaceId} AND id = {id} FOR UPDATE")
             .SingleAsync(ct);
-        var result = mutate(job, receipt, draft, permitted, clock.GetUtcNow());
+        var result = mutate(db, job, receipt, draft, permitted, clock.GetUtcNow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return result;
@@ -250,7 +273,8 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
         => status is ProcessingJobStatus.Queued or ProcessingJobStatus.RetryScheduled;
 
     private static void Finish(
-        ProcessingJob job, ReceiptDraft? draft, ProcessingJobStatus status, ProcessingError? error, DateTimeOffset now)
+        ProcessingJob job, ReceiptDraft? draft, ProcessingJobStatus status, ProcessingError? error, DateTimeOffset now,
+        bool review = false)
     {
         job.Status = status;
         job.LastError = error;
@@ -259,7 +283,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
         job.UpdatedAt = now;
         if (draft is not null)
         {
-            draft.Status = status == ProcessingJobStatus.Failed ? ReceiptDraftStatus.Failed : ReceiptDraftStatus.NeedsReview;
+            draft.Status = status == ProcessingJobStatus.Failed && !review ? ReceiptDraftStatus.Failed : ReceiptDraftStatus.NeedsReview;
             draft.UpdatedAt = now;
             draft.Version++;
         }
