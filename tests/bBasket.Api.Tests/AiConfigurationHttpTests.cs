@@ -44,7 +44,7 @@ public sealed class AiConfigurationHttpTests(IdentityDatabase factory)
         var csrf = await IdentityHttpTests.GetCsrfAsync(admin);
         using var missingCsrf = await SaveAsync(admin, "ProductResolver", "fake-text-v1", etag, token: null);
         Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
-        using var incompatible = await SaveAsync(admin, "ReceiptExtractor", "fake-text-v1", etag, csrf);
+        using var incompatible = await SaveAsync(admin, "ReceiptTranscriber", "fake-text-v1", etag, csrf);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, incompatible.StatusCode);
 
         await using var scope = factory.Services.CreateAsyncScope();
@@ -72,9 +72,9 @@ public sealed class AiConfigurationHttpTests(IdentityDatabase factory)
 
         var harness = scope.ServiceProvider.GetRequiredService<AiHarness>();
         var input = new AiInput("synthetic", [new(new byte[] { 3 }, "image/png")]);
-        var succeeded = await harness.RunForJobAsync(execution, AiContracts.Receipt, input, default);
-        Assert.True(succeeded.Value?.Coverage.Incomplete);
-        var rejected = await harness.RunForJobAsync(execution, AiContracts.Receipt, input, default);
+        var succeeded = await harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, input, default);
+        Assert.Single(succeeded.Value!.Lines);
+        var rejected = await harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, input, default);
         Assert.Equal(AiFailureCode.BudgetExceeded, rejected.Failure?.Code);
         var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == execution.JobId);
         Assert.Equal(1, job.CallsUsed);

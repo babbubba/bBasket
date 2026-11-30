@@ -36,6 +36,7 @@ const labels: Record<string, string> = {
   ExistingDraftValuesPreserved: 'I valori già presenti sono stati preservati.', InvalidBoundingBox: 'Alcune posizioni sulla foto sono imprecise.',
   UnknownEconomicClaim: 'Alcune voci estratte richiedono una verifica.', UnverifiedPaymentAmount: 'Alcuni importi dei pagamenti sono da verificare.',
   ManualReviewRequired: 'Completa la bozza confrontandola con l’originale.',
+  DroppedReference: 'Alcuni riferimenti proposti non erano verificabili sul testo stampato e sono stati ignorati.',
 };
 
 function editableLine(row: ReceiptLineView): EditorLine {

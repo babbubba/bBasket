@@ -5,13 +5,16 @@ import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 
 const [origin, accountPath, photoPath, playwrightModule, outPath, annotationsPath, mode] = process.argv.slice(2);
+// --auto drives review through the PWA itself: one correction, coverage attestation and confirmation, or the
+// duplicate decision when the same photo was already uploaded.
+const auto = annotationsPath === '--auto' || mode === '--auto';
 const interactive = annotationsPath === '--interactive' || mode === '--interactive' || mode === '--resume';
 const resume = mode === '--resume';
-if (mode !== undefined && !['--interactive', '--resume'].includes(mode)) throw new Error('Expected --interactive or --resume.');
+if (mode !== undefined && !['--interactive', '--resume', '--auto'].includes(mode)) throw new Error('Expected --interactive, --resume or --auto.');
 if (interactive && !process.stdin.isTTY) throw new Error('Interactive review requires a terminal.');
 const existingReceiptId = resume ? JSON.parse(await readFile(outPath, 'utf8')).receiptId : null;
 if (resume && !/^[0-9a-f-]{36}$/i.test(existingReceiptId ?? '')) throw new Error('No review receipt in the private result file.');
-const annotations = annotationsPath && annotationsPath !== '--interactive'
+const annotations = annotationsPath && !annotationsPath.startsWith('--')
   ? JSON.parse(await readFile(annotationsPath, 'utf8')).lines
   : null;
 const { chromium } = await import(pathToFileURL(playwrightModule));
@@ -139,7 +142,8 @@ try {
     });
     return { status: draft.status, lineCount: draft.lines.length, fragments: extraction.fragments?.length ?? 0,
       evidence: strip.length, evidenceWithBox: strip.filter(e => e.originalBox).length, lines,
-      warningCount: extraction.review?.warnings?.length ?? 0,
+      warningCount: extraction.review?.warnings?.length ?? 0, warnings: extraction.review?.warnings ?? [],
+      duplicatePending: !!draft.duplicate?.pending,
       coverageComplete: extraction.coverageComplete === true,
       headerFilled: { merchant: !!draft.header.merchantName, date: !!draft.header.purchaseDate, total: !!draft.header.declaredTotal, currency: !!draft.header.currency, number: !!draft.header.receiptNumber },
       imageCount: draft.images?.length ?? 0, predictions };
@@ -181,16 +185,65 @@ try {
   }));
 
   stage = 'confirm and history';
-  if (!interactive) {
+  const confirmStatuses = [];
+  page.on('response', r => {
+    if (new URL(r.url()).pathname.endsWith('/confirm') && r.request().method() === 'POST') confirmStatuses.push(r.status());
+  });
+  if (auto && result.api.duplicatePending) {
+    stage = 'duplicate decision';
+    const panel = page.locator('section[aria-labelledby="duplicate-title"]');
+    // Second select of the panel: the first chooses the matching receipt.
+    await panel.locator('select').nth(1).selectOption('DiscardDuplicate');
+    await panel.getByLabel('Motivo della decisione').fill('Stessa foto caricata due volte (verifica T18).');
+    const decided = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/duplicate-decision') && r.request().method() === 'POST');
+    await panel.getByRole('button', { name: 'Salva decisione' }).click();
+    const decision = await decided;
+    const after = await page.evaluate(async id => (await (await fetch(`/api/v1/receipts/${id}`, { cache: 'no-store' })).json()).status, receiptId);
+    step('duplicate detected and discarded', decision.ok(), { decisionStatus: decision.status(), status: after });
+  } else if (auto) {
+    stage = 'correction';
+    const first = page.locator('article.editable-line').first();
+    await first.locator('summary').click();
+    const description = first.getByLabel('Descrizione');
+    await description.fill(((await description.inputValue()) || 'Voce') + ' (rivista)');
+    await page.getByRole('button', { name: 'Salva bozza' }).click();
+    await page.getByText('Bozza salvata.').waitFor();
+    step('correction saved in PWA', true);
+    stage = 'confirm';
+    // An edited draft no longer has extracted coverage: the reviewer attests it before confirming.
+    if (!(await normalConfirm.isEnabled()) && await approval.count()) await approval.check();
+    let enabled = false;
+    for (let attempt = 0; attempt < 20 && !enabled; attempt++) {
+      enabled = await normalConfirm.isEnabled();
+      if (!enabled) await page.waitForTimeout(250);
+    }
+    const tagAfterEdit = (await page.locator('.totals .receipt-tag').innerText()).trim();
+    step('normal confirmation available after review', enabled, { quadraturaTag: tagAfterEdit,
+      issues: await page.locator('.issues li').count() });
+    if (!enabled) throw new Error('Normal confirmation unavailable after review.');
+    await normalConfirm.click();
+    await page.getByRole('heading', { name: /^Revisione 1$/ }).waitFor();
+    step('confirm', confirmStatuses.includes(201), { statuses: confirmStatuses });
+    const published = await page.evaluate(async id => {
+      const r = await (await fetch(`/api/v1/receipts/${id}`, { cache: 'no-store' })).json();
+      const revision = await (await fetch(`/api/v1/receipts/${id}/revisions/${r.publishedRevisionId}`, { cache: 'no-store' })).json();
+      return { hasPublished: !!r.publishedRevisionId, status: r.status, reconciliation: revision.reconciliationStatus,
+        computedDue: revision.computedDue, declaredTotal: revision.header?.declaredTotal ?? null };
+    }, receiptId);
+    result.published = published;
+    step('published revision exists', published.hasPublished, published);
+    await page.getByRole('button', { name: '← Scontrini' }).click();
+    await page.getByRole('heading', { name: 'I miei scontrini' }).waitFor();
+    const confirmed = page.locator('.receipt-inbox .receipt-tag', { hasText: 'Confermato' });
+    await confirmed.first().waitFor({ timeout: 15_000 }).catch(() => {});
+    const confirmedTags = await confirmed.count();
+    step('personal history lists confirmed receipt', confirmedTags >= 1, { confirmedTags });
+  } else if (!interactive) {
     result.confirmation = 'NOT RUN';
     console.log('NOT RUN confirm and history (interactive review required)');
     process.exitCode = 1;
   } else {
     const terminal = createInterface({ input: process.stdin, output: process.stdout });
-    const confirmStatuses = [];
-    page.on('response', r => {
-      if (new URL(r.url()).pathname.endsWith('/confirm') && r.request().method() === 'POST') confirmStatuses.push(r.status());
-    });
     try {
       await terminal.question('Review and confirm in Chrome, then press Enter here (or press Enter to record an incomplete run). ');
     } finally {
@@ -215,7 +268,9 @@ try {
   }
   step('no uncaught browser errors', pageErrors === 0, { count: pageErrors });
 } catch (error) {
-  step('script', false, { stage, timedOut: error instanceof Error && error.name === 'TimeoutError' });
+  // First line only: Playwright reports the failed locator, never page content.
+  step('script', false, { stage, timedOut: error instanceof Error && error.name === 'TimeoutError',
+    error: String(error instanceof Error ? error.message : error).split('\n')[0].slice(0, 200) });
 } finally {
   await writeFile(outPath, JSON.stringify(result, null, 1));
   await browser.close();

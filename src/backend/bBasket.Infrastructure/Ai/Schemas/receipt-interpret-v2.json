@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["facts", "events"],
+  "properties": {
+    "facts": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "refs", "token"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["Merchant", "Address", "Date", "Time", "Number", "Currency", "Total"] },
+          "refs": { "$ref": "#/$defs/refs" },
+          "token": { "$ref": "#/$defs/token" }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "refs", "amount", "quantity", "unitPrice", "vatRate", "method"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["Item", "Service", "Deposit", "Return", "Discount", "Rounding", "AppliedPayment", "Tendered", "Change", "Unknown"]
+          },
+          "refs": { "$ref": "#/$defs/refs" },
+          "amount": { "$ref": "#/$defs/token" },
+          "quantity": { "$ref": "#/$defs/token" },
+          "unitPrice": { "$ref": "#/$defs/token" },
+          "vatRate": { "$ref": "#/$defs/token" },
+          "method": { "type": ["string", "null"], "enum": ["Cash", "Card", "Voucher", "Other", null] }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "refs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "items": { "type": "string", "maxLength": 8 }
+    },
+    "token": { "type": ["string", "null"], "maxLength": 8 }
+  }
+}

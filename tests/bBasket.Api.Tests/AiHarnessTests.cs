@@ -16,21 +16,19 @@ namespace bBasket.Api.Tests;
 public sealed class AiHarnessTests
 {
     private const string Receipt = """
-        {"merchant":{"chainName":null,"legalName":null,"vatNumber":null,"storeAddress":null,"storeCode":null,"evidence":[]},
-         "document":{"localDate":null,"localTime":null,"timezone":null,"number":null,"currency":"EUR","total":"1.00","taxTotal":null,
-          "evidence":{"localDate":null,"total":null,"number":null,"localTime":null,"currency":null}},
-         "coverage":{"pages":[0],"incomplete":false},
-         "fragments":[{"fragmentId":"p0-1","pageIndex":0,"segmentId":null,"order":1,"rawText":"LAT. INT. 8,00","bbox":null}],
-         "lines":[{"sequence":1,"rawText":"LAT. INT. 8,00","kind":"Product","quantity":null,"quantitySource":"Unknown","saleUnit":null,
-          "unitPrice":null,"unitPriceSource":"Unknown","lineAmount":"8.00","vatRate":null,"printedProductCode":null,"pageIndex":0,"fragmentIds":["p0-1"]}],
-         "adjustments":[],"payments":[],"warnings":[]}
+        {"facts":[{"kind":"Total","refs":["L001"],"token":"N001"}],
+         "events":[{"kind":"Item","refs":["L001"],"amount":"N001","quantity":null,"unitPrice":null,"vatRate":null,"method":null}]}
         """;
+    private const string Layout = "image_index=0 text [100, 200, 600, 300]\nLAT. INT. 8,00";
     private static readonly AiModelPin Pin = new(AiSpecialist.ReceiptExtractor, AiProviderKind.Sparky,
-        "synthetic", "synthetic-model", true, "receipt-extract-v1");
-    private static readonly AiInput Image = new("SYNTHETIC PRIVATE INPUT", [new(new byte[] { 7, 3, 2 }, "image/png")]);
+        "synthetic", "synthetic-model", true, AiContracts.Receipt.Version);
+    private static readonly AiModelPin LayoutPin = new(AiSpecialist.ReceiptTranscriber, AiProviderKind.Sparky,
+        "synthetic", "synthetic-model", false, AiContracts.ReceiptLayout.Version);
+    private static readonly AiInput Text = new("SYNTHETIC PRIVATE INPUT", []);
+    private static readonly AiInput Image = new("", [new(new byte[] { 7, 3, 2 }, "image/png")]);
 
     [Fact]
-    public async Task Pinned_SDK_bridge_sends_strict_multimodal_schema_and_preserves_unreconciled_amounts()
+    public async Task Pinned_SDK_bridge_sends_strict_text_schema_and_native_layout_prompt_with_image()
     {
         using var transport = new SyntheticTransport();
         using var http = new HttpClient(transport);
@@ -38,47 +36,24 @@ public sealed class AiHarnessTests
         Assert.Equal("synthetic-model", Assert.Single(await provider.DiscoverAsync(default)));
         var log = new RecordingLogger();
         var harness = new AiHarness(provider, log);
-        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
+        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Text, default);
         Assert.Null(result.Failure);
-        Assert.NotNull(result.Value);
-        Assert.Equal("LAT. INT. 8,00", Assert.Single(result.Value.Fragments).RawText);
-        Assert.Equal("1.00", result.Value.Document.Total);
-        Assert.Equal("8.00", Assert.Single(result.Value.Lines).LineAmount);
-        Assert.Equal(1, transport.InferenceCalls);
-        var logged = Assert.Single(log.Messages);
-        Assert.DoesNotContain("LAT. INT.", logged, StringComparison.Ordinal);
-        Assert.DoesNotContain(Image.Text, logged, StringComparison.Ordinal);
-        Assert.DoesNotContain(Pin.ServerModelId, logged, StringComparison.Ordinal);
-    }
+        var item = Assert.Single(result.Value!.Events);
+        Assert.Equal(("Item", "N001"), (item.Kind, item.Amount));
 
-    [Theory]
-    [InlineData("[100,200,600,300]", 0.1, 0.2, 0.5, 0.1)]
-    [InlineData("[600,300,100,200]", 0, 0, 0, 0)]
-    [InlineData("[0,0,1000,1000]", 0, 0, 1, 1)]
-    public async Task Model_bbox_2d_is_converted_to_the_canonical_normalized_box_at_the_provider_boundary(string bbox,
-        double x, double y, double width, double height)
-    {
-        var body = Receipt.Replace("\"bbox\":null", $"\"bbox\":{bbox}", StringComparison.Ordinal);
-        var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
-        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
-        Assert.Null(result.Failure);
-        var box = Assert.Single(result.Value!.Fragments).Bbox!;
-        Assert.Equal((decimal)x, box.X);
-        Assert.Equal((decimal)y, box.Y);
-        Assert.Equal((decimal)width, box.Width);
-        Assert.Equal((decimal)height, box.Height);
-    }
-
-    [Theory]
-    [InlineData("{\"x\":0.1,\"y\":0.2,\"width\":0.3,\"height\":0.1}")]
-    [InlineData("[0,0,1001,10]")]
-    [InlineData("[0,0,10]")]
-    public async Task Model_boxes_outside_the_compact_contract_are_rejected(string bbox)
-    {
-        var body = Receipt.Replace("\"bbox\":null", $"\"bbox\":{bbox}", StringComparison.Ordinal);
-        var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
-        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
-        Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
+        using var layoutTransport = new SyntheticTransport(content: Layout);
+        using var layoutHttp = new HttpClient(layoutTransport);
+        var layout = await new AiHarness(Client(layoutHttp), log).RunAsync(AiContracts.ReceiptLayout, LayoutPin, Guid.NewGuid(), Image, default);
+        var line = Assert.Single(layout.Value!.Lines);
+        Assert.Equal(("LAT. INT. 8,00", new AiBoundingBox(.1m, .2m, .5m, .1m)), (line.Text, line.Bbox));
+        Assert.Equal(2, transport.InferenceCalls + layoutTransport.InferenceCalls);
+        Assert.Equal(2, log.Messages.Count);
+        Assert.All(log.Messages, logged =>
+        {
+            Assert.DoesNotContain("LAT. INT.", logged, StringComparison.Ordinal);
+            Assert.DoesNotContain(Text.Text, logged, StringComparison.Ordinal);
+            Assert.DoesNotContain(Pin.ServerModelId, logged, StringComparison.Ordinal);
+        });
     }
 
     [Theory]
@@ -91,7 +66,7 @@ public sealed class AiHarnessTests
         using var transport = new SyntheticTransport(finish, model, status);
         using var http = new HttpClient(transport);
         var harness = new AiHarness(Client(http), NullLogger<AiHarness>.Instance);
-        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
+        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Text, default);
         Assert.Equal(expected, result.Failure?.Code);
         Assert.Equal(1, transport.InferenceCalls);
         if (status == 429) Assert.Equal(TimeSpan.FromSeconds(17), result.Failure?.RetryAfter);
@@ -110,26 +85,22 @@ public sealed class AiHarnessTests
         Assert.Equal(expected, result.Failure?.Code);
     }
 
-    [Theory]
-    [InlineData("1.00")]
-    [InlineData("1,00")]
-    [InlineData("1e3")]
-    public async Task Receipt_amounts_require_bounded_invariant_decimal_strings(string amount)
+    [Fact]
+    public async Task Receipt_contracts_require_their_input_modality()
     {
-        var harness = new AiHarness(new Replay(Receipt.Replace("\"1.00\"", $"\"{amount}\"", StringComparison.Ordinal)),
-            NullLogger<AiHarness>.Instance);
-        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
-        if (amount == "1.00") Assert.Equal(amount, result.Value?.Document.Total);
-        else Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
+        var harness = new AiHarness(new Replay(Receipt), NullLogger<AiHarness>.Instance);
+        Assert.Equal(AiFailureCode.InvalidInput, (await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default)).Failure?.Code);
+        Assert.Equal(AiFailureCode.InvalidInput, (await harness.RunAsync(AiContracts.ReceiptLayout, LayoutPin, Guid.NewGuid(), Text, default)).Failure?.Code);
     }
 
     [Fact]
     public async Task Fake_is_schema_valid_partial_and_resolver_rejects_unlisted_IDs()
     {
         var fake = new AiHarness(new FakeAiProvider(), NullLogger<AiHarness>.Instance);
-        var result = await fake.RunAsync(AiContracts.Receipt, Pin with { Provider = AiProviderKind.Fake }, Guid.NewGuid(), Image, default);
-        Assert.True(result.Value?.Coverage.Incomplete);
-        Assert.Empty(result.Value!.Lines);
+        var layout = await fake.RunAsync(AiContracts.ReceiptLayout, LayoutPin with { Provider = AiProviderKind.Fake }, Guid.NewGuid(), Image, default);
+        Assert.Single(layout.Value!.Lines);
+        var result = await fake.RunAsync(AiContracts.Receipt, Pin with { Provider = AiProviderKind.Fake }, Guid.NewGuid(), Text, default);
+        Assert.Empty(result.Value!.Events);
         var correlation = Guid.NewGuid().ToString();
         var invented = Guid.NewGuid().ToString();
         var replay = new AiHarness(new Replay($$"""
@@ -158,7 +129,7 @@ public sealed class AiHarnessTests
         var harness = new AiHarness(replay, NullLogger<AiHarness>.Instance);
         using var cancellation = new CancellationTokenSource();
         cancellation.Cancel();
-        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, cancellation.Token);
+        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Text, cancellation.Token);
         Assert.Equal(AiFailureCode.Cancelled, result.Failure?.Code);
         Assert.Equal(0, replay.Calls);
     }
@@ -166,30 +137,15 @@ public sealed class AiHarnessTests
     [Fact]
     public async Task Invalid_schema_reports_keywords_and_paths_without_model_values()
     {
-        var body = Receipt.Replace("\"vatRate\":null", """ "vatRate":"x?!@#", "PRIVATE-MODEL-KEY":"HIDDEN!?@" """,
+        var body = Receipt.Replace("\"method\":null", """ "method":"x?!@#", "PRIVATE-MODEL-KEY":"HIDDEN!?@" """,
             StringComparison.Ordinal);
         var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
-        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
+        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Text, default);
         Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
         Assert.False(string.IsNullOrWhiteSpace(result.Failure?.Detail));
         Assert.DoesNotContain("PRIVATE-MODEL-KEY", result.Failure!.Detail);
         Assert.DoesNotContain("HIDDEN!?@", result.Failure.Detail);
         Assert.DoesNotContain("?!@#", result.Failure.Detail);
-    }
-
-    [Theory]
-    [InlineData("22.5", true)]
-    [InlineData("\"22%\"", false)]
-    [InlineData("\"22.5\"", false)]
-    [InlineData("-1", false)]
-    [InlineData("22.12345", false)]
-    public async Task Receipt_vat_rate_accepts_only_bounded_json_numbers(string token, bool valid)
-    {
-        var body = Receipt.Replace("\"vatRate\":null", $"\"vatRate\":{token}", StringComparison.Ordinal);
-        var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
-        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
-        if (valid) Assert.Equal(22.5m, Assert.Single(result.Value!.Lines).VatRate);
-        else Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
     }
 
     [Fact]
@@ -242,8 +198,8 @@ public sealed class AiHarnessTests
             Func<TState, Exception?, string> formatter) => Messages.Add(formatter(state, exception));
     }
 
-    private sealed class SyntheticTransport(string finish = "stop", string model = "synthetic-model", int status = 200)
-        : HttpMessageHandler
+    private sealed class SyntheticTransport(string finish = "stop", string model = "synthetic-model", int status = 200,
+        string content = Receipt) : HttpMessageHandler
     {
         public int InferenceCalls { get; private set; }
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
@@ -261,11 +217,24 @@ public sealed class AiHarnessTests
             Assert.Equal("/v1/chat/completions", request.RequestUri?.AbsolutePath);
             using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(token));
             var body = json.RootElement;
-            var content = body.GetProperty("messages")[1].GetProperty("content");
-            Assert.Equal("data:image/png;base64,BwMC", content[1].GetProperty("image_url").GetProperty("url").GetString());
-            var format = body.GetProperty("response_format");
-            Assert.Equal("json_schema", format.GetProperty("type").GetString());
-            Assert.True(format.GetProperty("json_schema").GetProperty("strict").GetBoolean());
+            var messages = body.GetProperty("messages");
+            if (content == Receipt)
+            {
+                // Interpreter: system rules, text-only evidence, strict JSON schema.
+                Assert.Equal("system", messages[0].GetProperty("role").GetString());
+                Assert.DoesNotContain("image_url", messages[1].GetRawText(), StringComparison.Ordinal);
+                var format = body.GetProperty("response_format");
+                Assert.Equal("json_schema", format.GetProperty("type").GetString());
+                Assert.True(format.GetProperty("json_schema").GetProperty("strict").GetBoolean());
+            }
+            else
+            {
+                // Transcriber: one user turn with the native prompt and the image, plain-text answer.
+                var turn = Assert.Single(messages.EnumerateArray()).GetProperty("content");
+                Assert.StartsWith("Parse this document into layout regions", turn[0].GetProperty("text").GetString(), StringComparison.Ordinal);
+                Assert.Equal("data:image/png;base64,BwMC", turn[1].GetProperty("image_url").GetProperty("url").GetString());
+                Assert.True(!body.TryGetProperty("response_format", out var format) || format.GetProperty("type").GetString() == "text");
+            }
             Assert.False(body.TryGetProperty("tools", out _));
 
             if (status == 429)
@@ -278,7 +247,7 @@ public sealed class AiHarnessTests
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new
             {
                 id = "synthetic-chat", @object = "chat.completion", created = 0, model,
-                choices = new[] { new { index = 0, message = new { role = "assistant", content = Receipt }, finish_reason = finish } }
+                choices = new[] { new { index = 0, message = new { role = "assistant", content }, finish_reason = finish } }
             }) };
         }
     }

@@ -48,8 +48,11 @@ public sealed class AiConfigurationStore
     {
         var current = await CurrentAsync(cancellationToken);
         if (current is null) return providers.Kind == AiProviderKind.Fake ? FakeDefaultPin : UnconfiguredPin;
-        var receipt = Profiles(current).SingleOrDefault(row => row.Specialist == AiSpecialist.ReceiptExtractor);
-        return receipt?.Provider == providers.Kind ? $"ai-{current.Id:N}" : UnconfiguredPin;
+        // Receipt extraction needs both its specialists on the active provider.
+        var profiles = Profiles(current);
+        var ready = new[] { AiSpecialist.ReceiptTranscriber, AiSpecialist.ReceiptExtractor }.All(specialist =>
+            profiles.SingleOrDefault(row => row.Specialist == specialist)?.Provider == providers.Kind);
+        return ready ? $"ai-{current.Id:N}" : UnconfiguredPin;
     }
 
     public async Task<AiModelPin?> ResolvePinAsync(string snapshot, AiSpecialist specialist, CancellationToken cancellationToken)

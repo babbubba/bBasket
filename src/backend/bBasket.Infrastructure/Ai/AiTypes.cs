@@ -2,7 +2,8 @@ using System.Text.Json;
 
 namespace bBasket.Infrastructure.Ai;
 
-public enum AiSpecialist { ReceiptExtractor, ProductResolver, MerchandiseClassifier, NutritionExtractor }
+// ReceiptTranscriber reads printed lines and positions from the photo; ReceiptExtractor interprets them by reference.
+public enum AiSpecialist { ReceiptExtractor, ProductResolver, MerchandiseClassifier, NutritionExtractor, ReceiptTranscriber }
 public enum AiProviderKind { Fake, Sparky }
 
 public enum AiFailureCode
@@ -64,6 +65,16 @@ public sealed record AiReceiptPayment(IReadOnlyList<string> FragmentIds, string 
 public sealed record AiReceiptExtraction(AiReceiptMerchant Merchant, AiReceiptDocument Document, AiReceiptCoverage Coverage,
     IReadOnlyList<AiReceiptFragment> Fragments, IReadOnlyList<AiReceiptLine> Lines, IReadOnlyList<AiReceiptAdjustment> Adjustments,
     IReadOnlyList<AiReceiptPayment> Payments, IReadOnlyList<string> Warnings);
+
+/// <summary>Printed lines read by the transcriber, in reading order. A null box means the position is unknown.</summary>
+public sealed record AiLayoutLine(string Text, AiBoundingBox? Bbox);
+public sealed record AiReceiptLayout(IReadOnlyList<AiLayoutLine> Lines, bool Incomplete);
+
+/// <summary>Interpreter output: roles assigned by ID to printed fragments and printed tokens, never values.</summary>
+public sealed record AiReceiptFactRef(string Kind, IReadOnlyList<string> Refs, string? Token);
+public sealed record AiReceiptEventRef(string Kind, IReadOnlyList<string> Refs, string? Amount, string? Quantity,
+    string? UnitPrice, string? VatRate, string? Method);
+public sealed record AiReceiptReferences(IReadOnlyList<AiReceiptFactRef> Facts, IReadOnlyList<AiReceiptEventRef> Events);
 
 public sealed record AiProductDecision(string LineId, string Decision, string? CandidateProductId, string? CandidateFormatId,
     string? ProposedName, string? ProposedBrand, string? ProposedFormat, IReadOnlyList<string> EvidenceRefs, string? Reason,

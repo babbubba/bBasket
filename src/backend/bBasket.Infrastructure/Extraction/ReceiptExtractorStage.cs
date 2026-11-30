@@ -11,13 +11,31 @@ namespace bBasket.Infrastructure.Extraction;
 
 public interface IReceiptExtractor
 {
-    Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, AiInput input, CancellationToken ct);
+    /// <summary>Model calls charged per segment against the job budget.</summary>
+    const int CallsPerSegment = 2;
+    Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry, AiInput input,
+        CancellationToken ct);
 }
 
+/// <summary>
+/// Two calls per segment: the transcriber reads printed lines with positions, the interpreter assigns roles to printed
+/// fragments and tokens by ID. Values, reconstruction and validation are deterministic in ReceiptReferenceAssembler.
+/// </summary>
 internal sealed class HarnessReceiptExtractor(AiHarness harness) : IReceiptExtractor
 {
-    public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, AiInput input, CancellationToken ct)
-        => ReceiptExtractionWireMapper.ToCheckpoint(await harness.RunForJobAsync(execution, AiContracts.Receipt, input, ct));
+    public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
+        AiInput input, CancellationToken ct)
+    {
+        var layout = await harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, new AiInput("", input.Images), ct);
+        if (layout.Value is null) return AiResult<AiReceiptExtraction>.Fail(layout.Failure!);
+        if (ReceiptReferenceAssembler.Prepare(layout.Value) is not { } evidence)
+            return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.ContextLimit));
+        var roles = await harness.RunForJobAsync(execution, AiContracts.Receipt,
+            new AiInput(ReceiptReferenceAssembler.Prompt(evidence), []), ct);
+        if (roles.Value is null) return AiResult<AiReceiptExtraction>.Fail(roles.Failure!);
+        return AiResult<AiReceiptExtraction>.Success(ReceiptExtractionWireMapper.ToCheckpoint(
+            ReceiptReferenceAssembler.Assemble(evidence, roles.Value, geometry)));
+    }
 }
 
 internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope scope, IObjectStorage objects,
@@ -45,7 +63,7 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     observed.Add(checkpoint?.Geometry == geometry ? checkpoint : new ReceiptSegmentObservation(geometry, null, "CheckpointMismatch"));
                     continue;
                 }
-                if (remaining <= 0)
+                if (remaining < IReceiptExtractor.CallsPerSegment)
                 {
                     observed.Add(new ReceiptSegmentObservation(geometry, null, "BudgetExceeded"));
                     continue;
@@ -62,8 +80,8 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     var bytes = ReceiptExtractionTiles.Crop(derived, image.Data, geometry);
                     var prompt = string.Create(CultureInfo.InvariantCulture, $"Current pageIndex={geometry.PageIndex}; segmentId={geometry.Id}. ") +
                         "Use this pageIndex and segmentId for all fragments. Include this page in coverage if readable.";
-                    remaining--;
-                    var result = await extractor.ExtractAsync(execution, new AiInput(prompt, [new AiImage(bytes, "image/jpeg")]), ct);
+                    remaining -= IReceiptExtractor.CallsPerSegment;
+                    var result = await extractor.ExtractAsync(execution, geometry, new AiInput(prompt, [new AiImage(bytes, "image/jpeg")]), ct);
                     ct.ThrowIfCancellationRequested();
                     if (result.Failure is { Transient: true } error)
                     {

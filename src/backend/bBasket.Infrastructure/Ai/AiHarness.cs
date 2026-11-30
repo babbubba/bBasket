@@ -92,10 +92,11 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         if (string.IsNullOrWhiteSpace(response.Text)) return AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
         if (Encoding.UTF8.GetByteCount(response.Text) > 256 * 1024)
             return AiResult<T>.Fail(new AiFailure(AiFailureCode.ContextLimit));
+        if (contract.TextParser is { } parse) return parse(response.Text);
         try
         {
             using var json = JsonDocument.Parse(response.Text, new JsonDocumentOptions { AllowDuplicateProperties = false });
-            var evaluation = contract.Validator.Evaluate(json.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
+            var evaluation = contract.Validator!.Evaluate(json.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
             if (!evaluation.IsValid) return AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidSchema, Detail: SchemaViolations(evaluation)));
             var value = json.RootElement.Deserialize<T>(OutputJson);
             if (value is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput));

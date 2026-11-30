@@ -13,9 +13,13 @@ internal static class ReceiptDraftLines
         if (input.Any(line => line.LineIdentityId is { } id && !previous.ContainsKey(id)))
             throw new ReceiptApiException(422, "unknown_receipt_line");
 
-        // Line edits invalidate derived draft ledger rows. Printed evidence stays intact.
-        await db.EconomicEvidence.Where(row => row.SnapshotId == draft.Id && !row.IsPublished).ExecuteDeleteAsync(ct);
-        await db.EconomicComponents.Where(row => row.DraftId == draft.Id).ExecuteDeleteAsync(ct);
+        // Line edits invalidate ledger rows derived from lines. Printed evidence stays intact, and so do standalone
+        // printed adjustments (a discount or rounding not attached to a line): the line editor cannot recreate them.
+        var derived = db.EconomicComponents.Where(row => row.DraftId == draft.Id &&
+            (row.LineVersionId != null || row.ParentComponentId != null));
+        await db.EconomicEvidence.Where(row => row.SnapshotId == draft.Id && !row.IsPublished &&
+            derived.Any(component => component.Id == row.ComponentId)).ExecuteDeleteAsync(ct);
+        await derived.ExecuteDeleteAsync(ct);
         await db.ReceiptLineVersions.Where(row => row.DraftId == draft.Id).ExecuteDeleteAsync(ct);
         await db.RawPrintedFragments.Where(row => row.DraftId == draft.Id && row.Origin == FragmentOrigin.Manual)
             .ExecuteDeleteAsync(ct);
@@ -65,8 +69,10 @@ internal static class ReceiptDraftLines
         }
     }
 
+    // The editable description is one line; printed lines of a multi-fragment item stay intact in RawText.
     public static ReceiptLineView View(ReceiptLineVersion line)
-        => new(line.LineIdentityId, line.Id, line.Sequence, line.Kind.ToString(), line.ManualDescription ?? line.RawText,
+        => new(line.LineIdentityId, line.Id, line.Sequence, line.Kind.ToString(),
+            line.ManualDescription ?? (line.RawText is { } raw ? string.Join(' ', raw.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) : null),
             line.RawText, ReceiptInput.Format(line.Quantity, 6), line.SaleUnit,
             ReceiptInput.Format(line.ManualUnitPrice ?? line.PrintedUnitPrice ?? line.ComputedUnitPrice, 4),
             ReceiptInput.Format(line.ManualLineAmount ?? line.PrintedAmount, 2),

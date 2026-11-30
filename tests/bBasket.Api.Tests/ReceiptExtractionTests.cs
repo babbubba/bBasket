@@ -105,6 +105,101 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
     }
 
     [PostgresFact]
+    public async Task Assembled_references_reconcile_cash_from_tender_and_change_and_trailing_minus_discount()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        var assembled = ReceiptReferenceAssemblerTests.AssembleSynthetic(new ReceiptSegmentGeometry(0, 0, 170, 0, 170, 1));
+        fixtures.Set(workspace, (_, _) => Task.FromResult(new AiProviderResult(JsonSerializer.Serialize(assembled, WireJson), null)));
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(220, 170));
+            await WaitAsync(owner, run, "Succeeded");
+            var review = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run) + "/review");
+            Assert.True(review.GetProperty("canConfirmNormally").GetBoolean(), review.ToString());
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var draft = await db.ReceiptDrafts.AsNoTracking().SingleAsync(row => row.Id == run.DraftId);
+            Assert.Equal(59.90m, draft.DeclaredTotal);
+            Assert.Equal(new DateOnly(2026, 11, 18), draft.PurchaseDate);
+            Assert.Equal("BAR SINTETICO", draft.MerchantName);
+            var payment = await db.ReceiptPayments.AsNoTracking().SingleAsync(row => row.DraftId == run.DraftId);
+            Assert.Equal((PaymentKind.Cash, 59.90m, 70.00m, 10.10m), (payment.Kind, payment.AppliedAmount, payment.Tendered, payment.Change));
+            var discount = await db.EconomicComponents.AsNoTracking()
+                .SingleAsync(row => row.DraftId == run.DraftId && row.Kind == EconomicComponentKind.Discount);
+            Assert.Equal((-1.00m, EconomicInclusion.Counted), (discount.SignedAmount, discount.Inclusion));
+            Assert.Null((await db.ReceiptLineVersions.AsNoTracking().FirstAsync(row => row.DraftId == run.DraftId && row.Sequence == 0)).Quantity);
+
+            // A review edit of the lines keeps the standalone printed discount in the ledger.
+            var shown = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run));
+            using var edited = await SendDraftAsync(client, HttpMethod.Patch, DraftUrl(run), new
+            {
+                lines = shown.GetProperty("lines").EnumerateArray().Select((line, index) => new
+                {
+                    lineIdentityId = line.GetProperty("lineIdentityId").GetGuid(),
+                    description = index == 0 ? "Voce rivista" : line.GetProperty("description").GetString(),
+                    kind = line.GetProperty("kind").GetString(), quantity = (string?)null, saleUnit = (string?)null,
+                    unitPrice = (string?)null, lineAmount = line.GetProperty("lineAmount").GetString()
+                }).ToArray()
+            }, token, shown.GetProperty("draftVersion").GetInt64());
+            Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+            var afterEdit = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run) + "/review");
+            Assert.Equal("59.90", afterEdit.GetProperty("computedDue").GetString());
+            Assert.Equal(-1.00m, (await db.EconomicComponents.AsNoTracking()
+                .SingleAsync(row => row.DraftId == run.DraftId && row.Kind == EconomicComponentKind.Discount)).SignedAmount);
+
+            // The same receipt photographed again is a duplicate candidate of the first, not a second purchase.
+            var again = await StartAsync(client, token, Jpeg(220, 170));
+            await WaitAsync(owner, again, "Succeeded");
+            var duplicate = (await client.GetFromJsonAsync<JsonElement>(DraftUrl(again))).GetProperty("duplicate");
+            Assert.True(duplicate.GetProperty("pending").GetBoolean());
+            Assert.Equal(run.ReceiptId, Assert.Single(duplicate.GetProperty("candidateReceiptIds").EnumerateArray()).GetGuid());
+            Assert.False((await client.GetFromJsonAsync<JsonElement>(DraftUrl(again) + "/review")).GetProperty("canConfirmNormally").GetBoolean());
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Lines_of_multi_fragment_items_round_trip_through_a_review_edit()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        fixtures.Set(workspace, (_, _) => Task.FromResult(Replay(CompactLayout())));
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(220, 170));
+            await WaitAsync(owner, run, "Succeeded");
+            var draft = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run));
+            var line = Assert.Single(draft.GetProperty("lines").EnumerateArray());
+            Assert.Equal("POMOD.PEL. 6 X 0,59 3,54 4%", line.GetProperty("description").GetString());
+            Assert.Contains('\n', line.GetProperty("rawText").GetString()!);
+            // The PWA sends every line back as shown, here with the reviewer's change of kind only.
+            using var edit = await SendDraftAsync(client, HttpMethod.Patch, DraftUrl(run), new
+            {
+                lines = new[] { new { lineIdentityId = line.GetProperty("lineIdentityId").GetGuid(),
+                    description = line.GetProperty("description").GetString(), kind = "Service", quantity = line.GetProperty("quantity").GetString(), saleUnit = (string?)null,
+                    unitPrice = line.GetProperty("unitPrice").GetString(), lineAmount = line.GetProperty("lineAmount").GetString() } }
+            }, token, draft.GetProperty("draftVersion").GetInt64());
+            Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
     public async Task Missing_or_unrelated_fiscal_fragment_references_leave_header_for_review()
     {
         var owner = await CreateOwnerAsync();
@@ -458,21 +553,29 @@ internal sealed class ReceiptExtractionFixtures
     public void Remove(Guid workspace) => Results.TryRemove(workspace, out _);
 }
 
+/// <summary>Replays an assembled extraction per segment, one charged call, below the two model calls.</summary>
 internal sealed class FixtureReceiptExtractor(ReceiptExtractionFixtures fixtures, AiHarness harness, ProcessingJobStore jobs) : IReceiptExtractor
 {
-    public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, AiInput input, CancellationToken ct)
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new AiBoundingBoxJsonConverter() } };
+
+    public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
+        AiInput input, CancellationToken ct)
     {
         if (!fixtures.Results.TryGetValue(execution.WorkspaceId, out var fixture))
-            return await new HarnessReceiptExtractor(harness).ExtractAsync(execution, input, ct);
+            return await new HarnessReceiptExtractor(harness).ExtractAsync(execution, geometry, input, ct);
         if (!await jobs.ReserveCallAsync(execution, ct))
             return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
-        var replay = new AiHarness(new FixtureProvider(fixture), NullLogger<AiHarness>.Instance);
-        var pin = new AiModelPin(AiSpecialist.ReceiptExtractor, AiProviderKind.Fake, "synthetic-receipt", "synthetic-receipt", true, AiContracts.Receipt.Version);
-        return ReceiptExtractionWireMapper.ToCheckpoint(await replay.RunAsync(AiContracts.Receipt, pin, execution.JobId, input, ct));
-    }
-
-    private sealed class FixtureProvider(Func<AiInput, CancellationToken, Task<AiProviderResult>> fixture) : IAiProvider
-    {
-        public Task<AiProviderResult> InvokeAsync(AiRequest request, CancellationToken ct) => fixture(request.Input, ct);
+        var response = await fixture(input, ct);
+        if (response.Failure is { } failure) return AiResult<AiReceiptExtraction>.Fail(failure);
+        try
+        {
+            return JsonSerializer.Deserialize<AiReceiptWireExtraction>(response.Text!, Json) is { } value
+                ? AiResult<AiReceiptExtraction>.Success(ReceiptExtractionWireMapper.ToCheckpoint(value))
+                : AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
+        }
+        catch (JsonException)
+        {
+            return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
+        }
     }
 }

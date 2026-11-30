@@ -28,18 +28,24 @@ public sealed class OpenAiCompatibleProvider(OpenAIClient client) : IAiProvider
         try
         {
             using var chat = client.GetChatClient(request.Pin.ServerModelId).AsIChatClient();
-            var content = new List<AIContent> { new TextContent(request.Input.Text) };
+            // Plain-text contracts use the model's native prompt in the user turn, as the model was trained for it.
+            var plainText = request.Schema.ValueKind == System.Text.Json.JsonValueKind.Undefined;
+            var structured = request.Pin.StructuredOutput && !plainText;
+            var content = new List<AIContent>();
+            if (plainText) content.Add(new TextContent(request.Instructions));
+            if (request.Input.Text.Length > 0) content.Add(new TextContent(request.Input.Text));
             content.AddRange(request.Input.Images.Select(image => new DataContent(image.Bytes, image.MimeType)));
             var options = new ChatOptions
             {
                 MaxOutputTokens = request.MaxOutputTokens,
                 Temperature = 0,
-                ResponseFormat = request.Pin.StructuredOutput
+                ResponseFormat = plainText ? ChatResponseFormat.Text : structured
                     ? ChatResponseFormat.ForJsonSchema(request.Schema, request.Pin.Version.Replace('-', '_'))
                     : ChatResponseFormat.Json,
-                AdditionalProperties = request.Pin.StructuredOutput ? new() { ["Strict"] = true } : null
+                AdditionalProperties = structured ? new() { ["Strict"] = true } : null
             };
-            ChatMessage[] messages = [new(ChatRole.System, request.Instructions), new(ChatRole.User, content)];
+            ChatMessage[] messages = plainText ? [new(ChatRole.User, content)]
+                : [new(ChatRole.System, request.Instructions), new(ChatRole.User, content)];
             var response = await chat.GetResponseAsync(messages, options, cancellationToken);
             if (!string.Equals(response.ModelId, request.Pin.ServerModelId, StringComparison.Ordinal))
             {
@@ -95,12 +101,9 @@ public sealed class FakeAiProvider : IAiProvider
         cancellationToken.ThrowIfCancellationRequested();
         var result = request.Pin.Specialist switch
         {
-            AiSpecialist.ReceiptExtractor => """
-                {"merchant":{"chainName":null,"legalName":null,"vatNumber":null,"storeAddress":null,"storeCode":null,"evidence":[]},
-                 "document":{"localDate":null,"localTime":null,"timezone":null,"number":null,"currency":null,"total":null,"taxTotal":null,
-                    "evidence":{"localDate":null,"total":null,"number":null,"localTime":null,"currency":null}},
-                 "coverage":{"pages":[],"incomplete":true},"fragments":[],"lines":[],"adjustments":[],"payments":[],"warnings":["ManualReviewRequired"]}
-                """,
+            // The fake reads nothing: one synthetic line and no economic claims, so the draft goes to manual review.
+            AiSpecialist.ReceiptTranscriber => "image_index=0 text [0, 0, 1000, 40]\nSYNTHETIC FAKE OUTPUT",
+            AiSpecialist.ReceiptExtractor => """{"facts":[],"events":[]}""",
             AiSpecialist.NutritionExtractor => """{"bases":[],"warnings":["ManualReviewRequired"]}""",
             _ => """{"decisions":[]}"""
         };

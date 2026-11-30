@@ -51,17 +51,18 @@ internal static class ReceiptExtractionWireMapper
             if (adjustment.Kind is "Discount" or "Rounding")
                 SetFiscalKind(adjustment.FragmentIds, adjustment.Amount, adjustment.Kind);
         foreach (var payment in value.Payments)
-            SetFiscalKind(payment.FragmentIds, payment.Amount, "Payment");
+            SetFiscalKind(payment.FragmentIds, payment.Amount, "Payment", payment.Tendered, payment.Change);
         return kinds;
 
         bool HasSources(IReadOnlyList<string> ids) => ids.Count > 0 && ids.All(sources.ContainsKey);
 
-        void SetFiscalKind(IReadOnlyList<string> ids, string? amount, string kind)
+        void SetFiscalKind(IReadOnlyList<string> ids, string? amount, string kind, params string?[] related)
         {
             if (!HasSources(ids)) return;
             foreach (var id in ids)
             {
-                if (ids.Count == 1 || ReceiptExtractionMapper.SupportedNumber(amount, sources[id].RawText).HasValue)
+                if (ids.Count == 1 || related.Prepend(amount).Any(value =>
+                        ReceiptExtractionMapper.SupportedNumber(value, sources[id].RawText).HasValue))
                     kinds[id] = kind;
             }
         }

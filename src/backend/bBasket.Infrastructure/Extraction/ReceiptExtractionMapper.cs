@@ -9,7 +9,9 @@ namespace bBasket.Infrastructure.Extraction;
 
 internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft draft, DateTimeOffset now)
 {
-    private static readonly Regex PrintedNumber = new(@"(?<![0-9.,])[-−]?[0-9]+(?:[.,][0-9]+)?(?![0-9.,])", RegexOptions.CultureInvariant);
+    // Italian receipts print negative amounts with a leading or a trailing minus (SCONTO 1,00-).
+    private static readonly Regex PrintedNumber = new(@"(?<![0-9.,])(?<lead>[-−]?)(?<digits>[0-9]+(?:[.,][0-9]+)?)(?<trail>[-−]?)(?![0-9.,])",
+        RegexOptions.CultureInvariant);
     private static readonly Regex PrintedDate = new(
         @"(?<![\p{L}0-9])(?:(?<year>[0-9]{4})-(?<month>[0-9]{2})-(?<day>[0-9]{2})|(?<day>[0-9]{1,2})(?<sep>[/.-])(?<month>[0-9]{1,2})\k<sep>(?<year>[0-9]{4}|[0-9]{2}))(?![\p{L}0-9])",
         RegexOptions.CultureInvariant);
@@ -39,6 +41,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         {
             if (segment.Error is not null) warnings.Add(segment.Error);
             if (segment.Value is not { } value) continue;
+            // Codes raised by the deterministic assembler (dropped references, manual review), never model text.
+            foreach (var code in value.Warnings) warnings.Add(code);
             var sources = AddFragments(segment.Geometry, value.Fragments);
             headers.Add(ReadHeader(segment.Geometry, value, sources));
             if (!preserveExisting) AddFiscalClaims(segment.Geometry, value, sources);
@@ -192,8 +196,17 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             var refs = Resolve(sources, item.FragmentIds);
             if (refs is null) continue;
             AddEvidence(item.Evidence, geometry, refs[0].Id);
+            var tendered = NonNegative(SupportedNumber(item.Tendered, refs));
+            var change = NonNegative(SupportedNumber(item.Change, refs));
             var amount = SupportedNumber(item.Amount, refs);
             var primary = amount is >= 0 ? refs.FirstOrDefault(row => row.Kind == FragmentKind.Payment && ContainsNumber(row.RawText, amount.Value)) : null;
+            // Cash applied to the receipt may be printed only as tender and change; the tender fragment is its source.
+            if (primary is null && tendered is { } cash && decimal.TryParse(item.Amount, DecimalStyle, CultureInfo.InvariantCulture, out var claimed) &&
+                claimed == cash - (change ?? 0m))
+            {
+                amount = claimed;
+                primary = refs.FirstOrDefault(row => row.Kind == FragmentKind.Payment && ContainsNumber(row.RawText, cash));
+            }
             if (primary is null)
             {
                 warnings.Add("UnverifiedPaymentAmount");
@@ -204,8 +217,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             {
                 Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, SnapshotId = draft.Id,
                 Kind = Enum.TryParse<PaymentKind>(item.Method, out var method) ? method : PaymentKind.Unknown,
-                AppliedAmount = amount!.Value, Tendered = NonNegative(SupportedNumber(item.Tendered, refs)),
-                Change = NonNegative(SupportedNumber(item.Change, refs))
+                AppliedAmount = amount!.Value, Tendered = tendered, Change = change
             });
         }
     }
@@ -354,8 +366,9 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
            ContainsNumber(raw, value) ? value : null;
 
     private static bool ContainsNumber(string? text, decimal value) => text is not null && PrintedNumber.Matches(text)
-        .Any(number => decimal.TryParse(number.Value.Replace(',', '.').Replace('−', '-'), DecimalStyle,
-            CultureInfo.InvariantCulture, out var parsed) && parsed == value);
+        .Any(number => decimal.TryParse(number.Groups["digits"].Value.Replace(',', '.'), DecimalStyle,
+            CultureInfo.InvariantCulture, out var parsed) &&
+            (number.Groups["lead"].Length + number.Groups["trail"].Length > 0 ? -parsed : parsed) == value);
 
     private static bool ContainsDate(string text, DateOnly expected) => PrintedDate.Matches(text).Any(match =>
     {
