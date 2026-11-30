@@ -52,6 +52,14 @@ public sealed class ReceiptProcessingQueue(
     public Task DispatchAfterCommitAsync(Guid jobId, CancellationToken cancellationToken = default)
         => dispatcher.DispatchScopedAsync(jobId, RequireWorkspace(), cancellationToken);
 
+    public async Task InterruptAfterCommitAsync(IEnumerable<Guid> jobIds, CancellationToken cancellationToken = default)
+    {
+        foreach (var id in jobIds)
+        {
+            await dispatcher.InterruptAsync(id, cancellationToken);
+        }
+    }
+
     public async Task<bool> CancelAsync(Guid jobId, CancellationToken cancellationToken = default)
     {
         if (!await store.CancelAsync(jobId, RequireWorkspace(), cancellationToken))

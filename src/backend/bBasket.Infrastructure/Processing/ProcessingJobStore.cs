@@ -8,6 +8,30 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
 {
     private static readonly TimeSpan JobDeadline = TimeSpan.FromMinutes(10);
 
+    /// <summary>Invalidates active jobs inside the caller's receipt mutation transaction.</summary>
+    public static async Task<Guid[]> FenceReceiptAsync(BasketDbContext db, Guid receiptId, Guid? draftId,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("The locked receipt transaction is required.");
+        }
+
+        var jobs = db.ProcessingJobs.Where(row => row.ReceiptId == receiptId &&
+            (draftId == null || row.DraftId == draftId) &&
+            (row.Status == ProcessingJobStatus.Queued || row.Status == ProcessingJobStatus.RetryScheduled ||
+             row.Status == ProcessingJobStatus.Running));
+        var ids = await jobs.Select(row => row.Id).ToArrayAsync(ct);
+        await jobs.ExecuteUpdateAsync(update => update
+            .SetProperty(row => row.Status, ProcessingJobStatus.Cancelled)
+            .SetProperty(row => row.ExecutionGeneration, row => row.ExecutionGeneration + 1)
+            .SetProperty(row => row.NextAttemptAt, (DateTimeOffset?)null)
+            .SetProperty(row => row.Checkpoint, ProcessingCheckpoint.Completed)
+            .SetProperty(row => row.LastError, (ProcessingError?)ProcessingError.TargetChanged)
+            .SetProperty(row => row.UpdatedAt, now), ct);
+        return ids;
+    }
+
     internal Task<ProcessingExecution?> BeginAsync(ProcessingDispatch dispatch, bool recovering, CancellationToken ct)
         => WithLockedJobAsync<ProcessingExecution?>(dispatch.JobId, null, (job, receipt, draft, permitted, now) =>
         {

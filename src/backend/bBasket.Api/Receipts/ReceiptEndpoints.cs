@@ -11,6 +11,8 @@ internal static class ReceiptEndpoints
     {
         services.AddScoped<ReceiptIdempotency>();
         services.AddScoped<ReceiptWorkflow>();
+        services.AddScoped<ReceiptPublicationWorkflow>();
+        services.AddScoped<ReceiptHistory>();
     }
 
     public static void MapReceiptIntake(this RouteGroupBuilder api)
@@ -30,6 +32,7 @@ internal static class ReceiptEndpoints
             .Produces<ReceiptMutationResponse>().ProducesProblem(409).ProducesProblem(412).ProducesProblem(422);
         intake.MapGet("/jobs/{id:guid}", ReadJobAsync).WithName("ReadReceiptJob")
             .Produces<ReceiptJobView>().ProducesProblem(404);
+        ReceiptPublicationEndpoints.Map(intake);
     }
 
     private static async Task<IResult> CreateManualAsync(ReceiptDraftInput input, HttpContext context,
@@ -63,7 +66,7 @@ internal static class ReceiptEndpoints
         return TypedResults.Ok(view);
     }
 
-    private static IResult Respond<T>(HttpContext context, ReceiptOperationResult<T> result)
+    internal static IResult Respond<T>(HttpContext context, ReceiptOperationResult<T> result)
     {
         context.Response.Headers.Location = result.Location;
         ReceiptStorageEndpoints.SetEtag(context, result.Version);
@@ -77,6 +80,13 @@ internal static class ReceiptEndpoints
         {
             if (exception.Code == "idempotency_in_progress") context.HttpContext.Response.Headers.RetryAfter = "1";
             return Problem(exception.StatusCode, exception.Code);
+        }
+        catch (ReceiptConfirmationBlocked exception)
+        {
+            return TypedResults.Problem(statusCode: 422, extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "confirmation_requires_review", ["review"] = exception.Review
+            });
         }
         catch (ReceiptStorageException exception) { return Problem(exception.StatusCode, exception.Code); }
         catch (DbUpdateConcurrencyException) { return Problem(412, "receipt_version_mismatch"); }
