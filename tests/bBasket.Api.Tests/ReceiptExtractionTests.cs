@@ -59,6 +59,12 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         Assert.Equal(3m, (await db.ReceiptPayments.AsNoTracking().SingleAsync(row => row.DraftId == draft.Id)).AppliedAmount);
         var baseComponentId = components.Single(item => item.Kind == EconomicComponentKind.Base).Id;
         Assert.Equal(3, await db.EconomicEvidence.CountAsync(row => row.ComponentId == baseComponentId));
+        var compactVersion = first.GetProperty("appliedDraftVersion").GetInt64();
+        using var confirmed = await SendDraftAsync(client, HttpMethod.Post, DraftUrl(compact) + "/confirm", new { }, token, compactVersion);
+        Assert.Equal(HttpStatusCode.Created, confirmed.StatusCode);
+        var published = await client.GetFromJsonAsync<JsonElement>(confirmed.Headers.Location);
+        Assert.Equal("3.00", published.GetProperty("computedDue").GetString());
+        Assert.Equal("Reconciled", published.GetProperty("reconciliationStatus").GetString());
 
         fixtures.Set(owner.WorkspaceId.Value, (input, _) => Task.FromResult(Replay(TallLayout(input))));
         var tall = await StartAsync(client, token, Jpeg(220, 2100));
@@ -73,6 +79,58 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         Assert.Contains(tallLedger, row => row.Inclusion == EconomicInclusion.Unknown && row.SignedAmount == null);
         Assert.Contains(second.GetProperty("review").GetProperty("warnings").EnumerateArray(), row => row.GetString() == "IncompleteCoverage");
         fixtures.Remove(owner.WorkspaceId.Value);
+    }
+
+    [PostgresFact]
+    public async Task Draft_edit_requires_new_coverage_or_an_explicit_attestation_before_normal_confirmation()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        fixtures.Set(workspace, (_, _) => Task.FromResult(Replay(CompactLayout())));
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(220, 170));
+            await WaitAsync(owner, run, "Succeeded");
+            var url = DraftUrl(run);
+            var before = await client.GetFromJsonAsync<JsonElement>(url + "/review");
+            Assert.True(before.GetProperty("coverageComplete").GetBoolean());
+            Assert.True(before.GetProperty("canConfirmNormally").GetBoolean());
+            var extractedVersion = before.GetProperty("draftVersion").GetInt64();
+            using var edit = await SendDraftAsync(client, HttpMethod.Patch, url, new
+            {
+                header = new { merchantName = "TEST MARKET", merchantAddress = "Reviewed synthetic address", receiptNumber = "S01",
+                    purchaseDate = "2026-11-30", currency = "EUR", declaredTotal = "3.00" }
+            }, token, extractedVersion);
+            Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+
+            var after = await client.GetFromJsonAsync<JsonElement>(url + "/review");
+            var editedVersion = after.GetProperty("draftVersion").GetInt64();
+            Assert.Equal(extractedVersion + 1, editedVersion);
+            Assert.False(after.GetProperty("coverageComplete").GetBoolean());
+            Assert.False(after.GetProperty("canConfirmNormally").GetBoolean());
+            Assert.Equal(extractedVersion, (await ReadReviewAsync(client, run)).GetProperty("appliedDraftVersion").GetInt64());
+
+            using var stale = await SendDraftAsync(client, HttpMethod.Post, url + "/confirm", new { }, token, extractedVersion);
+            Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+            using var missingCoverage = await SendDraftAsync(client, HttpMethod.Post, url + "/confirm", new { }, token, editedVersion);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, missingCoverage.StatusCode);
+            const string attestation = "Reviewed all printed pages of the synthetic receipt";
+            using var confirmed = await SendDraftAsync(client, HttpMethod.Post, url + "/confirm",
+                new { coverageAttestation = attestation }, token, editedVersion);
+            Assert.Equal(HttpStatusCode.Created, confirmed.StatusCode);
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            Assert.Equal(attestation, await db.ReceiptLifecycleAudits.Where(row => row.ReceiptId == run.ReceiptId)
+                .Select(row => row.CoverageAttestation).SingleAsync());
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
     }
 
     [PostgresFact]
@@ -245,7 +303,18 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         return body.RootElement.Clone();
     }
 
-    private static string ReviewUrl(Started run) => $"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}/extraction";
+    private static async Task<HttpResponseMessage> SendDraftAsync(HttpClient client, HttpMethod method, string url, object body,
+        string token, long version)
+    {
+        using var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-CSRF-TOKEN", token);
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        request.Headers.Add("If-Match", $"\"{version}\"");
+        return await client.SendAsync(request);
+    }
+
+    private static string DraftUrl(Started run) => $"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}";
+    private static string ReviewUrl(Started run) => DraftUrl(run) + "/extraction";
     private static AiProviderResult Replay(AiReceiptExtraction value) => new(JsonSerializer.Serialize(value, JsonSerializerOptions.Web), null);
     private static byte[] Jpeg(int width, int height)
     {

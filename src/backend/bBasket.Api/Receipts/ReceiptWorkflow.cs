@@ -236,7 +236,8 @@ internal sealed class ReceiptWorkflow(
         return new ReceiptDraftView(draft.ReceiptId, draft.Id, draft.Version, draft.Status.ToString(), header,
             lines.Select(ReceiptDraftLines.View).ToArray(),
             images.Select(row => new ReceiptImageView(row.Id, row.PageIndex, row.MimeType, row.Bytes,
-                $"/api/v1/receipt-images/{row.Id}")).ToArray(), await DuplicateAsync(draft, ct));
+                $"/api/v1/receipt-images/{row.Id}")).ToArray(), await DuplicateAsync(draft, ct),
+            draft.BasePublishedRevisionId, draft.PreviousWorkingDraftId);
     }
 
     private async Task<ReceiptOperationResult<ReceiptMutationResponse>> ResultAsync(Receipt receipt, ReceiptDraft draft,
@@ -248,7 +249,7 @@ internal sealed class ReceiptWorkflow(
             draft.Version, new ReceiptMutationResponse(receipt.Id, draft.Id, draft.Version, jobId, await DuplicateAsync(draft, ct)));
     }
 
-    private async Task<ReceiptDuplicateView?> DuplicateAsync(ReceiptDraft draft, CancellationToken ct)
+    internal async Task<ReceiptDuplicateView?> DuplicateAsync(ReceiptDraft draft, CancellationToken ct)
     {
         if (draft.FiscalFingerprint is not { } print) return null;
         var existing = await Candidates(draft.ReceiptId, print).OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)
@@ -265,23 +266,23 @@ internal sealed class ReceiptWorkflow(
             (db.ReceiptDrafts.Any(draft => draft.Id == row.WorkingDraftId && draft.FiscalFingerprint == fingerprint) ||
              db.ReceiptRevisions.Any(revision => revision.Id == row.PublishedRevisionId && revision.FiscalFingerprint == fingerprint)));
 
-    private async Task<Receipt> LockReceiptAsync(Guid receiptId, CancellationToken ct)
+    internal async Task<Receipt> LockReceiptAsync(Guid receiptId, CancellationToken ct)
         => await db.Receipts.FromSqlInterpolated($"""
             SELECT * FROM personal.receipts WHERE workspace_id = {Workspace} AND id = {receiptId} FOR UPDATE
             """).SingleOrDefaultAsync(ct) ?? throw new ReceiptApiException(404, "not_found");
 
-    private async Task<ReceiptDraft> LockDraftAsync(Guid receiptId, Guid draftId, CancellationToken ct)
+    internal async Task<ReceiptDraft> LockDraftAsync(Guid receiptId, Guid draftId, CancellationToken ct)
         => await db.ReceiptDrafts.FromSqlInterpolated($"""
             SELECT * FROM personal.receipt_drafts
             WHERE workspace_id = {Workspace} AND receipt_id = {receiptId} AND id = {draftId} FOR UPDATE
             """).SingleOrDefaultAsync(ct) ?? throw new ReceiptApiException(404, "not_found");
 
-    private static void EnsureVersion(long actual, long expected)
+    internal static void EnsureVersion(long actual, long expected)
     {
         if (actual != expected) throw new ReceiptApiException(412, "draft_version_mismatch");
     }
 
-    private static void EnsureEditable(Receipt receipt, ReceiptDraft draft)
+    internal static void EnsureEditable(Receipt receipt, ReceiptDraft draft)
     {
         if (receipt.Status == ReceiptStatus.Voided || receipt.WorkingDraftId != draft.Id ||
             draft.Status is not (ReceiptDraftStatus.Draft or ReceiptDraftStatus.NeedsReview or ReceiptDraftStatus.Failed))

@@ -17,6 +17,7 @@ public sealed class ReceiptDraft : IWorkspaceOwned
     public Guid WorkspaceId { get; set; }
     public Guid ReceiptId { get; set; }
     public Guid? BasePublishedRevisionId { get; set; }
+    public Guid? PreviousWorkingDraftId { get; set; }
     public ReceiptDraftStatus Status { get; set; }
     public long Version { get; set; } = 1;
     public Guid? StoreId { get; set; }
@@ -40,6 +41,7 @@ public sealed class ReceiptRevision : IWorkspaceOwned
     public Guid WorkspaceId { get; set; }
     public Guid ReceiptId { get; set; }
     public Guid? PreviousRevisionId { get; set; }
+    public Guid? PublishedFromDraftId { get; set; }
     public int RevisionNumber { get; set; }
     public Guid PublishedByUserId { get; set; }
     public DateTimeOffset PublishedAt { get; set; }

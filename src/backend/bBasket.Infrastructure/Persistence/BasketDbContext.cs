@@ -39,6 +39,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<ReceiptPayment> ReceiptPayments => Set<ReceiptPayment>();
     public DbSet<ReceiptOperation> ReceiptOperations => Set<ReceiptOperation>();
     public DbSet<ReceiptDuplicateAudit> ReceiptDuplicateAudits => Set<ReceiptDuplicateAudit>();
+    public DbSet<ReceiptLifecycleAudit> ReceiptLifecycleAudits => Set<ReceiptLifecycleAudit>();
     public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
     public DbSet<ReceiptExtractionSegment> ReceiptExtractionSegments => Set<ReceiptExtractionSegment>();
     public DbSet<ReceiptDraftExtraction> ReceiptDraftExtractions => Set<ReceiptDraftExtraction>();
@@ -64,6 +65,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         IdentityCatalogModel.Configure(model);
         ReceiptModel.Configure(model);
         ReceiptIntakeModel.Configure(model);
+        ReceiptPublicationModel.Configure(model);
         LedgerModel.Configure(model);
         ContributionModel.Configure(model);
         model.ConfigureAiModels();
