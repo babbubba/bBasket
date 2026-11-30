@@ -1,0 +1,55 @@
+<section class="panel evidence" aria-labelledby="original-title">
+  <div class="section-head">
+    <h2 id="original-title">Originale</h2>
+    <div class="receipt-actions" aria-label="Ingrandimento">
+      <button class="text-button" type="button" aria-label="Riduci immagine" [disabled]="zoom() <= 100" (click)="switchZoom(-25)">−</button>
+      <span>{{ zoom() }}%</span>
+      <button class="text-button" type="button" aria-label="Ingrandisci immagine" [disabled]="zoom() >= 300" (click)="switchZoom(25)">+</button>
+    </div>
+  </div>
+  @if (extraction()) { <p class="muted">I riquadri mostrano posizioni stimate sulla foto.</p> }
+  @if (images().length > 1) {
+    <label class="field">Pagina
+      <select [value]="page()" (change)="setPage(+pageChoice.value)" #pageChoice>
+        @for (image of images(); track image.id) { <option [value]="+image.pageIndex">Pagina {{ +image.pageIndex + 1 }}</option> }
+      </select>
+    </label>
+  }
+  @if (message()) { <p role="status">{{ message() }}</p> }
+  <div class="image-viewport" #viewport tabindex="0" aria-label="Anteprima scorrevole">
+    @if (original()) {
+      <div class="image-layer" [style.width.%]="zoom()">
+        <img #picture [src]="original()" [alt]="'Originale pagina ' + (page() + 1)" (load)="center()">
+        @for (mark of visibleMarks(); track mark.key) {
+          @let selected = mark.lines.includes(selection()?.id ?? '');
+          <button type="button" class="image-mark" [class.selected-mark]="selected" [class.uncertain-mark]="!mark.exact"
+            [style.left.%]="mark.box.x * 100" [style.top.%]="mark.box.y * 100"
+            [style.width.%]="mark.box.width * 100" [style.height.%]="mark.box.height * 100"
+            [attr.aria-label]="mark.fragment.rawText + ' (posizione stimata)'" (click)="focusMark(mark)"></button>
+        }
+      </div>
+    }
+  </div>
+  @if (selection(); as item) {
+    @let fragments = fragmentsFor(item.id);
+    @if (!fragments.length) {
+      <p class="muted" role="status">Nessuna posizione verificabile per questa riga. Consulta l’originale a pagina intera.</p>
+    } @else {
+      <ul class="fragment-list" aria-label="Frammenti della riga">
+        @for (fragment of fragments; track fragment.id) {
+          @let marks = marksFor(fragment);
+          <li><span>{{ fragment.rawText }}</span>
+            @if (fragment.pageIndex !== null) {
+              <button type="button" class="text-button" (click)="setPage(+fragment.pageIndex)">Pagina {{ +fragment.pageIndex + 1 }}</button>
+            }
+            @if (marks[0]?.segmentOnly) { <small>Localizzabile solo per sezione</small> }
+            @else if (marks.length) { <small>Posizione stimata</small> }
+            @else if (!marks.length) { <small>Posizione sconosciuta</small> }
+          </li>
+        }
+      </ul>
+    }
+  } @else if (extraction()) {
+    <p class="muted">Seleziona una riga o un riquadro sull’immagine per consultare i frammenti collegati.</p>
+  }
+</section>

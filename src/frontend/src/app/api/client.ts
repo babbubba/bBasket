@@ -9,6 +9,7 @@ const client = createClient({
   headers: { Accept: 'application/json' },
 });
 
-export function apiRequest() {
-  return { client, signal: AbortSignal.timeout(12_000) };
+export function apiRequest(signal?: AbortSignal, timeout = 12_000) {
+  const deadline = AbortSignal.timeout(timeout);
+  return { client, signal: signal ? AbortSignal.any([signal, deadline]) : deadline };
 }
