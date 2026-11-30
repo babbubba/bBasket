@@ -56,7 +56,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| M2-PUBLISH | T16 | contracts | codex/t16-revisions | 2026-11-30 | receipt confirmation, history and void; EF after T14 | T16 | Sol/high | Unknown |
+| M2-PUBLISH | T16 | publication | codex/t16-revisions | 2026-11-30 | publication and EF migration | T16 | Sol/high | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
