@@ -17,7 +17,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T11](tasks/M1.md#t11) | M1 | DONE | M1-OPS | T05,T06,T07,T08,T09,T10 | [handoff](../handoffs/20261130-T11-compose.md) | — | 2026-11-30 | Unknown |
 | [T12](tasks/M2.md#t12) | M2 | DONE | M2-T12 | T11 | [handoff](../handoffs/20261130-T12-harness.md) | — | 2026-11-30 | Unknown |
 | [T13](tasks/M2.md#t13) | M2 | DONE | M2-T13 | T11 | [handoff](../handoffs/20261130-T13-receipts.md) | — | 2026-11-30 | Unknown |
-| [T14](tasks/M2.md#t14) | M2 | IN_PROGRESS | M2-VISION | T12,T13 | — | — | 2026-11-30 | Unknown |
+| [T14](tasks/M2.md#t14) | M2 | DONE | M2-VISION | T12,T13 | [handoff](../handoffs/20261130-T14-extractor.md) | prova live rinviata a T18 per eccezione | 2026-11-30 | Unknown |
 | [T15](tasks/M2.md#t15) | M2 | DONE | M2-LEDGER | T13 | [handoff](../handoffs/20261130-T15-ledger.md) | — | 2026-11-30 | Unknown |
 | [T16](tasks/M2.md#t16) | M2 | IN_PROGRESS | M2-PUBLISH | T13,T15 | — | — | 2026-11-30 | Unknown |
 | [T17](tasks/M2.md#t17) | M2 | TODO | — | T06,T13,T15,T16 | — | prerequisiti di milestone/task | — | — |
@@ -56,7 +56,6 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| M2-VISION | T14 | vision | codex/t14-extractor | 2026-11-30 | receipt extraction and focused tests | T14 | Sol/high | Unknown |
 | M2-PUBLISH | T16 | contracts | codex/t16-revisions | 2026-11-30 | receipt confirmation, history and void; EF after T14 | T16 | Sol/high | Unknown |
 
 ## Blockers/decisions
