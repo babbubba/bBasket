@@ -21,7 +21,8 @@ using Xunit;
 
 namespace bBasket.Api.Tests;
 
-public sealed class IdentityHttpTests(IdentityDatabase factory) : IClassFixture<IdentityDatabase>
+[Collection(nameof(IdentityDatabase))]
+public sealed class IdentityHttpTests(IdentityDatabase factory)
 {
     [PostgresFact]
     public async Task Authentic_A_and_B_only_see_own_receipts_and_share_verified_catalog()
@@ -222,7 +223,7 @@ public sealed class IdentityHttpTests(IdentityDatabase factory) : IClassFixture<
         await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => db.SaveChangesAsync());
     }
 
-    private static async Task<string> LoginAsync(HttpClient client, IdentityDatabase.TestAccount account, string? csrf = null)
+    internal static async Task<string> LoginAsync(HttpClient client, IdentityDatabase.TestAccount account, string? csrf = null)
     {
         using var response = await SendLoginAsync(client, account, csrf ?? await GetCsrfAsync(client), "https://basket.test");
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
@@ -232,7 +233,7 @@ public sealed class IdentityHttpTests(IdentityDatabase factory) : IClassFixture<
         return cookies[0];
     }
 
-    private static async Task<string> GetCsrfAsync(HttpClient client)
+    internal static async Task<string> GetCsrfAsync(HttpClient client)
     {
         var body = await AssertStatusAsync(client, "/api/v1/auth/csrf", HttpStatusCode.OK);
         return body.GetProperty("requestToken").GetString()!;
@@ -295,12 +296,18 @@ internal sealed class PostgresFactAttribute : FactAttribute
     }
 }
 
+[CollectionDefinition(nameof(IdentityDatabase))]
+public sealed class IdentityDatabaseCollection : ICollectionFixture<IdentityDatabase>
+{
+}
+
 public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLifetime
 {
     internal const string ConnectionVariable = "BBASKET_TEST_POSTGRES";
     internal static Uri Origin { get; } = new("https://basket.test");
     private readonly DirectoryInfo state = Directory.CreateTempSubdirectory("bbasket-t08-");
     internal string KeyDirectory => Path.Combine(state.FullName, "keys");
+    internal string StorageRoot => Path.Combine(state.FullName, "storage");
     public TestAccount AccountA { get; } = TestAccount.Create(withWorkspace: true);
     public TestAccount AccountB { get; } = TestAccount.Create(withWorkspace: true);
     public TestAccount RevokeAccount { get; } = TestAccount.Create(withWorkspace: true);
@@ -329,7 +336,8 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
             ["Auth:DataProtection:KeyDirectory"] = KeyDirectory,
             ["Auth:DataProtection:CertificatePath"] = CertificatePath,
             ["Auth:DataProtection:CertificatePassword"] = CertificatePassword,
-            ["ConnectionStrings:Basket"] = Environment.GetEnvironmentVariable(ConnectionVariable)
+            ["ConnectionStrings:Basket"] = Environment.GetEnvironmentVariable(ConnectionVariable),
+            ["Storage:RootPath"] = StorageRoot
         }));
         return base.CreateHost(builder);
     }
