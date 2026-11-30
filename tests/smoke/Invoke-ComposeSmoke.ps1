@@ -7,6 +7,8 @@ $privateDirectory = Join-Path $workspace.FullName 'secrets'
 $project = 'bbasket-t11-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $previous = @{}
 $settings = @{
+    COMPOSE_FILE = 'compose.yaml' + [IO.Path]::PathSeparator + 'tests/smoke/compose.fake.yaml'
+    COMPOSE_PATH_SEPARATOR = [string][IO.Path]::PathSeparator
     BBASKET_PRIVATE_DIR = $privateDirectory
     BBASKET_HTTPS_PORT = [string]$Port
     BBASKET_EDGE_SUBNET = '172.30.243.0/24'
@@ -54,26 +56,9 @@ try {
         --command "select has_schema_privilege('basket_runtime', 'processing', 'CREATE')"
     if ([int]$migrations -lt 3 -or $ddlAllowed -ne 'f') { throw 'Migration history or runtime-role permissions are invalid.' }
 
-    $aRecord = Get-Content -LiteralPath $a -Raw | ConvertFrom-Json
-    $receipt = [guid]::NewGuid().ToString()
-    $draft = [guid]::NewGuid().ToString()
-    $job = [guid]::NewGuid().ToString()
-    Get-Content -LiteralPath tests/integration/database/t11-stub.sql -Raw |
-        docker compose --project-name $project exec -T postgres psql --username basket_migrator --dbname basket `
-            --set "workspace=$($aRecord.workspaceId)" --set "receipt=$receipt" --set "draft=$draft" --set "job=$job" --file -
-    if ($LASTEXITCODE -ne 0) { throw 'Could not seed the durable stub fixture.' }
+    Write-Output 'PASS EF history and runtime-role DDL denied.'
     node tests/smoke/compose-http.mjs "https://localhost:${Port}" $a $b $project
     if ($LASTEXITCODE -ne 0) { throw 'HTTPS smoke failed.' }
-
-    $query = "select j.status, j.execution_generation, d.status, d.version from processing.jobs j join personal.receipt_drafts d on d.id = j.draft_id where j.id = '$job'"
-    $result = $null
-    for ($attempt = 0; $attempt -lt 15; $attempt++) {
-        $result = Invoke-Compose exec -T postgres psql --username basket_migrator --dbname basket --tuples-only --no-align --command $query
-        if ($result -eq 'Succeeded|1|NeedsReview|2') { break }
-        Start-Sleep -Seconds 2
-    }
-    if ($result -ne 'Succeeded|1|NeedsReview|2') { throw "Unexpected durable stub result: $result" }
-    Write-Output 'PASS EF history, runtime-role DDL denied, startup dispatch from PostgreSQL and one stub draft commit.'
 } finally {
     try {
         Invoke-Compose down --volumes --remove-orphans

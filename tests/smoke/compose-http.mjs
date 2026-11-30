@@ -96,7 +96,8 @@ const download = await a.request(page);
 assert.equal(download.status, 200, 'owner original access');
 assert.equal(download.headers.get('cache-control'), 'private, no-store');
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-assert.equal(sha256(Buffer.from(await download.arrayBuffer())), sha256(image), 'original bytes round-trip');
+const originalHash = sha256(image);
+assert.equal(sha256(Buffer.from(await download.arrayBuffer())), originalHash, 'original bytes round-trip');
 
 if (project) {
   const restart = spawnSync('docker', ['compose', '--project-name', project, 'restart', 'api']);
@@ -116,6 +117,51 @@ if (project) {
   assert.equal((await a.request(page)).status, 200, 'original available across API restart');
   console.log('PASS existing session and stored original after API restart.');
 }
+
+const completed = await a.request(staged + '/complete', {
+  method: 'POST',
+  headers: {
+    'content-type': 'application/json',
+    'Idempotency-Key': randomUUID(),
+    'If-Match': uploaded.headers.get('etag'),
+    'X-CSRF-TOKEN': await csrf(a),
+  },
+  body: JSON.stringify({ mode: 'Ai', pageHashes: [originalHash] }),
+});
+assert.equal(completed.status, 202, 'complete staged upload in AI mode');
+const { receiptId, draftId, draftVersion, jobId } = await completed.json();
+assert.ok(jobId, 'completion creates a receipt extraction job');
+const jobPath = api + '/jobs/' + jobId;
+assert.equal(completed.headers.get('location'), jobPath);
+assert.equal((await b.request(jobPath)).status, 404, 'other workspace job privacy');
+
+let job;
+for (let attempt = 0; attempt < 30; attempt++) {
+  const response = await a.request(jobPath, { signal: AbortSignal.timeout(2000) });
+  assert.equal(response.status, 200, 'owner job status');
+  job = await response.json();
+  if (['Succeeded', 'Failed', 'Cancelled'].includes(job.status)) break;
+  await delay(1000);
+}
+assert.equal(job.status, 'Succeeded', `fake extraction job status (error: ${job.errorCode ?? 'none'})`);
+assert.equal(job.attempt, 1, 'extraction succeeds on the first attempt');
+
+const draftPath = `${api}/receipts/${receiptId}/drafts/${draftId}`;
+const draftResponse = await a.request(draftPath);
+assert.equal(draftResponse.status, 200, 'owner draft access');
+const draft = await draftResponse.json();
+assert.equal(draft.status, 'NeedsReview');
+assert.equal(draft.draftVersion, draftVersion + 1, 'one worker update to the draft');
+const extractionPath = draftPath + '/extraction';
+const extractionResponse = await a.request(extractionPath);
+assert.equal(extractionResponse.status, 200, 'owner extraction review access');
+const extraction = await extractionResponse.json();
+assert.equal(extraction.jobId, jobId);
+assert.equal(extraction.appliedDraftVersion, draft.draftVersion);
+assert.equal(extraction.coverageComplete, false);
+assert.ok(extraction.review.warnings.includes('IncompleteCoverage'));
+assert.equal((await b.request(extractionPath)).status, 404, 'other workspace extraction privacy');
+console.log('PASS upload completion, Quartz job, fake extraction review and extraction isolation.');
 
 const old = a.cookies.get('__Host-bbasket');
 assert.ok(old);
