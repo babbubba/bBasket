@@ -39,6 +39,9 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
 
     public DbSet<ContributionAuthorization> ContributionAuthorizations => Set<ContributionAuthorization>();
     public DbSet<PriceObservationSource> PriceObservationSources => Set<PriceObservationSource>();
+    public DbSet<ReceiptUpload> ReceiptUploads => Set<ReceiptUpload>();
+    public DbSet<ReceiptUploadPage> ReceiptUploadPages => Set<ReceiptUploadPage>();
+    public DbSet<ReceiptImage> ReceiptImages => Set<ReceiptImage>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -56,6 +59,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         ReceiptModel.Configure(model);
         LedgerModel.Configure(model);
         ContributionModel.Configure(model);
+        StorageModel.Configure(model);
         ProcessingModel.Configure(model);
 
         // Bind the filter to each DbContext instance so the cached EF model never captures a workspace.
