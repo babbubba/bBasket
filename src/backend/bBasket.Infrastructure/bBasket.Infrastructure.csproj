@@ -4,10 +4,16 @@
     <ProjectReference Include="../bBasket.Domain/bBasket.Domain.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="OpenAI" />
+    <PackageReference Include="Microsoft.Extensions.AI.OpenAI" />
+    <PackageReference Include="JsonSchema.Net" />
     <PackageReference Include="Quartz.Extensions.Hosting" />
     <PackageReference Include="SkiaSharp" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" />
     <EmbeddedResource Include="Processing/Sql/quartz_4_8_1_postgres.sql" />
     <InternalsVisibleTo Include="bBasket.Processing.Probe" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Ai/Schemas/*.json" />
   </ItemGroup>
 </Project>

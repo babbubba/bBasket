@@ -1,8 +1,10 @@
+using bBasket.Api.Ai;
 using bBasket.Api.Configuration;
 using bBasket.Api.Receipts;
 using bBasket.Api.Security;
 using bBasket.Api.Storage;
 using bBasket.Infrastructure;
+using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -54,6 +56,7 @@ if (migrating)
 
 builder.Services.AddBasketIdentity(builder.Configuration);
 builder.Services.AddReceiptStorage(builder.Configuration);
+builder.Services.AddAiHarness(builder.Configuration);
 
 var app = builder.Build();
 
@@ -86,6 +89,7 @@ api.MapBasketIdentity();
 api.MapWorkspaceReads();
 api.MapReceiptStorage();
 api.MapReceiptIntake();
+api.MapAiConfiguration();
 api.MapGet("/health", () => Results.Ok(new { status = "ok" }))
     .AllowAnonymous()
     .WithTags("Operations")
