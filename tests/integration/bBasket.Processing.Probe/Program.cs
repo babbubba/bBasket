@@ -119,11 +119,11 @@ Console.WriteLine("PASS late result rejected after cancel and void");
 
 var replay = await SeedAsync("replay");
 await Task.WhenAll(DispatchAsync(replay), DispatchAsync(replay));
-var completed = await WaitAsync(replay.JobId, ProcessingJobStatus.Succeeded);
+await WaitAsync(replay.JobId, ProcessingJobStatus.Succeeded);
 var completedRun = await signals.EnteredAsync("replay");
 await store.CompleteAsync(completedRun, new(ProcessingOutcome.Succeeded), default);
 await DispatchAsync(replay);
-completed = await ReadAsync(replay.JobId);
+var completed = await ReadAsync(replay.JobId);
 Ensure(completed.Job.ExecutionGeneration == 1 && completed.Draft.Version == 2, "replay produced a second commit");
 Console.WriteLine("PASS deterministic dispatch replay and one business commit");
 

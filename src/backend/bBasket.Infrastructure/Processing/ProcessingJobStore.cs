@@ -60,6 +60,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
             return true;
         }, cancellationToken);
 
+    // True only when this commit created a retry that Quartz should schedule.
     internal Task<bool> CompleteAsync(ProcessingExecution execution, ProcessingResult result, CancellationToken ct)
         => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (job, receipt, draft, permitted, now) =>
         {
