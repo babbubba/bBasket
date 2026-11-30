@@ -24,6 +24,8 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
             .SetProperty(row => row.Version, row => row.Version + 1), cancellationToken);
         await uploads.Where(row => row.Status != ReceiptUploadStatus.Open && row.ExpiresAt < now.AddDays(-7))
             .ExecuteDeleteAsync(cancellationToken);
+        await db.ReceiptOperations.IgnoreQueryFilters().Where(row => row.ExpiresAt <= now)
+            .ExecuteDeleteAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 
         // File deletion can only follow durable metadata changes. Recheck references under a new lock.

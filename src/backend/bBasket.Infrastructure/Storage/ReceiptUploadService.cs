@@ -178,30 +178,53 @@ public sealed class ReceiptUploadService(BasketDbContext db, IObjectStorage stor
         {
             throw new ReceiptStorageException(422, "upload_page_manifest_mismatch");
         }
-        foreach (var page in pages)
-        {
-            db.ReceiptImages.Add(new ReceiptImage
-            {
-                Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id,
-                PageIndex = page.PageIndex, Data = page.Data
-            });
-        }
+        await AppendImagesAsync(draft, pages.Select(page => page.Data).ToArray(), deduplicate: false, cancellationToken);
         db.ReceiptUploadPages.RemoveRange(pages);
         locked.Status = ReceiptUploadStatus.Attached;
         locked.ExpiresAt = time.GetUtcNow();
         locked.Version++;
     }
 
+    /// <summary>Copies unique page references while keeping the source draft and its originals intact.</summary>
+    public async Task<int> MergePagesAsync(ReceiptDraft source, ReceiptDraft target, CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null || source.WorkspaceId != target.WorkspaceId || source.Id == target.Id)
+        {
+            throw new ReceiptStorageException(409, "upload_target_conflict");
+        }
+
+        var images = await db.ReceiptImages.Where(row => row.DraftId == source.Id).OrderBy(row => row.PageIndex)
+            .Select(row => row.Data).ToArrayAsync(cancellationToken);
+        if (images.Length == 0) throw new ReceiptStorageException(422, "merge_requires_pages");
+        return await AppendImagesAsync(target, images, deduplicate: true, cancellationToken);
+    }
+
+    private async Task<int> AppendImagesAsync(ReceiptDraft draft, ReceiptImageData[] images, bool deduplicate,
+        CancellationToken cancellationToken)
+    {
+        var existing = await db.ReceiptImages.Where(row => row.DraftId == draft.Id).OrderBy(row => row.PageIndex)
+            .Select(row => new { row.PageIndex, row.Data }).ToArrayAsync(cancellationToken);
+        if (deduplicate)
+        {
+            var hashes = existing.Select(row => row.Data.Sha256).ToHashSet(StringComparer.Ordinal);
+            images = images.Where(image => hashes.Add(image.Sha256)).ToArray();
+        }
+        CheckTotals(existing.Select(row => row.Data).Concat(images));
+        var nextPage = existing.Length == 0 ? 0 : existing[^1].PageIndex + 1;
+        foreach (var image in images)
+        {
+            db.ReceiptImages.Add(new ReceiptImage
+            {
+                Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id,
+                PageIndex = nextPage++, Data = image
+            });
+        }
+        return images.Length;
+    }
+
     private async Task RequireActiveWriterAsync(Guid workspaceId, Guid actorId, string? securityStamp, CancellationToken cancellationToken)
     {
-        // Lock the identity and membership until commit, so an in-progress upload and a revocation serialize.
-        var active = await db.Database.SqlQuery<bool>($"""
-            SELECT true AS "Value" FROM personal.asp_net_users AS u
-            JOIN personal.workspace_accesses AS a ON a.user_id = u.id
-            JOIN personal.workspaces AS w ON w.id = a.workspace_id
-            WHERE u.id = {actorId} AND w.id = {workspaceId} AND u.security_stamp = {securityStamp}
-            AND u.is_active AND a.is_active AND w.is_active FOR SHARE OF u, a, w
-            """).SingleOrDefaultAsync(cancellationToken);
+        var active = await WorkspaceWriteGuard.IsActiveAsync(db, workspaceId, actorId, securityStamp, cancellationToken);
         if (!active) throw new ReceiptStorageException(403, "forbidden");
     }
 

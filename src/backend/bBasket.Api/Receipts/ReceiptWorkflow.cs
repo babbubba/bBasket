@@ -1,0 +1,298 @@
+using System.Data;
+using bBasket.Api.Security;
+using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Processing;
+using bBasket.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+
+namespace bBasket.Api.Receipts;
+
+internal sealed class ReceiptWorkflow(
+    BasketDbContext db, RequestActor actor, ReceiptIdempotency idempotency,
+    ReceiptUploadService uploads, IServiceProvider services, TimeProvider clock)
+{
+    private Guid Workspace => actor.WorkspaceId!.Value;
+
+    internal Task<ReceiptOperationResult<ReceiptMutationResponse>> CreateManualAsync(ReceiptDraftInput input, string key, CancellationToken ct)
+    {
+        var normalized = ReceiptInput.Normalize(input);
+        return idempotency.RunAsync("manual", key, ReceiptInput.Hash(normalized), async token =>
+        {
+            var (receipt, draft) = await NewDraftAsync(token);
+            await ApplyAsync(draft, normalized, token);
+            await db.SaveChangesAsync(token);
+            return await ResultAsync(receipt, draft, null, token);
+        }, ct);
+    }
+
+    internal async Task<ReceiptOperationResult<ReceiptMutationResponse>> CompleteUploadAsync(Guid uploadId,
+        CompleteReceiptUploadInput input, long expectedVersion, string key, CancellationToken ct)
+    {
+        if (input.Mode is not ("Manual" or "Ai")) throw new ReceiptApiException(422, "invalid_receipt_mode");
+        var ai = input.Mode == "Ai";
+        if (ai && input.Receipt is not null) throw new ReceiptApiException(422, "ai_upload_does_not_accept_edits");
+        var payload = input with
+        {
+            PageHashes = ReceiptInput.NormalizeHashes(input.PageHashes),
+            Receipt = input.Receipt is not null ? ReceiptInput.Normalize(input.Receipt) : null
+        };
+        var result = await idempotency.RunAsync("complete-upload", key, ReceiptInput.Hash(new
+        {
+            uploadId, expectedVersion, payload
+        }), async token =>
+        {
+            var stage = await uploads.LockOpenUploadAsync(Workspace, actor.UserId, uploadId, token);
+            var replacing = stage.DraftId.HasValue;
+            Receipt receipt;
+            ReceiptDraft draft;
+            if (replacing)
+            {
+                receipt = await LockReceiptAsync(stage.ReceiptId!.Value, token);
+                draft = await LockDraftAsync(receipt.Id, stage.DraftId!.Value, token);
+                EnsureVersion(draft.Version, stage.ExpectedDraftVersion!.Value);
+                EnsureEditable(receipt, draft);
+            }
+            else
+            {
+                (receipt, draft) = await NewDraftAsync(token);
+            }
+
+            await uploads.AttachAsync(stage, draft, expectedVersion, payload.PageHashes!, token);
+            if (payload.Receipt is { } manual) await ApplyAsync(draft, manual, token);
+            if (replacing) Touch(draft);
+            draft.Status = ai ? ReceiptDraftStatus.Processing : ReceiptDraftStatus.Draft;
+            Guid? jobId = null;
+            if (ai)
+            {
+                var queue = services.GetService<ReceiptProcessingQueue>()
+                    ?? throw new ReceiptApiException(503, "processing_unavailable");
+                jobId = await queue.AddAsync(draft, actor.UserId, token);
+            }
+            await db.SaveChangesAsync(token);
+            return await ResultAsync(receipt, draft, jobId, token);
+        }, ct);
+
+        if (result.Body.JobId is { } job && services.GetService<ReceiptProcessingQueue>() is { } dispatcher)
+        {
+            await dispatcher.DispatchAfterCommitAsync(job, ct);
+        }
+        return result;
+    }
+
+    internal async Task<ReceiptDraftView> EditAsync(Guid receiptId, Guid draftId, ReceiptDraftInput input,
+        long expectedVersion, CancellationToken ct)
+    {
+        var normalized = ReceiptInput.Normalize(input);
+        if (normalized is { Header: null, Lines: null }) throw new ReceiptApiException(422, "empty_receipt_edit");
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await ReceiptIdempotency.RequireActiveActorAsync(db, actor, ct);
+        var receipt = await LockReceiptAsync(receiptId, ct);
+        var draft = await LockDraftAsync(receiptId, draftId, ct);
+        EnsureVersion(draft.Version, expectedVersion);
+        EnsureEditable(receipt, draft);
+        await ApplyAsync(draft, normalized, ct);
+        if (draft.Status == ReceiptDraftStatus.Failed) draft.Status = ReceiptDraftStatus.NeedsReview;
+        Touch(draft);
+        await db.SaveChangesAsync(ct);
+        var view = await ViewAsync(draft, ct);
+        await transaction.CommitAsync(ct);
+        return view;
+    }
+
+    internal async Task<ReceiptDraftView> ReadAsync(Guid receiptId, Guid draftId, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        var draft = await db.ReceiptDrafts.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.ReceiptId == receiptId && row.Id == draftId, ct) ?? throw new ReceiptApiException(404, "not_found");
+        var view = await ViewAsync(draft, ct);
+        await transaction.CommitAsync(ct);
+        return view;
+    }
+
+    internal async Task<ReceiptJobView> ReadJobAsync(Guid jobId, CancellationToken ct)
+    {
+        var job = await db.ProcessingJobs.AsNoTracking().SingleOrDefaultAsync(row => row.Id == jobId, ct)
+            ?? throw new ReceiptApiException(404, "not_found");
+        return new ReceiptJobView(job.Id, job.ReceiptId, job.DraftId, job.Status.ToString(), job.Attempt,
+            job.NextAttemptAt, job.LastError?.ToString());
+    }
+
+    internal Task<ReceiptOperationResult<ReceiptMutationResponse>> DecideAsync(Guid receiptId, Guid draftId,
+        DuplicateDecisionInput input, long expectedVersion, string key, CancellationToken ct)
+    {
+        var decision = ReceiptInput.ParseEnum<ReceiptDuplicateResolution>(input.Decision);
+        var reason = ReceiptInput.Text(input.Reason, 400) ?? throw new ReceiptApiException(422, "duplicate_reason_required");
+        var otherId = input.CandidateReceiptId;
+        if (otherId == Guid.Empty || otherId == receiptId ||
+            (decision == ReceiptDuplicateResolution.MergePages && input.ExpectedCandidateDraftVersion is not > 0))
+        {
+            throw new ReceiptApiException(422, "invalid_duplicate_decision");
+        }
+
+        var hash = ReceiptInput.Hash(new { receiptId, draftId, expectedVersion, decision, reason, otherId, input.ExpectedCandidateDraftVersion });
+        return idempotency.RunAsync("duplicate-decision", key, hash, async token =>
+        {
+            // Collision decisions always lock both receipt roots in the same order.
+            var firstId = receiptId.CompareTo(otherId) < 0 ? receiptId : otherId;
+            var first = await LockReceiptAsync(firstId, token);
+            var second = await LockReceiptAsync(firstId == receiptId ? otherId : receiptId, token);
+            var receipt = first.Id == receiptId ? first : second;
+            var candidate = first.Id == otherId ? first : second;
+            var draft = await LockDraftAsync(receiptId, draftId, token);
+            EnsureVersion(draft.Version, expectedVersion);
+            EnsureEditable(receipt, draft);
+            if (draft.FiscalFingerprint is not { } print ||
+                !await Candidates(receipt.Id, print).AnyAsync(row => row.Id == otherId, token))
+            {
+                throw new ReceiptApiException(409, "not_a_duplicate_candidate");
+            }
+
+            var merged = 0;
+            if (decision != ReceiptDuplicateResolution.KeepBoth)
+            {
+                if (receipt.Status != ReceiptStatus.Unpublished || receipt.PublishedRevisionId.HasValue)
+                    throw new ReceiptApiException(409, "published_receipt_preserved");
+                if (decision == ReceiptDuplicateResolution.MergePages)
+                {
+                    if (candidate.WorkingDraftId is not { } working)
+                        throw new ReceiptApiException(409, "candidate_draft_required");
+                    var target = await LockDraftAsync(otherId, working, token);
+                    EnsureVersion(target.Version, input.ExpectedCandidateDraftVersion!.Value);
+                    EnsureEditable(candidate, target);
+                    if (target.FiscalFingerprint != print) throw new ReceiptApiException(409, "candidate_draft_mismatch");
+                    merged = await uploads.MergePagesAsync(draft, target, token);
+                    if (merged > 0) Touch(target);
+                }
+                draft.Status = ReceiptDraftStatus.Cancelled;
+                receipt.WorkingDraftId = null;
+                receipt.Version++;
+            }
+
+            db.ReceiptDuplicateAudits.Add(new ReceiptDuplicateAudit
+            {
+                Id = Guid.NewGuid(), WorkspaceId = Workspace, ReceiptId = receipt.Id, DraftId = draft.Id,
+                DraftVersion = draft.Version, CandidateReceiptId = candidate.Id, ActorId = actor.UserId,
+                Fingerprint = print, Reason = reason, Resolution = decision, PagesMerged = merged, CreatedAt = clock.GetUtcNow()
+            });
+            Touch(draft);
+            await db.SaveChangesAsync(token);
+            return await ResultAsync(receipt, draft, null, token, StatusCodes.Status200OK);
+        }, ct);
+    }
+
+    private async Task<(Receipt Receipt, ReceiptDraft Draft)> NewDraftAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var receipt = new Receipt { Id = Guid.NewGuid(), WorkspaceId = Workspace, CreatedAt = now };
+        db.Receipts.Add(receipt);
+        await db.SaveChangesAsync(ct);
+        var draft = new ReceiptDraft
+        {
+            Id = Guid.NewGuid(), WorkspaceId = Workspace, ReceiptId = receipt.Id, CreatedAt = now, UpdatedAt = now
+        };
+        db.ReceiptDrafts.Add(draft);
+        await db.SaveChangesAsync(ct);
+        receipt.WorkingDraftId = draft.Id;
+        return (receipt, draft);
+    }
+
+    private async Task ApplyAsync(ReceiptDraft draft, ReceiptDraftInput input, CancellationToken ct)
+    {
+        if (input.Header is { } header)
+        {
+            if (header.StoreId is { } store &&
+                !await db.Stores.AnyAsync(row => row.Id == store && row.IsVerified, ct))
+            {
+                throw new ReceiptApiException(422, "invalid_receipt_store");
+            }
+
+            draft.StoreId = header.StoreId;
+            draft.MerchantName = header.MerchantName;
+            draft.MerchantAddress = header.MerchantAddress;
+            draft.MerchantVatNumber = header.MerchantVatNumber;
+            draft.ReceiptNumber = header.ReceiptNumber;
+            draft.PurchaseDate = header.PurchaseDate;
+            draft.PurchaseTime = header.PurchaseTime;
+            draft.TimeZone = header.TimeZone;
+            draft.Currency = header.Currency;
+            draft.DeclaredTotal = ReceiptInput.ReadDecimal(header.DeclaredTotal);
+            draft.FiscalFingerprint = ReceiptFingerprint.For(draft);
+        }
+        if (input.Lines is { } lines)
+        {
+            await ReceiptDraftLines.ReplaceAsync(db, draft, lines, clock.GetUtcNow(), ct);
+        }
+    }
+
+    private async Task<ReceiptDraftView> ViewAsync(ReceiptDraft draft, CancellationToken ct)
+    {
+        var header = new ReceiptHeaderInput(draft.StoreId, draft.MerchantName, draft.MerchantAddress,
+            draft.MerchantVatNumber, draft.ReceiptNumber, draft.PurchaseDate, draft.PurchaseTime, draft.TimeZone,
+            draft.Currency, ReceiptInput.Format(draft.DeclaredTotal, 2));
+        var lines = await db.ReceiptLineVersions.AsNoTracking().Where(row => row.DraftId == draft.Id)
+            .OrderBy(row => row.Sequence).ToArrayAsync(ct);
+        var images = await db.ReceiptImages.AsNoTracking().Where(row => row.DraftId == draft.Id)
+            .OrderBy(row => row.PageIndex).Select(row => new { row.Id, row.PageIndex, row.Data.MimeType, row.Data.Bytes }).ToArrayAsync(ct);
+        return new ReceiptDraftView(draft.ReceiptId, draft.Id, draft.Version, draft.Status.ToString(), header,
+            lines.Select(ReceiptDraftLines.View).ToArray(),
+            images.Select(row => new ReceiptImageView(row.Id, row.PageIndex, row.MimeType, row.Bytes,
+                $"/api/v1/receipt-images/{row.Id}")).ToArray(), await DuplicateAsync(draft, ct));
+    }
+
+    private async Task<ReceiptOperationResult<ReceiptMutationResponse>> ResultAsync(Receipt receipt, ReceiptDraft draft,
+        Guid? jobId, CancellationToken ct, int? status = null)
+    {
+        var location = jobId.HasValue
+            ? $"/api/v1/jobs/{jobId}" : $"/api/v1/receipts/{receipt.Id}/drafts/{draft.Id}";
+        return new ReceiptOperationResult<ReceiptMutationResponse>(status ?? (jobId.HasValue ? 202 : 201), location,
+            draft.Version, new ReceiptMutationResponse(receipt.Id, draft.Id, draft.Version, jobId, await DuplicateAsync(draft, ct)));
+    }
+
+    private async Task<ReceiptDuplicateView?> DuplicateAsync(ReceiptDraft draft, CancellationToken ct)
+    {
+        if (draft.FiscalFingerprint is not { } print) return null;
+        var existing = await Candidates(draft.ReceiptId, print).OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)
+            .Take(10).Select(row => row.Id).ToArrayAsync(ct);
+        var decision = await db.ReceiptDuplicateAudits.AsNoTracking().Where(row => row.DraftId == draft.Id && row.Fingerprint == print)
+            .OrderByDescending(row => row.DraftVersion).FirstOrDefaultAsync(ct);
+        return existing.Length == 0 && decision is null ? null : new ReceiptDuplicateView(
+            existing.Length > 0 && decision is null && draft.Status != ReceiptDraftStatus.Cancelled, existing,
+            decision?.Resolution.ToString(), decision?.CandidateReceiptId);
+    }
+
+    private IQueryable<Receipt> Candidates(Guid receiptId, string fingerprint)
+        => db.Receipts.AsNoTracking().Where(row => row.Id != receiptId && row.Status != ReceiptStatus.Voided &&
+            (db.ReceiptDrafts.Any(draft => draft.Id == row.WorkingDraftId && draft.FiscalFingerprint == fingerprint) ||
+             db.ReceiptRevisions.Any(revision => revision.Id == row.PublishedRevisionId && revision.FiscalFingerprint == fingerprint)));
+
+    private async Task<Receipt> LockReceiptAsync(Guid receiptId, CancellationToken ct)
+        => await db.Receipts.FromSqlInterpolated($"""
+            SELECT * FROM personal.receipts WHERE workspace_id = {Workspace} AND id = {receiptId} FOR UPDATE
+            """).SingleOrDefaultAsync(ct) ?? throw new ReceiptApiException(404, "not_found");
+
+    private async Task<ReceiptDraft> LockDraftAsync(Guid receiptId, Guid draftId, CancellationToken ct)
+        => await db.ReceiptDrafts.FromSqlInterpolated($"""
+            SELECT * FROM personal.receipt_drafts
+            WHERE workspace_id = {Workspace} AND receipt_id = {receiptId} AND id = {draftId} FOR UPDATE
+            """).SingleOrDefaultAsync(ct) ?? throw new ReceiptApiException(404, "not_found");
+
+    private static void EnsureVersion(long actual, long expected)
+    {
+        if (actual != expected) throw new ReceiptApiException(412, "draft_version_mismatch");
+    }
+
+    private static void EnsureEditable(Receipt receipt, ReceiptDraft draft)
+    {
+        if (receipt.Status == ReceiptStatus.Voided || receipt.WorkingDraftId != draft.Id ||
+            draft.Status is not (ReceiptDraftStatus.Draft or ReceiptDraftStatus.NeedsReview or ReceiptDraftStatus.Failed))
+        {
+            throw new ReceiptApiException(409, "draft_not_editable");
+        }
+    }
+
+    private void Touch(ReceiptDraft draft)
+    {
+        draft.Version++;
+        draft.UpdatedAt = clock.GetUtcNow();
+    }
+}

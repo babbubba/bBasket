@@ -14,6 +14,7 @@ public sealed class ReceiptProcessingQueue(
     /// <summary>Pins the current AI configuration before adding the job to the draft transaction.</summary>
     public async Task<Guid> AddAsync(ReceiptDraft draft, Guid actorId, CancellationToken cancellationToken = default)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         var pin = aiConfiguration is null ? "m1-stub-v1" : await aiConfiguration.PinCurrentAsync(cancellationToken);
         return Add(draft, actorId, pin);
     }
