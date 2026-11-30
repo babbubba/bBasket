@@ -177,6 +177,43 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.ToTable("asp_net_user_tokens", "personal");
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Ai.AiConfigurationRevision", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("ProfilesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("profiles_json");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("Version")
+                        .IsUnique();
+
+                    b.ToTable("ai_configuration_revisions", "processing", t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_config_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.AccountGrant", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -2042,6 +2079,15 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Ai.AiConfigurationRevision", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.BasketUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 

@@ -27,13 +27,16 @@ Le voci `Ai__Sparky__Models__<indice>__Alias`, `Id`, `Specialists__<indice>`, `V
 
 Pin OpenAI `2.15.0` e bridge Microsoft.Extensions.AI.OpenAI `10.11.1`, MIT, e JsonSchema.Net `9.7.0` con sorgente MIT. Il binario NuGet di JsonSchema.Net ha condizioni di manutenzione per specifici usi a ricavi, registrate in T02 e applicabili secondo il caso d'uso. [OpenAI](https://www.nuget.org/packages/OpenAI/2.15.0) · [Bridge](https://www.nuget.org/packages/Microsoft.Extensions.AI.OpenAI/10.11.1) · [Licenza binaria JsonSchema.Net](https://www.nuget.org/packages/JsonSchema.Net/9.7.0/License).
 
-## Esiti del checkpoint
+## Esiti
 
 | Comando / prova | Exit | Esito |
 |---|---:|---|
 | `dotnet restore` di API test e probe T10, SDK 10.0.404 | 0 | Lockfile aggiornati con i pin T12. |
 | `dotnet test tests/bBasket.Api.Tests/bBasket.Api.Tests.csproj --no-restore`, SDK Docker senza rete/DB | 0 | 19 passati, 8 integrazioni saltate. Trasporto HTTP sintetico OpenAI SDK/MEAI, fake e replay. |
 | `dotnet ef migrations add T12ScratchAiConfiguration` e test API, copia temporanea a sola lettura dal worktree, PostgreSQL 18.7 effimero | 0 | 27/27, zero skip. Route e grant admin, CSRF, rifiuto vision incompatibile e versione stale, pin job originale, prenotazione T10 persistita e budget esaurito. Migrazione del laboratorio scartata con il container. |
+| `dotnet ef migrations add T12AiConfiguration` sopra dev `ebd0633` | 0 | Migrazione additiva `20261130115730_T12AiConfiguration`, successiva a T13. |
+| `dotnet ef migrations has-pending-model-changes` e `dotnet test tests/bBasket.Api.Tests/bBasket.Api.Tests.csproj --no-restore`, PostgreSQL 18.7 effimero | 0 | Nessun delta non migrato. 30/30, zero skip, inclusi i flussi T13 con il pin T12. |
+| `docker build --file Dockerfile --tag bbasket-api:t12 .` | 0 | Restore locked e publish Release con T13 e migrazione T12. Manifest locale `sha256:ed99a11a860512168d69b663a328a2d65c7719c621b412a69e1554e50edd3418`. |
 | `python scripts/check-plan.py` e `git diff --check` | 0 | Verifiche statiche. |
 
-Al checkpoint la migrazione canonica attende l'integrazione della migrazione T13. Il servizio live Sparky resta non configurato. Compatibilità di modello, projector, JSON constrained e latenza hardware rimangono da eseguire per G0b/T18.
+Il servizio live Sparky resta non configurato. Compatibilità di modello, projector, JSON constrained e latenza hardware rimangono da eseguire per G0b/T18.
