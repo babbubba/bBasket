@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "M0 architecture prose about technical-artifact retention."
+condition = "AND"
+paths = ['''(^|/)docs/adr/DECISIONS\.md$''']
+regexTarget = "match"
+regexes = ['''auth mechanism, budgets/limits/retention''']

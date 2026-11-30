@@ -5,3 +5,7 @@
 **/TestResults/
 *.user
 *.suo
+
+.local-dev/
+**/.angular/
+**/dist/
