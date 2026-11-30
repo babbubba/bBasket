@@ -161,7 +161,7 @@ public sealed class ReceiptStorageTests(IdentityDatabase factory)
         Assert.Equal(HttpStatusCode.Conflict, closed.StatusCode);
     }
 
-    private static async Task<HttpResponseMessage> CreateAsync(HttpClient client, string token, string key)
+    internal static async Task<HttpResponseMessage> CreateAsync(HttpClient client, string token, string key)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/receipt-uploads")
         { Content = JsonContent.Create(new { }) };
@@ -170,20 +170,20 @@ public sealed class ReceiptStorageTests(IdentityDatabase factory)
         return await client.SendAsync(request);
     }
 
-    private static async Task<HttpResponseMessage> PutAsync(HttpClient client, string location, byte[] bytes,
-        string? token, string? version = "\"1\"", string mime = "image/jpeg")
+    internal static async Task<HttpResponseMessage> PutAsync(HttpClient client, string location, byte[] bytes,
+        string? token, string? version = "\"1\"", string mime = "image/jpeg", int pageIndex = 0)
     {
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(bytes);
         file.Headers.ContentType = new MediaTypeHeaderValue(mime);
         form.Add(file, "file", "../../outside.jpg");
-        using var request = new HttpRequestMessage(HttpMethod.Put, $"{location}/pages/0") { Content = form };
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{location}/pages/{pageIndex}") { Content = form };
         if (token is not null) request.Headers.Add("X-CSRF-TOKEN", token);
         if (version is not null) request.Headers.IfMatch.Add(new EntityTagHeaderValue(version));
         return await client.SendAsync(request);
     }
 
-    private static byte[] MakeReceipt(bool includeExif)
+    internal static byte[] MakeReceipt(bool includeExif)
     {
         using var bitmap = new SKBitmap(48, 24);
         using var canvas = new SKCanvas(bitmap);

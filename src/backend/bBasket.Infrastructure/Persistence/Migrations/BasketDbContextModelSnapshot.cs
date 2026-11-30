@@ -730,6 +730,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("declared_total");
 
+                    b.Property<string>("FiscalFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fiscal_fingerprint");
+
                     b.Property<string>("MerchantAddress")
                         .HasColumnType("text")
                         .HasColumnName("merchant_address");
@@ -791,6 +796,9 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("StoreId");
 
+                    b.HasIndex("WorkspaceId", "FiscalFingerprint")
+                        .HasFilter("fiscal_fingerprint IS NOT NULL");
+
                     b.HasIndex("WorkspaceId", "ReceiptId")
                         .IsUnique()
                         .HasDatabaseName("ux_receipt_drafts_one_working")
@@ -805,6 +813,83 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_receipt_drafts_status", "status IN ('Draft', 'Processing', 'NeedsReview', 'Failed', 'Cancelled', 'Published', 'Superseded')");
 
                             t.HasCheckConstraint("ck_receipt_drafts_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptDuplicateAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<Guid>("CandidateReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("candidate_receipt_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_id");
+
+                    b.Property<long>("DraftVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("draft_version");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<int>("PagesMerged")
+                        .HasColumnType("integer")
+                        .HasColumnName("pages_merged");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<string>("Resolution")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("resolution");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ActorId");
+
+                    b.HasIndex("WorkspaceId", "CandidateReceiptId");
+
+                    b.HasIndex("WorkspaceId", "ReceiptId", "DraftId", "DraftVersion")
+                        .IsUnique();
+
+                    b.ToTable("receipt_duplicate_audit", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_receipt_duplicate_audit_pages", "pages_merged >= 0");
+
+                            t.HasCheckConstraint("ck_receipt_duplicate_audit_reason", "btrim(reason) <> '' AND draft_version > 0");
+
+                            t.HasCheckConstraint("ck_receipt_duplicate_audit_targets", "receipt_id <> candidate_receipt_id");
                         });
                 });
 
@@ -1156,6 +1241,25 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("line_identity_id");
 
+                    b.Property<string>("ManualDescription")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("manual_description");
+
+                    b.Property<decimal?>("ManualLineAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)")
+                        .HasColumnName("manual_line_amount");
+
+                    b.Property<Guid?>("ManualSourceFragmentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("manual_source_fragment_id");
+
+                    b.Property<decimal?>("ManualUnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("manual_unit_price");
+
                     b.Property<decimal?>("NetAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)")
@@ -1258,6 +1362,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("WorkspaceId", "ReceiptId", "RevisionId");
 
+                    b.HasIndex("WorkspaceId", "ReceiptId", "SnapshotId", "IsPublished", "ManualSourceFragmentId");
+
                     b.HasIndex("WorkspaceId", "ReceiptId", "SnapshotId", "IsPublished", "Sequence")
                         .IsUnique()
                         .HasDatabaseName("ux_line_versions_sequence");
@@ -1272,6 +1378,49 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_receipt_line_versions_parent", "(draft_id IS NULL) <> (revision_id IS NULL)");
                         });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptOperation", b =>
+                {
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("Operation")
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("operation");
+
+                    b.Property<string>("KeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_hash");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_hash");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("result_json");
+
+                    b.HasKey("WorkspaceId", "ActorId", "Operation", "KeyHash");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.ToTable("receipt_operations", "personal");
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptPayment", b =>
@@ -1368,6 +1517,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(18,2)")
                         .HasColumnName("declared_total");
 
+                    b.Property<string>("FiscalFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fiscal_fingerprint");
+
                     b.Property<string>("MerchantAddress")
                         .HasColumnType("text")
                         .HasColumnName("merchant_address");
@@ -1439,6 +1593,9 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("StoreId");
+
+                    b.HasIndex("WorkspaceId", "FiscalFingerprint")
+                        .HasFilter("fiscal_fingerprint IS NOT NULL");
 
                     b.HasIndex("WorkspaceId", "PublishedByUserId");
 
@@ -2015,6 +2172,32 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_receipt_drafts_base_revision");
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptDuplicateAudit", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.WorkspaceAccess", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_receipt_duplicate_audit_actor");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.Receipt", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "CandidateReceiptId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_receipt_duplicate_audit_candidate");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ReceiptDraft", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReceiptId", "DraftId")
+                        .HasPrincipalKey("WorkspaceId", "ReceiptId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_receipt_duplicate_audit_draft");
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptEconomicComponent", b =>
                 {
                     b.HasOne("bBasket.Infrastructure.Persistence.ReceiptDraft", null)
@@ -2127,6 +2310,22 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("WorkspaceId", "ReceiptId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_receipt_line_versions_revision");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.RawPrintedFragment", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReceiptId", "SnapshotId", "IsPublished", "ManualSourceFragmentId")
+                        .HasPrincipalKey("WorkspaceId", "ReceiptId", "SnapshotId", "IsPublished", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_receipt_line_manual_source");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptOperation", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.WorkspaceAccess", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptPayment", b =>
