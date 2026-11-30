@@ -57,7 +57,14 @@ public sealed class ApiSmokeTests : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal("3.1.1", body.RootElement.GetProperty("openapi").GetString());
-        Assert.True(body.RootElement.GetProperty("paths").TryGetProperty("/api/v1/health", out _));
+        var paths = body.RootElement.GetProperty("paths");
+        Assert.True(paths.TryGetProperty("/api/v1/health", out _));
+        var confirm = paths.GetProperty("/api/v1/receipts/{receiptId}/drafts/{draftId}/confirm").GetProperty("post");
+        var headers = confirm.GetProperty("parameters").EnumerateArray().Where(parameter =>
+            parameter.GetProperty("in").GetString() == "header" && parameter.GetProperty("required").GetBoolean());
+        Assert.Equal(new[] { "Idempotency-Key", "If-Match" },
+            headers.Select(parameter => parameter.GetProperty("name").GetString()).Order().ToArray());
+        Assert.True(confirm.GetProperty("responses").TryGetProperty("201", out _));
     }
 
     [Fact]
