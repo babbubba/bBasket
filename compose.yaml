@@ -1,0 +1,109 @@
+name: bbasket-local
+
+services:
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_DB: basket
+      POSTGRES_USER: basket_migrator
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, runtime_password]
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./deploy/local/init-postgres.sh:/docker-entrypoint-initdb.d/01-basket-runtime.sh:ro
+    networks: [database]
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    build: .
+    image: bbasket-api:local
+    command: [--migrate]
+    environment:
+      BBASKET_CONFIG_DIRECTORY: /run/secrets
+    secrets:
+      - source: migration_connection
+        target: ConnectionStrings__Basket
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+
+  api:
+    image: bbasket-api:local
+    environment:
+      BBASKET_CONFIG_DIRECTORY: /run/secrets
+      Auth__PublicOrigin: https://localhost:${BBASKET_HTTPS_PORT:-8443}
+      Auth__TrustedProxyAddresses__0: ${BBASKET_PROXY_IP:-172.30.241.10}
+      Auth__DataProtection__KeyDirectory: /app/data-protection
+      Auth__DataProtection__CertificatePath: /run/certificates/data-protection.pfx
+      Storage__RootPath: /app/receipt-storage
+      Processing__Enabled: "true"
+    secrets:
+      - source: runtime_connection
+        target: ConnectionStrings__Basket
+      - source: data_protection_password
+        target: Auth__DataProtection__CertificatePassword
+      - source: data_protection_certificate
+        target: /run/certificates/data-protection.pfx
+    volumes:
+      - data-protection:/app/data-protection
+      - receipt-storage:/app/receipt-storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [database, edge]
+
+  web:
+    build:
+      context: .
+      dockerfile: deploy/local/Web.Dockerfile
+    image: bbasket-web:local
+    ports:
+      - "127.0.0.1:${BBASKET_HTTPS_PORT:-8443}:8443"
+    secrets: [tls_certificate, tls_private_key, tls_root_certificate]
+    depends_on: [api]
+    networks:
+      edge:
+        ipv4_address: ${BBASKET_PROXY_IP:-172.30.241.10}
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --cacert, /run/secrets/tls_root_certificate, "https://localhost:8443/api/v1/ready"]
+      interval: 3s
+      timeout: 4s
+      retries: 20
+
+secrets:
+  postgres_password:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/postgres-password
+  runtime_password:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/runtime-password
+  migration_connection:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/migration-connection
+  runtime_connection:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/runtime-connection
+  data_protection_certificate:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/data-protection.pfx
+  data_protection_password:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/data-protection-password
+  tls_certificate:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/tls-certificate.pem
+  tls_private_key:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/tls-private-key.pem
+  tls_root_certificate:
+    file: ${BBASKET_PRIVATE_DIR:-.local-dev}/tls-root.pem
+
+volumes:
+  postgres:
+  data-protection:
+  receipt-storage:
+
+networks:
+  database:
+    internal: true
+  edge:
+    ipam:
+      config:
+        - subnet: ${BBASKET_EDGE_SUBNET:-172.30.241.0/24}

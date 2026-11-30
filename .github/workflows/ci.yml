@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    container: mcr.microsoft.com/dotnet/sdk@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d
+    services:
+      postgres:
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_USER: basket_test
+          POSTGRES_PASSWORD: disposable-integration-fixture
+          POSTGRES_DB: basket_test
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U basket_test -d basket_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      BBASKET_TEST_POSTGRES: Host=postgres;Database=basket_test;Username=basket_test;Password=disposable-integration-fixture
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - run: dotnet restore src/backend/bBasket.sln --locked-mode -p:NuGetAuditMode=all -p:NuGetAuditLevel=high -warnaserror:NU1903,NU1904
+      - run: dotnet build src/backend/bBasket.sln --configuration Release --no-restore
+      - run: dotnet test tests/bBasket.Api.Tests/bBasket.Api.Tests.csproj --configuration Release --no-build --no-restore
+
+  web-and-compose:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.0'
+          cache: npm
+          cache-dependency-path: src/frontend/package-lock.json
+      - name: Scan source for secrets
+        run: >-
+          docker run --rm --volume "$PWD:/repo:ro"
+          ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
+          dir --config /repo/.gitleaks.toml --redact /repo
+      - name: Frontend locked checks
+        working-directory: src/frontend
+        run: |
+          npm ci --no-fund
+          npm audit --audit-level=high
+          npm run lint
+          npm run typecheck
+          npm run api:check
+      - name: Compose smoke with isolated PostgreSQL and HTTPS
+        shell: pwsh
+        run: ./tests/smoke/Invoke-ComposeSmoke.ps1

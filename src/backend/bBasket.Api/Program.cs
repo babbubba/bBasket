@@ -2,17 +2,25 @@ using bBasket.Api.Configuration;
 using bBasket.Api.Security;
 using bBasket.Api.Storage;
 using bBasket.Infrastructure;
+using bBasket.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
 var provisioning = args.Length > 0 && args[0] == "--provision-account";
 var sweepingStorage = args is ["--sweep-storage"];
+var migrating = args is ["--migrate"];
 if (provisioning && args.Length != 2)
 {
     Console.Error.WriteLine("Usage: bBasket.Api --provision-account <private-config-file>");
     return 2;
 }
 
-var builder = WebApplication.CreateBuilder(provisioning || sweepingStorage ? [] : args);
+var builder = WebApplication.CreateBuilder(provisioning || sweepingStorage || migrating ? [] : args);
+var configDirectory = Environment.GetEnvironmentVariable("BBASKET_CONFIG_DIRECTORY");
+if (!string.IsNullOrEmpty(configDirectory))
+{
+    builder.Configuration.AddKeyPerFile(configDirectory, optional: false);
+}
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
 
 builder.Services
@@ -32,6 +40,16 @@ builder.Services.AddProblemDetails(options =>
 });
 builder.Services.AddOpenApi("v1");
 builder.Services.AddInfrastructure(builder.Configuration);
+if (migrating)
+{
+    await using var migrationApp = builder.Build();
+    await using var scope = migrationApp.Services.CreateAsyncScope();
+    var database = scope.ServiceProvider.GetRequiredService<BasketDbContext>().Database;
+    await database.MigrateAsync();
+    Console.WriteLine("Database migrations applied.");
+    return 0;
+}
+
 builder.Services.AddBasketIdentity(builder.Configuration);
 builder.Services.AddReceiptStorage(builder.Configuration);
 

@@ -19,6 +19,7 @@ RUN dotnet publish src/backend/bBasket.Api/bBasket.Api.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet@sha256:aac50ceef10391e78a899e3d2ccd00bbafa2dcb56ccf4586cbccf00edb84fc21 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish ./
+RUN install -d -m 0700 -o "$APP_UID" /app/data-protection /app/receipt-storage
 ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 USER $APP_UID
