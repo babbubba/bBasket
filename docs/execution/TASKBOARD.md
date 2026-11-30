@@ -16,9 +16,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T10](tasks/M1.md#t10) | M1 | DONE | M1-T10 | T05,T07,T08 | [handoff](../handoffs/20261130-T10-quartz.md) | — | 2026-11-30 | Unknown |
 | [T11](tasks/M1.md#t11) | M1 | DONE | M1-OPS | T05,T06,T07,T08,T09,T10 | [handoff](../handoffs/20261130-T11-compose.md) | — | 2026-11-30 | Unknown |
 | [T12](tasks/M2.md#t12) | M2 | IN_PROGRESS | M2-T12 | T11 | — | — | 2026-11-30 | Unknown |
-| [T13](tasks/M2.md#t13) | M2 | IN_PROGRESS | M2-T13 | T11 | — | — | 2026-11-30 | Unknown |
+| [T13](tasks/M2.md#t13) | M2 | DONE | M2-T13 | T11 | [handoff](../handoffs/20261130-T13-receipts.md) | — | 2026-11-30 | Unknown |
 | [T14](tasks/M2.md#t14) | M2 | TODO | — | T12,T13 | — | prerequisiti di milestone/task | — | — |
-| [T15](tasks/M2.md#t15) | M2 | TODO | — | T13 | — | prerequisiti di milestone/task | — | — |
+| [T15](tasks/M2.md#t15) | M2 | IN_PROGRESS | M2-LEDGER | T13 | — | — | 2026-11-30 | Unknown |
 | [T16](tasks/M2.md#t16) | M2 | TODO | — | T13,T15 | — | prerequisiti di milestone/task | — | — |
 | [T17](tasks/M2.md#t17) | M2 | TODO | — | T06,T13,T15,T16 | — | prerequisiti di milestone/task | — | — |
 | [T18](tasks/M2.md#t18) | M2 | TODO | — | T14,T15,T16,T17 | — | prerequisiti di milestone/task | — | — |
@@ -57,7 +57,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
 | M2-T12 | T12 | vision | codex/t12-harness | 2026-11-30 | AI harness and admin, EF after T13 | T12 | Sol/high | Unknown |
-| M2-T13 | T13 | contracts | codex/t13-receipts | 2026-11-30 | receipt API/DB and first migration | T13 | Sol/high | Unknown |
+| M2-LEDGER | T15 | ledger | codex/t15-ledger | 2026-11-30 | Domain ledger, unit tests | T15 | Sol/high | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
