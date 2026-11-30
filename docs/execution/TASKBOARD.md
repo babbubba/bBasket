@@ -18,8 +18,8 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T12](tasks/M2.md#t12) | M2 | DONE | M2-T12 | T11 | [handoff](../handoffs/20261130-T12-harness.md) | — | 2026-11-30 | Unknown |
 | [T13](tasks/M2.md#t13) | M2 | DONE | M2-T13 | T11 | [handoff](../handoffs/20261130-T13-receipts.md) | — | 2026-11-30 | Unknown |
 | [T14](tasks/M2.md#t14) | M2 | IN_PROGRESS | M2-VISION | T12,T13 | — | — | 2026-11-30 | Unknown |
-| [T15](tasks/M2.md#t15) | M2 | IN_PROGRESS | M2-LEDGER | T13 | — | — | 2026-11-30 | Unknown |
-| [T16](tasks/M2.md#t16) | M2 | TODO | — | T13,T15 | — | prerequisiti di milestone/task | — | — |
+| [T15](tasks/M2.md#t15) | M2 | DONE | M2-LEDGER | T13 | [handoff](../handoffs/20261130-T15-ledger.md) | — | 2026-11-30 | Unknown |
+| [T16](tasks/M2.md#t16) | M2 | IN_PROGRESS | M2-PUBLISH | T13,T15 | — | — | 2026-11-30 | Unknown |
 | [T17](tasks/M2.md#t17) | M2 | TODO | — | T06,T13,T15,T16 | — | prerequisiti di milestone/task | — | — |
 | [T18](tasks/M2.md#t18) | M2 | TODO | — | T14,T15,T16,T17 | — | prerequisiti di milestone/task | — | — |
 | [T19](tasks/M3.md#t19) | M3 | TODO | — | T18 | — | prerequisiti di milestone/task | — | — |
@@ -57,7 +57,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
 | M2-VISION | T14 | vision | codex/t14-extractor | 2026-11-30 | receipt extraction and focused tests | T14 | Sol/high | Unknown |
-| M2-LEDGER | T15 | ledger | codex/t15-ledger | 2026-11-30 | Domain ledger, unit tests | T15 | Sol/high | Unknown |
+| M2-PUBLISH | T16 | contracts | codex/t16-revisions | 2026-11-30 | receipt confirmation, history and void; EF after T14 | T16 | Sol/high | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
