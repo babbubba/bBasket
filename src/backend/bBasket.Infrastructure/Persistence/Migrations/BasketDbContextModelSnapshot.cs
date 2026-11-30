@@ -1730,6 +1730,113 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.ToTable("workspace_accesses", "personal");
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Processing.ProcessingJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<int>("CallBudget")
+                        .HasColumnType("integer")
+                        .HasColumnName("call_budget");
+
+                    b.Property<int>("CallsUsed")
+                        .HasColumnType("integer")
+                        .HasColumnName("calls_used");
+
+                    b.Property<string>("Checkpoint")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("checkpoint");
+
+                    b.Property<string>("ConfigurationVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("configuration_version");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deadline_at");
+
+                    b.Property<long>("DispatchGeneration")
+                        .HasColumnType("bigint")
+                        .HasColumnName("dispatch_generation");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_id");
+
+                    b.Property<long>("DraftVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("draft_version");
+
+                    b.Property<long>("ExecutionGeneration")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("execution_generation");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "RequestedByUserId");
+
+                    b.HasIndex("Status", "NextAttemptAt", "Id");
+
+                    b.HasIndex("WorkspaceId", "ReceiptId", "DraftId", "DraftVersion")
+                        .IsUnique()
+                        .HasDatabaseName("ux_processing_job_draft_version");
+
+                    b.ToTable("jobs", "processing", t =>
+                        {
+                            t.HasCheckConstraint("ck_processing_jobs_counters", "attempt BETWEEN 1 AND 3 AND draft_version > 0 AND dispatch_generation > 0 AND execution_generation >= 0 AND calls_used BETWEEN 0 AND call_budget AND call_budget BETWEEN 1 AND 8");
+
+                            t.HasCheckConstraint("ck_processing_jobs_due", "(status IN ('Queued', 'RetryScheduled') AND next_attempt_at IS NOT NULL)\nOR (status IN ('Running', 'Succeeded', 'Failed', 'Cancelled') AND next_attempt_at IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
                 {
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityRole<System.Guid>", null)
@@ -2115,6 +2222,24 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasForeignKey("WorkspaceId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Processing.ProcessingJob", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.WorkspaceAccess", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_processing_jobs_actor");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ReceiptDraft", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReceiptId", "DraftId")
+                        .HasPrincipalKey("WorkspaceId", "ReceiptId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_processing_jobs_draft");
                 });
 #pragma warning restore 612, 618
         }

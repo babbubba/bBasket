@@ -230,6 +230,22 @@
           "Microsoft.Extensions.Options": "10.0.15"
         }
       },
+      "Microsoft.Extensions.Diagnostics.HealthChecks": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "4x6y2Uy+g9Ou93eBCVkG/3JCwnc2AMKhrE1iuEhXT/MzNN7co/Zt6yL+q1Srt0CnOe3iLX+sVqpJI4ZGlOPfug==",
+        "dependencies": {
+          "Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions": "10.0.0",
+          "Microsoft.Extensions.Hosting.Abstractions": "10.0.0",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.0",
+          "Microsoft.Extensions.Options": "10.0.0"
+        }
+      },
+      "Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions": {
+        "type": "Transitive",
+        "resolved": "10.0.0",
+        "contentHash": "jAhZbzDa117otUBMuQQ6JzSfuDbBBrfOs5jw5l7l9hKpzt+LjYKVjSauXG2yV9u7BqUSLUtKLwcerDQDeQ+0Xw=="
+      },
       "Microsoft.Extensions.FileProviders.Abstractions": {
         "type": "Transitive",
         "resolved": "10.0.15",
@@ -452,6 +468,19 @@
           "Microsoft.Extensions.Logging.Abstractions": "10.0.0"
         }
       },
+      "Quartz": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "i0s9pxAAQ8FN2LO+JEGQg6DMdAlJ6zOVQ8zPs/xDHAX/zXJLK+WmybQuEab3Lkzv0VcOwPcWwbwNagwt/g1ghA==",
+        "dependencies": {
+          "Microsoft.Extensions.Configuration.Binder": "10.0.0",
+          "Microsoft.Extensions.DependencyInjection": "10.0.0",
+          "Microsoft.Extensions.Diagnostics.HealthChecks": "10.0.0",
+          "Microsoft.Extensions.Hosting.Abstractions": "10.0.0",
+          "Microsoft.Extensions.Logging.Abstractions": "10.0.0",
+          "Microsoft.Extensions.Options.ConfigurationExtensions": "10.0.0"
+        }
+      },
       "SkiaSharp.NativeAssets.macOS": {
         "type": "Transitive",
         "resolved": "4.158.0",
@@ -523,6 +552,7 @@
         "dependencies": {
           "Microsoft.AspNetCore.Identity.EntityFrameworkCore": "[10.0.15, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",
+          "Quartz.Extensions.Hosting": "[4.8.1, )",
           "SkiaSharp": "[4.158.0, )",
           "SkiaSharp.NativeAssets.Linux.NoDependencies": "[4.158.0, )",
           "bBasket.Domain": "[1.0.0, )"
@@ -556,6 +586,15 @@
           "Microsoft.EntityFrameworkCore": "[10.0.15, 11.0.0)",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.15, 11.0.0)",
           "Npgsql": "10.0.4"
+        }
+      },
+      "Quartz.Extensions.Hosting": {
+        "type": "CentralTransitive",
+        "requested": "[4.8.1, )",
+        "resolved": "4.8.1",
+        "contentHash": "1L3TL5UpAI91iVxb2Rk+Lbwcao6YYNyyMuwTZFadCfOfQf48FcNlwZq9VulcWrbQ6WfR43INUdy61SAthwHc2Q==",
+        "dependencies": {
+          "Quartz": "4.8.1"
         }
       },
       "SkiaSharp": {

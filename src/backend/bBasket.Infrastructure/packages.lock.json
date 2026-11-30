@@ -22,6 +22,15 @@
           "Npgsql": "10.0.4"
         }
       },
+      "Quartz.Extensions.Hosting": {
+        "type": "Direct",
+        "requested": "[4.8.1, )",
+        "resolved": "4.8.1",
+        "contentHash": "1L3TL5UpAI91iVxb2Rk+Lbwcao6YYNyyMuwTZFadCfOfQf48FcNlwZq9VulcWrbQ6WfR43INUdy61SAthwHc2Q==",
+        "dependencies": {
+          "Quartz": "4.8.1"
+        }
+      },
       "SkiaSharp": {
         "type": "Direct",
         "requested": "[4.158.0, )",
@@ -69,6 +78,11 @@
         "type": "Transitive",
         "resolved": "10.0.4",
         "contentHash": "m2VCpcU9MKD8lLxTn+YaNIRWd+Gz3y/9wIaM+2ifDF24xZ2Kvvjx4CDB2BIgobr1Gj6a/gsdmfz1sQ+kmd7liw=="
+      },
+      "Quartz": {
+        "type": "Transitive",
+        "resolved": "4.8.1",
+        "contentHash": "i0s9pxAAQ8FN2LO+JEGQg6DMdAlJ6zOVQ8zPs/xDHAX/zXJLK+WmybQuEab3Lkzv0VcOwPcWwbwNagwt/g1ghA=="
       },
       "SkiaSharp.NativeAssets.macOS": {
         "type": "Transitive",

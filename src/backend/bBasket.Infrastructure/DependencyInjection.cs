@@ -1,4 +1,5 @@
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Processing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -21,6 +22,7 @@ public static class DependencyInjection
 
         services.AddHealthChecks()
             .AddCheck<StartupReadinessCheck>("application", tags: ["ready"]);
+        services.AddReceiptProcessing(configuration);
 
         return services;
     }
