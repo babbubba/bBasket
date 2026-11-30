@@ -13,6 +13,7 @@ public static class DependencyInjection
         IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(configuration);
+        services.AddScoped<WorkspaceScope>();
         services.AddDbContext<BasketDbContext>(options =>
             options.UseNpgsql(configuration.GetConnectionString(BasketDbContext.ConnectionStringName), postgres =>
                 postgres.SetPostgresVersion(18, 0)

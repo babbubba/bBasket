@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "bBasket web authentication bootstrap",
-    "version": "0.0.0",
-    "description": "Frontend bootstrap from T04. Replace with the canonical v1 document after T08 freezes the wire DTOs."
+    "title": "bBasket web authentication",
+    "version": "1.0.0",
+    "description": "Same-origin HTTPS web authentication with an Identity session cookie and an antiforgery request header on mutations."
   },
   "paths": {
     "/api/v1/auth/csrf": {
@@ -19,6 +19,12 @@
                 }
               }
             }
+          },
+          "403": {
+            "description": "Request origin is forbidden."
+          },
+          "503": {
+            "description": "Web authentication is unavailable."
           }
         }
       }
@@ -56,8 +62,14 @@
           "401": {
             "description": "Invalid credentials."
           },
+          "403": {
+            "description": "Request origin is forbidden."
+          },
           "429": {
             "description": "Too many attempts."
+          },
+          "503": {
+            "description": "Web authentication is unavailable."
           }
         }
       },
@@ -82,6 +94,15 @@
           },
           "401": {
             "description": "Session absent or expired."
+          },
+          "403": {
+            "description": "Request origin is forbidden."
+          },
+          "409": {
+            "description": "Session changed concurrently. Retry sign-out."
+          },
+          "503": {
+            "description": "Web authentication is unavailable."
           }
         }
       }
@@ -104,7 +125,10 @@
             "description": "Session absent or expired."
           },
           "403": {
-            "description": "No authorized workspace."
+            "description": "Request origin is forbidden or account has no current access."
+          },
+          "503": {
+            "description": "Web authentication is unavailable."
           }
         }
       }

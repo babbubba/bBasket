@@ -1,6 +1,6 @@
 namespace bBasket.Infrastructure.Persistence;
 
-public sealed class Receipt
+public sealed class Receipt : IWorkspaceOwned
 {
     public Guid Id { get; set; }
     public Guid WorkspaceId { get; set; }
@@ -11,7 +11,7 @@ public sealed class Receipt
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-public sealed class ReceiptDraft
+public sealed class ReceiptDraft : IWorkspaceOwned
 {
     public Guid Id { get; set; }
     public Guid WorkspaceId { get; set; }
@@ -33,7 +33,7 @@ public sealed class ReceiptDraft
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
-public sealed class ReceiptRevision
+public sealed class ReceiptRevision : IWorkspaceOwned
 {
     public Guid Id { get; set; }
     public Guid WorkspaceId { get; set; }
@@ -57,7 +57,7 @@ public sealed class ReceiptRevision
     public decimal ComputedDue { get; set; }
 }
 
-public sealed class ReceiptLineIdentity
+public sealed class ReceiptLineIdentity : IWorkspaceOwned
 {
     public Guid Id { get; set; }
     public Guid WorkspaceId { get; set; }
@@ -95,7 +95,7 @@ public sealed class ReceiptLineVersion : IReceiptSnapshotChild
     public ValueOrigin ResolutionSource { get; set; }
 }
 
-public sealed class ReceiptLineLineage
+public sealed class ReceiptLineLineage : IWorkspaceOwned
 {
     public Guid WorkspaceId { get; set; }
     public Guid ReceiptId { get; set; }
@@ -145,7 +145,7 @@ public sealed class ReceiptEconomicComponent : IReceiptSnapshotChild
     public string? Reason { get; set; }
 }
 
-public sealed class EconomicEvidence
+public sealed class EconomicEvidence : IWorkspaceOwned
 {
     public Guid WorkspaceId { get; set; }
     public Guid ReceiptId { get; set; }
@@ -171,9 +171,8 @@ public sealed class ReceiptPayment : IReceiptSnapshotChild
     public decimal? Change { get; set; }
 }
 
-public interface IReceiptSnapshotChild
+public interface IReceiptSnapshotChild : IWorkspaceOwned
 {
-    Guid WorkspaceId { get; }
     Guid ReceiptId { get; }
     Guid? DraftId { get; }
     Guid? RevisionId { get; }

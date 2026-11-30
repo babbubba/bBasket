@@ -26,6 +26,17 @@ export type GetCsrfData = {
     url: '/api/v1/auth/csrf';
 };
 
+export type GetCsrfErrors = {
+    /**
+     * Request origin is forbidden.
+     */
+    403: unknown;
+    /**
+     * Web authentication is unavailable.
+     */
+    503: unknown;
+};
+
 export type GetCsrfResponses = {
     /**
      * Current antiforgery request token.
@@ -54,6 +65,18 @@ export type DeleteSessionErrors = {
      * Session absent or expired.
      */
     401: unknown;
+    /**
+     * Request origin is forbidden.
+     */
+    403: unknown;
+    /**
+     * Session changed concurrently. Retry sign-out.
+     */
+    409: unknown;
+    /**
+     * Web authentication is unavailable.
+     */
+    503: unknown;
 };
 
 export type DeleteSessionResponses = {
@@ -85,9 +108,17 @@ export type CreateWebSessionErrors = {
      */
     401: unknown;
     /**
+     * Request origin is forbidden.
+     */
+    403: unknown;
+    /**
      * Too many attempts.
      */
     429: unknown;
+    /**
+     * Web authentication is unavailable.
+     */
+    503: unknown;
 };
 
 export type CreateWebSessionResponses = {
@@ -112,9 +143,13 @@ export type GetSessionErrors = {
      */
     401: unknown;
     /**
-     * No authorized workspace.
+     * Request origin is forbidden or account has no current access.
      */
     403: unknown;
+    /**
+     * Web authentication is unavailable.
+     */
+    503: unknown;
 };
 
 export type GetSessionResponses = {

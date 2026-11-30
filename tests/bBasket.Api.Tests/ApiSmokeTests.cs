@@ -15,17 +15,26 @@ public sealed class ApiSmokeTests : IClassFixture<ApiFactory>
     public ApiSmokeTests(ApiFactory factory) => _client = factory.CreateClient();
 
     [Theory]
-    [InlineData("/api/v1/health", "ok")]
-    [InlineData("/api/v1/ready", "ready")]
-    public async Task Health_and_readiness_return_minimal_http_status(string path, string expectedStatus)
+    [InlineData("/api/v1/health", "ok", HttpStatusCode.OK)]
+    [InlineData("/api/v1/ready", "unavailable", HttpStatusCode.ServiceUnavailable)]
+    public async Task Health_and_readiness_return_minimal_http_status(string path, string expectedStatus, HttpStatusCode status)
     {
         using var response = await _client.GetAsync(path);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(status, response.StatusCode);
         Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
 
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         Assert.Equal(expectedStatus, body.RootElement.GetProperty("status").GetString());
         Assert.Single(body.RootElement.EnumerateObject());
+    }
+
+    [Fact]
+    public async Task Private_endpoints_are_unavailable_without_protected_key_configuration()
+    {
+        using var response = await _client.GetAsync("/api/v1/auth/csrf");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.Private);
+        Assert.True(response.Headers.CacheControl?.NoStore);
     }
 
     [Fact]
