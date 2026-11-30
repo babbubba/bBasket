@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
+using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Processing;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -59,6 +60,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         ReceiptModel.Configure(model);
         LedgerModel.Configure(model);
         ContributionModel.Configure(model);
+        model.ConfigureAiModels();
         StorageModel.Configure(model);
         ProcessingModel.Configure(model);
 

@@ -1,4 +1,5 @@
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Ai;
 
 namespace bBasket.Infrastructure.Processing;
 
@@ -7,8 +8,16 @@ public sealed class ReceiptProcessingQueue(
     WorkspaceScope workspace,
     ProcessingJobDispatcher dispatcher,
     ProcessingJobStore store,
-    TimeProvider clock)
+    TimeProvider clock,
+    AiConfigurationStore? aiConfiguration = null)
 {
+    /// <summary>Pins the current AI configuration before adding the job to the draft transaction.</summary>
+    public async Task<Guid> AddAsync(ReceiptDraft draft, Guid actorId, CancellationToken cancellationToken = default)
+    {
+        var pin = aiConfiguration is null ? "m1-stub-v1" : await aiConfiguration.PinCurrentAsync(cancellationToken);
+        return Add(draft, actorId, pin);
+    }
+
     /// <summary>Adds the job to the transaction that persists the working draft.</summary>
     public Guid Add(ReceiptDraft draft, Guid actorId, string configurationVersion = "m1-stub-v1")
     {
