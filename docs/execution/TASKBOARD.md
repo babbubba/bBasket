@@ -11,9 +11,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T05](tasks/M1.md#t05) | M1 | DONE | M1-B | T04 | [handoff](../handoffs/20261130-T05-backend.md) | — | 2026-11-30 | Unknown |
 | [T06](tasks/M1.md#t06) | M1 | DONE | M1-P | T04 | [handoff](../handoffs/20261130-T06-pwa.md) | — | 2026-11-30 | Unknown |
 | [T07](tasks/M1.md#t07) | M1 | DONE | M1-DB | T05 | [handoff](../handoffs/20261130-T07-schema.md) | — | 2026-11-30 | Unknown |
-| [T08](tasks/M1.md#t08) | M1 | IN_PROGRESS | M1-AUTH | T05,T07 | — | — | 2026-11-30 | Unknown |
-| [T09](tasks/M1.md#t09) | M1 | TODO | — | T05,T07,T08 | — | prerequisiti di milestone/task | — | — |
-| [T10](tasks/M1.md#t10) | M1 | TODO | — | T05,T07,T08 | — | prerequisiti di milestone/task | — | — |
+| [T08](tasks/M1.md#t08) | M1 | DONE | M1-AUTH | T05,T07 | [handoff](../handoffs/20261130-T08-identity.md) | — | 2026-11-30 | Unknown |
+| [T09](tasks/M1.md#t09) | M1 | IN_PROGRESS | M1-T09 | T05,T07,T08 | — | — | 2026-11-30 | Unknown |
+| [T10](tasks/M1.md#t10) | M1 | IN_PROGRESS | M1-T10 | T05,T07,T08 | — | — | 2026-11-30 | Unknown |
 | [T11](tasks/M1.md#t11) | M1 | TODO | — | T05,T06,T07,T08,T09,T10 | — | prerequisiti di milestone/task | — | — |
 | [T12](tasks/M2.md#t12) | M2 | TODO | — | T11 | — | prerequisiti di milestone/task | — | — |
 | [T13](tasks/M2.md#t13) | M2 | TODO | — | T11 | — | prerequisiti di milestone/task | — | — |
@@ -56,7 +56,8 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| M1-AUTH | T08 | vision | codex/t08-identity | 2026-11-30 | backend auth endpoints and tests | T08 | Sol/high | Unknown |
+| M1-T09 | T09 | vision | codex/t09-storage | 2026-11-30 | storage, EF snapshot, migration | T09 | Sol/high | Unknown |
+| M1-T10 | T10 | contracts | codex/t10-quartz | 2026-11-30 | Quartz, job model and scheduler. EF migration after T09 | T10 | Sol/high | Unknown |
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
