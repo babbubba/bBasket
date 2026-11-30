@@ -5,6 +5,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Xml.Linq;
 using bBasket.Api.Security;
+using bBasket.Infrastructure.Extraction;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
@@ -304,8 +305,10 @@ public sealed class IdentityDatabaseCollection : ICollectionFixture<IdentityData
 public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLifetime
 {
     internal const string ConnectionVariable = "BBASKET_TEST_POSTGRES";
+    private const string BrowserAddressHeader = "X-BBasket-Test-Browser-Address";
     internal static Uri Origin { get; } = new("https://basket.test");
     private readonly DirectoryInfo state = Directory.CreateTempSubdirectory("bbasket-t08-");
+    private int browserSequence;
     internal string KeyDirectory => Path.Combine(state.FullName, "keys");
     internal string StorageRoot => Path.Combine(state.FullName, "storage");
     public TestAccount AccountA { get; } = TestAccount.Create(withWorkspace: true);
@@ -344,13 +347,19 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
-        => builder.ConfigureTestServices(services => services.AddSingleton<IStartupFilter, PolicyProbe>());
+        => builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IStartupFilter, PolicyProbe>();
+            services.AddSingleton<ReceiptExtractionFixtures>();
+            services.AddScoped<IReceiptExtractor, FixtureReceiptExtractor>();
+        });
 
-    internal HttpClient CreateBrowser(Uri? address = null) => CreateClient(new()
+    internal HttpClient CreateBrowser(Uri? address = null)
     {
-        BaseAddress = address ?? Origin,
-        AllowAutoRedirect = false
-    });
+        var client = CreateClient(new() { BaseAddress = address ?? Origin, AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add(BrowserAddressHeader, $"2001:db8::{Interlocked.Increment(ref browserSequence):x}");
+        return client;
+    }
 
     public async Task InitializeAsync()
     {
@@ -415,6 +424,13 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
     {
         public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
         {
+            // TestServer has no remote address. Keep browser clients in their own login throttle partitions.
+            app.Use((context, proceed) =>
+            {
+                if (IPAddress.TryParse(context.Request.Headers[BrowserAddressHeader], out var address))
+                    context.Connection.RemoteIpAddress = address;
+                return proceed(context);
+            });
             // The consumer feature endpoints land after T08. Probe the named policies with the real cookie handler.
             app.Map("/test-policy", branch => branch.Run(async context =>
             {

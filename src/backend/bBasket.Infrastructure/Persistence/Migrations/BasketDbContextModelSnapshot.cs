@@ -214,6 +214,92 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Extraction.ReceiptDraftExtraction", b =>
+                {
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<long>("AppliedDraftVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("applied_draft_version");
+
+                    b.Property<bool>("CoverageComplete")
+                        .HasColumnType("boolean")
+                        .HasColumnName("coverage_complete");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_id");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<string>("ReviewJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("review_json");
+
+                    b.HasKey("WorkspaceId", "JobId");
+
+                    b.HasIndex("WorkspaceId", "DraftId", "AppliedDraftVersion");
+
+                    b.HasIndex("WorkspaceId", "ReceiptId", "DraftId", "JobId");
+
+                    b.ToTable("receipt_draft_extractions", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_receipt_extraction_draft_version", "applied_draft_version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Extraction.ReceiptExtractionSegment", b =>
+                {
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<int>("PageIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("page_index");
+
+                    b.Property<int>("SegmentIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("segment_index");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_id");
+
+                    b.Property<string>("ParsedJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("parsed_json");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.HasKey("WorkspaceId", "JobId", "PageIndex", "SegmentIndex");
+
+                    b.HasIndex("WorkspaceId", "ReceiptId", "DraftId", "JobId");
+
+                    b.ToTable("receipt_extraction_segments", "processing", t =>
+                        {
+                            t.HasCheckConstraint("ck_receipt_extraction_segment_position", "page_index >= 0 AND segment_index >= 0");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.AccountGrant", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -2087,6 +2173,26 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasOne("bBasket.Infrastructure.Persistence.BasketUser", null)
                         .WithMany()
                         .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Extraction.ReceiptDraftExtraction", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Processing.ProcessingJob", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReceiptId", "DraftId", "JobId")
+                        .HasPrincipalKey("WorkspaceId", "ReceiptId", "DraftId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Extraction.ReceiptExtractionSegment", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Processing.ProcessingJob", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReceiptId", "DraftId", "JobId")
+                        .HasPrincipalKey("WorkspaceId", "ReceiptId", "DraftId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
