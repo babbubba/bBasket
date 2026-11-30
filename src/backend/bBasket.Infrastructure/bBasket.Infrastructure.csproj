@@ -4,5 +4,8 @@
     <ProjectReference Include="../bBasket.Domain/bBasket.Domain.csproj" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Quartz.Extensions.Hosting" />
+    <EmbeddedResource Include="Processing/Sql/quartz_4_8_1_postgres.sql" />
+    <InternalsVisibleTo Include="bBasket.Processing.Probe" />
   </ItemGroup>
 </Project>

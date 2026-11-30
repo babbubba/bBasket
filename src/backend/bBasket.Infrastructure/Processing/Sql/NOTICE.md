@@ -1,0 +1,1 @@
+Quartz.NET PostgreSQL DDL is distributed under Apache License 2.0. The file was copied from release v4.8.1, commit `10bf35e7409cab54bdcad05a8cf7732d47e5ab5f`. bBasket changed `DropDb` from 1 to 0. [Upstream DDL](https://github.com/quartznet/quartznet/blob/v4.8.1/database/tables/tables_postgres.sql) · [License](LICENSE.quartz.txt)

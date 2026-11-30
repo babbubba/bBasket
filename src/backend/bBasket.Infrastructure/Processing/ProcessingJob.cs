@@ -1,0 +1,49 @@
+using bBasket.Infrastructure.Persistence;
+
+namespace bBasket.Infrastructure.Processing;
+
+public sealed class ProcessingJob : IWorkspaceOwned
+{
+    public Guid Id { get; internal init; }
+    public Guid WorkspaceId { get; internal init; }
+    public Guid ReceiptId { get; internal init; }
+    public Guid DraftId { get; internal init; }
+    public long DraftVersion { get; internal init; }
+    public Guid RequestedByUserId { get; internal init; }
+    public required string ConfigurationVersion { get; init; }
+    public ProcessingJobStatus Status { get; internal set; }
+    public int Attempt { get; internal set; } = 1;
+    public long DispatchGeneration { get; internal set; } = 1;
+    public long ExecutionGeneration { get; internal set; }
+    public int CallBudget { get; internal init; } = 8;
+    public int CallsUsed { get; internal set; }
+    public ProcessingCheckpoint Checkpoint { get; internal set; }
+    public ProcessingError? LastError { get; internal set; }
+    public DateTimeOffset? NextAttemptAt { get; internal set; }
+    public DateTimeOffset? DeadlineAt { get; internal set; }
+    public DateTimeOffset CreatedAt { get; internal init; }
+    public DateTimeOffset UpdatedAt { get; internal set; }
+}
+
+public enum ProcessingJobStatus { Queued, Running, RetryScheduled, Succeeded, Failed, Cancelled }
+public enum ProcessingCheckpoint { Queued, Started, Completed }
+public enum ProcessingError { TargetChanged, AuthorizationRevoked, Transient, StageFailed, BudgetExceeded, DeadlineExpired, RecoveryMissing }
+public enum ProcessingOutcome { Succeeded, TransientFailure, Failed }
+
+public sealed record ProcessingExecution(
+    Guid JobId,
+    Guid WorkspaceId,
+    Guid DraftId,
+    long Generation,
+    int Attempt,
+    int CallsUsed,
+    DateTimeOffset DeadlineAt,
+    string ConfigurationVersion,
+    ProcessingCheckpoint Checkpoint);
+
+public readonly record struct ProcessingResult(ProcessingOutcome Outcome, TimeSpan? RetryAfter = null);
+
+public interface IReceiptProcessingStage
+{
+    Task<ProcessingResult> ExecuteAsync(ProcessingExecution execution, CancellationToken cancellationToken);
+}

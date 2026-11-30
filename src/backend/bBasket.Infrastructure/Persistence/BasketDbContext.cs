@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
+using bBasket.Infrastructure.Processing;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -34,6 +35,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<ReceiptEconomicComponent> EconomicComponents => Set<ReceiptEconomicComponent>();
     public DbSet<EconomicEvidence> EconomicEvidence => Set<EconomicEvidence>();
     public DbSet<ReceiptPayment> ReceiptPayments => Set<ReceiptPayment>();
+    public DbSet<ProcessingJob> ProcessingJobs => Set<ProcessingJob>();
 
     public DbSet<ContributionAuthorization> ContributionAuthorizations => Set<ContributionAuthorization>();
     public DbSet<PriceObservationSource> PriceObservationSources => Set<PriceObservationSource>();
@@ -54,6 +56,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         ReceiptModel.Configure(model);
         LedgerModel.Configure(model);
         ContributionModel.Configure(model);
+        ProcessingModel.Configure(model);
 
         // Bind the filter to each DbContext instance so the cached EF model never captures a workspace.
         Expression<Func<IWorkspaceOwned, bool>> scope = row =>
