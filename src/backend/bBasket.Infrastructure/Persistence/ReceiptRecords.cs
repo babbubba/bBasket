@@ -29,6 +29,7 @@ public sealed class ReceiptDraft : IWorkspaceOwned
     public string? TimeZone { get; set; }
     public string? Currency { get; set; }
     public decimal? DeclaredTotal { get; set; }
+    public string? FiscalFingerprint { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
@@ -55,6 +56,7 @@ public sealed class ReceiptRevision : IWorkspaceOwned
     public required string Currency { get; set; }
     public decimal DeclaredTotal { get; set; }
     public decimal ComputedDue { get; set; }
+    public string? FiscalFingerprint { get; set; }
 }
 
 public sealed class ReceiptLineIdentity : IWorkspaceOwned
@@ -77,6 +79,10 @@ public sealed class ReceiptLineVersion : IReceiptSnapshotChild
     public Guid LineIdentityId { get; set; }
     public int Sequence { get; set; }
     public string? RawText { get; set; }
+    public string? ManualDescription { get; set; }
+    public Guid? ManualSourceFragmentId { get; set; }
+    public decimal? ManualUnitPrice { get; set; }
+    public decimal? ManualLineAmount { get; set; }
     public ReceiptLineKind Kind { get; set; }
     public string? PrintedCode { get; set; }
     public Guid? ProductId { get; set; }

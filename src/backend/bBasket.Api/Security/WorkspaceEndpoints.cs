@@ -1,3 +1,4 @@
+using bBasket.Api.Storage;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,12 +21,15 @@ internal static class WorkspaceEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound);
     }
 
-    private static async Task<IResult> GetReceiptAsync(Guid id, BasketDbContext db, CancellationToken cancellationToken)
+    private static async Task<IResult> GetReceiptAsync(Guid id, HttpContext context, BasketDbContext db, CancellationToken cancellationToken)
     {
         var result = await db.Receipts.AsNoTracking().Where(receipt => receipt.Id == id)
-            .Select(receipt => new { receipt.Id, receipt.Status, receipt.Version }).SingleOrDefaultAsync(cancellationToken);
-        return result is null ? TypedResults.NotFound() :
-            TypedResults.Ok(new ReceiptStatusResponse(result.Id, result.Status.ToString(), result.Version));
+            .Select(receipt => new { receipt.Id, receipt.Status, receipt.Version, receipt.WorkingDraftId, receipt.PublishedRevisionId })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (result is null) return TypedResults.NotFound();
+        ReceiptStorageEndpoints.SetEtag(context, result.Version);
+        return TypedResults.Ok(new ReceiptStatusResponse(result.Id, result.Status.ToString(), result.Version,
+            result.WorkingDraftId, result.PublishedRevisionId));
     }
 
     private static async Task<IResult> GetCatalogProductAsync(Guid id, BasketDbContext db, CancellationToken cancellationToken)
@@ -38,7 +42,7 @@ internal static class WorkspaceEndpoints
 }
 
 /// <summary>A receipt status in the request's workspace.</summary>
-internal sealed record ReceiptStatusResponse(Guid Id, string Status, long Version);
+internal sealed record ReceiptStatusResponse(Guid Id, string Status, long Version, Guid? WorkingDraftId, Guid? PublishedRevisionId);
 
 /// <summary>A verified product projection shared between workspaces.</summary>
 internal sealed record CatalogProductResponse(Guid Id, string CanonicalName);

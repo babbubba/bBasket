@@ -1,4 +1,5 @@
 using bBasket.Api.Configuration;
+using bBasket.Api.Receipts;
 using bBasket.Api.Security;
 using bBasket.Api.Storage;
 using bBasket.Infrastructure;
@@ -40,6 +41,7 @@ builder.Services.AddProblemDetails(options =>
 });
 builder.Services.AddOpenApi("v1");
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddReceiptIntake();
 if (migrating)
 {
     await using var migrationApp = builder.Build();
@@ -83,6 +85,7 @@ api.AddEndpointFilter<CookieAntiforgeryFilter>();
 api.MapBasketIdentity();
 api.MapWorkspaceReads();
 api.MapReceiptStorage();
+api.MapReceiptIntake();
 api.MapGet("/health", () => Results.Ok(new { status = "ok" }))
     .AllowAnonymous()
     .WithTags("Operations")

@@ -38,6 +38,13 @@ public sealed class ReceiptProcessingQueue(
         return job.Id;
     }
 
+    /// <summary>Resolves the processing configuration and stages the job in the caller's transaction.</summary>
+    public Task<Guid> AddAsync(ReceiptDraft draft, Guid actorId, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult(Add(draft, actorId));
+    }
+
     /// <summary>Schedules a job already committed with its draft.</summary>
     public Task DispatchAfterCommitAsync(Guid jobId, CancellationToken cancellationToken = default)
         => dispatcher.DispatchScopedAsync(jobId, RequireWorkspace(), cancellationToken);

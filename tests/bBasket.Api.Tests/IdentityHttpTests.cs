@@ -337,6 +337,7 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
             ["Auth:DataProtection:CertificatePath"] = CertificatePath,
             ["Auth:DataProtection:CertificatePassword"] = CertificatePassword,
             ["ConnectionStrings:Basket"] = Environment.GetEnvironmentVariable(ConnectionVariable),
+            ["Processing:Enabled"] = "true",
             ["Storage:RootPath"] = StorageRoot
         }));
         return base.CreateHost(builder);
@@ -353,10 +354,16 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
 
     public async Task InitializeAsync()
     {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(ConnectionVariable))) return;
+        var connection = Environment.GetEnvironmentVariable(ConnectionVariable);
+        if (string.IsNullOrWhiteSpace(connection)) return;
+        var options = new DbContextOptionsBuilder<BasketDbContext>().UseNpgsql(connection, postgres =>
+            postgres.SetPostgresVersion(18, 0).MigrationsHistoryTable("__ef_migrations_history", "public")).Options;
+        await using (var migrations = new BasketDbContext(options))
+        {
+            await migrations.Database.MigrateAsync();
+        }
         await using var scope = Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
-        await db.Database.MigrateAsync();
         await SeedAsync(AccountA);
         await SeedAsync(AccountB, AccountCapability.CatalogCurator);
         await SeedAsync(RevokeAccount);

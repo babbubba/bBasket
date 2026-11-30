@@ -29,12 +29,7 @@ internal static class ReceiptStorageEndpoints
         ReceiptUploadService uploads, IConfiguration configuration, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(configuration["Storage:RootPath"])) throw new ReceiptStorageException(503, "storage_unavailable");
-        var values = context.Request.Headers["Idempotency-Key"];
-        if (values.Count != 1 || values[0] is not { Length: > 0 and <= 128 } key ||
-            key.Any(character => character < 0x21 || character > 0x7e))
-        {
-            throw new ReceiptStorageException(400, "idempotency_key_required");
-        }
+        var key = ReadIdempotencyKey(context.Request);
 
         var hasTarget = target != new UploadTarget();
         if (hasTarget && (target.ReceiptId is null || target.ReceiptId == Guid.Empty || target.DraftId is null ||
@@ -133,7 +128,18 @@ internal static class ReceiptStorageEndpoints
         return TypedResults.File(file, data.MimeType, $"receipt.{extension}", enableRangeProcessing: true);
     }
 
-    private static long ReadEtag(HttpRequest request)
+    internal static string ReadIdempotencyKey(HttpRequest request)
+    {
+        var values = request.Headers["Idempotency-Key"];
+        if (values.Count != 1 || values[0] is not { Length: > 0 and <= 128 } key ||
+            key.Any(character => character < 0x21 || character > 0x7e))
+        {
+            throw new ReceiptStorageException(400, "idempotency_key_required");
+        }
+        return key;
+    }
+
+    internal static long ReadEtag(HttpRequest request)
     {
         var values = request.Headers.IfMatch;
         if (values.Count == 0) throw new ReceiptStorageException(428, "if_match_required");
@@ -145,7 +151,7 @@ internal static class ReceiptStorageEndpoints
         return version;
     }
 
-    private static void SetEtag(HttpContext context, long version)
+    internal static void SetEtag(HttpContext context, long version)
         => context.Response.Headers.ETag = $"\"{version.ToString(CultureInfo.InvariantCulture)}\"";
 
     private static async ValueTask<object?> HandleStorageErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
