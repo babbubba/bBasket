@@ -54,7 +54,7 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
             AllowAutoRedirect = false,
             UseProxy = false,
             ConnectCallback = AiDeployment.ConnectPrivateAsync
-        }));
+        })) { Timeout = AiHarness.ProviderTimeout + TimeSpan.FromSeconds(15) };
         sparky = OpenAiCompatibleProvider.Create(deployment.Endpoint, deployment.Key!, transport);
     }
 

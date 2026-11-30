@@ -197,7 +197,7 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["fragmentId", "pageIndex", "segmentId", "order", "rawText", "kind", "evidence"],
+        "required": ["fragmentId", "pageIndex", "segmentId", "order", "rawText", "kind", "bbox"],
         "properties": {
           "fragmentId": {
             "type": "string",
@@ -235,13 +235,8 @@
             "type": "string",
             "enum": ["Product", "Service", "Deposit", "Return", "Discount", "Rounding", "Payment", "Informational", "Unknown", "Other"]
           },
-          "evidence": {
-            "type": "array",
-            "items": {
-              "$ref": "#/$defs/evidence"
-            },
-            "minItems": 0,
-            "maxItems": 40
+          "bbox": {
+            "$ref": "#/$defs/bbox"
           }
         }
       },
@@ -365,7 +360,7 @@
               "$ref": "#/$defs/evidence"
             },
             "minItems": 0,
-            "maxItems": 40
+            "maxItems": 0
           }
         }
       },
@@ -434,7 +429,7 @@
               "$ref": "#/$defs/evidence"
             },
             "minItems": 0,
-            "maxItems": 40
+            "maxItems": 0
           }
         }
       },
@@ -503,7 +498,7 @@
               "$ref": "#/$defs/evidence"
             },
             "minItems": 0,
-            "maxItems": 40
+            "maxItems": 0
           }
         }
       },
@@ -522,6 +517,20 @@
     }
   },
   "$defs": {
+    "bbox": {
+      "description": "bbox_2d [left, top, right, bottom], integers 0..1000 on each axis of the supplied image, or null.",
+      "anyOf": [
+        {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 1000 },
+          "minItems": 4,
+          "maxItems": 4
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "evidence": {
       "type": "object",
       "additionalProperties": false,
@@ -550,38 +559,7 @@
           ]
         },
         "bbox": {
-          "anyOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": ["x", "y", "width", "height"],
-              "properties": {
-                "x": {
-                  "type": "number",
-                  "minimum": 0,
-                  "maximum": 1
-                },
-                "y": {
-                  "type": "number",
-                  "minimum": 0,
-                  "maximum": 1
-                },
-                "width": {
-                  "type": "number",
-                  "minimum": 0,
-                  "maximum": 1
-                },
-                "height": {
-                  "type": "number",
-                  "minimum": 0,
-                  "maximum": 1
-                }
-              }
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/bbox"
         },
         "readStatus": {
           "type": "string",

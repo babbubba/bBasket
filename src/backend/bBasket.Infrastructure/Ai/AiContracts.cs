@@ -55,8 +55,11 @@ public static class AiContracts
                                  "Use null for unknown values. Preserve original printed text and do not invent facts.";
 
     public static AiContract<AiReceiptExtraction> Receipt { get; } = new(AiSpecialist.ReceiptExtractor,
-        "receipt-extract-v1", Rules + " Transcribe abbreviated raw fragments exactly and in page order. " +
-        "Group lines, adjustments, and payments separately with fragment references. Do not infer identities, dates, amounts, or coverage.", true, 4096);
+        "receipt-extract-v1", Rules + " Transcribe each printed physical line once as a fragment, exactly and in page order, " +
+        "with its bbox as bbox_2d [left, top, right, bottom]: integers 0..1000 on each axis of the supplied image, from its top-left corner, or null. " +
+        "Evidence entries belong only to merchant and document fields; lines, adjustments and payments reference fragmentIds and use evidence []. " +
+        "Write document.localDate as ISO yyyy-MM-dd and localTime as HH:mm only when printed, amounts as decimal strings with a dot, and keep the exact printed text in evidence. " +
+        "Group lines, adjustments, and payments separately. Do not infer identities, amounts, or coverage.", true, 4096);
     public static AiContract<AiProductResolution> Products { get; } = new(AiSpecialist.ProductResolver,
         "product-resolve-v1", Rules + " Restrict existing identities to candidate IDs in the request. " +
         "Use Ambiguous or Unknown when evidence is insufficient. Suggested names and formats are proposals.", false, 2048);

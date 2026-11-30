@@ -75,8 +75,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         foreach (var fragment in input.OrderBy(row => row.Order))
         {
             var kind = Enum.TryParse<FragmentKind>(fragment.Kind, out var recognized) ? recognized : FragmentKind.Unknown;
-            var box = fragment.Evidence.Where(item => item.ReadStatus == "Exact" && item.PageIndex == geometry.PageIndex)
-                .Select(item => ReceiptExtractionTiles.ToOriginal(item.Bbox, geometry)).FirstOrDefault(item => item is not null);
+            var box = ReceiptExtractionTiles.ToOriginal(fragment.Bbox, geometry);
             var overlaps = fragments.Where(prior => prior.Geometry.PageIndex == geometry.PageIndex &&
                 prior.Geometry.SegmentIndex != geometry.SegmentIndex && prior.Geometry.Top + prior.Geometry.Height > geometry.Top &&
                 prior.Fragment.Kind == kind && prior.Fragment.RawText == fragment.RawText).ToArray();
@@ -95,7 +94,10 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
                 fragments.Add(new PrintedSource(row, geometry, box));
             }
             if (!duplicated.Contains(fragment.FragmentId)) mapped.Add(fragment.FragmentId, row);
-            AddEvidence(fragment.Evidence, geometry, row.Id);
+            // The box is the model's estimate of the printed line position; no box means position unknown, never invented.
+            if (fragment.Bbox is not null)
+                AddEvidence([new AiEvidence("rawText", geometry.PageIndex, fragment.RawText, fragment.Bbox,
+                    box is null ? "Unknown" : "Exact")], geometry, row.Id);
         }
         return mapped;
     }

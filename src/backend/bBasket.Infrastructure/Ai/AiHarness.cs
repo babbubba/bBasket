@@ -9,10 +9,12 @@ namespace bBasket.Infrastructure.Ai;
 public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
     AiConfigurationStore? configuration = null, ProcessingJobStore? jobs = null, TimeProvider? clock = null)
 {
-    private static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(90);
+    // Whole-page vision extraction on the private Sparky model measures 60-120 s; transport limits sit just above this budget.
+    internal static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(180);
     private static readonly JsonSerializerOptions OutputJson = new(JsonSerializerDefaults.Web)
     {
-        PropertyNameCaseInsensitive = false
+        PropertyNameCaseInsensitive = false,
+        Converters = { new AiBoundingBoxJsonConverter() }
     };
 
     public async Task<AiResult<T>> RunForJobAsync<T>(ProcessingExecution execution, AiContract<T> contract,

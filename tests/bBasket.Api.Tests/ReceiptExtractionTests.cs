@@ -333,7 +333,23 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
 
     private static string DraftUrl(Started run) => $"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}";
     private static string ReviewUrl(Started run) => DraftUrl(run) + "/extraction";
-    private static AiProviderResult Replay(AiReceiptExtraction value) => new(JsonSerializer.Serialize(value, JsonSerializerOptions.Web), null);
+    private static readonly JsonSerializerOptions WireJson = new(JsonSerializerOptions.Web) { Converters = { new WireBoundingBox() } };
+    private static AiProviderResult Replay(AiReceiptExtraction value) => new(JsonSerializer.Serialize(value, WireJson), null);
+
+    /// <summary>Writes canonical boxes the way a model emits them: bbox_2d integers on a 0..1000 grid.</summary>
+    private sealed class WireBoundingBox : System.Text.Json.Serialization.JsonConverter<AiBoundingBox>
+    {
+        public override AiBoundingBox Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, AiBoundingBox value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            foreach (var corner in new[] { value.X, value.Y, value.X + value.Width, value.Y + value.Height })
+                writer.WriteNumberValue((int)Math.Round(corner * 1000m, MidpointRounding.AwayFromZero));
+            writer.WriteEndArray();
+        }
+    }
     private static byte[] Jpeg(int width, int height)
     {
         using var bitmap = new SKBitmap(width, height);
@@ -370,15 +386,15 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         {
             Assert.Equal(1024, tile.Height);
             return new(header, document, new AiReceiptCoverage([0], false),
-                [Fragment("x", 0, row, "Product") with { Evidence = [Evidence("rawText", row, 930m / 1024)] }],
+                [Fragment("x", 0, row, "Product") with { Bbox = Box(930m / 1024) }],
                 [Line(1, row, "2.50", ["x"])], [], [], []);
         }
         if (input.Text.Contains("segmentId=p0-s1", StringComparison.Ordinal))
         {
             Assert.Equal(1024, tile.Height);
             return new(header, document, new AiReceiptCoverage([0], false),
-                [Fragment("x", 0, row, "Product", "p0-s1") with { Evidence = [Evidence("rawText", row, 34m / 1024)] },
-                 Fragment("y", 1, row, "Product", "p0-s1") with { Evidence = [Evidence("rawText", row, 604m / 1024)] }],
+                [Fragment("x", 0, row, "Product", "p0-s1") with { Bbox = Box(34m / 1024) },
+                 Fragment("y", 1, row, "Product", "p0-s1") with { Bbox = Box(604m / 1024) }],
                 [Line(1, row, "2.50", ["x"]), Line(2, row, "2.50", ["y"])], [], [], []);
         }
         Assert.Equal(308, tile.Height);
@@ -387,7 +403,8 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
     }
 
     private static AiReceiptFragment Fragment(string id, int order, string text, string kind = "Informational", string segment = "p0-s0")
-        => new(id, 0, segment, order, text, kind, []);
+        => new(id, 0, segment, order, text, kind, null);
+    private static AiBoundingBox Box(decimal y) => new(.1m, y, .4m, 20m / 1024);
     private static AiEvidence Evidence(string path, string text, decimal? y = null)
         => new(path, 0, text, y is null ? null : new AiBoundingBox(.1m, y.Value, .4m, 20m / 1024), "Exact");
     private static AiReceiptLine Line(int sequence, string text, string amount, string[] refs)

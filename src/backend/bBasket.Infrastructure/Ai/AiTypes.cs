@@ -53,7 +53,7 @@ public sealed record AiReceiptDocument(string? LocalDate, string? LocalTime, str
     string? Currency, string? Total, string? TaxTotal, IReadOnlyList<AiEvidence> Evidence);
 public sealed record AiReceiptCoverage(IReadOnlyList<int> Pages, bool Incomplete);
 public sealed record AiReceiptFragment(string FragmentId, int PageIndex, string? SegmentId, int Order, string RawText,
-    string Kind, IReadOnlyList<AiEvidence> Evidence);
+    string Kind, AiBoundingBox? Bbox);
 public sealed record AiReceiptLine(int Sequence, string RawText, string Kind, string? Quantity, string QuantitySource,
     string? SaleUnit, string? UnitPrice, string UnitPriceSource, string? LineAmount, string? VatRate,
     string? PrintedProductCode, int PageIndex, IReadOnlyList<string> FragmentIds, IReadOnlyList<AiEvidence> Evidence);

@@ -353,7 +353,9 @@ static class BoundingBoxProbe
     This is pageIndex=0, segmentId=p0-s0. Transcribe each visible physical printed line as one fragment,
     preserving case, abbreviations, punctuation and original decimal separators. For each fragment
     add rawText evidence with the exact printed line and a tight bounding box around the entire line.
-    Use coordinates normalized to the supplied image, with x from the left and y from the top.
+    Each fragment bbox is bbox_2d [left, top, right, bottom]: integers 0..1000 on each axis of the supplied image,
+    from its top-left corner. Use "evidence":[] for lines, adjustments and payments.
+    Write document.localDate as ISO yyyy-MM-dd and localTime as HH:mm only when printed; keep the printed text in evidence.
     Use null for unknown boxes and values. Report incomplete coverage if any part is unreadable.
     This is a localization measurement. Always include all nine required top-level properties.
     Populate coverage and fragments. Use these exact empty values for the other properties:
@@ -456,7 +458,7 @@ static class BoundingBoxProbe
         var root = reply.RootElement;
         var evaluation = JsonSchema.FromText(schemaText).Evaluate(root, new EvaluationOptions { OutputFormat = OutputFormat.List });
         if (!evaluation.IsValid)
-            Console.WriteLine($"T02 bbox {(native ? "native" : "full")}_schema=false schema_error_keywords={SchemaErrorKeywords(evaluation)}");
+            Console.WriteLine($"T02 bbox {(native ? "native" : "full")}_schema=false schema_error_keywords={SchemaErrorKeywords(evaluation, root)}");
         if (native)
         {
             if (!evaluation.IsValid) return 1;
@@ -482,14 +484,39 @@ static class BoundingBoxProbe
         return evaluation.IsValid && complete ? 0 : 1;
     }
 
-    private static string SchemaErrorKeywords(EvaluationResults evaluation)
+    // Diagnostic only: JSON kind (and a digit/letter mask for short scalars) at a failing instance location.
+    internal static string KindAt(JsonElement root, string location)
+    {
+        JsonElement node = root;
+        foreach (var part in location.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            if (node.ValueKind == JsonValueKind.Object && node.TryGetProperty(part, out var child)) node = child;
+            else if (node.ValueKind == JsonValueKind.Array && int.TryParse(part, out var index) && index < node.GetArrayLength())
+                node = node[index];
+            else return "?";
+        }
+        if (node.ValueKind == JsonValueKind.String && node.GetString() is { Length: <= 24 } text)
+            return "string:" + System.Text.RegularExpressions.Regex.Replace(
+                System.Text.RegularExpressions.Regex.Replace(text, "[0-9]", "9"), "[A-Za-z]", "a");
+        if (node.ValueKind == JsonValueKind.Number) return "number";
+        return node.ValueKind.ToString().ToLowerInvariant();
+    }
+
+    private static string SchemaErrorKeywords(EvaluationResults evaluation, JsonElement? root = null)
     {
         string[] safeKeywords = ["additionalProperties", "anyOf", "const", "enum", "format", "items", "maxItems",
             "maxLength", "maximum", "minItems", "minLength", "minimum", "pattern", "required", "type", "uniqueItems"];
         IEnumerable<EvaluationResults> details = evaluation.Details is { } nodes ? nodes.Prepend(evaluation) : [evaluation];
         var keys = details.SelectMany(detail => detail.Errors is { } errors
             ? errors.Keys.AsEnumerable() : Enumerable.Empty<string>());
-        return string.Join(',', keys.Where(safeKeywords.Contains).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+        string keywords = string.Join(',', keys.Where(safeKeywords.Contains).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+        // Property paths only (array indexes removed); never instance values.
+        var paths = details.Where(detail => detail.Errors is { Count: > 0 }).Select(detail =>
+                System.Text.RegularExpressions.Regex.Replace(detail.InstanceLocation.ToString(), @"/\d+", "/#") + ":" +
+                string.Join('+', detail.Errors!.Keys.Where(safeKeywords.Contains)) +
+                (root is { } element ? "=" + KindAt(element, detail.InstanceLocation.ToString()) : ""))
+            .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).Take(40);
+        return keywords + " paths=" + string.Join(' ', paths);
     }
 
     private static bool TryReadFragments(JsonElement root, int orientation, out BoxLine[] predictions)
@@ -514,18 +541,7 @@ static class BoundingBoxProbe
     private static BoxLine ReadLine(JsonElement row, int orientation)
     {
         string text = Text(row, "rawText")!;
-        var items = Property(row, "evidence");
-        if (items.ValueKind != JsonValueKind.Array) return new BoxLine(text, null);
-        foreach (var evidence in items.EnumerateArray())
-        {
-            if (Text(evidence, "readStatus") != "Exact" || !IsPageZero(Property(evidence, "pageIndex"))) continue;
-            var bbox = Property(evidence, "bbox");
-            if (Number(bbox, "x") is not { } x || Number(bbox, "y") is not { } y ||
-                Number(bbox, "width") is not { } width || Number(bbox, "height") is not { } height) continue;
-            var box = new Box(x, y, width, height);
-            if (box.IsValid) return new BoxLine(text, box.ToOriginal(orientation));
-        }
-        return new BoxLine(text, null);
+        return new BoxLine(text, ReadNativeBox(Property(row, "bbox")) is { } box ? box.ToOriginal(orientation) : null);
     }
 
     private static JsonElement Property(JsonElement item, string name) =>
@@ -622,7 +638,7 @@ static class BoundingBoxProbe
         var fixture = Load(image, sidecar);
         using var partial = JsonDocument.Parse("""
             {"fragments":[{"fragmentId":"r1","pageIndex":0,"segmentId":"p0-s0","rawText":"ART. 1,20",
-            "evidence":[{"pageIndex":0,"readStatus":"Exact","bbox":{"x":0.1,"y":0.2,"width":0.5,"height":0.1}}]}]}
+            "bbox":[100,200,600,300]}]}
             """);
         var assessment = JsonSchema.FromText(File.ReadAllText(GetSchemaPath())).Evaluate(partial.RootElement,
             new EvaluationOptions { OutputFormat = OutputFormat.List });
@@ -633,7 +649,7 @@ static class BoundingBoxProbe
             new Box(.10m, .20m, .40m, .30m).ToOriginal(6) == new Box(.20m, .50m, .30m, .40m) &&
             !new Box(.90m, 0, .20m, .20m).IsValid &&
             fixture.InputWidth == 100 && fixture.InputHeight == 200 && fixture.Lines.SequenceEqual(expected) &&
-            !assessment.IsValid && SchemaErrorKeywords(assessment).Split(',').Contains("required") &&
+            !assessment.IsValid && SchemaErrorKeywords(assessment).Split(' ')[0].Split(',').Contains("required") &&
             TryReadFragments(partial.RootElement, 1, out var diagnostic) && diagnostic.SequenceEqual(expected[..1]) &&
             JsonSchema.FromText(NativeSchema).Evaluate(native.RootElement).IsValid &&
             ReadNativeBox(native.RootElement.GetProperty("fragments")[0].GetProperty("bbox_2d")) == expected[0].Bbox;

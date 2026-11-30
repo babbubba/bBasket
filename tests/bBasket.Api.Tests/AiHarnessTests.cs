@@ -19,7 +19,7 @@ public sealed class AiHarnessTests
         {"merchant":{"chainName":null,"legalName":null,"vatNumber":null,"storeAddress":null,"storeCode":null,"evidence":[]},
          "document":{"localDate":null,"localTime":null,"timezone":null,"number":null,"currency":"EUR","total":"1.00","taxTotal":null,"evidence":[]},
          "coverage":{"pages":[0],"incomplete":false},
-         "fragments":[{"fragmentId":"p0-1","pageIndex":0,"segmentId":null,"order":1,"rawText":"LAT. INT. 8,00","kind":"Product","evidence":[]}],
+         "fragments":[{"fragmentId":"p0-1","pageIndex":0,"segmentId":null,"order":1,"rawText":"LAT. INT. 8,00","kind":"Product","bbox":null}],
          "lines":[{"sequence":1,"rawText":"LAT. INT. 8,00","kind":"Product","quantity":null,"quantitySource":"Unknown","saleUnit":null,
           "unitPrice":null,"unitPriceSource":"Unknown","lineAmount":"8.00","vatRate":null,"printedProductCode":null,"pageIndex":0,"fragmentIds":["p0-1"],"evidence":[]}],
          "adjustments":[],"payments":[],"warnings":[]}
@@ -48,6 +48,38 @@ public sealed class AiHarnessTests
         Assert.DoesNotContain("LAT. INT.", logged, StringComparison.Ordinal);
         Assert.DoesNotContain(Image.Text, logged, StringComparison.Ordinal);
         Assert.DoesNotContain(Pin.ServerModelId, logged, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("[100,200,600,300]", 0.1, 0.2, 0.5, 0.1)]
+    [InlineData("[600,300,100,200]", 0, 0, 0, 0)]
+    [InlineData("[0,0,1000,1000]", 0, 0, 1, 1)]
+    public async Task Model_bbox_2d_is_converted_to_the_canonical_normalized_box_at_the_provider_boundary(string bbox,
+        double x, double y, double width, double height)
+    {
+        var body = Receipt.Replace("\"order\":1,\"rawText\":\"LAT. INT. 8,00\",\"kind\":\"Product\",\"bbox\":null",
+            $"\"order\":1,\"rawText\":\"LAT. INT. 8,00\",\"kind\":\"Product\",\"bbox\":{bbox}", StringComparison.Ordinal);
+        var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
+        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
+        Assert.Null(result.Failure);
+        var box = Assert.Single(result.Value!.Fragments).Bbox!;
+        Assert.Equal((decimal)x, box.X);
+        Assert.Equal((decimal)y, box.Y);
+        Assert.Equal((decimal)width, box.Width);
+        Assert.Equal((decimal)height, box.Height);
+    }
+
+    [Theory]
+    [InlineData("{\"x\":0.1,\"y\":0.2,\"width\":0.3,\"height\":0.1}")]
+    [InlineData("[0,0,1001,10]")]
+    [InlineData("[0,0,10]")]
+    public async Task Model_boxes_outside_the_compact_contract_are_rejected(string bbox)
+    {
+        var body = Receipt.Replace("\"order\":1,\"rawText\":\"LAT. INT. 8,00\",\"kind\":\"Product\",\"bbox\":null",
+            $"\"order\":1,\"rawText\":\"LAT. INT. 8,00\",\"kind\":\"Product\",\"bbox\":{bbox}", StringComparison.Ordinal);
+        var harness = new AiHarness(new Replay(body), NullLogger<AiHarness>.Instance);
+        var result = await harness.RunAsync(AiContracts.Receipt, Pin, Guid.NewGuid(), Image, default);
+        Assert.Equal(AiFailureCode.InvalidSchema, result.Failure?.Code);
     }
 
     [Theory]

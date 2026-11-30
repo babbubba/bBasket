@@ -62,7 +62,7 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     var bytes = ReceiptExtractionTiles.Crop(derived, image.Data, geometry);
                     var prompt = string.Create(CultureInfo.InvariantCulture, $"Current pageIndex={geometry.PageIndex}; segmentId={geometry.Id}. ") +
                         "Every fragment must use this pageIndex and segmentId. Report this page in coverage if readable. " +
-                        "Coordinates are normalized to the supplied image. For fiscal fields include exact printed evidence and its fieldPath. " +
+                        "Boxes are bbox_2d integers 0..1000 on the supplied image. For fiscal fields include exact printed evidence and its fieldPath. " +
                         "Never duplicate a payment or discount as a purchase line.";
                     remaining--;
                     var result = await extractor.ExtractAsync(execution, new AiInput(prompt, [new AiImage(bytes, "image/jpeg")]), ct);

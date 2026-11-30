@@ -14,7 +14,7 @@ public sealed class OpenAiCompatibleProvider(OpenAIClient client) : IAiProvider
             Endpoint = endpoint,
             RetryPolicy = new ClientRetryPolicy(0),
             Transport = new HttpClientPipelineTransport(transport),
-            NetworkTimeout = TimeSpan.FromSeconds(90)
+            NetworkTimeout = AiHarness.ProviderTimeout + TimeSpan.FromSeconds(10)
         }));
 
     public async Task<IReadOnlySet<string>> DiscoverAsync(CancellationToken cancellationToken)
