@@ -2,9 +2,9 @@
 
 2026-11-29 17:34 UTC. Base `d8cdcce`, branch `codex/m0-preflight`. Windows x64, .NET SDK `10.0.403`, runtime `10.0.14`, due fixture sintetiche generate in memoria. Prova ripetibile con il [probe isolato](T02-vision-probe.cs). Revisione del coordinatore richiesta.
 
-**T02 proposto BLOCKED.** Il client ha completato discovery, invio immagine e controllo schema con un trasporto HTTP fake in-process. La configurazione autorizzata Sparky serve per eseguire la prova vision richiesta da G0b.
+**Aggiornamento 30 novembre.** Discovery autenticata HTTP 200 e ID del modello selezionato presente. L'inferenza reale con schema strict ha riconosciuto 4/4 frammenti e il totale esatto su entrambi i layout sintetici. Vision roundtrip 46,659 s e 28,067 s, tempo totale 75,193 s, exit 0. L'API nel container Compose ha completato discovery e salvato il modello selezionato per tutti e quattro gli specialisti in un database effimero. L'endpoint e la chiave restano nel profilo locale escluso da Git. La misura dei riquadri sulla foto reale è registrata a parte. [Report bounding box](20261130-T02-T18-bbox.md).
 
-## Configurazione verificata
+## Configurazione verificata nella sessione iniziale
 
 | Controllo | Esito |
 |---|---|

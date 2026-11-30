@@ -1,5 +1,6 @@
 param(
-    [string]$PrivateDirectory = (Join-Path $PSScriptRoot '../../.local-dev')
+    [string]$PrivateDirectory = (Join-Path $PSScriptRoot '../../.local-dev'),
+    [System.Net.IPAddress[]]$TlsIpAddress = @()
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +54,7 @@ try {
         'CN=localhost', $serverKey, $hash, $padding)
     $names = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
     $names.AddDnsName('localhost')
+    foreach ($address in $TlsIpAddress) { $names.AddIpAddress($address) }
     $serverRequest.CertificateExtensions.Add($names.Build())
     $usage = [Security.Cryptography.OidCollection]::new()
     $usage.Add([Security.Cryptography.Oid]::new('1.3.6.1.5.5.7.3.1')) | Out-Null

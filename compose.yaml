@@ -36,7 +36,7 @@ services:
     image: bbasket-api:local
     environment:
       BBASKET_CONFIG_DIRECTORY: /run/secrets
-      Auth__PublicOrigin: https://localhost:${BBASKET_HTTPS_PORT:-8443}
+      Auth__PublicOrigin: ${BBASKET_PUBLIC_ORIGIN:-https://localhost:${BBASKET_HTTPS_PORT:-8443}}
       Auth__TrustedProxyAddresses__0: ${BBASKET_PROXY_IP:-172.30.241.10}
       Auth__DataProtection__KeyDirectory: /app/data-protection
       Auth__DataProtection__CertificatePath: /run/certificates/data-protection.pfx
@@ -63,7 +63,7 @@ services:
       dockerfile: deploy/local/Web.Dockerfile
     image: bbasket-web:local
     ports:
-      - "127.0.0.1:${BBASKET_HTTPS_PORT:-8443}:8443"
+      - "${BBASKET_HTTPS_BIND:-127.0.0.1}:${BBASKET_HTTPS_PORT:-8443}:8443"
     secrets: [tls_certificate, tls_private_key, tls_root_certificate]
     depends_on: [api]
     networks:

@@ -26,7 +26,36 @@ $accountFile = (Resolve-Path '<file-privato-account.json>').Path
 docker compose run --rm --no-deps -v "${accountFile}:/run/account.json:ro" api --provision-account /run/account.json
 ```
 
-Rimuovere il JSON quando non serve più. Aprire la PWA ed effettuare login e logout. Hostname, origin e fiducia TLS dello stack predefinito sono per il loopback. L'accesso futuro da smartphone richiede un opt-in su interfaccia o gateway privato autorizzato, un hostname con certificato attendibile dal telefono e lo stesso origin in `Auth__PublicOrigin`. Proteggere il routing con la rete privata prevista e mantenere PostgreSQL e API non pubblicati.
+Rimuovere il JSON quando non serve più. Aprire la PWA ed effettuare login e logout.
+
+### PWA su smartphone nella rete privata
+
+Lo stack predefinito ascolta solo su loopback. Per lo smartphone impostare il bind su un singolo indirizzo dell'host nella rete privata autorizzata e usare quell'indirizzo anche come origin. Per un nuovo stack, generare il certificato con il relativo SAN. Conservare insieme i materiali già in uso se lo stack contiene dati da mantenere.
+
+```powershell
+$privateAddress = '<indirizzo IPv4 privato dell’host>'
+./deploy/local/Initialize-LocalDev.ps1 -PrivateDirectory .local-dev/phone-secrets -TlsIpAddress $privateAddress
+$env:BBASKET_PRIVATE_DIR = '.local-dev/phone-secrets'
+$env:BBASKET_HTTPS_BIND = $privateAddress
+$env:BBASKET_PUBLIC_ORIGIN = "https://${privateAddress}:8443"
+docker compose up -d --build --wait
+```
+
+Importare il solo `tls-root.pem` come CA attendibile sullo smartphone e aprire l'origin HTTPS dal telefono sulla rete privata. Usare un progetto Compose separato se lo stack locale esiste già. API e PostgreSQL restano senza porte host.
+
+## Sparky sullo stack locale
+
+Il profilo privato usa `.local-dev/sparky.env` e l'override `.local-dev/compose.sparky.yaml`. Mettere la chiave su una sola riga in `.local-dev/sparky-api-key`. L'override passa le impostazioni all'API e monta la chiave come secret. Tenere tutti questi file fuori da Git.
+
+Se `.local-dev` contiene già il profilo, inizializzare i materiali di Compose in una sottocartella privata nuova.
+
+```powershell
+./deploy/local/Initialize-LocalDev.ps1 -PrivateDirectory .local-dev/compose-secrets
+$env:BBASKET_PRIVATE_DIR = '.local-dev/compose-secrets'
+docker compose -f compose.yaml -f .local-dev/compose.sparky.yaml up -d --build --wait
+```
+
+Dopo la prova vision e il provisioning di un account con `AiConfigurationAdmin`, usare `.local-dev/select-sparky.ps1` con l'origin HTTPS locale attendibile. Il comando salva lo stesso modello per i quattro specialisti tramite le API admin versionate. Le selezioni restano modificabili singolarmente.
 
 ## Stop, aggiornamenti e ripristino
 

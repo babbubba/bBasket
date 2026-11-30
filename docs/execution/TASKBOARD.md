@@ -5,7 +5,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Task | Milestone | Stato | Owner/session | Dipendenze | Evidenza/handoff | Blocco | Updated UTC | Model/effort effettivi |
 |---|---|---|---|---|---|---|---|---|
 | [T01](tasks/M0.md#t01) | M0 | DONE | M0-A | — | [audit](../handoffs/20261129-1724Z-M0A-T01-coordinator.md) | — | 2026-11-29 | — |
-| [T02](tasks/M0.md#t02) | M0 | BLOCKED | vision | T01 | [spike](../evidence/T02-vision.md) | configurazione locale Sparky mancante | 2026-11-29 | Unknown |
+| [T02](tasks/M0.md#t02) | M0 | DONE | vision | T01 | [vision e box](../evidence/20261130-T02-T18-bbox.md) | contratto applicativo completo da verificare in T18 | 2026-11-30 | Unknown |
 | [T03](tasks/M6.md#t03) | M6 | TODO | — | T01,T29,T32 | [spike](../evidence/T03-android.md) | differito a M6 | 2026-11-30 | Unknown |
 | [T04](tasks/M0.md#t04) | M0 | DONE | contracts | T01 | [contratti](../evidence/T04-M0-contracts.md) | — | 2026-11-29 | Unknown |
 | [T05](tasks/M1.md#t05) | M1 | DONE | M1-B | T04 | [handoff](../handoffs/20261130-T05-backend.md) | — | 2026-11-30 | Unknown |
@@ -45,7 +45,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Gate | Stato | Evidenze/decisione |
 |---|---|---|
 | G0a | PASS | [Decisione e review](../handoffs/20261129-1743Z-M0-coordinator.md) |
-| G0b | BLOCKED | T02 senza prova vision live su Sparky. |
+| G0b | PASS | [Inferenza reale strict e bounding box](../evidence/20261130-T02-T18-bbox.md). T18 verifica il contratto completo. |
 | G1 | PASS | [CI ee7ef44](https://github.com/babbubba/bBasket/actions/runs/46373349102) e [smoke HTTPS](../evidence/T11-compose.md). |
 | G2 | PENDING | — |
 | G3 | PENDING | — |
@@ -60,7 +60,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
-- M0: Sparky richiesto per G0b. Android nativo richiesto in M6/G6; Eccezione fake/manuale M1/M2 autorizzata dal committente il 2026-11-29. Stop prima di T18/G2 in assenza delle prove obbligatorie. G0b resta BLOCKED.
+- M0: G0b chiuso con prova reale di capability. T18 richiede il percorso PWA live e verifica del contratto applicativo. Android nativo richiesto in M6/G6.
 
 ## Assignment metadata
 [Routing T01–T36](AGENT-ROUTING.md) gives recommendations, not live assignments. Before spawn record requested model/effort, role, reason, lock and session; update actual ID/effort once exposed, Unknown if not exposed. Subtask IDs Txx.n in packet/handoff and active sessions, parent DONE only after all required acceptance. Escalations and token/credit metrics (if exposed) in linked handoffs; no invented metrics.
