@@ -1,6 +1,6 @@
 namespace bBasket.Infrastructure.Persistence;
 
-public sealed class ContributionAuthorization
+public sealed class ContributionAuthorization : IWorkspaceOwned
 {
     public Guid Id { get; set; }
     public Guid WorkspaceId { get; set; }
@@ -14,7 +14,7 @@ public sealed class ContributionAuthorization
     public string? Reason { get; set; }
 }
 
-public sealed class PriceObservationSource
+public sealed class PriceObservationSource : IWorkspaceOwned
 {
     public Guid Id { get; set; }
     public Guid WorkspaceId { get; set; }

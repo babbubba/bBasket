@@ -1,16 +1,19 @@
+using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace bBasket.Infrastructure.Persistence;
 
-public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options)
+public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, WorkspaceScope? workspaceScope = null)
     : IdentityDbContext<BasketUser, IdentityRole<Guid>, Guid>(options)
 {
     public const string ConnectionStringName = "Basket";
     internal const string Personal = "personal";
     internal const string Catalog = "catalog";
+    private Guid? CurrentWorkspaceId => workspaceScope?.WorkspaceId;
 
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<WorkspaceAccess> WorkspaceAccesses => Set<WorkspaceAccess>();
@@ -52,9 +55,51 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options)
         LedgerModel.Configure(model);
         ContributionModel.Configure(model);
 
+        // Bind the filter to each DbContext instance so the cached EF model never captures a workspace.
+        Expression<Func<IWorkspaceOwned, bool>> scope = row =>
+            EF.Property<Guid>(row, nameof(IWorkspaceOwned.WorkspaceId)) == CurrentWorkspaceId;
+        foreach (var entity in model.Model.GetEntityTypes().Where(entity =>
+                     typeof(IWorkspaceOwned).IsAssignableFrom(entity.ClrType)))
+        {
+            var row = Expression.Parameter(entity.ClrType, "row");
+            var condition = ReplacingExpressionVisitor.Replace(scope.Parameters[0], row, scope.Body);
+            entity.SetQueryFilter(Expression.Lambda(condition, row));
+            entity.FindProperty(nameof(IWorkspaceOwned.WorkspaceId))!.IsConcurrencyToken = true;
+        }
+
         foreach (var property in model.Model.GetEntityTypes().SelectMany(entity => entity.GetProperties()))
         {
             property.SetColumnName(ToSnakeCase(property.Name));
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ValidateWorkspaceWrites();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    {
+        ValidateWorkspaceWrites();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void ValidateWorkspaceWrites()
+    {
+        foreach (var row in ChangeTracker.Entries<IWorkspaceOwned>())
+        {
+            if (row.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            {
+                continue;
+            }
+
+            if (row.Entity.WorkspaceId != CurrentWorkspaceId ||
+                (row.State != EntityState.Added &&
+                 row.OriginalValues.GetValue<Guid>(nameof(IWorkspaceOwned.WorkspaceId)) != CurrentWorkspaceId))
+            {
+                throw new InvalidOperationException("Workspace-owned writes require the matching persistence scope.");
+            }
         }
     }
 

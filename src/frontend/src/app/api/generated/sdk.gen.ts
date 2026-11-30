@@ -2,7 +2,7 @@
 
 import type { Client, ClientMeta, Options as Options2, RequestResult, TDataShape } from './client';
 import { client } from './client.gen';
-import type { CreateWebSessionData, CreateWebSessionErrors, CreateWebSessionResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, GetCsrfData, GetCsrfResponses, GetSessionData, GetSessionErrors, GetSessionResponses } from './types.gen';
+import type { CreateWebSessionData, CreateWebSessionErrors, CreateWebSessionResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, GetCsrfData, GetCsrfErrors, GetCsrfResponses, GetSessionData, GetSessionErrors, GetSessionResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -18,7 +18,7 @@ export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends 
     meta?: keyof ClientMeta extends never ? Record<string, unknown> : ClientMeta;
 };
 
-export const getCsrf = <ThrowOnError extends boolean = false>(options?: Options<GetCsrfData, ThrowOnError>): RequestResult<GetCsrfResponses, unknown, ThrowOnError> => (options?.client ?? client).get<GetCsrfResponses, unknown, ThrowOnError>({ url: '/api/v1/auth/csrf', ...options });
+export const getCsrf = <ThrowOnError extends boolean = false>(options?: Options<GetCsrfData, ThrowOnError>): RequestResult<GetCsrfResponses, GetCsrfErrors, ThrowOnError> => (options?.client ?? client).get<GetCsrfResponses, GetCsrfErrors, ThrowOnError>({ url: '/api/v1/auth/csrf', ...options });
 
 export const deleteSession = <ThrowOnError extends boolean = false>(options: Options<DeleteSessionData, ThrowOnError>): RequestResult<DeleteSessionResponses, DeleteSessionErrors, ThrowOnError> => (options.client ?? client).delete<DeleteSessionResponses, DeleteSessionErrors, ThrowOnError>({ url: '/api/v1/auth/session', ...options });
 
