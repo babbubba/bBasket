@@ -12,7 +12,7 @@ if (extra.length || input?.startsWith('-')) {
 
 const source = input
   ? resolve(input)
-  : fileURLToPath(new URL('../openapi/auth-bootstrap.json', import.meta.url));
+  : fileURLToPath(new URL('../openapi/api-v1.json', import.meta.url));
 const target = fileURLToPath(new URL('../src/app/api/generated', import.meta.url));
 const checking = args.includes('--check');
 const temp = checking ? await mkdtemp(join(resolve(tmpdir()), 'bbasket-openapi-')) : undefined;

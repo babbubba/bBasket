@@ -18,6 +18,10 @@ export class Session {
   readonly phase = this.state.asReadonly();
   readonly message = this.feedback.asReadonly();
 
+  expire(): void {
+    if (this.state() === 'authenticated') this.reset('anonymous', 'Sessione scaduta. Accedi di nuovo.');
+  }
+
   async restore(force = false): Promise<boolean> {
     const phase = this.state();
     if (phase === 'signing-out' || phase === 'logout-failed') return false;

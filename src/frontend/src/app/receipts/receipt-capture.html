@@ -1,0 +1,41 @@
+<section class="panel capture" aria-labelledby="capture-heading">
+  <h1 id="capture-heading">Acquisisci scontrino</h1>
+  <p class="muted">Fotografa tutte le pagine o seleziona immagini JPEG, PNG o WebP. Controlla l’ordine prima di caricarle.</p>
+  @if (!stage()) {
+    <div class="receipt-actions">
+      <input #camera type="file" accept="image/jpeg,image/png,image/webp" capture="environment" hidden (change)="pick(camera)">
+      <input #files type="file" accept="image/jpeg,image/png,image/webp" multiple hidden (change)="pick(files)">
+      <ion-button (click)="camera.click()" [disabled]="busy()">Scatta foto</ion-button>
+      <ion-button fill="outline" (click)="files.click()" [disabled]="busy()">Scegli file</ion-button>
+    </div>
+  }
+  @if (pages().length) {
+    <ol class="capture-grid">
+      @for (page of pages(); track page.url; let index = $index) {
+        <li>
+          <img [src]="page.url" [alt]="'Anteprima pagina ' + (index + 1)">
+          <div class="capture-card">
+            <strong>Pagina {{ index + 1 }}</strong>
+            @if (!stage()) {
+              <div class="receipt-actions">
+                <button type="button" class="text-button" [disabled]="$first || busy()" [attr.aria-label]="'Sposta pagina ' + (index + 1) + ' prima'" (click)="move(index, -1)">↑</button>
+                <button type="button" class="text-button" [disabled]="$last || busy()" [attr.aria-label]="'Sposta pagina ' + (index + 1) + ' dopo'" (click)="move(index, 1)">↓</button>
+                <button type="button" class="text-button" [disabled]="busy()" [attr.aria-label]="'Rimuovi pagina ' + (index + 1)" (click)="remove(page)">Rimuovi</button>
+              </div>
+            }
+          </div>
+        </li>
+      }
+    </ol>
+  }
+  @if (busy() || stage()) {
+    <p role="status">{{ finalizing() ? 'Finalizzazione del caricamento…' : progress() + ' di ' + pages().length + ' pagine caricate' }}</p>
+    <ion-progress-bar [value]="progress() / (pages().length || 1)" aria-label="Pagine caricate" />
+  }
+  @if (feedback()) { <p role="alert">{{ feedback() }}</p> }
+  <div class="receipt-actions capture-footer">
+    <ion-button (click)="upload('Ai')" [disabled]="busy() || !pages().length || mode() === 'Manual'">Carica ed estrai</ion-button>
+    <ion-button fill="outline" (click)="upload('Manual')" [disabled]="busy() || !pages().length || mode() === 'Ai'">Carica e compila a mano</ion-button>
+    <button class="text-button" type="button" [disabled]="finalizing()" (click)="cancel()">{{ busy() ? 'Interrompi caricamento' : stage() ? 'Annulla caricamento' : 'Chiudi' }}</button>
+  </div>
+</section>

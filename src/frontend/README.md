@@ -18,15 +18,26 @@ npm run build
 
 ## Generazione del client
 
-`openapi/auth-bootstrap.json` materializza le rotte web di T04 mentre T08 definisce i DTO e produce il documento canonico. `GET /openapi/v1.json` è l'export v1 predisposto da T05. Il client SDK Fetch sotto `src/app/api/generated` si rigenera con `npm run api:generate`. La verifica di deriva è `npm run api:check`. Per la sostituzione con il documento canonico esportato localmente:
+`openapi/api-v1.json` è l'export effettivo di `GET /openapi/v1.json` dall'API eseguita in Development. Aggiornare il file da un'istanza di sviluppo locale quando cambia il contratto, poi rigenerare il client SDK Fetch e verificarne la corrispondenza.
 
 ```powershell
-npm run api:generate -- <percorso-locale-openapi-v1.json>
-npm run api:check -- <percorso-locale-openapi-v1.json>
+npm run api:generate
+npm run api:check
 ```
 
 L'override transitorio di `js-yaml` alla 4.3.2 protegge la dipendenza di sviluppo del parser OpenAPI; rimuoverlo quando il generatore adotta una versione corretta del parser. [Avviso del maintainer](https://github.com/nodeca/js-yaml/security/advisories/GHSA-2883-xcg3-v3hh).
 
 ## Accesso web
 
-Cookie Identity gestito dal browser, richieste same-origin senza cache, e token CSRF in memoria per la singola mutazione. Il token viene richiesto con il principal corrente prima di inviare login o logout. L'interfaccia ripristina la sessione da `/auth/me`, ammette capability globali anche con workspace nullo e scarta risposte di sessione superate. Il logout svuota lo stato privato all'avvio e offre un nuovo tentativo se il server non conferma la revoca. Solo la preferenza del tema è persistita nel browser.
+Cookie Identity gestito dal browser, richieste same-origin senza cache e token CSRF in memoria per la singola mutazione. L'interfaccia ripristina la sessione da `/auth/me`, ammette capability globali anche con workspace nullo e scarta risposte di sessione superate. Il logout svuota lo stato privato all'avvio e offre un nuovo tentativo se il server non conferma la revoca. Una risposta `401` nell'area scontrini chiude la vista privata, interrompe le richieste e revoca le anteprime locali. Solo la preferenza del tema è persistita nel browser.
+
+## Smoke browser scontrini
+
+Usare lo stack Compose in HTTPS, con l'override `tests/smoke/compose.fake.yaml` e la CA locale attendibile per Chrome. Provisionare due utenti sintetici in workspace distinti seguendo la guida di avvio locale. Assegnare `ConfirmReceiptDiscrepancy` al primo utente nel campo `capabilities` del JSON. Installare `playwright-core@1.65.1` fuori dal repository. Dalla radice eseguire lo script con l'origin, i due file account privati e il percorso di `playwright-core/index.mjs`.
+
+```powershell
+$env:BBASKET_SMOKE_CHROME_CHANNEL = 'chrome'
+node tests/smoke/receipt-browser.mjs 'https://localhost:8443' $AccountA $AccountB $PlaywrightModule
+```
+
+Il percorso mobile usa Chrome con viewport 360 px e input tattile emulato. Lo script crea PNG sintetici nel browser, usa il file picker e verifica la presenza dell'input per la fotocamera. [Avvio locale](../../deploy/local/README.md)

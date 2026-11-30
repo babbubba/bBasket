@@ -1,0 +1,118 @@
+import { DestroyRef, inject, Injectable } from '@angular/core';
+import { Router } from '@angular/router';
+import { apiRequest } from '../api/client';
+import { getCsrf } from '../api/generated/sdk.gen';
+import { Session } from '../auth/session';
+
+export class RequestFailed extends Error {
+  constructor(readonly status: number, readonly code = '') { super(code); }
+}
+
+const messages: Record<number, string> = {
+  0: 'Connessione interrotta. Puoi riprovare.',
+  401: 'Sessione scaduta. Accedi di nuovo.',
+  403: 'Non hai i permessi per questa operazione.',
+  404: 'Questo elemento non è disponibile.',
+  409: 'Operazione in conflitto con lo stato corrente. Controlla lo scontrino e riprova.',
+  412: 'La versione è cambiata. Ricarica lo scontrino prima di modificare la bozza.',
+  413: 'L’immagine o il gruppo di immagini supera il limite di caricamento.',
+  415: 'Formato immagine non supportato. Scegli JPEG, PNG o WebP.',
+  422: 'Controlla i dati inseriti e le anomalie prima di riprovare.',
+  503: 'Servizio temporaneamente non disponibile. Puoi riprovare.',
+};
+
+export function explain(error: unknown): string {
+  if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
+  switch (error.code) {
+    case 'invalid_receipt_decimal': return 'Controlla quantità e importi. Il totale ammette due cifre decimali.';
+    case 'confirmation_requires_review': return 'La bozza richiede una verifica prima della conferma.';
+    case 'idempotency_in_progress': return 'Operazione ancora in corso. Attendi un momento e riprova.';
+    case 'invalid_page_manifest': return 'Le pagine caricate sono cambiate. Controlla l’ordine delle immagini.';
+    default: return messages[error.status] ?? 'Operazione non riuscita. Puoi riprovare.';
+  }
+}
+
+@Injectable()
+export class ReceiptClient {
+  private readonly session = inject(Session);
+  private readonly router = inject(Router);
+  private readonly controller = new AbortController();
+  private readonly keys = new Map<string, string>();
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => {
+      this.controller.abort();
+      this.keys.clear();
+    });
+  }
+
+  options = () => apiRequest(this.controller.signal);
+
+  async read<T>(request: Promise<{ data?: T; error?: unknown; response?: Response }>) {
+    const result = await request;
+    this.check(result.response, result.error);
+    return { data: result.data as T, etag: result.response?.headers.get('ETag') ?? '',
+      location: result.response?.headers.get('Location') ?? '' };
+  }
+
+  async mutate<T>(operation: unknown, etag: string | undefined,
+    request: (headers: Record<string, string>) => Promise<{ data?: T; error?: unknown; response?: Response }>) {
+    const token = (await this.read(getCsrf(this.options()))).data.requestToken;
+    const identity = operation === undefined ? undefined : JSON.stringify(operation);
+    const headers: Record<string, string> = { 'X-CSRF-TOKEN': token };
+    if (etag !== undefined) headers['If-Match'] = etag;
+    if (identity !== undefined) {
+      const key = this.keys.get(identity) ?? crypto.randomUUID();
+      this.keys.set(identity, key);
+      headers['Idempotency-Key'] = key;
+    }
+    try {
+      const result = await this.read(request(headers));
+      if (identity !== undefined) this.keys.delete(identity);
+      return result;
+    } catch (error) {
+      if (identity !== undefined && error instanceof RequestFailed && error.status >= 400 && error.status < 500
+        && error.code !== 'idempotency_in_progress') this.keys.delete(identity);
+      throw error;
+    }
+  }
+
+  versioned<T>(operation: unknown, etag: string,
+    request: (headers: { 'X-CSRF-TOKEN': string; 'If-Match': string; 'Idempotency-Key': string }) =>
+      Promise<{ data?: T; error?: unknown; response?: Response }>) {
+    return this.mutate(operation, etag, headers => {
+      const key = headers['Idempotency-Key'];
+      const token = headers['X-CSRF-TOKEN'];
+      if (!key || !token || !etag) throw new RequestFailed(412);
+      return request({ 'If-Match': etag, 'Idempotency-Key': key, 'X-CSRF-TOKEN': token });
+    });
+  }
+
+  async blob(href: string, signal: AbortSignal): Promise<Blob> {
+    const url = new URL(href, window.location.origin);
+    if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/v1/receipt-images/')) {
+      throw new RequestFailed(404);
+    }
+    const response = await fetch(url, {
+      cache: 'no-store', credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+      signal: AbortSignal.any([signal, this.controller.signal, AbortSignal.timeout(30_000)]),
+    });
+    this.check(response);
+    return response.blob();
+  }
+
+  private check(response?: Response, error?: unknown): void {
+    this.controller.signal.throwIfAborted();
+    const status = response?.status ?? 0;
+    if (status === 401) {
+      this.keys.clear();
+      this.controller.abort();
+      this.session.expire();
+      void this.router.navigateByUrl('/accedi', { replaceUrl: true });
+    }
+    if (!response?.ok) {
+      const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+      throw new RequestFailed(status, code);
+    }
+  }
+}

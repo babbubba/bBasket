@@ -1,0 +1,47 @@
+@if (active()) {
+  <nav class="receipt-nav" aria-label="Area personale">
+    @if (query().get('scontrino')) {
+      <button class="text-button" type="button" (click)="back()">← Scontrini</button>
+    } @else { <span>Scontrini personali</span> }
+    <button class="text-button" type="button" (click)="leave()">Esci</button>
+  </nav>
+  @if (query().get('scontrino'); as id) {
+    @for (receiptId of [id]; track receiptId) {
+      <receipt-detail [receiptId]="receiptId" [initialJobId]="query().get('job')" />
+    }
+  } @else if (capturing()) {
+    <receipt-capture (completed)="open($event)" (closed)="capturing.set(false)" />
+  } @else {
+    <section class="receipt-hero">
+      <div>
+        <h1>I miei scontrini</h1>
+        <p>Acquisisci uno scontrino o inserisci le voci a mano.</p>
+      </div>
+      <div class="receipt-actions">
+        <ion-button (click)="capturing.set(true)" [disabled]="busy()">Acquisisci foto</ion-button>
+        <ion-button fill="outline" (click)="manual()" [disabled]="busy()">Inserisci a mano</ion-button>
+      </div>
+    </section>
+    @if (feedback()) {
+      <p role="alert">{{ feedback() }}</p>
+      <button class="text-button" type="button" (click)="load()">Aggiorna elenco</button>
+    }
+    <section class="panel receipt-inbox" aria-labelledby="recent-heading">
+      <h2 id="recent-heading">Recenti</h2>
+      @if (busy()) { <p role="status">Caricamento…</p> }
+      @if (!busy() && !receipts().length && !feedback()) { <p class="muted">Nessuno scontrino salvato.</p> }
+      <ul class="receipt-list">
+        @for (receipt of receipts(); track receipt.receiptId) {
+          <li><a [routerLink]="['/']" [queryParams]="{ scontrino: receipt.receiptId }">
+            <span><strong>{{ receipt.merchantName || 'Scontrino senza nome' }}</strong>
+              <small>{{ receipt.purchaseDate ? (receipt.purchaseDate | date:'d MMM y':'UTC') : 'Data da inserire' }}</small></span>
+            <span class="receipt-tag" [class.attention]="receipt.workingDraftId">
+              {{ receipt.status === 'Voided' ? 'Annullato' : receipt.workingDraftId ? 'Bozza' : receipt.publishedRevisionId ? 'Confermato' : 'Senza bozza' }}
+            </span>
+          </a></li>
+        }
+      </ul>
+      @if (next()) { <button class="text-button" type="button" [disabled]="busy()" (click)="load(true)">Carica altri</button> }
+    </section>
+  }
+}

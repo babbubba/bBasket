@@ -59,6 +59,10 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         Assert.Equal(3m, (await db.ReceiptPayments.AsNoTracking().SingleAsync(row => row.DraftId == draft.Id)).AppliedAmount);
         var baseComponentId = components.Single(item => item.Kind == EconomicComponentKind.Base).Id;
         Assert.Equal(3, await db.EconomicEvidence.CountAsync(row => row.ComponentId == baseComponentId));
+        var sources = Assert.Single(first.GetProperty("review").GetProperty("lineSources").EnumerateArray());
+        Assert.Equal(line.LineIdentityId, sources.GetProperty("lineIdentityId").GetGuid());
+        Assert.Equal(line.Id, sources.GetProperty("lineVersionId").GetGuid());
+        Assert.Equal(3, sources.GetProperty("fragmentIds").GetArrayLength());
         var compactVersion = first.GetProperty("appliedDraftVersion").GetInt64();
         using var confirmed = await SendDraftAsync(client, HttpMethod.Post, DraftUrl(compact) + "/confirm", new { }, token, compactVersion);
         Assert.Equal(HttpStatusCode.Created, confirmed.StatusCode);
@@ -78,6 +82,20 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         Assert.Equal(2, tallLedger.Count(row => row.Inclusion == EconomicInclusion.Counted));
         Assert.Contains(tallLedger, row => row.Inclusion == EconomicInclusion.Unknown && row.SignedAmount == null);
         Assert.Contains(second.GetProperty("review").GetProperty("warnings").EnumerateArray(), row => row.GetString() == "IncompleteCoverage");
+        var sourcesBeforeEdit = second.GetProperty("review").GetProperty("lineSources").EnumerateArray().ToArray();
+        Assert.Equal(3, sourcesBeforeEdit.Length);
+        var retained = sourcesBeforeEdit[0];
+        var retainedId = retained.GetProperty("lineIdentityId").GetGuid();
+        using var revisedLines = await SendDraftAsync(client, HttpMethod.Patch, DraftUrl(tall), new
+        {
+            lines = new[] { new { lineIdentityId = (Guid?)retainedId, description = "Edited synthetic line", kind = "Product", lineAmount = "2.50" },
+                new { lineIdentityId = (Guid?)null, description = "New manual line", kind = "Product", lineAmount = "1.00" } }
+        }, token, second.GetProperty("appliedDraftVersion").GetInt64());
+        Assert.Equal(HttpStatusCode.OK, revisedLines.StatusCode);
+        var editedSources = (await ReadReviewAsync(client, tall)).GetProperty("review").GetProperty("lineSources");
+        var retainedSource = Assert.Single(editedSources.EnumerateArray());
+        Assert.Equal(retainedId, retainedSource.GetProperty("lineIdentityId").GetGuid());
+        Assert.Equal(retained.GetProperty("fragmentIds")[0].GetGuid(), retainedSource.GetProperty("fragmentIds")[0].GetGuid());
         fixtures.Remove(owner.WorkspaceId.Value);
     }
 

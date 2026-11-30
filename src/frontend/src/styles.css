@@ -96,6 +96,8 @@ body {
   padding-bottom: max(3rem, env(safe-area-inset-bottom));
 }
 
+.content:has(basket-home) { padding-block-start: clamp(1rem, 3vw, 2.25rem); }
+
 .sign-in {
   display: grid;
   align-items: center;
@@ -104,7 +106,7 @@ body {
   margin-inline: auto;
 }
 
-.intro h1, .home h1 {
+.intro h1 {
   margin-block: 0 .6rem;
   font-family: Georgia, serif;
   font-weight: 600;
@@ -178,19 +180,6 @@ form .button + .button { margin-block-start: .65rem; }
 .form-message, [role='alert'] {
   color: var(--error);
   line-height: 1.45;
-}
-
-.home {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 1rem;
-}
-
-.home h1 {
-  margin: 0;
-  font-size: clamp(2rem, 5vw, 3.5rem);
 }
 
 @media (min-width: 48rem) {

@@ -45,13 +45,24 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         var complete = output.Complete && !ambiguousCoverage;
         if (!complete) warnings.Add("IncompleteCoverage");
         var review = new ReceiptReviewDetails(warnings.ToArray(), ordered.Select(item =>
-            new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray());
+            new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray(), ReadLineSources());
         db.ReceiptDraftExtractions.Add(new ReceiptDraftExtraction
         {
             WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id, JobId = job.Id,
             AppliedDraftVersion = draft.Version + 1, CoverageComplete = complete,
             ReviewJson = JsonSerializer.Serialize(review, JsonSerializerOptions.Web)
         });
+    }
+
+    private ReceiptExtractionLineSource[] ReadLineSources()
+    {
+        var components = db.EconomicComponents.Local.Where(row => row.SnapshotId == draft.Id && row.LineVersionId.HasValue)
+            .ToDictionary(row => row.Id, row => row.LineVersionId!.Value);
+        var evidenceByLine = db.EconomicEvidence.Local.Where(row => components.ContainsKey(row.ComponentId))
+            .ToLookup(row => components[row.ComponentId], row => row.FragmentId);
+        return db.ReceiptLineVersions.Local.Where(row => row.SnapshotId == draft.Id && evidenceByLine.Contains(row.Id))
+            .Select(row => new ReceiptExtractionLineSource(row.LineIdentityId, row.Id, evidenceByLine[row.Id].Distinct().ToArray()))
+            .ToArray();
     }
 
     private Dictionary<string, RawPrintedFragment> AddFragments(ReceiptSegmentGeometry geometry,
