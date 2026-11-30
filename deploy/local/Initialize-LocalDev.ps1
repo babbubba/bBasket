@@ -4,7 +4,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$target = [IO.Path]::GetFullPath($PrivateDirectory)
+# Resolve relative paths against the current PowerShell location.
+$target = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($PrivateDirectory)
 if (Test-Path -LiteralPath $target) {
     throw 'Choose a new private directory. Existing keys and database passwords are left intact.'
 }
@@ -80,4 +81,5 @@ try {
     $rootKey.Dispose()
 }
 
-Write-Output 'Local secrets and certificates created. Trust only the public TLS root for this stack.'
+Write-Output "Local secrets and certificates created in: $target"
+Write-Output 'Trust only the public TLS root for this stack.'
