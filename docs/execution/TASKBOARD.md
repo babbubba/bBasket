@@ -21,7 +21,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T15](tasks/M2.md#t15) | M2 | DONE | M2-LEDGER | T13 | [handoff](../handoffs/20261130-T15-ledger.md) | — | 2026-11-30 | Unknown |
 | [T16](tasks/M2.md#t16) | M2 | DONE | M2-PUBLISH | T13,T15 | [handoff](../handoffs/20261130-T16-revisions.md) | — | 2026-11-30 | Unknown |
 | [T17](tasks/M2.md#t17) | M2 | DONE | M2-PWA | T06,T13,T15,T16 | [handoff](../handoffs/20261130-T17-pwa-receipts.md) | — | 2026-11-30 | Unknown |
-| [T18](tasks/M2.md#t18) | M2 | BLOCKED | M2-LIVE | T14,T15,T16,T17 | [evidenza live](../evidence/20261130-T18-wire-live.md) | 3 righe semantiche, intestazione non verificata. Decisione necessaria sul tentativo a due chiamate. | 2026-11-30 | Unknown |
+| [T18](tasks/M2.md#t18) | M2 | BLOCKED | M2-LIVE-R2 | T14,T15,T16,T17 | [evidenza R2](../evidence/20261130-T18-r2-pipeline.md) | Interpretazione semantica respinta per valori non supportati e campi omessi. Inkling strict troncato in preflight. | 2026-11-30 | Unknown |
 | [T19](tasks/M3.md#t19) | M3 | TODO | — | T18 | — | prerequisiti di milestone/task | — | — |
 | [T20](tasks/M3.md#t20) | M3 | TODO | — | T18 | — | prerequisiti di milestone/task | — | — |
 | [T21](tasks/M3.md#t21) | M3 | TODO | — | T19,T20 | — | prerequisiti di milestone/task | — | — |
@@ -47,7 +47,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | G0a | PASS | [Decisione e review](../handoffs/20261129-1743Z-M0-coordinator.md) |
 | G0b | PASS | [Inferenza reale strict e bounding box](../evidence/20261130-T02-T18-bbox.md). T18 verifica il contratto completo. |
 | G1 | PASS | [CI ee7ef44](https://github.com/babbubba/bBasket/actions/runs/46373349102) e [smoke HTTPS](../evidence/T11-compose.md). |
-| G2 | BLOCKED | [T18](../evidence/20261130-T18-wire-live.md): conferma e persistenza end-to-end live da provare. |
+| G2 | BLOCKED | [T18 R2](../evidence/20261130-T18-r2-pipeline.md). Pipeline sperimentale senza semantica convalidata. Conferma e persistenza live da provare. |
 | G3 | PENDING | — |
 | G4 | PENDING | — |
 | G5 | PENDING | — |
@@ -60,7 +60,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Blockers/decisions
 - BASELINE-34: decisioni funzionali consolidate, [registro](../reviews/BASELINE-3.4.md); prompt ricevuto; procedere secondo gate.
 - M0: G0b chiuso con prova reale di capability. T18 richiede il percorso PWA live e verifica del contratto applicativo. Android nativo richiesto in M6/G6.
-- T18/G2: lock rilasciati. Contratto sperimentale e handoff persistiti localmente su `codex/t18-live`. La prova a due chiamate per segmento richiede una decisione sulla forma dell'harness. [Ripresa](../handoffs/20261130-2007Z-T18-codex-coordinator.md)
+- T18/G2: prova R2 conclusa, nessuna pipeline promossa. Lock rilasciati. [Ripresa e prossima prova](../handoffs/20261130-T18-r2-coordinator.md)
 
 ## Assignment metadata
 [Routing T01–T36](AGENT-ROUTING.md) gives recommendations, not live assignments. Before spawn record requested model/effort, role, reason, lock and session; update actual ID/effort once exposed, Unknown if not exposed. Subtask IDs Txx.n in packet/handoff and active sessions, parent DONE only after all required acceptance. Escalations and token/credit metrics (if exposed) in linked handoffs; no invented metrics.

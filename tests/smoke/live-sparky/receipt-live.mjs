@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 
@@ -15,9 +16,13 @@ const annotations = annotationsPath && annotationsPath !== '--interactive'
   : null;
 const { chromium } = await import(pathToFileURL(playwrightModule));
 const account = JSON.parse(await readFile(accountPath, 'utf8'));
-const photo = resume ? null : await readFile(photoPath);
+const extension = resume ? null : extname(photoPath).toLowerCase();
+const mimeType = { '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp' }[extension];
+if (!resume && !mimeType) throw new Error('Expected a JPEG, PNG or WebP fixture.');
+const photo = resume ? null : { name: 'receipt' + extension, mimeType, buffer: await readFile(photoPath) };
+const mobile = process.env.BBASKET_SMOKE_MOBILE === 'true';
 const browser = await chromium.launch({ channel: 'chrome', headless: !interactive, args: process.env.SPKI ? ['--ignore-certificate-errors-spki-list=' + process.env.SPKI] : [] });
-const result = { steps: [] };
+const result = { steps: [], mobile };
 const step = (name, ok, extra = {}) => {
   result.steps.push({ name, ok, ...extra });
   console.log((ok ? 'PASS ' : 'FAIL ') + name, JSON.stringify(extra));
@@ -68,7 +73,9 @@ function boxMetrics(expected, actual) {
   };
 }
 try {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext(mobile
+    ? { viewport: { width: 360, height: 780 }, isMobile: true, hasTouch: true }
+    : { viewport: { width: 1280, height: 900 } });
   const page = await ctx.newPage();
   page.setDefaultTimeout(30_000);
   page.on('pageerror', () => pageErrors++);
@@ -90,7 +97,7 @@ try {
   } else {
     stage = 'upload and extraction';
     await page.getByRole('button', { name: 'Acquisisci foto' }).click();
-    await page.locator('input[type="file"][multiple]').setInputFiles({ name: 'receipt.jpeg', mimeType: 'image/jpeg', buffer: photo });
+    await page.locator('input[type="file"][multiple]').setInputFiles(photo);
     await page.locator('.capture-grid img').first().waitFor();
     const completed = page.waitForResponse(r => new URL(r.url()).pathname.endsWith('/complete') && r.request().method() === 'POST', { timeout: 120_000 });
     const t0 = Date.now();
