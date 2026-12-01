@@ -829,6 +829,18 @@ public sealed class NutritionTests(IdentityDatabase factory)
         Assert.Equal([("Net", 160m), ("Drained", 112m)], mapped.Report.Weights.Select(weight => (weight.Kind, weight.Value)).ToArray());
         Assert.Equal(2, mapped.Report.Notes.Count(note => note is { Code: "DroppedWeight", Reason: "weight_not_in_printed_text" }));
 
+        // The EU estimated mark (℮, often read as a bare "e" after the unit) declares the nominal net quantity;
+        // "netto" inside a drained wording never makes it a net weight.
+        var estimated = NutritionExtractionMapper.Map(Table(
+            [new("Per100g", "100", "g", "Per 100 g", [Read("fat", "1", "g", "Grassi 1 g", 0)])],
+            new AiNutritionWeight("Net", "160", "g", "160g e", 2),
+            new AiNutritionWeight("Net", "250", "g", "250 g ℮", 2),
+            new AiNutritionWeight("Net", "112", "g", "Peso netto sgocciolato: 112g", 2),
+            new AiNutritionWeight("Drained", "112", "g", "Peso netto sgocciolato: 112g", 2),
+            new AiNutritionWeight("Net", "300", "g", "300 grammi e olio", 2)), 3);
+        Assert.Equal([("Net", 160m), ("Net", 250m), ("Drained", 112m)],
+            estimated.Report.Weights.Select(weight => (weight.Kind, weight.Value)).ToArray());
+
         // A column printed as drained keeps its own kind next to the generic 100 g column.
         var both = NutritionExtractionMapper.Map(Table(
             [new("Per100g", "100", "g", "Per 100 g", [Read("protein", "20", "g", "Proteine 20 g", 0)]),

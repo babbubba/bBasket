@@ -166,7 +166,7 @@ public static class AiContracts
         include an entry per photo where you read that cell, fieldPath = the code, pageIndex = the image_index, printedText =
         the printed cell or null when unreadable, bbox = [left, top, right, bottom]
         integers 0..1000 of the row on that image or null, readStatus Exact, Partial, Unreadable or Unknown.
-        weights: separate package observations, Net ("peso netto" or "quantità netta") and Drained ("peso sgocciolato") only when
+        weights: separate package observations, Net ("peso netto", "quantità netta", or a quantity followed by the estimated sign ℮) and Drained ("peso sgocciolato") only when
         explicitly printed. For each give kind, value as a decimal string, unit g/kg/ml/l, printedText with the exact wording and
         number, and image = the image_index. Return [] when absent. Never use a package weight as a column basis or a serving
         denominator. A separate drained weight does not make the "per 100 g" column a drained column.

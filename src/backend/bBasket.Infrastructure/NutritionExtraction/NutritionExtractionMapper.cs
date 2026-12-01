@@ -273,9 +273,13 @@ internal static partial class NutritionExtractionMapper
         foreach (var weight in weights)
         {
             var text = NutritionValidator.SanitizeText(weight.PrintedText, NutritionValidator.MaxTextLength);
-            var marker = weight.Kind == "Drained" ? DrainedText() : NetText();
+            // Net: an explicit "netto" wording or the EU estimated-quantity mark (℮, often transcribed as a bare "e" after the
+            // unit), which by law accompanies the nominal net quantity; never a text that names the drained weight.
+            var marked = text is not null && (weight.Kind == "Drained"
+                ? DrainedText().IsMatch(text)
+                : !DrainedText().IsMatch(text) && (NetText().IsMatch(text) || EstimatedMark().IsMatch(text)));
             if (weight.Image < 0 || weight.Image >= imageCount || ParseDecimal(weight.Value) is not { } quantity || quantity <= 0m ||
-                decimal.Round(quantity, 6) != quantity || text is null || !marker.IsMatch(text) ||
+                decimal.Round(quantity, 6) != quantity || text is null || !marked ||
                 !HasPrintedQuantity(text, quantity, weight.Unit, lessThan: false))
             {
                 notes.Add(new NutritionExtractionNote("DroppedWeight", null, null, "weight_not_in_printed_text", text));
@@ -306,6 +310,9 @@ internal static partial class NutritionExtractionMapper
 
     [GeneratedRegex(@"\b(?:nett[oa]|net|netto|net[ot]o)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex NetText();
+
+    [GeneratedRegex(@"℮|\d\s*(?:kg|ml|cl|g|l)\s*e(?!\p{L})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex EstimatedMark();
 
     private sealed record ReadBasis(string Key, NutritionBasisKind Kind, decimal? Quantity, string? Unit, string? Label,
         bool Uncertain, IReadOnlyList<AiNutritionValue> Nutrients);
