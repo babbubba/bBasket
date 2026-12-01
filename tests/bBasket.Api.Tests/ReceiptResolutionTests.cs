@@ -382,6 +382,62 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
         Assert.False(entries[1].GetProperty("stale").GetBoolean());
     }
 
+    [PostgresFact]
+    public async Task The_owner_sets_and_clears_a_manual_product_and_format_on_a_draft_line_with_checks()
+    {
+        await using var world = await World.CreateAsync(factory);
+        var product = await world.ProductAsync("Pelati sintetici", classified: true);
+        var format = await world.FormatAsync(product, 400, "g");
+        var other = await world.ProductAsync("Altro sintetico", classified: true);
+        var otherFormat = await world.FormatAsync(other, 500, "g");
+        var run = await world.RunAsync(Layout(world.ChainName, new Item($"VOCE IGNOTA {world.Tag} 1,29", "1.29")));
+
+        async Task<(HttpStatusCode, JsonElement)> Send(Func<JsonElement, object> change)
+        {
+            var shown = await world.Client.GetFromJsonAsync<JsonElement>(world.DraftUrl(run));
+            using var response = await world.PatchRawAsync(run, shown, change(shown.GetProperty("lines").EnumerateArray().First()));
+            var text = await response.Content.ReadAsStringAsync();
+            return (response.StatusCode, text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone());
+        }
+        object Row(JsonElement line, object? extra) => new
+        {
+            lineIdentityId = line.GetProperty("lineIdentityId").GetGuid(), description = line.GetProperty("description").GetString(),
+            kind = line.GetProperty("kind").GetString(), quantity = line.GetProperty("quantity").GetString(),
+            saleUnit = line.GetProperty("saleUnit").GetString(), unitPrice = line.GetProperty("unitPrice").GetString(),
+            lineAmount = line.GetProperty("lineAmount").GetString(), extra
+        };
+        object Pick(JsonElement line, Guid? productId, Guid? formatId) => new
+        {
+            lineIdentityId = line.GetProperty("lineIdentityId").GetGuid(), description = line.GetProperty("description").GetString(),
+            kind = line.GetProperty("kind").GetString(), quantity = line.GetProperty("quantity").GetString(),
+            saleUnit = line.GetProperty("saleUnit").GetString(), unitPrice = line.GetProperty("unitPrice").GetString(),
+            lineAmount = line.GetProperty("lineAmount").GetString(), resolutionChange = true, productId, formatId
+        };
+
+        // A format of another product, and a product without ResolutionChange, are refused: nothing changes.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(line => Pick(line, product, otherFormat))).Item1);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, (await Send(line => Pick(line, null, format))).Item1);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await Send(line => Pick(line, Guid.NewGuid(), null))).Item1);
+        Assert.Null((await world.LinesAsync(run))[0].ProductId);
+
+        var (status, view) = await Send(line => Pick(line, product, format));
+        Assert.Equal(HttpStatusCode.OK, status);
+        var shownLine = view.GetProperty("lines").EnumerateArray().First();
+        Assert.Equal(product, shownLine.GetProperty("productId").GetGuid());
+        Assert.Equal(format, shownLine.GetProperty("formatId").GetGuid());
+        Assert.Equal("Manual", shownLine.GetProperty("resolutionSource").GetString());
+        var stored = (await world.LinesAsync(run))[0];
+        Assert.Equal<(Guid?, Guid?, ValueOrigin)>((product, format, ValueOrigin.Manual), Identity(stored));
+
+        // A plain save without the flag keeps the manual choice, even when the description is edited.
+        Assert.Equal(HttpStatusCode.OK, (await Send(line => Row(line, null))).Item1);
+        Assert.Equal(product, (await world.LinesAsync(run))[0].ProductId);
+
+        Assert.Equal(HttpStatusCode.OK, (await Send(line => Pick(line, null, null))).Item1);
+        Assert.Equal<(Guid?, Guid?, ValueOrigin)>((null, null, ValueOrigin.Unknown), Identity((await world.LinesAsync(run))[0]));
+    }
+
     [Fact]
     public void The_store_key_matches_the_catalog_key_used_when_chains_and_stores_are_written()
     {
@@ -651,6 +707,15 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
                     }).ToArray()
                 })
             };
+            request.Headers.Add("X-CSRF-TOKEN", token);
+            request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+            request.Headers.Add("If-Match", $"\"{draft.GetProperty("draftVersion").GetInt64()}\"");
+            return await Client.SendAsync(request);
+        }
+
+        public async Task<HttpResponseMessage> PatchRawAsync(Run run, JsonElement draft, object line)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Patch, DraftUrl(run)) { Content = JsonContent.Create(new { lines = new[] { line } }) };
             request.Headers.Add("X-CSRF-TOKEN", token);
             request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
             request.Headers.Add("If-Match", $"\"{draft.GetProperty("draftVersion").GetInt64()}\"");

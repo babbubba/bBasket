@@ -8549,6 +8549,26 @@
               "null",
               "string"
             ]
+          },
+          "resolutionChange": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formatId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -8751,6 +8771,26 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "productId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "formatId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "resolutionSource": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9636,6 +9676,87 @@
           }
         }
       },
+      "ReceiptStoreCandidate": {
+        "required": [
+          "storeId",
+          "storeCode",
+          "address",
+          "city",
+          "matches"
+        ],
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "storeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ReceiptStoreResolution": {
+        "required": [
+          "kind",
+          "chainId",
+          "storeId",
+          "candidates",
+          "reasons"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "chainId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "storeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptStoreCandidate"
+            }
+          },
+          "reasons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "RelinkInput": {
         "required": [
           "selections"
@@ -9895,87 +10016,6 @@
               "string"
             ],
             "format": "uuid"
-          }
-        }
-      },
-      "ReceiptStoreCandidate": {
-        "required": [
-          "storeId",
-          "storeCode",
-          "address",
-          "city",
-          "matches"
-        ],
-        "type": "object",
-        "properties": {
-          "storeId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "storeCode": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "address": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "city": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "matches": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
-      "ReceiptStoreResolution": {
-        "required": [
-          "kind",
-          "chainId",
-          "storeId",
-          "candidates",
-          "reasons"
-        ],
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string"
-          },
-          "chainId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "storeId": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "uuid"
-          },
-          "candidates": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ReceiptStoreCandidate"
-            }
-          },
-          "reasons": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
           }
         }
       },

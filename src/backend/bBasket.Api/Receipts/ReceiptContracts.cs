@@ -10,7 +10,8 @@ internal sealed record ReceiptHeaderInput(Guid? StoreId, string? MerchantName, s
     string? MerchantVatNumber, string? ReceiptNumber, DateOnly? PurchaseDate, TimeOnly? PurchaseTime,
     string? TimeZone, string? Currency, string? DeclaredTotal);
 internal sealed record ReceiptLineInput(Guid? LineIdentityId, string? Description, string? Kind,
-    string? Quantity, string? SaleUnit, string? UnitPrice, string? LineAmount);
+    string? Quantity, string? SaleUnit, string? UnitPrice, string? LineAmount,
+    bool? ResolutionChange = null, Guid? ProductId = null, Guid? FormatId = null);
 internal sealed record CompleteReceiptUploadInput(string? Mode, string[]? PageHashes, ReceiptDraftInput? Receipt);
 internal sealed record DuplicateDecisionInput(string? Decision, Guid CandidateReceiptId, string? Reason, long? ExpectedCandidateDraftVersion);
 
@@ -19,7 +20,8 @@ internal sealed record ReceiptDraftView(Guid ReceiptId, Guid DraftId, long Draft
     Guid? BasePublishedRevisionId, Guid? PreviousWorkingDraftId);
 internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, int Sequence, string Kind,
     string? Description, string? RawText, string? Quantity, string? SaleUnit, string? UnitPrice, string? LineAmount,
-    string QuantitySource, string UnitPriceSource, Guid? ManualSourceFragmentId);
+    string QuantitySource, string UnitPriceSource, Guid? ManualSourceFragmentId,
+    Guid? ProductId = null, Guid? FormatId = null, string? ResolutionSource = null);
 internal sealed record ReceiptImageView(Guid Id, int PageIndex, string MimeType, long Bytes, string Href);
 internal sealed record ReceiptDuplicateView(bool Pending, Guid[] CandidateReceiptIds, string? Decision = null,
     Guid? CandidateReceiptId = null);
@@ -44,6 +46,12 @@ internal static class ReceiptInput
         {
             if (line is null || line.LineIdentityId == Guid.Empty ||
                 (line.LineIdentityId is { } id && !identities.Add(id)))
+            {
+                throw new ReceiptApiException(422, "invalid_receipt_line");
+            }
+            if (line.ProductId == Guid.Empty || line.FormatId == Guid.Empty ||
+                line.ResolutionChange != true && (line.ProductId.HasValue || line.FormatId.HasValue) ||
+                line.ProductId is null && line.FormatId.HasValue)
             {
                 throw new ReceiptApiException(422, "invalid_receipt_line");
             }
