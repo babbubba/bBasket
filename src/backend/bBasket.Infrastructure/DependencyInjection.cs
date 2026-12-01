@@ -1,3 +1,4 @@
+using bBasket.Infrastructure.Classification;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,8 @@ public static class DependencyInjection
         services.AddHealthChecks()
             .AddCheck<StartupReadinessCheck>("application", tags: ["ready"]);
         services.AddReceiptProcessing(configuration);
+        services.AddScoped<IMerchandiseModelRunner, HarnessMerchandiseRunner>();
+        services.AddScoped<IMerchandiseClassifier, MerchandiseClassifier>();
 
         return services;
     }
