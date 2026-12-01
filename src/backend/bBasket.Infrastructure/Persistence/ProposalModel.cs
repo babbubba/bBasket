@@ -97,6 +97,30 @@ internal static class ProposalModel
             .HasPrincipalKey(row => new { row.WorkspaceId, row.Id })
             .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_private_alias_overrides_proposal");
 
+        model.Entity<ReceiptLineVersion>().HasOne<CatalogProposal>().WithMany()
+            .HasForeignKey(row => new { row.WorkspaceId, row.ProposalId })
+            .HasPrincipalKey(row => new { row.WorkspaceId, row.Id })
+            .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_line_versions_proposal");
+        model.Entity<ReceiptLineVersion>().HasIndex(row => new { row.WorkspaceId, row.ProposalId })
+            .HasFilter("proposal_id IS NOT NULL").HasDatabaseName("ix_line_versions_proposal");
+
+        model.Entity<CatalogLinkEvent>(link =>
+        {
+            link.ToTable("catalog_link_events", Personal, table =>
+            {
+                table.HasCheckConstraint("ck_catalog_link_events_action", "action IN ('Linked', 'Unlinked', 'AutoLinked', 'Relinked')");
+                table.HasCheckConstraint("ck_catalog_link_events_reason", "btrim(reason) <> ''");
+            });
+            link.Property(row => row.Action).HasConversion<string>().HasMaxLength(16);
+            link.Property(row => row.Reason).HasMaxLength(200);
+            link.HasOne<Receipt>().WithMany().HasForeignKey(row => new { row.WorkspaceId, row.ReceiptId })
+                .HasPrincipalKey(row => new { row.WorkspaceId, row.Id })
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_catalog_link_events_receipt");
+            link.HasIndex(row => new { row.WorkspaceId, row.ReceiptId, row.CreatedAt }).HasDatabaseName("ix_catalog_link_events_receipt");
+            link.HasIndex(row => new { row.WorkspaceId, row.BundleId, row.SnapshotId, row.Action })
+                .HasDatabaseName("ix_catalog_link_events_bundle");
+        });
+
         model.Entity<CatalogRecordMeta>(meta =>
         {
             meta.ToTable("record_meta", Catalog, table =>

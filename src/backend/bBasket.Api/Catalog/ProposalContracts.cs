@@ -26,13 +26,7 @@ internal sealed record ProposalEvidenceInput(string? Kind, Guid? Id);
 /// local key (<c>BrandKey</c>, <c>ProductKey</c>...) or at an existing Verified global record by id.
 /// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record ProposalItemInput(string? Key, string? Type, string? Name, string? Country, string[]? Aliases,
-    string[]? Synonyms, string? PreferredComparisonBasis, Guid? CategoryId, string? Variant, string? BrandKey, Guid? BrandId,
-    string? MerchandiseKey, Guid? MerchandiseProductId, string? ProductKey, Guid? ProductId, string? FormatKey, Guid? FormatId,
-    decimal? NetQuantity, string? NetUnit, decimal? DrainedQuantity, string? DrainedUnit, int? PackCount,
-    decimal? QuantityPerPiece, string? SaleUnit, DateOnly? ValidFrom, DateOnly? ValidTo, Guid? SupersedesFormatId, string? Gtin,
-    Guid? ChainId, Guid? StoreId, string? PrintedCode, string? RawExample, Guid? TargetCanonicalId, long? ExpectedGlobalVersion,
-    ProposalEvidenceInput? Evidence);
+internal sealed record ProposalItemInput(string? Key, string? Type, string? Name = null, string? Country = null, string[]? Aliases = null, string[]? Synonyms = null, string? PreferredComparisonBasis = null, Guid? CategoryId = null, string? Variant = null, string? BrandKey = null, Guid? BrandId = null, string? MerchandiseKey = null, Guid? MerchandiseProductId = null, string? ProductKey = null, Guid? ProductId = null, string? FormatKey = null, Guid? FormatId = null, decimal? NetQuantity = null, string? NetUnit = null, decimal? DrainedQuantity = null, string? DrainedUnit = null, int? PackCount = null, decimal? QuantityPerPiece = null, string? SaleUnit = null, DateOnly? ValidFrom = null, DateOnly? ValidTo = null, Guid? SupersedesFormatId = null, string? Gtin = null, Guid? ChainId = null, Guid? StoreId = null, string? PrintedCode = null, string? RawExample = null, Guid? TargetCanonicalId = null, long? ExpectedGlobalVersion = null, ProposalEvidenceInput? Evidence = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ProposalBundleInput(ProposalItemInput[]? Items);

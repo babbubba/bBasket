@@ -192,6 +192,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                     }
                     createdFormats[id] = created;
                     db.ProductFormats.Add(created);
+                    if (format.SupersedesFormatId is { } closed)
+                        await FormatSupersession.ApplyAsync(db, productId, closed, validFrom, head.WorkspaceId, curator.SaveAsync, ct);
                     break;
                 case IdentifierPayload identifier:
                     db.ProductIdentifiers.Add(new ProductIdentifier
@@ -254,7 +256,10 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         bundle.DecidedByUserId = actor.UserId;
         CatalogAudit.Record(db, "ProposalBundle", bundleId, "BundleApproved", actor.UserId, curator.CorrelationId,
             new { items = items.Length, created = createdCount, reused = items.Length - createdCount, contextual });
-        // Saved while the write scope of the proposing workspace is still open.
+        // Saved while the write scope of the proposing workspace is still open. The approval is committed to the proposals first so
+        // the open drafts of that workspace can be linked to exactly the proposals just approved (nothing in other workspaces).
+        await curator.SaveAsync(ct);
+        await CatalogLinking.AutoLinkAsync(db, head.WorkspaceId, bundleId, actor.UserId, now, ct);
         await curator.SaveAsync(ct);
         return MappingView(bundle, items);
     }

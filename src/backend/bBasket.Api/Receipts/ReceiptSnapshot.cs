@@ -122,7 +122,7 @@ internal sealed record ReceiptSnapshot(RawPrintedFragment[] Fragments, ReceiptLi
             RawText = row.RawText, ManualDescription = row.ManualDescription,
             ManualSourceFragmentId = Remap(fragments, row.ManualSourceFragmentId), ManualUnitPrice = row.ManualUnitPrice,
             ManualLineAmount = row.ManualLineAmount, Kind = row.Kind, PrintedCode = row.PrintedCode, ProductId = row.ProductId,
-            FormatId = row.FormatId, Quantity = row.Quantity, SaleUnit = row.SaleUnit, PrintedUnitPrice = row.PrintedUnitPrice,
+            FormatId = row.FormatId, ProposalId = row.ProposalId, Quantity = row.Quantity, SaleUnit = row.SaleUnit, PrintedUnitPrice = row.PrintedUnitPrice,
             ComputedUnitPrice = row.ComputedUnitPrice, PrintedAmount = row.PrintedAmount,
             NetAmount = evaluated is null ? row.NetAmount : evaluated[row.Id].NetAmount, VatRate = row.VatRate,
             QuantitySource = row.QuantitySource, UnitPriceSource = row.UnitPriceSource,

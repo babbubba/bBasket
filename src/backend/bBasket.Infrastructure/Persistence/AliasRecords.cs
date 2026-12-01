@@ -18,6 +18,8 @@ public sealed class GlobalReceiptAlias
     public required string NormalizerVersion { get; set; }
     public Guid ProductId { get; set; }
     public Guid? FormatId { get; set; }
+    /// <summary>Set on the product-only successor created when this alias's format was superseded (for example 400 g to 380 g).</summary>
+    public Guid? FormatChangedFrom { get; set; }
     public CatalogStatus Status { get; set; }
     public DateOnly ValidFrom { get; set; }
     public DateOnly? ValidTo { get; set; }
@@ -42,6 +44,8 @@ public sealed class PrivateAliasOverride : IWorkspaceOwned
     public Guid? FormatId { get; set; }
     /// <summary>Private proposal this override stands for; same-workspace composite foreign key.</summary>
     public Guid? ProposalId { get; set; }
+    /// <summary>Set on the product-only successor created when the pointed format was superseded.</summary>
+    public Guid? FormatChangedFrom { get; set; }
     public PrivateAliasStatus Status { get; set; }
     public DateOnly ValidFrom { get; set; }
     public DateOnly? ValidTo { get; set; }

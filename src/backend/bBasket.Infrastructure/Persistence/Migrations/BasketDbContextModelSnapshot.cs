@@ -607,6 +607,86 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogLinkEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<Guid?>("BundleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bundle_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("FormatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_id");
+
+                    b.Property<bool>("IsPublished")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_published");
+
+                    b.Property<Guid>("LineIdentityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("line_identity_id");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<Guid>("SnapshotId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("snapshot_id");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ReceiptId", "CreatedAt")
+                        .HasDatabaseName("ix_catalog_link_events_receipt");
+
+                    b.HasIndex("WorkspaceId", "BundleId", "SnapshotId", "Action")
+                        .HasDatabaseName("ix_catalog_link_events_bundle");
+
+                    b.ToTable("catalog_link_events", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_catalog_link_events_action", "action IN ('Linked', 'Unlinked', 'AutoLinked', 'Relinked')");
+
+                            t.HasCheckConstraint("ck_catalog_link_events_reason", "btrim(reason) <> ''");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogOperation", b =>
                 {
                     b.Property<Guid>("ActorId")
@@ -1035,10 +1115,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedName"), "gin");
                     NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedName"), new[] { "gin_trgm_ops" });
 
-                    b.HasIndex("RedirectId");
+                    b.HasIndex("RedirectId")
+                        .HasDatabaseName("ix_commercial_products_redirect")
+                        .HasFilter("redirect_id IS NOT NULL");
 
                     b.ToTable("commercial_products", "catalog", t =>
                         {
+                            t.HasCheckConstraint("ck_commercial_products_redirect", "redirect_id IS NULL OR (status = 'Deprecated' AND redirect_id <> id)");
+
                             t.HasCheckConstraint("ck_commercial_products_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
                         });
                 });
@@ -1175,6 +1259,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ChainId")
                         .HasColumnType("uuid")
                         .HasColumnName("chain_id");
+
+                    b.Property<Guid?>("FormatChangedFrom")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_changed_from");
 
                     b.Property<Guid?>("FormatId")
                         .HasColumnType("uuid")
@@ -1474,6 +1562,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<Guid?>("FormatChangedFrom")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_changed_from");
 
                     b.Property<Guid?>("FormatId")
                         .HasColumnType("uuid")
@@ -2315,7 +2407,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("receipt_lifecycle_audit", "personal", t =>
                         {
-                            t.HasCheckConstraint("ck_receipt_lifecycle_action", "action IN ('Confirmed', 'Revised', 'Reprocessed', 'DraftCancelled', 'Voided')");
+                            t.HasCheckConstraint("ck_receipt_lifecycle_action", "action IN ('Confirmed', 'Revised', 'Reprocessed', 'DraftCancelled', 'Voided', 'Relinked')");
 
                             t.HasCheckConstraint("ck_receipt_lifecycle_versions", "receipt_version > 0 AND (draft_version IS NULL OR draft_version > 0)");
                         });
@@ -2489,6 +2581,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
 
+                    b.Property<Guid?>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
                     b.Property<decimal?>("Quantity")
                         .HasPrecision(18, 6)
                         .HasColumnType("numeric(18,6)")
@@ -2561,6 +2657,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasName("ak_line_versions_source");
 
                     b.HasIndex("ProductId", "FormatId");
+
+                    b.HasIndex("WorkspaceId", "ProposalId")
+                        .HasDatabaseName("ix_line_versions_proposal")
+                        .HasFilter("proposal_id IS NOT NULL");
 
                     b.HasIndex("WorkspaceId", "ReceiptId", "DraftId");
 
@@ -3441,6 +3541,17 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_catalog_sources_authorization");
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogLinkEvent", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.Receipt", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReceiptId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_catalog_link_events_receipt");
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogOperation", b =>
                 {
                     b.HasOne("bBasket.Infrastructure.Persistence.BasketUser", null)
@@ -3866,6 +3977,13 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductId", "FormatId")
                         .HasPrincipalKey("ProductId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.CatalogProposal", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ProposalId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_line_versions_proposal");
 
                     b.HasOne("bBasket.Infrastructure.Persistence.ReceiptDraft", null)
                         .WithMany()

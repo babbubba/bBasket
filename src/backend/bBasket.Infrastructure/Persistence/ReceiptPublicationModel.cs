@@ -18,7 +18,7 @@ public sealed class ReceiptLifecycleAudit : IWorkspaceOwned
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-public enum ReceiptLifecycleAction { Confirmed, Revised, Reprocessed, DraftCancelled, Voided }
+public enum ReceiptLifecycleAction { Confirmed, Revised, Reprocessed, DraftCancelled, Voided, Relinked }
 
 internal static class ReceiptPublicationModel
 {
@@ -43,7 +43,7 @@ internal static class ReceiptPublicationModel
                 table.HasCheckConstraint("ck_receipt_lifecycle_versions",
                     "receipt_version > 0 AND (draft_version IS NULL OR draft_version > 0)");
                 table.HasCheckConstraint("ck_receipt_lifecycle_action",
-                    "action IN ('Confirmed', 'Revised', 'Reprocessed', 'DraftCancelled', 'Voided')");
+                    "action IN ('Confirmed', 'Revised', 'Reprocessed', 'DraftCancelled', 'Voided', 'Relinked')");
             });
             audit.Property(row => row.Action).HasConversion<string>().HasMaxLength(24);
             audit.Property(row => row.Reason).HasMaxLength(400);

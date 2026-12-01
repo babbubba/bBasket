@@ -27,6 +27,10 @@ public static class AliasReasons
     public const string NoText = "NoText";
     public const string ProductNotVerified = "ProductNotVerified";
     public const string PendingProposal = "PendingProposal";
+    /// <summary>The matched alias or override pointed to a format that was superseded; the new pack is not known from the line.</summary>
+    public const string FormatChanged = "FormatChanged";
+    /// <summary>The product was merged into a survivor; the survivor is returned and a format with no equivalent is dropped.</summary>
+    public const string ProductMerged = "ProductMerged";
 }
 
 /// <summary>One receipt line to resolve. <c>WorkspaceId</c> selects the only private overrides that may be used.</summary>
@@ -68,11 +72,15 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
     public async Task<AliasResolution[]> ResolveManyAsync(IReadOnlyList<AliasLine> lines, CancellationToken ct)
     {
         var results = new AliasResolution[lines.Count];
-        for (var index = 0; index < lines.Count; index++) results[index] = await ResolveAsync(lines[index], ct);
+        var redirects = await CatalogRedirects.LoadAsync(db, ct);
+        for (var index = 0; index < lines.Count; index++) results[index] = await ResolveAsync(lines[index], redirects, ct);
         return results;
     }
 
     public async Task<AliasResolution> ResolveAsync(AliasLine line, CancellationToken ct)
+        => await ResolveAsync(line, await CatalogRedirects.LoadAsync(db, ct), ct);
+
+    private async Task<AliasResolution> ResolveAsync(AliasLine line, CatalogRedirects redirects, CancellationToken ct)
     {
         var raw = line.RawText is { Length: > MaxRawLength } ? line.RawText[..MaxRawLength] : line.RawText;
         var text = AliasNormalizer.Normalize(raw);
@@ -95,11 +103,11 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
                 .Where(row => row.Gtin == gtin && row.Status == CatalogStatus.Verified && row.ValidFrom <= date &&
                               (row.ValidTo == null || date < row.ValidTo))
                 .Select(row => new { row.Id, row.ProductId, row.FormatId }).Take(5).ToArrayAsync(ct);
-            var picked = Pick(rows.Select(row => new Target(row.ProductId, row.FormatId, row.Id)).ToArray());
+            var picked = Pick(rows.Select(row => Make(redirects, row.ProductId, row.FormatId, row.Id)).ToArray());
             if (picked.Ambiguous)
             {
                 return Blocked(AliasResolutionKind.Conflict, text, reasons, AliasReasons.IdentifierConflict,
-                    rows.Select(row => Evidence(row.ProductId, row.FormatId, AliasCandidateSource.Identifier)).ToArray());
+                    rows.Select(row => Evidence(redirects.Terminal(row.ProductId), row.FormatId, AliasCandidateSource.Identifier)).ToArray());
             }
 
             gtinTarget = picked.Target;
@@ -114,13 +122,13 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
                               row.ValidFrom <= date && (row.ValidTo == null || date < row.ValidTo) &&
                               (row.StoreId == null || (storeId != null && row.StoreId == storeId)))
                 .Select(row => new { row.Id, row.StoreId, row.ProductId, row.FormatId }).Take(10).ToArrayAsync(ct);
-            var levels = Levels(rows.Select(row => (row.StoreId != null, new Target(row.ProductId, row.FormatId, row.Id))).ToArray(),
+            var levels = Levels(rows.Select(row => (row.StoreId != null, Make(redirects, row.ProductId, row.FormatId, row.Id))).ToArray(),
                 storeWins: false);
             if (levels.Conflict is { } conflict)
             {
                 return Blocked(AliasResolutionKind.Conflict, text, reasons, conflict == AliasReasons.AliasCollision
                     ? AliasReasons.IdentifierConflict : conflict,
-                    rows.Select(row => Evidence(row.ProductId, row.FormatId, AliasCandidateSource.Identifier)).ToArray());
+                    rows.Select(row => Evidence(redirects.Terminal(row.ProductId), row.FormatId, AliasCandidateSource.Identifier)).ToArray());
             }
 
             codeTarget = levels.Target;
@@ -152,17 +160,17 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
                               row.ChainId == scopeChain && row.ValidFrom <= date && (row.ValidTo == null || date < row.ValidTo) &&
                               keys.Contains(row.NormalizedText) && (row.StoreId == null || (storeId != null && row.StoreId == storeId)) &&
                               (row.PrintedCode == null || row.PrintedCode == code))
-                .Select(row => new { row.Id, row.NormalizedText, row.StoreId, row.ProductId, row.FormatId, row.ProposalId })
+                .Select(row => new { row.Id, row.NormalizedText, row.StoreId, row.ProductId, row.FormatId, row.ProposalId, row.FormatChangedFrom })
                 .Take(20).ToArrayAsync(ct);
             var exact = overrides.Where(row => row.NormalizedText == text).ToArray();
             var chosen = exact.Length > 0 ? exact : overrides;
-            var levels = Levels(chosen.Select(row => (row.StoreId != null, new Target(row.ProductId, row.FormatId, row.Id))).ToArray(),
+            var levels = Levels(chosen.Select(row => (row.StoreId != null, Make(redirects, row.ProductId, row.FormatId, row.Id, row.FormatChangedFrom != null))).ToArray(),
                 storeWins: true);
             if (levels.Conflict is { } overrideConflict)
             {
                 return Blocked(AliasResolutionKind.Ambiguous, text, reasons, overrideConflict,
                     chosen.Where(row => row.ProductId is not null)
-                        .Select(row => Evidence(row.ProductId!.Value, row.FormatId, AliasCandidateSource.PrivateOverride)).ToArray());
+                        .Select(row => Evidence(redirects.Terminal(row.ProductId!.Value), row.FormatId, AliasCandidateSource.PrivateOverride)).ToArray());
             }
 
             overrideTarget = levels.Target;
@@ -172,16 +180,16 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
                               (row.ValidTo == null || date < row.ValidTo) && keys.Contains(row.NormalizedText) &&
                               (row.StoreId == null || (storeId != null && row.StoreId == storeId)) &&
                               (row.PrintedCode == null || row.PrintedCode == code))
-                .Select(row => new { row.Id, row.NormalizedText, row.StoreId, row.ProductId, row.FormatId }).Take(20).ToArrayAsync(ct);
+                .Select(row => new { row.Id, row.NormalizedText, row.StoreId, row.ProductId, row.FormatId, row.FormatChangedFrom }).Take(20).ToArrayAsync(ct);
             var exactAliases = aliases.Where(row => row.NormalizedText == text).ToArray();
             var chosenAliases = exactAliases.Length > 0 ? exactAliases : aliases;
             var aliasLevels = Levels(chosenAliases.Select(row => (row.StoreId != null,
-                new Target(row.ProductId, row.FormatId, row.Id))).ToArray(), storeWins: false);
+                Make(redirects, row.ProductId, row.FormatId, row.Id, row.FormatChangedFrom != null))).ToArray(), storeWins: false);
             if (aliasLevels.Conflict is { } aliasConflict && overrideTarget is null)
             {
                 return Blocked(aliasConflict == AliasReasons.AliasCollision ? AliasResolutionKind.Ambiguous : AliasResolutionKind.Conflict,
                     text, reasons, aliasConflict,
-                    chosenAliases.Select(row => Evidence(row.ProductId, row.FormatId, AliasCandidateSource.Alias)).ToArray());
+                    chosenAliases.Select(row => Evidence(redirects.Terminal(row.ProductId), row.FormatId, AliasCandidateSource.Alias)).ToArray());
             }
 
             aliasTarget = aliasLevels.Conflict is null ? aliasLevels.Target : null;
@@ -206,7 +214,7 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
         }
 
         var primary = identifier ?? overrideTarget ?? aliasTarget;
-        if (primary is null) return await UnresolvedAsync(line, text, stripped, reasons, ct);
+        if (primary is null) return await UnresolvedAsync(line, text, stripped, reasons, redirects, ct);
         if (primary.ProductId is null)
         {
             // A confirmed private proposal that has no catalog product yet: reused here, never shared.
@@ -223,7 +231,7 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
         if (product is not { Status: CatalogStatus.Verified })
         {
             reasons.Add(AliasReasons.ProductNotVerified);
-            return await UnresolvedAsync(line, text, stripped, reasons, ct);
+            return await UnresolvedAsync(line, text, stripped, reasons, redirects, ct);
         }
 
         // Formats: identifiers and the strongest of override/alias; any disagreement leaves the format null.
@@ -290,20 +298,34 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
 
         var classified = product.MerchandiseProductId is not null;
         var review = reasons.Contains(AliasReasons.FormatEvidenceConflict) || reasons.Contains(AliasReasons.FormatNotValid);
+        if (primary.Merged)
+        {
+            reasons.Add(AliasReasons.ProductMerged);
+            if (primary.FormatLost && formatId is null) review = true;
+        }
+
+        // An alias or override that stood for a superseded pack keeps the product but cannot tell the new pack.
+        if (formatId is null && (overrideTarget ?? aliasTarget) is { FormatChanged: true })
+        {
+            reasons.Add(AliasReasons.FormatChanged);
+            review = true;
+        }
+
         return new AliasResolution(kind, productId, formatId, formatSource, classified, false, !classified, review, reasons, [],
             AliasNormalizer.Version, text, primary.EvidenceId);
     }
 
     private async Task<AliasResolution> UnresolvedAsync(AliasLine line, string text, string stripped, List<string> reasons,
-        CancellationToken ct)
+        CatalogRedirects redirects, CancellationToken ct)
     {
-        var candidates = await CandidatesAsync(line, text, stripped, ct);
+        var candidates = await CandidatesAsync(line, text, stripped, redirects, ct);
         return new AliasResolution(candidates.Length > 0 ? AliasResolutionKind.Candidates : AliasResolutionKind.Unresolved, null, null,
             null, false, true, false, false, reasons, candidates, AliasNormalizer.Version, text, null);
     }
 
     /// <summary>Fuzzy proposals by pg_trgm, filtered by chain/store, status and validity. They are never a match.</summary>
-    private async Task<AliasCandidate[]> CandidatesAsync(AliasLine line, string text, string stripped, CancellationToken ct)
+    private async Task<AliasCandidate[]> CandidatesAsync(AliasLine line, string text, string stripped, CatalogRedirects redirects,
+        CancellationToken ct)
     {
         if (text.Length == 0) return [];
         var limit = Math.Clamp(options.Value.MaxCandidates, 1, 50);
@@ -318,11 +340,17 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
                               (row.ValidTo == null || date < row.ValidTo) &&
                               (row.StoreId == null || (storeId != null && row.StoreId == storeId)) &&
                               EF.Functions.TrigramsAreSimilar(row.NormalizedText, text) &&
-                              db.CommercialProducts.Any(product => product.Id == row.ProductId && product.Status == CatalogStatus.Verified))
+                              db.CommercialProducts.Any(product => product.Id == row.ProductId &&
+                                  (product.Status == CatalogStatus.Verified || (product.Status == CatalogStatus.Deprecated && product.RedirectId != null))))
                 .Select(row => new { row.ProductId, row.FormatId, Score = (double)EF.Functions.TrigramsSimilarity(row.NormalizedText, text) })
                 .Where(row => row.Score >= floor).OrderByDescending(row => row.Score).ThenBy(row => row.ProductId).Take(limit)
                 .ToArrayAsync(ct);
-            found.AddRange(aliasRows.Select(row => new AliasCandidate(row.ProductId, row.FormatId, row.Score, AliasCandidateSource.Alias)));
+            var terminals = aliasRows.Select(row => redirects.Terminal(row.ProductId)).Distinct().ToArray();
+            var survivors = (await db.CommercialProducts.AsNoTracking().Where(row => row.Status == CatalogStatus.Verified && terminals.Contains(row.Id))
+                .Select(row => row.Id).ToArrayAsync(ct)).ToHashSet();
+            found.AddRange(aliasRows.Select(row => new AliasCandidate(redirects.Terminal(row.ProductId),
+                    redirects.MapFormat(row.ProductId, row.FormatId), row.Score, AliasCandidateSource.Alias))
+                .Where(row => survivors.Contains(row.ProductId)));
         }
 
         var name = stripped.Length > 0 ? stripped : text;
@@ -354,7 +382,16 @@ public sealed class AliasResolver(BasketDbContext db, IOptions<AliasResolverOpti
     }
 
     /// <summary>One target of a deterministic lookup; <c>ProductId</c> is null only for a private pending proposal.</summary>
-    private sealed record Target(Guid? ProductId, Guid? FormatId, Guid EvidenceId);
+    private sealed record Target(Guid? ProductId, Guid? FormatId, Guid EvidenceId, bool FormatChanged = false, bool Merged = false,
+        bool FormatLost = false);
+
+    /// <summary>A target whose product is followed to the merge survivor (and whose format is mapped or dropped).</summary>
+    private static Target Make(CatalogRedirects redirects, Guid? productId, Guid? formatId, Guid evidenceId, bool formatChanged = false)
+    {
+        if (productId is not { } product || !redirects.IsMerged(product)) return new Target(productId, formatId, evidenceId, formatChanged);
+        var mapped = redirects.MapFormat(product, formatId);
+        return new Target(redirects.Terminal(product), mapped, evidenceId, formatChanged, Merged: true, FormatLost: formatId is not null && mapped is null);
+    }
 
     private readonly record struct Picked(Target? Target, bool Ambiguous);
 

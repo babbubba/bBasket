@@ -55,7 +55,7 @@ internal static class ReceiptDraftLines
                 Id = prior?.Id ?? Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId,
                 SnapshotId = draft.Id, LineIdentityId = identity, Sequence = sequence, Kind = Enum.Parse<ReceiptLineKind>(data.Kind!),
                 RawText = prior?.RawText, ManualDescription = data.Description, ManualSourceFragmentId = fragment.Id,
-                PrintedCode = prior?.PrintedCode, ProductId = prior?.ProductId, FormatId = prior?.FormatId,
+                PrintedCode = prior?.PrintedCode, ProductId = prior?.ProductId, FormatId = prior?.FormatId, ProposalId = prior?.ProposalId,
                 ResolutionSource = prior?.ResolutionSource ?? ValueOrigin.Unknown,
                 FormatNetQuantity = prior?.FormatNetQuantity, FormatNetUnit = prior?.FormatNetUnit,
                 Quantity = quantity, SaleUnit = data.SaleUnit,
