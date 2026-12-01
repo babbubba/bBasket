@@ -18,7 +18,29 @@
 
 ## Ambiente personale e rollback
 
-`bbasket-personal` rimane configurato sulla preview `0.1.0-preview.0f16a02` per web e API. Al primo controllo web e PostgreSQL erano healthy e l'API in esecuzione. All'ultima lettura web, API e PostgreSQL risultavano `exited`. Questa sessione ha eseguito solo letture sull'ambiente personale. Riferimento web `ghcr.io/babbubba/bbasket-web:0.1.0-preview.0f16a02`, ID `sha256:0ca3733836bafa2e2a27bb54e20376ce0cb5480aa2975a09beb73485299d3ce6`. L'aggiornamento web è rinviato per memoria, assenza di smoke e stato dello stack da chiarire prima dell'avvio.
+**Stato installato (verificato il 1 dicembre 2026, sessione di aggiornamento del web).** `bbasket-personal` esegue la preview `0.1.0-preview.3f72c36` per web e API: `dev` `3f72c36` contiene il redesign UI `1d8bdc8` e la correzione pagamenti X2. Accesso: `https://192.168.1.11:8543`, certificato della CA privata `%LOCALAPPDATA%\bBasket\personal\tls-root.pem`. Servizi `web` e `postgres` healthy, `api` in esecuzione, `/api/v1/ready` 200, `/accedi`, `/`, `ngsw.json` e il manifest rispondono 200, `/api/v1/receipts` senza sessione risponde 401. Nessun errore applicativo nei log tranne un rifiuto antiforgery per un cookie emesso con il key ring precedente: disconnettersi o cancellare i cookie del sito e rifare il login. Navigazione autenticata e login non provati da questa sessione: nessun account e il browser integrato non si fida della CA privata.
+
+**Cronologia della sessione.** Compatibilità: tra `0f16a02` (preview installata all'inizio) e `1d8bdc8` nessuna differenza in `src/backend`, OpenAPI, client generato, `deploy/` e Dockerfile API; tra `1d8bdc8` e `3f72c36` il frontend cambia solo `receipt-detail.ts` e OpenAPI è invariato. L'aggiornamento del solo web era quindi compatibile. Con RAM disponibile circa 750 MiB la compilazione Node è stata evitata: immagine `ghcr.io/babbubba/bbasket-web:0.1.0-preview.1d8bdc8` (ID `sha256:b23904533c518f9e64af591c068316caca8f02c19cd5e2dfd27fff6532c7a890`) costruita con `tests/smoke/ui/PrebuiltWeb.Dockerfile` dal bundle `dist` del worktree di integrazione (prodotto alle 20:15:15, nessun sorgente modificato dopo, worktree pulito a `1d8bdc8`). Avviati i container esistenti `postgres` e `api` senza ricrearli (Compose ha rieseguito `migrate` alla stessa versione, nessuna migrazione da applicare) e ricreato il solo `web` con un override Compose contenente solo `services.web.image`, `--no-deps --force-recreate --pull never --wait`. Il web è risultato healthy.
+
+**Interferenza con un'altra sessione.** Pochi minuti dopo, la sessione X2 ha reinstallato da zero `bbasket-personal` a `0.1.0-preview.3f72c36` (autorizzazione dell'utente in quella sessione, come riportato in `docs/handoffs/LATEST.md` di `dev`): `bbasket.env` e `installed-version` aggiornati alle 20:40, volumi `bbasket-personal_{postgres,receipt-storage,data-protection}` ricreati alle 19:40 UTC, quindi database, scontrini e account precedenti non esistono più e serve un nuovo account (`New-BBasketAccount.ps1`) e la scelta dei modelli nel pannello admin AI. Segreti, certificati TLS e profilo Sparky sono stati conservati. Questa sessione non ha cancellato né modificato volumi, ma l'avvio dello stack precedente e la reinstallazione si sono sovrapposti. L'override del web `1d8bdc8` è stato superato e il file temporaneo rimosso. L'immagine `…:0.1.0-preview.1d8bdc8` resta locale e inutilizzata.
+
+**Immagini locali conservate per rollback.** Web `0.1.0-preview.0f16a02` (`sha256:0ca3733836bafa2e2a27bb54e20376ce0cb5480aa2975a09beb73485299d3ce6`, grafica precedente), web `0.1.0-preview.1d8bdc8` (redesign senza la modifica a `receipt-detail.ts`), API `0.1.0-preview.0f16a02` e `0.1.0-preview.449149b`.
+
+**Rollback del solo web.** Il contratto API è identico da `0f16a02` a `3f72c36`, quindi qualunque delle due immagini web precedenti è compatibile con l'API installata. Creare un file fuori dal repository con solo:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/babbubba/bbasket-web:0.1.0-preview.0f16a02
+```
+
+e dal progetto esistente eseguire, con `$p = "$env:LOCALAPPDATA\bBasket\personal"`:
+
+```powershell
+docker compose --project-name bbasket-personal --env-file "$p\bbasket.env" -f <repo>/deploy/release/compose.yaml -f <override.yaml> up -d --no-deps --force-recreate --pull never --wait web
+```
+
+Controllare `docker ps` (immagine e stato healthy) e `/api/v1/ready`. Per tornare al web installato rieseguire il comando senza override: `bbasket.env` risolve `0.1.0-preview.3f72c36`. Database, volumi, API e segreti non vengono toccati. Un rollback completo, con API e database, richiede `Update-BBasket.ps1` o `Restore-BBasket.ps1` con un backup valido ed è fuori dalla portata di questa procedura; non esiste un backup precedente alla reinstallazione.
 
 Per la prossima preview, verificare il candidato con smoke su stack isolato e confrontare OpenAPI con il commit dell'API in esecuzione. Compilare il web da `dev` verificato. Conservare l'immagine precedente per ID e usare un nuovo tag web legato allo SHA. Preparare un file Compose locale con sola `services.web.image` e quel tag, verificare la configurazione risolta e usare il progetto ed env esistenti di `deploy/release/compose.yaml`. Con l'override, eseguire `docker compose … up -d --no-deps --force-recreate --pull never --wait web`. Controllare servizio healthy, `/api/v1/ready`, login e navigazione senza esporre credenziali, poi leggere i log applicativi essenziali. Per rollback ripetere lo stesso comando con Compose ed env originali e senza override, dopo aver verificato che risolvano l'immagine precedente. Il comando riguarda solo `web`; la procedura di aggiornamento completa esegue migrazioni e va riservata agli upgrade che le richiedono. [Procedura release](../../deploy/release/README.md).
 
