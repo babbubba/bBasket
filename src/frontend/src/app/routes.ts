@@ -77,6 +77,12 @@ export const routes: Routes = [
     loadComponent: () => import('./prices/personal-prices').then(module => module.PersonalPrices),
   },
   {
+    path: 'mercato',
+    title: 'Prezzi osservati · bBasket',
+    canActivate: [requireWorkspace],
+    loadComponent: () => import('./prices/market').then(module => module.Market),
+  },
+  {
     path: 'impostazioni',
     title: 'Impostazioni · bBasket',
     canActivate: [requireCapability()],

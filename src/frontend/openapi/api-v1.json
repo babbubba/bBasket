@@ -5386,6 +5386,208 @@
         }
       }
     },
+    "/api/v1/market/prices": {
+      "get": {
+        "tags": [
+          "Market"
+        ],
+        "summary": "Shared observed prices of one product or merchandise, with store, sale unit and saved format. A basis filter may select pack or documented drained mass from the same observation. Quality describes the source's physical coverage. Counts are observations, never users; ordering by price requires compatible merchandise, currency, basis and promotion policy.",
+        "operationId": "ListMarketPrices",
+        "parameters": [
+          {
+            "name": "productId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "merchandiseProductId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "formatId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "storeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "chainId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "basis",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "promo",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "quality",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MarketPricesView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/contributions/price-sources": {
+      "get": {
+        "tags": [
+          "Contributions"
+        ],
+        "summary": "Owner-only status and reason of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn).",
+        "operationId": "ListPriceSources",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PriceSourcesView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/catalog/products/{id}/nutrition": {
       "get": {
         "tags": [
@@ -7447,6 +7649,226 @@
           }
         }
       },
+      "MarketComparisonView": {
+        "required": [
+          "comparable",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "comparable": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "MarketPricesView": {
+        "required": [
+          "items",
+          "observationCount",
+          "comparison",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarketPriceView"
+            }
+          },
+          "observationCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "comparison": {
+            "$ref": "#/components/schemas/MarketComparisonView"
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "MarketPriceView": {
+        "required": [
+          "date",
+          "productId",
+          "productName",
+          "formatId",
+          "merchandiseProductId",
+          "merchandiseName",
+          "storeId",
+          "chainId",
+          "chainName",
+          "storeCity",
+          "storeAddress",
+          "currency",
+          "saleQuantity",
+          "saleUnit",
+          "unitSalePrice",
+          "comparableAmount",
+          "normalizedPrice",
+          "basis",
+          "normalizedUnit",
+          "promotion",
+          "quality",
+          "ruleVersion",
+          "formatNetQuantity",
+          "formatNetUnit",
+          "formatDrainedQuantity",
+          "formatDrainedUnit",
+          "formatPackCount",
+          "formatQuantityPerPiece",
+          "formatPerPieceUnit"
+        ],
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "productName": {
+            "type": "string"
+          },
+          "formatId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "merchandiseProductId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "merchandiseName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "storeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chainId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "chainName": {
+            "type": "string"
+          },
+          "storeCity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "storeAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "saleQuantity": {
+            "type": "string"
+          },
+          "saleUnit": {
+            "type": "string"
+          },
+          "unitSalePrice": {
+            "type": "string"
+          },
+          "comparableAmount": {
+            "type": "string"
+          },
+          "normalizedPrice": {
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "normalizedUnit": {
+            "type": "string"
+          },
+          "promotion": {
+            "type": "string"
+          },
+          "quality": {
+            "type": "string"
+          },
+          "ruleVersion": {
+            "type": "string"
+          },
+          "formatNetQuantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formatNetUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formatDrainedQuantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formatDrainedUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formatPackCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "formatQuantityPerPiece": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "formatPerPieceUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "MerchandiseProductInput": {
         "required": [
           "categoryId",
@@ -7554,6 +7976,88 @@
           },
           "structuredOutput": {
             "type": "boolean"
+          }
+        }
+      },
+      "PriceSourcesView": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriceSourceView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PriceSourceView": {
+        "required": [
+          "id",
+          "receiptId",
+          "revisionId",
+          "lineIdentityId",
+          "status",
+          "reason",
+          "ruleVersion",
+          "authorizationVersion",
+          "published",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receiptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lineIdentityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "ruleVersion": {
+            "type": "string"
+          },
+          "authorizationVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "published": {
+            "type": "boolean"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       },
@@ -12529,40 +13033,43 @@
   },
   "tags": [
     {
-      "name": "Web authentication"
-    },
-    {
-      "name": "Receipts"
-    },
-    {
-      "name": "Spending"
-    },
-    {
-      "name": "Operations"
-    },
-    {
-      "name": "Receipt storage"
-    },
-    {
       "name": "AI configuration"
-    },
-    {
-      "name": "Retailers"
-    },
-    {
-      "name": "Catalog"
     },
     {
       "name": "Aliases"
     },
     {
+      "name": "Catalog"
+    },
+    {
       "name": "Contributions"
+    },
+    {
+      "name": "Market"
+    },
+    {
+      "name": "Nutrition"
+    },
+    {
+      "name": "Operations"
     },
     {
       "name": "Proposals"
     },
     {
-      "name": "Nutrition"
+      "name": "Receipt storage"
+    },
+    {
+      "name": "Receipts"
+    },
+    {
+      "name": "Retailers"
+    },
+    {
+      "name": "Spending"
+    },
+    {
+      "name": "Web authentication"
     }
   ]
 }

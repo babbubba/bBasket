@@ -326,6 +326,50 @@ export type LoginRequest = {
     password: null | string;
 };
 
+export type MarketComparisonView = {
+    comparable: boolean;
+    reason: null | string;
+};
+
+export type MarketPricesView = {
+    items: Array<MarketPriceView>;
+    observationCount: number | string;
+    comparison: MarketComparisonView;
+    nextCursor: null | string;
+};
+
+export type MarketPriceView = {
+    date: string;
+    productId: string;
+    productName: string;
+    formatId: null | string;
+    merchandiseProductId: null | string;
+    merchandiseName: null | string;
+    storeId: string;
+    chainId: string;
+    chainName: string;
+    storeCity: null | string;
+    storeAddress: null | string;
+    currency: string;
+    saleQuantity: string;
+    saleUnit: string;
+    unitSalePrice: string;
+    comparableAmount: string;
+    normalizedPrice: string;
+    basis: string;
+    normalizedUnit: string;
+    promotion: string;
+    quality: string;
+    ruleVersion: string;
+    formatNetQuantity: null | string;
+    formatNetUnit: null | string;
+    formatDrainedQuantity: null | string;
+    formatDrainedUnit: null | string;
+    formatPackCount: null | number | string;
+    formatQuantityPerPiece: null | string;
+    formatPerPieceUnit: null | string;
+};
+
 export type MerchandiseProductInput = {
     categoryId: string;
     canonicalName: null | string;
@@ -349,6 +393,24 @@ export type ModelDto = {
     specialists: Array<string>;
     visionVerified: boolean;
     structuredOutput: boolean;
+};
+
+export type PriceSourcesView = {
+    items: Array<PriceSourceView>;
+    nextCursor: null | string;
+};
+
+export type PriceSourceView = {
+    id: string;
+    receiptId: string;
+    revisionId: string;
+    lineIdentityId: string;
+    status: string;
+    reason: null | string;
+    ruleVersion: string;
+    authorizationVersion: null | number | string;
+    published: boolean;
+    updatedAt: string;
 };
 
 export type NutritionBasisData = {
@@ -4003,6 +4065,75 @@ export type MergeCommercialProductResponses = {
 };
 
 export type MergeCommercialProductResponse = MergeCommercialProductResponses[keyof MergeCommercialProductResponses];
+
+export type ListMarketPricesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        productId?: string;
+        merchandiseProductId?: string;
+        formatId?: string;
+        storeId?: string;
+        chainId?: string;
+        from?: string;
+        to?: string;
+        currency?: string;
+        basis?: string;
+        promo?: string;
+        quality?: string;
+        order?: string;
+        limit?: number | string;
+        cursor?: string;
+    };
+    url: '/api/v1/market/prices';
+};
+
+export type ListMarketPricesErrors = {
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListMarketPricesError = ListMarketPricesErrors[keyof ListMarketPricesErrors];
+
+export type ListMarketPricesResponses = {
+    /**
+     * OK
+     */
+    200: MarketPricesView;
+};
+
+export type ListMarketPricesResponse = ListMarketPricesResponses[keyof ListMarketPricesResponses];
+
+export type ListPriceSourcesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        status?: string;
+        limit?: number | string;
+        cursor?: string;
+    };
+    url: '/api/v1/contributions/price-sources';
+};
+
+export type ListPriceSourcesErrors = {
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListPriceSourcesError = ListPriceSourcesErrors[keyof ListPriceSourcesErrors];
+
+export type ListPriceSourcesResponses = {
+    /**
+     * OK
+     */
+    200: PriceSourcesView;
+};
+
+export type ListPriceSourcesResponse = ListPriceSourcesResponses[keyof ListPriceSourcesResponses];
 
 export type GetProductNutritionData = {
     body?: never;
