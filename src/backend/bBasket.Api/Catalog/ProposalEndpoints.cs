@@ -16,6 +16,7 @@ internal static class ProposalEndpoints
         services.AddScoped<ProposalService>();
         services.AddScoped<ProposalReview>();
         services.AddCatalogRelink();
+        services.AddNutrition();
     }
 
     public static void MapCatalogProposals(this RouteGroupBuilder api)

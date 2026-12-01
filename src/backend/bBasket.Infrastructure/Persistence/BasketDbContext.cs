@@ -84,6 +84,11 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<ReceiptUpload> ReceiptUploads => Set<ReceiptUpload>();
     public DbSet<ReceiptUploadPage> ReceiptUploadPages => Set<ReceiptUploadPage>();
     public DbSet<ReceiptImage> ReceiptImages => Set<ReceiptImage>();
+    public DbSet<NutritionProfile> NutritionProfiles => Set<NutritionProfile>();
+    public DbSet<NutritionBasis> NutritionBases => Set<NutritionBasis>();
+    public DbSet<NutritionValue> NutritionValues => Set<NutritionValue>();
+    public DbSet<NutritionCapture> NutritionCaptures => Set<NutritionCapture>();
+    public DbSet<NutritionImage> NutritionImages => Set<NutritionImage>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -107,6 +112,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         ProposalModel.Configure(model);
         model.ConfigureAiModels();
         StorageModel.Configure(model);
+        NutritionModel.Configure(model);
         ProcessingModel.Configure(model);
         ReceiptExtractionModel.Configure(model);
 

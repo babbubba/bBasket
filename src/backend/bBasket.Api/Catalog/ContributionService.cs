@@ -106,7 +106,7 @@ internal sealed class ContributionService(BasketDbContext db, PrivateWriter writ
             };
             db.ContributionAuthorizations.Add(decision);
             await writer.SaveAsync(ct);
-            if (!authorized && type is ContributionType.Catalog or ContributionType.Alias)
+            if (!authorized && type is ContributionType.Catalog or ContributionType.Alias or ContributionType.Nutrition)
                 await revocation.ApplyAsync(workspace, type, ct);
             return ToView(decision);
         }, ct);

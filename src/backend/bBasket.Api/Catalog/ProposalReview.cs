@@ -85,11 +85,11 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         bool contextual, CancellationToken ct)
     {
         var head = await db.CatalogProposalBundles.IgnoreQueryFilters().AsNoTracking().Where(row => row.Id == bundleId)
-            .Select(row => new { row.WorkspaceId, row.RequiresCatalog, row.RequiresAlias }).SingleOrDefaultAsync(ct)
+            .Select(row => new { row.WorkspaceId, row.RequiresCatalog, row.RequiresAlias, row.RequiresNutrition }).SingleOrDefaultAsync(ct)
             ?? throw new CatalogApiException(404, "not_found");
         using var writeScope = db.AllowWritesToWorkspace(head.WorkspaceId);
 
-        var authorizations = await AuthorizationLocks.ShareAsync(db, head.WorkspaceId, head.RequiresCatalog, head.RequiresAlias, ct);
+        var authorizations = await AuthorizationLocks.ShareAsync(db, head.WorkspaceId, head.RequiresCatalog, head.RequiresAlias, head.RequiresNutrition, ct);
         await LockBundleAsync(bundleId, ct);
         var bundle = await db.CatalogProposalBundles.IgnoreQueryFilters().SingleAsync(row => row.Id == bundleId, ct);
         var items = (await db.CatalogProposals.IgnoreQueryFilters().Where(row => row.BundleId == bundleId).ToArrayAsync(ct))
@@ -103,7 +103,9 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         // The decisive check: the workspace's authorization as committed now, held until this transaction ends.
         authorizations.TryGetValue(ContributionType.Catalog, out var catalog);
         authorizations.TryGetValue(ContributionType.Alias, out var alias);
-        if ((bundle.RequiresCatalog && catalog is not { IsAuthorized: true }) || (bundle.RequiresAlias && alias is not { IsAuthorized: true }))
+        authorizations.TryGetValue(ContributionType.Nutrition, out var nutritionAuthorization);
+        if ((bundle.RequiresCatalog && catalog is not { IsAuthorized: true }) || (bundle.RequiresAlias && alias is not { IsAuthorized: true }) ||
+            (bundle.RequiresNutrition && nutritionAuthorization is not { IsAuthorized: true }))
             throw new CatalogApiException(409, "authorization_revoked");
 
         var reuse = ReadMappings(mappings, items);
@@ -120,6 +122,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
 
             // Reuse: the curator's explicit choice, else the target the proposer pointed at.
             reuse.TryGetValue(item.LocalKey, out var choice);
+            // A nutrition profile is always a new version of its series: there is no canonical profile to point at instead.
+            if (item.TargetType == ProposalTargetType.NutritionProfile && choice is not null) throw new CatalogApiException(422, "invalid_mapping");
             if (item.TargetCanonicalId is { } target && choice?.ReuseCanonicalId is { } other && other != target)
                 throw new CatalogApiException(422, "mapping_conflict");
             var reuseId = choice?.ReuseCanonicalId ?? item.TargetCanonicalId;
@@ -203,6 +207,9 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                         ValidTo = identifier.ValidTo
                     });
                     break;
+                case NutritionPayload nutrition:
+                    await NutritionApproval.CreateAsync(db, id, nutrition, DateOnly.FromDateTime(now.UtcDateTime), curator.SaveAsync, ct);
+                    break;
                 case AliasPayload aliasPayload:
                     var aliasFormat = Resolve(aliasPayload.Format);
                     if (aliasFormat is { } formatId)
@@ -236,7 +243,12 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         foreach (var item in items)
         {
             var (id, version, reused) = canonical[item.LocalKey];
-            var required = item.TargetType.RequiredAuthorization() == ContributionType.Alias ? alias! : catalog!;
+            var required = item.TargetType.RequiredAuthorization() switch
+            {
+                ContributionType.Alias => alias!,
+                ContributionType.Nutrition => nutritionAuthorization!,
+                _ => catalog!
+            };
             item.Status = ProposalStatus.Approved;
             item.ApprovedCanonicalId = id;
             item.ApprovedCanonicalVersion = version;
@@ -387,6 +399,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             $"sold per {format.SaleUnit}"
         }.Where(part => part is not null)),
         IdentifierPayload identifier => $"GTIN {identifier.Gtin}",
+        NutritionPayload nutrition => NutritionApproval.Describe(nutrition),
         AliasPayload alias => $"Receipt text \"{alias.RawExample}\"" + (alias.PrintedCode is null ? "" : $" (code {alias.PrintedCode})"),
         _ => payload.GetType().Name
     };

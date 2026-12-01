@@ -3,7 +3,7 @@ namespace bBasket.Infrastructure.Persistence;
 public enum ProposalStatus { Draft, Submitted, Approved, Rejected, Conflicting, Withdrawn }
 
 /// <summary>The global record a proposal item would create (or reuse). Order matters for dependencies, not for storage.</summary>
-public enum ProposalTargetType { Brand, MerchandiseProduct, CommercialProduct, ProductFormat, ProductIdentifier, GlobalReceiptAlias }
+public enum ProposalTargetType { Brand, MerchandiseProduct, CommercialProduct, ProductFormat, ProductIdentifier, GlobalReceiptAlias, NutritionProfile }
 
 public enum ContributionSourceStatus { Active, Revoked }
 
@@ -16,9 +16,14 @@ public enum CatalogLinkAction { Linked, Unlinked, AutoLinked, Relinked }
 
 public static class ProposalTargetTypes
 {
-    /// <summary>Alias items need the Alias authorization; every other item needs the Catalog one.</summary>
+    /// <summary>Alias items need the Alias authorization, nutrition profiles the Nutrition one; every other item needs the Catalog one.</summary>
     public static ContributionType RequiredAuthorization(this ProposalTargetType type)
-        => type == ProposalTargetType.GlobalReceiptAlias ? ContributionType.Alias : ContributionType.Catalog;
+        => type switch
+        {
+            ProposalTargetType.GlobalReceiptAlias => ContributionType.Alias,
+            ProposalTargetType.NutritionProfile => ContributionType.Nutrition,
+            _ => ContributionType.Catalog
+        };
 }
 
 /// <summary>
@@ -34,6 +39,7 @@ public sealed class CatalogProposalBundle : IWorkspaceOwned
     public required string Fingerprint { get; set; }
     public bool RequiresCatalog { get; set; }
     public bool RequiresAlias { get; set; }
+    public bool RequiresNutrition { get; set; }
     public Guid CreatedByUserId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? SubmittedAt { get; set; }
@@ -42,6 +48,8 @@ public sealed class CatalogProposalBundle : IWorkspaceOwned
     public long? CatalogAuthorizationVersion { get; set; }
     public Guid? AliasAuthorizationId { get; set; }
     public long? AliasAuthorizationVersion { get; set; }
+    public Guid? NutritionAuthorizationId { get; set; }
+    public long? NutritionAuthorizationVersion { get; set; }
     public DateTimeOffset? DecidedAt { get; set; }
     /// <summary>The deciding curator; may belong to another workspace, so there is deliberately no access foreign key.</summary>
     public Guid? DecidedByUserId { get; set; }
