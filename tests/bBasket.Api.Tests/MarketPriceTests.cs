@@ -250,6 +250,47 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     }
 
     [PostgresFact]
+    public async Task Personal_price_stays_private_to_its_owner_whether_or_not_it_is_shared_with_the_market()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        using var peer = await LoginAsync(factory.PeerWorkspace);
+        var catalog = await SetupCatalogAsync(b);
+        await DecideAsync(a, "Price", false);
+        try
+        {
+            var receipt = await NewReceiptAsync(a, catalog);
+            await ConfirmAsync(a, receipt);
+            var personal = $"/api/v1/prices/personal?productId={catalog.Product}";
+
+            // Opt-in off: the owner reads the price in the personal history, the market and other workspaces see nothing.
+            var own = Assert.Single((await GetAsync(a, personal)).GetProperty("items").EnumerateArray());
+            Assert.Equal("3.00", own.GetProperty("lineNet").GetString());
+            Assert.Empty((await GetAsync(peer, personal)).GetProperty("items").EnumerateArray());
+            Assert.Empty(Items(await MarketAsync(peer, catalog.Product)));
+
+            // Opt-in on: the same price is a market observation for another workspace, without the owner's source or receipt.
+            await DecideAsync(a, "Price", true);
+            var source = Assert.Single(await SourcesAsync(receipt.Id));
+            var market = await MarketAsync(peer, catalog.Product);
+            Assert.Equal("7.500000", Assert.Single(Items(market)).GetProperty("normalizedPrice").GetString());
+            AssertNoPrivateData(market.GetRawText(), receipt, source.Id, source.ObservationId!.Value);
+            Assert.Empty((await GetAsync(peer, personal)).GetProperty("items").EnumerateArray());
+            Assert.DoesNotContain(receipt.Id.ToString(), (await GetAsync(peer, "/api/v1/contributions/price-sources")).GetRawText());
+            await DecideAsync(a, "Price", true);
+            Assert.Single(await ObservationsAsync(catalog.Product));
+
+            // Revocation withdraws it once; the owner's personal history is untouched.
+            await DecideAsync(a, "Price", false);
+            Assert.Empty(Items(await MarketAsync(peer, catalog.Product)));
+            Assert.Single(await ObservationsAsync(catalog.Product), row => !row.IsActive);
+            Assert.Single((await GetAsync(a, personal)).GetProperty("items").EnumerateArray());
+            await AssertInvariantsAsync();
+        }
+        finally { await DecideAsync(a, "Price", false); }
+    }
+
+    [PostgresFact]
     public async Task Catalog_suspension_withdraws_the_price_and_reinstating_the_identity_reactivates_the_same_observation_once()
     {
         using var a = await LoginAsync(factory.AccountA);

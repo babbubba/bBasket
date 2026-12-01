@@ -1,0 +1,122 @@
+<nav class="receipt-nav" aria-label="Prezzi osservati">
+  <a class="text-button" routerLink="/">← Scontrini</a>
+  <a class="text-button" routerLink="/spesa">La mia spesa</a>
+  <a class="text-button" routerLink="/impostazioni" fragment="s-Price">Condivisione prezzi</a>
+</nav>
+<header class="receipt-hero">
+  <div><h1>Prezzi osservati</h1><p>Confronta gli importi registrati nelle date di acquisto indicate. I prezzi di oggi possono essere diversi.</p></div>
+</header>
+
+<form class="panel cat-form price-filters" aria-label="Cerca nel catalogo" (submit)="searchProducts($event)">
+  <label>Cerca per
+    <select #type [value]="productType()" [disabled]="lookingUp() || busy()" (change)="changeProductType(type.value)">
+      <option value="merchandise">Famiglia di prodotto</option>
+      <option value="product">Prodotto specifico (SKU)</option>
+    </select>
+  </label>
+  <label>Nome <input name="q" type="search" required maxlength="160" placeholder="Es. pomodori pelati"></label>
+  <ion-button type="submit" [disabled]="lookingUp() || busy()">Cerca</ion-button>
+</form>
+@if (lookingUp()) { <p role="status">Ricerca nel catalogo…</p> }
+@if (searched() && !choices().length) { <p class="muted">Nessun prodotto trovato. Prova con un altro nome.</p> }
+
+@if (choices().length) {
+  <form class="panel cat-form price-filters" aria-label="Filtri osservazioni" (submit)="searchPrices($event)">
+    <label>{{ productType() === 'merchandise' ? 'Famiglia di prodotto' : 'Prodotto specifico' }}
+      <select #choice [value]="selected()" [disabled]="busy()" (change)="changeProduct(choice.value)" required>
+        <option value="">Scegli un risultato</option>
+        @for (row of choices(); track row.id) { <option [value]="row.id" [selected]="row.id === selected()">{{ row.name }}</option> }
+      </select>
+    </label>
+    <label>Dal <input name="from" type="date"></label>
+    <label>Al <input name="to" type="date"></label>
+    <label>Insegna
+      <select #chain [value]="selectedChain()" (change)="changeChain(chain.value)">
+        <option value="">Tutte le insegne</option>
+        @for (row of chains(); track row.id) { <option [value]="row.id">{{ row.canonicalName }}</option> }
+      </select>
+    </label>
+    @if (selectedChain()) {
+      <label>Punto vendita
+        <select name="store">
+          <option value="">Tutti i punti vendita dell’insegna</option>
+          @for (row of stores(); track row.id) { <option [value]="row.id">{{ storeLabel(row) }}</option> }
+        </select>
+      </label>
+    }
+    <label>Valuta <input name="currency" value="EUR" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
+    <label>Base
+      <select name="basis">
+        <option value="">Tutte le basi</option>
+        <option value="NetMass">Per kg netto</option>
+        <option value="DrainedMass">Per kg sgocciolato</option>
+        <option value="Volume">Per litro</option>
+        <option value="Item">Per pezzo</option>
+        <option value="Pack">Per confezione</option>
+      </select>
+    </label>
+    <label>Promozioni
+      <select name="promo">
+        <option value="Regular">Prezzo ordinario</option>
+        <option value="GeneralPromotion">Promozione generale</option>
+        <option value="Any">Tutte le condizioni</option>
+      </select>
+    </label>
+    <label>Qualità del dato
+      <select name="quality">
+        <option value="">Tutti i dati</option>
+        <option value="Normalized">Prezzo normalizzato</option>
+        <option value="PackPrice">Solo prezzo a confezione</option>
+      </select>
+    </label>
+    <ion-button type="submit" [disabled]="busy() || !selected()">Mostra prezzi</ion-button>
+  </form>
+}
+
+@if (locationFeedback()) { <p role="alert">{{ locationFeedback() }}</p> }
+@if (feedback()) { <p role="alert">{{ feedback() }}</p> }
+@if (busy()) { <p role="status">Caricamento osservazioni…</p> }
+
+@if (results(); as result) {
+  <section class="panel" aria-labelledby="market-results">
+    <div class="section-head">
+      <h2 id="market-results">Osservazioni</h2>
+      @if (result.comparison.comparable && result.items.length > 1) {
+        <button class="text-button" type="button" [disabled]="busy()" (click)="sort()">
+          {{ sortingByPrice() ? 'Ordina per data' : 'Ordina per prezzo' }}
+        </button>
+      }
+    </div>
+    <p role="status">Numero di osservazioni: {{ result.observationCount }}</p>
+    @if (comparingFormat()) {
+      <button class="text-button" type="button" [disabled]="busy()" (click)="compareFormat()">Mostra tutti i formati</button>
+    }
+    @if (!result.items.length) { <p class="muted">Nessuna osservazione per i filtri selezionati.</p> }
+    @if (!result.comparison.comparable && result.items.length > 1) { <p>{{ reason(result.comparison.reason) }}</p> }
+    <ul class="price-list">
+      @for (row of result.items; track $index) {
+        <li>
+          <div>
+            <strong>{{ row.productName }}</strong>
+            @if (format(row); as historic) { <p>Formato all’acquisto: {{ historic }}</p> }
+            @else if (row.quality === 'PackPrice') { <p>Formato fisico non disponibile</p> }
+            <p>{{ row.chainName }}@if (row.storeAddress) { · {{ row.storeAddress }} }@if (row.storeCity) { · {{ row.storeCity }} }</p>
+            <p>{{ row.date | date:'dd/MM/yyyy':'UTC' }} · {{ promotions[row.promotion] ?? row.promotion }}</p>
+            @if (row.quality === 'PackPrice') { <p class="muted">Solo prezzo a confezione</p> }
+            @if (row.basis === 'Pack' && row.formatId && !comparingFormat() && !result.comparison.comparable) {
+              <button class="text-button" type="button" [disabled]="busy()" (click)="compareFormat(row.formatId)">Filtra per questo formato</button>
+            }
+          </div>
+          <div>
+            <strong>{{ price(row.normalizedPrice, row.currency) }} / {{ basisUnit(row.basis) }}</strong>
+            @if (row.basis !== 'Pack') {
+              <p>{{ price(row.unitSalePrice, row.currency) }} per {{ row.saleUnit === 'pz' ? 'unità di vendita' : row.saleUnit }}</p>
+            }
+            <p>Quantità in acquisto: {{ decimal(row.saleQuantity) }} {{ row.saleUnit }}</p>
+          </div>
+        </li>
+      }
+    </ul>
+    @if (result.nextCursor) { <ion-button fill="outline" [disabled]="busy()" (click)="more()">Carica altre osservazioni</ion-button> }
+  </section>
+}

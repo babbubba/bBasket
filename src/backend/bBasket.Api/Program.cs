@@ -102,6 +102,8 @@ api.MapBasketIdentity();
 api.MapWorkspaceReads();
 api.MapReceiptStorage();
 api.MapReceiptIntake();
+api.MapSpending();
+api.MapPersonalPrices();
 api.MapAiConfiguration();
 api.MapReceiptExtraction();
 api.MapRetailerCatalog();

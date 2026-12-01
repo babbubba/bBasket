@@ -1,0 +1,81 @@
+@if (sessionActive()) {
+  <nav class="receipt-nav" aria-label="Riepilogo spesa">
+    <a class="text-button" routerLink="/">← Scontrini</a>
+    <a class="text-button" routerLink="/acquisti">Storico acquisti</a>
+    <a class="text-button" routerLink="/mercato">Prezzi osservati</a>
+  </nav>
+  <header class="receipt-hero">
+    <div><h1>La mia spesa</h1><p>Importi dichiarati e pagamenti degli scontrini confermati e attivi.</p></div>
+  </header>
+  <form class="panel cat-form price-filters" aria-label="Filtri della spesa" (submit)="load($event)">
+    <label>Dal <input name="from" type="date"></label>
+    <label>Al <input name="to" type="date"></label>
+    <label>Valuta
+      <select #currencyChoice [value]="currency()" (change)="changeCurrency(currencyChoice.value)">
+        @for (code of availableCurrencies(); track code) { <option [value]="code">{{ code }}</option> }
+      </select>
+    </label>
+    <label>Insegna
+      <select #chainChoice [value]="chosenChain()" (change)="changeChain(chainChoice.value)">
+        <option value="">Tutte le insegne</option>
+        @for (row of current()?.chains ?? []; track row.chainId) {
+          <option [value]="row.chainId ?? 'unknown'">{{ row.chainName ?? 'Punto vendita ignoto' }}</option>
+        }
+      </select>
+    </label>
+    @if (chain(); as selectedChain) {
+      @if (selectedChain.chainId) {
+        <label>Punto vendita
+          <select #storeChoice [value]="chosenStore()" (change)="chosenStore.set(storeChoice.value)">
+            <option value="">Tutti i punti vendita</option>
+            @for (row of selectedChain.stores; track row.storeId) {
+              <option [value]="row.storeId">{{ storeLabel(row) }}</option>
+            }
+          </select>
+        </label>
+      }
+    }
+    <ion-button type="submit" [disabled]="busy()">Aggiorna periodo</ion-button>
+  </form>
+
+  @if (busy()) { <p role="status">Caricamento spesa…</p> }
+  @if (feedback()) { <p role="alert">{{ feedback() }}</p> }
+  @if (!busy()) {
+    @if (totals(); as total) {
+      <section class="panel" aria-labelledby="spending-total">
+        <h2 id="spending-total">Riepilogo in {{ currency() }}</h2>
+        <dl class="price-metrics">
+          <div><dt>Dovuto dichiarato</dt><dd>{{ price(total.declaredDue, currency()) }}</dd></div>
+          <div><dt>Scontrini</dt><dd>{{ total.receiptCount }}</dd></div>
+          <div><dt>Dovuto calcolato</dt><dd>{{ price(total.computedDue, currency()) }}</dd></div>
+          <div><dt>Pagamenti registrati</dt><dd>{{ total.appliedPayments === null ? 'Assenti' : price(total.appliedPayments, currency()) }}</dd></div>
+        </dl>
+        @if (total.discrepancyCount) {
+          <p>Eccezioni di quadratura su {{ total.discrepancyCount }} scontrini. Differenza tra calcolato e dichiarato: {{ price(total.difference, currency()) }}.</p>
+        }
+        <p>Copertura pagamenti: {{ total.coveredPaymentCount }} completi · {{ total.partialPaymentCount }} parziali o discordanti · {{ total.missingPaymentCount }} senza pagamenti registrati.</p>
+      </section>
+      @if (!store()) {
+        <section class="panel" aria-labelledby="spending-by-store">
+          <h2 id="spending-by-store">Spesa per punto vendita</h2>
+          @for (group of chain() ? [chain()!] : (current()?.chains ?? []); track group.chainId) {
+            <section class="spending-group">
+              <h3>{{ group.chainName ?? 'Punto vendita ignoto' }} · {{ price(group.totals.declaredDue, currency()) }}</h3>
+              @if (group.chainId) {
+                <ul class="price-list">
+                  @for (row of group.stores; track row.storeId) {
+                    <li><span>{{ storeLabel(row) }} · {{ row.totals.receiptCount }} scontrini</span><strong>{{ price(row.totals.declaredDue, currency()) }}</strong></li>
+                  }
+                </ul>
+              } @else {
+                <p>{{ group.totals.receiptCount }} scontrini</p>
+              }
+            </section>
+          }
+        </section>
+      }
+    } @else if (!feedback()) {
+      <p class="muted">Nessuno scontrino confermato per il periodo e la valuta selezionati.</p>
+    }
+  }
+}
