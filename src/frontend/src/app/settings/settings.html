@@ -1,0 +1,39 @@
+<nav class="receipt-nav" aria-label="Impostazioni">
+  <a class="text-button" routerLink="/">← Scontrini</a>
+  <span>Impostazioni</span>
+</nav>
+<h1 class="cat-title">Condivisione contributi</h1>
+<p class="muted">Gli scontrini, le foto e i tuoi acquisti restano sempre privati. Qui scegli se far arrivare ai curatori del catalogo le proposte che crei tu; senza autorizzazione non viene inviato nulla.</p>
+@if (feedback()) { <p role="alert">{{ feedback() }} <button class="text-button" type="button" (click)="load()">Riprova</button></p> }
+@if (notice()) { <p role="status" class="receipt-feedback success">{{ notice() }}</p> }
+@if (busy() && !rows().length) { <p role="status" class="muted">Caricamento…</p> }
+
+@for (item of settings; track item.type) {
+  @let current = state(item.type);
+  <section class="panel" [attr.aria-labelledby]="'s-' + item.type">
+    <div class="section-head">
+      <h2 [id]="'s-' + item.type">{{ item.title }}</h2>
+      <span class="receipt-tag" [class.attention]="!current?.isAuthorized">{{ current?.isAuthorized ? 'Autorizzata' : 'Non autorizzata' }}</span>
+    </div>
+    <p>{{ current?.isAuthorized ? item.on : item.off }}</p>
+    <p class="muted">
+      @if (current && number(current.version) > 0) {
+        Versione {{ current.version }}@if (current.decidedAt) { · aggiornata il {{ current.decidedAt | date:'d MMM y, HH:mm' }} }
+      } @else { Mai modificata. }
+    </p>
+    @if (current?.isAuthorized) {
+      @if (confirming() === item.type) {
+        <p role="alert"><strong>Revocare l’autorizzazione?</strong> I contributi di questo tipo già approvati e senza altre fonti indipendenti vengono sospesi e non sono più pubblicabili; le proposte in revisione tornano in bozza. Il tuo storico personale non cambia.</p>
+        <div class="receipt-actions">
+          <ion-button [disabled]="busy()" (click)="decide(item.type, false)">Conferma revoca</ion-button>
+          <button class="text-button" type="button" [disabled]="busy()" (click)="confirming.set(null)">Annulla</button>
+        </div>
+      } @else {
+        <button class="text-button" type="button" [disabled]="busy()" (click)="confirming.set(item.type)">Revoca autorizzazione</button>
+      }
+    } @else {
+      <ion-button [disabled]="busy()" (click)="decide(item.type, true)">Autorizza</ion-button>
+    }
+  </section>
+}
+<p class="muted">La condivisione dei prezzi sarà disponibile in una fase successiva e non è attiva.</p>

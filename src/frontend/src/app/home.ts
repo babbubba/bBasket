@@ -25,6 +25,7 @@ export class Home {
   protected readonly query = toSignal(this.route.queryParamMap, { requireSync: true });
   protected readonly active = this.session.principal;
   protected readonly aiAdmin = computed(() => !!this.active()?.capabilities.includes('AiConfigurationAdmin'));
+  protected readonly curator = computed(() => !!this.active()?.capabilities.includes('CatalogCurator'));
   protected readonly receipts = signal<ReceiptListItem[]>([]);
   protected readonly next = signal<string | null>(null);
   protected readonly busy = signal(false);

@@ -14,6 +14,17 @@ internal static class ReceiptDraftLines
         if (input.Any(line => line.LineIdentityId is { } id && !previous.ContainsKey(id)))
             throw new ReceiptApiException(422, "unknown_receipt_line");
 
+        var pickedProducts = input.Where(line => line.ResolutionChange == true && line.ProductId.HasValue)
+            .Select(line => line.ProductId!.Value).Distinct().ToArray();
+        var verifiedProducts = pickedProducts.Length == 0 ? [] : await db.CommercialProducts.AsNoTracking()
+            .Where(row => pickedProducts.Contains(row.Id) && row.Status == CatalogStatus.Verified)
+            .Select(row => row.Id).ToListAsync(ct);
+        var pickedFormats = input.Where(line => line.ResolutionChange == true && line.FormatId.HasValue)
+            .Select(line => line.FormatId!.Value).Distinct().ToArray();
+        var verifiedFormats = pickedFormats.Length == 0 ? new Dictionary<Guid, ProductFormat>() : await db.ProductFormats
+            .AsNoTracking().Where(row => pickedFormats.Contains(row.Id) && row.Status == CatalogStatus.Verified)
+            .ToDictionaryAsync(row => row.Id, ct);
+
         // Line edits invalidate ledger rows derived from lines. Printed evidence stays intact, and so do standalone
         // printed adjustments (a discount or rounding not attached to a line): the line editor cannot recreate them.
         var derived = db.EconomicComponents.Where(row => row.DraftId == draft.Id &&
@@ -53,6 +64,28 @@ internal static class ReceiptDraftLines
             // (a manual identity is kept), and the review drops the suggestions computed for that text.
             var identityKept = prior is null || prior.ResolutionSource is ValueOrigin.Manual ||
                                string.Equals(ReceiptLineText.Display(prior), data.Description, StringComparison.Ordinal);
+            Guid? productId = identityKept ? prior?.ProductId : null;
+            Guid? formatId = identityKept ? prior?.FormatId : null;
+            var proposalId = identityKept ? prior?.ProposalId : null;
+            var source = identityKept ? prior?.ResolutionSource ?? ValueOrigin.Unknown : ValueOrigin.Unknown;
+            var netQuantity = identityKept ? prior?.FormatNetQuantity : null;
+            var netUnit = identityKept ? prior?.FormatNetUnit : null;
+            if (data.ResolutionChange == true)
+            {
+                // An explicit owner choice: only a verified product and one of its verified formats can be assigned.
+                ProductFormat? format = null;
+                if (data.ProductId is { } picked && (!verifiedProducts.Contains(picked) ||
+                    data.FormatId is { } pickedFormat && !(verifiedFormats.TryGetValue(pickedFormat, out format) && format.ProductId == picked)))
+                {
+                    throw new ReceiptApiException(422, "invalid_product_link");
+                }
+                if (data.ProductId != productId) proposalId = null;
+                productId = data.ProductId;
+                formatId = data.FormatId;
+                source = productId.HasValue ? ValueOrigin.Manual : ValueOrigin.Unknown;
+                netQuantity = format?.NetQuantity;
+                netUnit = format?.NetUnit;
+            }
             var keepsPrintedPrice =prior is not null && !prior.ManualUnitPrice.HasValue && unitPrice == prior.PrintedUnitPrice;
             var keepsPrintedAmount = prior is not null && !prior.ManualLineAmount.HasValue && lineAmount == prior.PrintedAmount;
             db.ReceiptLineVersions.Add(new ReceiptLineVersion
@@ -60,13 +93,10 @@ internal static class ReceiptDraftLines
                 Id = prior?.Id ?? Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId,
                 SnapshotId = draft.Id, LineIdentityId = identity, Sequence = sequence, Kind = Enum.Parse<ReceiptLineKind>(data.Kind!),
                 RawText = prior?.RawText, ManualDescription = data.Description, ManualSourceFragmentId = fragment.Id,
-                PrintedCode = prior?.PrintedCode, ProductId = identityKept ? prior?.ProductId : null,
-                FormatId = identityKept ? prior?.FormatId : null,
+                PrintedCode = prior?.PrintedCode, ProductId = productId, FormatId = formatId,
                 // A proposal link describes the line's old text too: it goes with the identity when the description changes.
-                ProposalId = identityKept ? prior?.ProposalId : null,
-                ResolutionSource = identityKept ? prior?.ResolutionSource ?? ValueOrigin.Unknown : ValueOrigin.Unknown,
-                FormatNetQuantity = identityKept ? prior?.FormatNetQuantity : null,
-                FormatNetUnit = identityKept ? prior?.FormatNetUnit : null,
+                ProposalId = proposalId, ResolutionSource = source,
+                FormatNetQuantity = netQuantity, FormatNetUnit = netUnit,
                 Quantity = quantity, SaleUnit = data.SaleUnit,
                 QuantitySource = prior is not null && quantity == prior.Quantity && data.SaleUnit == prior.SaleUnit
                     ? prior.QuantitySource : quantity.HasValue ? ValueOrigin.Manual : ValueOrigin.Unknown,
@@ -85,5 +115,6 @@ internal static class ReceiptDraftLines
             line.RawText, ReceiptInput.Format(line.Quantity, 6), line.SaleUnit,
             ReceiptInput.Format(line.ManualUnitPrice ?? line.PrintedUnitPrice ?? line.ComputedUnitPrice, 4),
             ReceiptInput.Format(line.ManualLineAmount ?? line.PrintedAmount, 2),
-            line.QuantitySource.ToString(), line.UnitPriceSource.ToString(), line.ManualSourceFragmentId);
+            line.QuantitySource.ToString(), line.UnitPriceSource.ToString(), line.ManualSourceFragmentId,
+            line.ProductId, line.FormatId, line.ResolutionSource.ToString());
 }

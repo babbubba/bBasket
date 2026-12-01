@@ -1,15 +1,18 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { IonButton, IonProgressBar } from '@ionic/angular';
-import { cancelReceiptDraft, confirmReceiptDraft, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
+import { cancelReceiptDraft, confirmReceiptDraft, createProposalFromLine, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
   listReceiptRevisions, readReceiptDraft, readReceiptExtraction, readReceiptJob, readReceiptRevision,
   reprocessReceipt, reviseReceipt, reviewReceiptDraft, voidReceipt } from '../api/generated/sdk.gen';
 import type { DuplicateDecisionInput, ExtractionView, ReceiptAnomaly, ReceiptConfirmationInput, ReceiptDraftView, ReceiptHeaderInput,
   ReceiptHistoryResponse, ReceiptJobView, ReceiptLineInput, ReceiptLineView, ReceiptReviewResponse, ReceiptRevisionView,
   ReceiptStatusResponse } from '../api/generated/types.gen';
 import { explain, ReceiptClient, RequestFailed } from './receipt-client';
+import { explainProblem } from '../shared/problems';
 import { LineEvidence, ReceiptEvidence } from './receipt-evidence';
+import { AcceptEvent, ProposeEvent, ReceiptResolution } from './receipt-resolution';
 
 interface Versioned<T> { data: T; etag: string; }
 interface EditorLine extends ReceiptLineInput { key: string; source?: ReceiptLineView; }
@@ -36,6 +39,7 @@ const labels: Record<string, string> = {
   ExistingDraftValuesPreserved: 'I valori già presenti sono stati preservati.', InvalidBoundingBox: 'Alcune posizioni sulla foto sono imprecise.',
   UnknownEconomicClaim: 'Alcune voci estratte richiedono una verifica.', UnverifiedPaymentAmount: 'Alcuni importi dei pagamenti sono da verificare.',
   ManualReviewRequired: 'Completa la bozza confrontandola con l’originale.',
+  WidenedReference: 'Alcuni articoli su più righe sono stati ricomposti con l’importo stampato sulla riga adiacente.',
   DroppedReference: 'Alcuni riferimenti proposti non erano verificabili sul testo stampato e sono stati ignorati.',
   BudgetExceeded: 'Una parte dello scontrino non è stata letta: limite di chiamate raggiunto.',
 };
@@ -64,7 +68,7 @@ function decimal(value: string | null): string | null {
 
 @Component({
   selector: 'receipt-detail',
-  imports: [DatePipe, FormsModule, IonButton, IonProgressBar, NgTemplateOutlet, ReceiptEvidence],
+  imports: [DatePipe, FormsModule, IonButton, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, RouterLink],
   providers: [ReceiptClient],
   templateUrl: './receipt-detail.html',
   styleUrl: './receipts.css',
@@ -91,6 +95,7 @@ export class ReceiptDetail implements OnInit {
   protected readonly busy = signal(false);
   protected readonly feedback = signal('');
   protected readonly notice = signal('');
+  protected readonly proposalCreated = signal(false);
   protected readonly needsReload = signal(false);
   protected readonly selection = signal<{ id: string } | null>(null);
   protected readonly ratio = signal(42);
@@ -109,6 +114,8 @@ export class ReceiptDetail implements OnInit {
     return !!base && (JSON.stringify(this.header()) !== JSON.stringify(base.header) || this.linesChanged());
   });
   protected readonly lineSources = computed<LineEvidence[]>(() => this.extraction()?.review.lineSources ?? []);
+  protected readonly resolution = computed(() => this.extraction()?.review.resolution ?? null);
+  protected readonly resolutionLocked = computed(() => !this.editable() || this.dirty() || this.busy() || this.needsReload());
   protected readonly anomalies = computed<ReceiptAnomaly[]>(() => this.extraction()?.review.anomalies ?? []);
   protected readonly flagged = computed(() => this.lines().filter(line => this.isFlagged(line)));
   protected readonly regular = computed(() => this.lines().filter(line => !this.isFlagged(line)));
@@ -295,6 +302,53 @@ export class ReceiptDetail implements OnInit {
     });
   }
 
+  // Owner choices from the resolution panel: set or clear the product/format of one draft line, with the draft version.
+  protected async changeProduct(change: { lineIdentityId: string; productId: string | null; formatId: string | null }): Promise<void> {
+    const draft = this.draft();
+    if (!draft || this.resolutionLocked()) return;
+    await this.run(async () => {
+      const lines: ReceiptLineInput[] = draft.data.lines.map(({ lineIdentityId, description, kind, quantity, saleUnit, unitPrice, lineAmount }) => ({
+        lineIdentityId, description, kind, quantity, saleUnit, unitPrice, lineAmount,
+        ...(lineIdentityId === change.lineIdentityId
+          ? { resolutionChange: true, productId: change.productId, formatId: change.formatId } : {}) }));
+      const path = { receiptId: this.receiptId(), draftId: draft.data.draftId };
+      await this.client.versioned(['product', path, draft.etag, change], draft.etag,
+        headers => editReceiptDraft({ ...this.client.options(), headers, path, body: { header: null, lines } }));
+      await this.loadDraft(draft.data.draftId);
+      this.notice.set(change.productId ? 'Prodotto collegato alla riga.' : 'Collegamento rimosso.');
+    });
+  }
+
+  protected acceptProduct(event: AcceptEvent): Promise<void> {
+    return this.changeProduct(event);
+  }
+
+  protected unlinkProduct(lineIdentityId: string): Promise<void> {
+    return this.changeProduct({ lineIdentityId, productId: null, formatId: null });
+  }
+
+  protected useStore(storeId: string): void {
+    this.setHeader('storeId', storeId);
+  }
+
+  protected async proposeLine(event: ProposeEvent): Promise<void> {
+    const draft = this.draft();
+    if (!draft || this.resolutionLocked()) return;
+    await this.run(async () => {
+      const body = { receiptId: this.receiptId(), draftId: draft.data.draftId, lineIdentityId: event.lineIdentityId,
+        expectedDraftVersion: draft.data.draftVersion, suggestion: event.suggestion };
+      try {
+        await this.client.mutate(['from-line', body], undefined, headers => createProposalFromLine({ ...this.client.options(), headers, body }));
+      } catch (error) {
+        if (error instanceof RequestFailed && error.status !== 412) { this.feedback.set(explainProblem(error)); return; }
+        throw error;
+      }
+      await this.loadDraft(draft.data.draftId);
+      this.notice.set('Proposta creata in bozza e collegata alla riga. Inviala dalla pagina «Le mie proposte».');
+      this.proposalCreated.set(true);
+    });
+  }
+
   protected async confirm(mode: 'Normal' | 'Discrepancy'): Promise<void> {
     const draft = this.draft();
     const review = this.review();
@@ -424,6 +478,7 @@ export class ReceiptDetail implements OnInit {
     this.busy.set(true);
     this.feedback.set('');
     this.notice.set('');
+    this.proposalCreated.set(false);
     try { await work(); }
     catch (error) {
       if (error instanceof RequestFailed && error.status === 412) this.needsReload.set(true);

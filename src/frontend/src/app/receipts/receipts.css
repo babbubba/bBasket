@@ -211,3 +211,8 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
   }
   .resize-label input { accent-color: var(--accent); }
 }
+
+.resolution-line { padding: .75rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.resolution-line p { margin: .3rem 0; }
+.resolution-option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-block: .45rem; }
+.block { display: block; color: var(--muted); }

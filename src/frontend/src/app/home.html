@@ -5,6 +5,9 @@
     } @else {
       <span>Scontrini personali</span>
       <a class="text-button" routerLink="/catalogo">Catalogo</a>
+      <a class="text-button" routerLink="/proposte">Proposte</a>
+      <a class="text-button" routerLink="/impostazioni">Impostazioni</a>
+      @if (curator()) { <a class="text-button" routerLink="/revisione-catalogo">Revisione</a> }
       @if (aiAdmin()) { <a class="text-button" routerLink="/admin/ai">Amministrazione AI</a> }
     }
     <button class="text-button" type="button" (click)="leave()">Esci</button>

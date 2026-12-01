@@ -197,6 +197,7 @@ export type CommercialProductDetailView = {
     formats: Array<ProductFormatView>;
     identifiers: Array<ProductIdentifierView>;
     redirectedFromId?: null | string;
+    version?: null | number | string;
 };
 
 export type CommercialProductInput = {
@@ -646,6 +647,9 @@ export type ReceiptLineInput = {
     saleUnit: null | string;
     unitPrice: null | string;
     lineAmount: null | string;
+    resolutionChange?: null | boolean;
+    productId?: null | string;
+    formatId?: null | string;
 };
 
 export type ReceiptLineResolution = {
@@ -681,6 +685,9 @@ export type ReceiptLineView = {
     quantitySource: string;
     unitPriceSource: string;
     manualSourceFragmentId: null | string;
+    productId?: null | string;
+    formatId?: null | string;
+    resolutionSource?: null | string;
 };
 
 export type ReceiptListItem = {
@@ -850,6 +857,22 @@ export type ReceiptStatusResponse = {
     publishedRevisionId: null | string;
 };
 
+export type ReceiptStoreCandidate = {
+    storeId: string;
+    storeCode: null | string;
+    address: null | string;
+    city: null | string;
+    matches: Array<string>;
+};
+
+export type ReceiptStoreResolution = {
+    kind: string;
+    chainId: null | string;
+    storeId: null | string;
+    candidates: Array<ReceiptStoreCandidate>;
+    reasons: Array<string>;
+};
+
 export type RelinkInput = {
     selections: null | Array<RelinkSelectionInput>;
 };
@@ -902,22 +925,6 @@ export type RelinkTargetView = {
     key: string;
     productId: string;
     formatId: null | string;
-};
-
-export type ReceiptStoreCandidate = {
-    storeId: string;
-    storeCode: null | string;
-    address: null | string;
-    city: null | string;
-    matches: Array<string>;
-};
-
-export type ReceiptStoreResolution = {
-    kind: string;
-    chainId: null | string;
-    storeId: null | string;
-    candidates: Array<ReceiptStoreCandidate>;
-    reasons: Array<string>;
 };
 
 export type RetailChainInput = {

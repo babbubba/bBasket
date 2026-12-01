@@ -49,6 +49,32 @@
           </li>
         } @empty { <li class="muted">Nessun GTIN.</li> }
       </ul>
+      @if (product.redirectedFromId) {
+        <p class="receipt-feedback" role="status">Il prodotto che cercavi è stato unito a questo: ti mostriamo il prodotto principale.</p>
+      }
+      @if (curator() && product.status === 'Verified') {
+        @if (mergeOpen()) {
+          <h3>Unisci prodotto</h3>
+          <p class="muted">«{{ product.canonicalName }}» diventerà obsoleto e rimanderà al prodotto scelto. Gli scontrini già confermati non vengono riscritti.</p>
+          <form class="cat-form" (submit)="searchMerge($event)">
+            <label>Cerca il prodotto principale<input name="q" required></label>
+            <ion-button type="submit" [disabled]="busy()">Cerca</ion-button>
+          </form>
+          <ul class="cat-list">
+            @for (row of mergeResults(); track row.id) {
+              <li><span>{{ row.canonicalName }}@if (row.variant) { · {{ row.variant }} }</span>
+                <button class="text-button" type="button" [disabled]="busy()" (click)="pickMerge(row)">Scegli</button></li>
+            }
+          </ul>
+          @if (mergeTarget(); as target) {
+            <p role="alert"><strong>Unire «{{ product.canonicalName }}» in «{{ target.name }}»?</strong> L’operazione non si annulla dall’interfaccia.</p>
+            <ion-button [disabled]="busy()" (click)="confirmMerge()">Conferma unione</ion-button>
+          }
+          <button class="text-button" type="button" [disabled]="busy()" (click)="closeMerge()">Annulla</button>
+        } @else {
+          <button class="text-button" type="button" (click)="mergeOpen.set(true)">Unisci prodotto</button>
+        }
+      }
       @if (curator()) {
         <h3>Nuovo formato</h3>
         <form class="cat-form" (submit)="createFormat($event)">
