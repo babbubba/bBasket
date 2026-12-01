@@ -1,6 +1,15 @@
 import { inject } from '@angular/core';
-import { Router, Routes } from '@angular/router';
+import { CanActivateFn, Router, Routes } from '@angular/router';
 import { Session } from './auth/session';
+
+function requireCapability(capability?: string): CanActivateFn {
+  return async () => {
+    const session = inject(Session);
+    const router = inject(Router);
+    if (!await session.restore()) return router.createUrlTree(['/accedi']);
+    return !capability || session.principal()?.capabilities.includes(capability) ? true : router.createUrlTree(['/']);
+  };
+}
 
 export const routes: Routes = [
   {
@@ -23,6 +32,18 @@ export const routes: Routes = [
       return await session.restore() ? router.createUrlTree(['/']) : true;
     }],
     loadComponent: () => import('./auth/login').then(module => module.Login),
+  },
+  {
+    path: 'catalogo',
+    title: 'Catalogo · bBasket',
+    canActivate: [requireCapability()],
+    loadComponent: () => import('./catalog/catalog').then(module => module.Catalog),
+  },
+  {
+    path: 'admin/ai',
+    title: 'Amministrazione AI · bBasket',
+    canActivate: [requireCapability('AiConfigurationAdmin')],
+    loadComponent: () => import('./admin/ai-admin').then(module => module.AiAdmin),
   },
   { path: '**', redirectTo: '' },
 ];

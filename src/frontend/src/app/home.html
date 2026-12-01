@@ -2,7 +2,11 @@
   <nav class="receipt-nav" aria-label="Area personale">
     @if (query().get('scontrino')) {
       <button class="text-button" type="button" (click)="back()">← Scontrini</button>
-    } @else { <span>Scontrini personali</span> }
+    } @else {
+      <span>Scontrini personali</span>
+      <a class="text-button" routerLink="/catalogo">Catalogo</a>
+      @if (aiAdmin()) { <a class="text-button" routerLink="/admin/ai">Amministrazione AI</a> }
+    }
     <button class="text-button" type="button" (click)="leave()">Esci</button>
   </nav>
   @if (query().get('scontrino'); as id) {

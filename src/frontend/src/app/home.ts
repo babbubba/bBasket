@@ -1,5 +1,5 @@
 import { DatePipe } from '@angular/common';
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { IonButton } from '@ionic/angular';
@@ -24,6 +24,7 @@ export class Home {
   private readonly route = inject(ActivatedRoute);
   protected readonly query = toSignal(this.route.queryParamMap, { requireSync: true });
   protected readonly active = this.session.principal;
+  protected readonly aiAdmin = computed(() => !!this.active()?.capabilities.includes('AiConfigurationAdmin'));
   protected readonly receipts = signal<ReceiptListItem[]>([]);
   protected readonly next = signal<string | null>(null);
   protected readonly busy = signal(false);
