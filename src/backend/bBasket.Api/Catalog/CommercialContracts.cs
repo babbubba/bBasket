@@ -64,24 +64,9 @@ internal sealed record RetailerProductCodeView(Guid Id, Guid ChainId, Guid? Stor
 
 internal static class CatalogText
 {
-    private static readonly int[] GtinLengths = [8, 12, 13, 14];
-
     /// <summary>Digits only, valid GTIN-8/12/13/14 check digit; returned left-padded to the canonical 14 digits.</summary>
     public static string Gtin(string? value)
-    {
-        var digits = new string((value ?? "").Where(character => character is not (' ' or '-')).ToArray());
-        if (!GtinLengths.Contains(digits.Length) || !digits.All(char.IsAsciiDigit))
-            throw new CatalogApiException(422, "invalid_gtin");
-        var sum = 0;
-        for (var index = 0; index < digits.Length - 1; index++)
-        {
-            // Weights alternate 3,1 starting from the digit next to the check digit.
-            var weight = (digits.Length - 1 - index) % 2 == 1 ? 3 : 1;
-            sum += (digits[index] - '0') * weight;
-        }
-        if ((10 - sum % 10) % 10 != digits[^1] - '0') throw new CatalogApiException(422, "invalid_gtin");
-        return digits.PadLeft(14, '0');
-    }
+        => bBasket.Domain.Catalog.GtinNumber.TryNormalize(value) ?? throw new CatalogApiException(422, "invalid_gtin");
 
     public static string[] Keys(string[]? values, int max = 200)
     {

@@ -314,6 +314,8 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
     public TestAccount AccountA { get; } = TestAccount.Create(withWorkspace: true);
     public TestAccount AccountB { get; } = TestAccount.Create(withWorkspace: true);
     public TestAccount RevokeAccount { get; } = TestAccount.Create(withWorkspace: true);
+    /// <summary>A second ordinary workspace member that no other test mutates (order-independent peer of AccountA).</summary>
+    public TestAccount PeerWorkspace { get; } = TestAccount.Create(withWorkspace: true);
     public TestAccount GrantOnly { get; } = TestAccount.Create(withWorkspace: false);
     public TestAccount NoAccess { get; } = TestAccount.Create(withWorkspace: false);
     public TestAccount LockoutAccount { get; } = TestAccount.Create(withWorkspace: false);
@@ -391,6 +393,7 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
         await SeedAsync(AccountA);
         await SeedAsync(AccountB, AccountCapability.CatalogCurator);
         await SeedAsync(RevokeAccount);
+        await SeedAsync(PeerWorkspace);
         await SeedAsync(GrantOnly, AccountCapability.AiConfigurationAdmin);
         await SeedAsync(NoAccess);
         await SeedAsync(LockoutAccount);

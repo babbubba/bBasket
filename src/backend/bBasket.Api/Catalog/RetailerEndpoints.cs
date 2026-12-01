@@ -1,4 +1,5 @@
 using bBasket.Api.Security;
+using bBasket.Infrastructure.Aliases;
 
 namespace bBasket.Api.Catalog;
 
@@ -9,6 +10,9 @@ internal static class RetailerEndpoints
         services.AddScoped<CatalogWriter>();
         services.AddScoped<RetailerCatalog>();
         services.AddScoped<CommercialCatalog>();
+        services.AddOptions<AliasResolverOptions>().BindConfiguration("AliasResolver");
+        services.AddScoped<AliasResolver>();
+        services.AddScoped<AliasCatalog>();
     }
 
     public static void MapRetailerCatalog(this RouteGroupBuilder api)
