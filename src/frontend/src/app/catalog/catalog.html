@@ -49,6 +49,20 @@
           </li>
         } @empty { <li class="muted">Nessun GTIN.</li> }
       </ul>
+      <h3>Valori nutrizionali</h3>
+      @if (nutritionFailed()) {
+        <p class="muted" role="status">Valori nutrizionali non disponibili per questo prodotto.</p>
+      } @else if (nutrition(); as profiles) {
+        @for (profile of profiles; track profile.id) {
+          <section class="nut-profile" [attr.aria-label]="formatName(product, profile.formatId)">
+            <p class="muted"><strong>{{ formatName(product, profile.formatId) }}</strong> · versione {{ profile.version }} ·
+              dal {{ profile.validFrom }}{{ profile.validTo ? ' al ' + profile.validTo : ' · in vigore' }}</p>
+            <nutrition-table [bases]="profile.bases" />
+          </section>
+        } @empty { <p class="muted">Nessun valore nutrizionale approvato.</p> }
+        <button class="text-button" type="button" [disabled]="busy()" [attr.aria-pressed]="nutritionHistory()" (click)="toggleHistory()">
+          {{ nutritionHistory() ? 'Mostra solo le versioni in vigore' : 'Mostra storico delle versioni' }}</button>
+      }
       @if (product.redirectedFromId) {
         <p class="receipt-feedback" role="status">Il prodotto che cercavi è stato unito a questo: ti mostriamo il prodotto principale.</p>
       }

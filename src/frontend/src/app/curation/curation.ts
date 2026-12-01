@@ -14,6 +14,7 @@ import type {
 import { ReceiptClient } from '../receipts/receipt-client';
 import { explainProblem, itemTypes } from '../shared/problems';
 import { ProductDirectory } from '../shared/product-directory';
+import { BasisLike, NutritionTable } from '../shared/nutrition';
 
 type Tab = 'proposte' | 'sospesi';
 interface Reuse { id: string; name: string; version: number | string | null; }
@@ -30,7 +31,7 @@ const fieldLabels: Record<string, string> = {
 
 @Component({
   selector: 'basket-curation',
-  imports: [DatePipe, IonButton, RouterLink],
+  imports: [DatePipe, IonButton, RouterLink, NutritionTable],
   providers: [ReceiptClient, ProductDirectory],
   templateUrl: './curation.html',
   styleUrls: ['../receipts/receipts.css', '../catalog/catalog.css'],
@@ -93,7 +94,9 @@ export class Curation {
     this.deciding.set(null);
     this.reasonText.set('');
     return this.run(async () => {
-      this.bundle.set((await this.client.read(getSubmittedProposalBundle({ ...this.client.options(), path: { id } }))).data);
+      const { data } = await this.client.read(getSubmittedProposalBundle({ ...this.client.options(), path: { id } }));
+      this.bundle.set(data);
+      await this.directory.ensure(data.items.map(item => this.nutrition(item)?.productId));
     });
   }
 
@@ -107,6 +110,15 @@ export class Curation {
       .filter(([key, value]) => key in fieldLabels && value !== null && value !== undefined && value !== ''
         && !(Array.isArray(value) && !value.length))
       .map(([key, value]) => ({ label: fieldLabels[key] ?? key, value: Array.isArray(value) ? value.join(', ') : String(value) }));
+  }
+
+  // Nutrition bundle items carry only the validated table (fields.profile) and global product ids: no images or workspace data.
+  protected nutrition(item: ReviewItemView): { productId: string | null; formatId: string | null; validFrom: string | null; bases: BasisLike[] } | null {
+    if (item.type !== 'NutritionProfile') return null;
+    const raw = (item.fields ?? {}) as { product?: { id?: string | null }; format?: { id?: string | null } | null;
+      profile?: { validFrom?: string | null; bases?: BasisLike[] } };
+    return { productId: raw.product?.id ?? null, formatId: raw.format?.id ?? null, validFrom: raw.profile?.validFrom ?? null,
+      bases: raw.profile?.bases ?? [] };
   }
 
   protected reusable(item: ReviewItemView): boolean {
