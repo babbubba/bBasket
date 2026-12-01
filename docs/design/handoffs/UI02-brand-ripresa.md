@@ -8,7 +8,7 @@
 - Requested / actual model ID and effort, profile, routing reason: Unknown / Unknown; contesto a RAM limitata, task circoscritto alla verifica degli asset.
 - Escalation (prior attempts, cause, next model) / delegation count: nessuna escalation, nessuna delega.
 - Usage metrics: NOT AVAILABLE.
-- Branch/worktree, start HEAD, end HEAD (or uncommitted diff): `feature/ui-redesign-wb`, `C:/source/repos/babbubba/bBasket-ui-b`; start `c3eb572197ad27e944c11a19542aa46f396cf0c3`; fine con commit registrato sotto.
+- Branch/worktree, start HEAD, end HEAD (or uncommitted diff): `feature/ui-redesign-wb`, `C:/source/repos/babbubba/bBasket-ui-b`; start `c3eb572197ad27e944c11a19542aa46f396cf0c3`; commit deliverable `9a64277d859e0e3dce2291ed2bcf65679eb3eeb2`.
 - Assigned task, R IDs, gate, owner: UI02 brand assets; requisito UI-UX-REDESIGN §3; owner asset UI02.
 - Stato proposto (DONE candidate / REVIEW / BLOCKED / INCOMPLETE): REVIEW; tavola e controlli statici completati, resta non verificata la rasterizzazione alla build.
 - Handoff precedenti consultati: `docs/design/handoffs/UI02-wb.md`, `docs/design/UI-HANDOFF.md`, `docs/handoffs/LATEST.md`.
@@ -35,7 +35,7 @@ Il logo approvato e gli asset runtime non sono stati modificati. La variante mic
 - Aggiunta `docs/design/brand/brand-verification.svg`.
 - Aggiunto questo handoff individuale.
 - Nessuna modifica ad asset master/runtime, `scripts/build-brand-assets.mjs`, configurazione PWA o Android.
-- Commit: da registrare al termine della sessione.
+- Commit: `9a64277d859e0e3dce2291ed2bcf65679eb3eeb2` (`docs(ui): add brand verification plate`).
 
 ## Test ed evidenze
 
