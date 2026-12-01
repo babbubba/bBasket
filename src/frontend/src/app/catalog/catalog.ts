@@ -4,14 +4,16 @@ import { IonButton } from '@ionic/angular';
 import { Session } from '../auth/session';
 import {
   createBrand, createCommercialProduct, createMerchandiseCategory, createMerchandiseProduct, createProductFormat,
-  createProductIdentifier, getCommercialProduct, listBrands, listMerchandiseCategories, listMerchandiseProducts,
+  createProductIdentifier, getCommercialProduct, getProductNutrition, listBrands, listMerchandiseCategories, listMerchandiseProducts,
   mergeCommercialProduct, searchCommercialProducts,
 } from '../api/generated/sdk.gen';
 import type {
   BrandView, CategoryNodeView, CommercialProductDetailView, CommercialProductView, MerchandiseProductView,
+  NutritionProfileView,
 } from '../api/generated/types.gen';
 import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
 import { explainProblem } from '../shared/problems';
+import { NutritionTable } from '../shared/nutrition';
 
 type Tab = 'prodotti' | 'marche' | 'tassonomia' | 'curatela';
 type Row = { category: CategoryNodeView; depth: number };
@@ -60,7 +62,7 @@ const num = (form: FormData, key: string): number | null => {
 
 @Component({
   selector: 'basket-catalog',
-  imports: [IonButton, RouterLink],
+  imports: [IonButton, RouterLink, NutritionTable],
   providers: [ReceiptClient],
   templateUrl: './catalog.html',
   styleUrls: ['../receipts/receipts.css', './catalog.css'],
@@ -77,6 +79,9 @@ export class Catalog {
   protected readonly products = signal<CommercialProductView[]>([]);
   protected readonly searched = signal(false);
   protected readonly detail = signal<CommercialProductDetailView | null>(null);
+  protected readonly nutrition = signal<NutritionProfileView[] | null>(null);
+  protected readonly nutritionHistory = signal(false);
+  protected readonly nutritionFailed = signal(false);
   protected readonly brands = signal<BrandView[]>([]);
   protected readonly tree = signal<CategoryNodeView[]>([]);
   protected readonly rows = computed(() => flatten(this.tree()));
@@ -160,7 +165,36 @@ export class Catalog {
     return this.run(async () => {
       const { data } = await this.client.read(getCommercialProduct({ ...this.client.options(), path: { id } }));
       this.detail.set(data);
+      this.nutritionHistory.set(false);
+      await this.loadNutrition(data.id);
     });
+  }
+
+  // Approved global nutrition profiles. A failure here must not hide the product itself.
+  private async loadNutrition(id: string): Promise<void> {
+    this.nutrition.set(null);
+    this.nutritionFailed.set(false);
+    try {
+      const { data } = await this.client.read(getProductNutrition({ ...this.client.options(), path: { id },
+        query: { includeHistory: this.nutritionHistory() } }));
+      this.nutrition.set(data);
+    } catch (error) {
+      if (error instanceof RequestFailed && error.status === 401) throw error;
+      this.nutritionFailed.set(true);
+    }
+  }
+
+  protected toggleHistory(): Promise<boolean> {
+    const product = this.detail();
+    if (!product) return Promise.resolve(false);
+    this.nutritionHistory.update(value => !value);
+    return this.run(() => this.loadNutrition(product.id));
+  }
+
+  protected formatName(product: CommercialProductDetailView, formatId: string | null): string {
+    if (!formatId) return 'Tutti i formati';
+    const format = product.formats.find(row => row.id === formatId);
+    return format ? `Formato ${this.quantity(format.netQuantity, format.netUnit)}` : 'Formato';
   }
 
   // Curator-only merge of the open product into a survivor, with the expected global versions of both records.

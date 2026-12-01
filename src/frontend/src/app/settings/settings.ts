@@ -8,7 +8,7 @@ import type { ContributionView } from '../api/generated/types.gen';
 import { ReceiptClient } from '../receipts/receipt-client';
 import { explainProblem } from '../shared/problems';
 
-interface Setting { type: 'Catalog' | 'Alias'; title: string; on: string; off: string; }
+interface Setting { type: 'Catalog' | 'Alias' | 'Nutrition'; title: string; on: string; off: string; }
 
 const settings: Setting[] = [
   { type: 'Catalog', title: 'Proposte di catalogo',
@@ -17,6 +17,9 @@ const settings: Setting[] = [
   { type: 'Alias', title: 'Alias degli scontrini',
     on: 'Puoi proporre che un testo stampato sullo scontrino identifichi un prodotto per tutti.',
     off: 'Gli alias restano privati e non possono essere condivisi.' },
+  { type: 'Nutrition', title: 'Valori nutrizionali',
+    on: 'Puoi inviare ai curatori le tabelle nutrizionali che inserisci tu. Le foto delle etichette restano private.',
+    off: 'Le tue tabelle nutrizionali restano private e non possono essere inviate.' },
 ];
 
 @Component({
