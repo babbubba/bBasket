@@ -247,15 +247,82 @@ public sealed class ReceiptSemanticsTests
     }
 
     [Fact]
-    public void A_footer_payment_detail_cited_as_applied_payments_is_signalled()
+    public void A_footer_payment_detail_cited_as_applied_payments_is_paired_with_the_fiscal_block_and_not_counted_again()
     {
         var c = Payments();
         var value = c.Run([new("Total", [c.F(1)], c.Tok(1, "4,00"))], Item([c.F(0)], c.Tok(0, "4,00")),
             Event("AppliedPayment", [c.F(2)], c.Tok(2, "3,00"), "Voucher"), Event("AppliedPayment", [c.F(3)], c.Tok(3, "1,00"), "Card"),
             Event("AppliedPayment", [c.F(5)], c.Tok(5, "3,00"), "Voucher"), Event("AppliedPayment", [c.F(6)], c.Tok(6, "1,00"), "Card"));
-        // Not removed (two equal vouchers are legitimate): reported, and the ledger sees 8,00 applied against 4,00 due.
-        Assert.Equal(4, value.Payments.Count);
-        Assert.Contains("RepeatedPaymentAmount", value.Warnings);
+        // The detail section repeats the fiscal block: paired by provenance and method, the repeats are acknowledged, not counted.
+        Assert.Equal([("Voucher", "3.00", "L3"), ("Card", "1.00", "L4")],
+            value.Payments.Select(payment => (payment.Method, payment.Amount, string.Join('+', payment.FragmentIds))));
+        Assert.Contains("PaymentDetailNotCounted", value.Warnings);
+        Assert.DoesNotContain("RepeatedPaymentAmount", value.Warnings);
+        Assert.Empty(value.Anomalies!);
+    }
+
+    [Fact]
+    public void A_detail_payment_without_a_counterpart_in_the_fiscal_block_is_counted_and_methods_follow_the_printed_label()
+    {
+        // The fiscal block lost the electronic amount (read as "1"); the detail section is its only evidence. The interpreter
+        // called the meal voucher of the detail a card: its printed label says otherwise.
+        var c = new Case(Row("ARTICOLO", "22,0%", "4,00"), Plain("TOTALE 4,00"), Plain("Pagamento elettronico 1"), Plain("Ticket 3,00"),
+            Plain("DETTAGLIO FORME DI PAGAMENTO"), Plain("EDENRED ELETT 3,00"), Plain("SATISPAY 1,00"));
+        var value = c.Run([new("Total", [c.F(1)], c.Tok(1, "4,00"))], Item([c.F(0)], c.Tok(0, "4,00")),
+            Event("AppliedPayment", [c.F(3)], c.Tok(3, "3,00"), "Voucher"),
+            Event("AppliedPayment", [c.F(5)], c.Tok(5, "3,00"), "Card"), Event("AppliedPayment", [c.F(6)], c.Tok(6, "1,00"), "Card"));
+        Assert.Equal([("Voucher", "3.00"), ("Card", "1.00")], value.Payments.Select(payment => (payment.Method, payment.Amount)));
+        Assert.Contains("PaymentMethodFromLabel", value.Warnings);
+        Assert.Contains("PaymentDetailNotCounted", value.Warnings);
+    }
+
+    [Fact]
+    public void Two_equal_payments_of_the_fiscal_block_are_both_counted()
+    {
+        var c = new Case(Row("ARTICOLO", "22,0%", "10,00"), Plain("TOTALE 10,00"), Plain("Ticket 5,00"), Plain("Ticket 5,00"));
+        var value = c.Run([new("Total", [c.F(1)], c.Tok(1, "10,00"))], Item([c.F(0)], c.Tok(0, "10,00")),
+            Event("AppliedPayment", [c.F(2)], c.Tok(2, "5,00"), "Voucher"), Event("AppliedPayment", [c.F(3)], c.Tok(3, "5,00"), "Voucher"));
+        Assert.Equal(["5.00", "5.00"], value.Payments.Select(payment => payment.Amount));
+        Assert.DoesNotContain("PaymentDetailNotCounted", value.Warnings);
+    }
+
+    [Fact]
+    public void A_meal_voucher_read_as_tender_and_the_amount_paid_read_as_change_are_the_payments_they_label()
+    {
+        // Shape of a discount store footer: electronic payment, meal voucher, then the amount paid repeated. No cash anywhere.
+        var c = new Case(Row("ARTICOLO", "22,0%", "14,00"), Plain("TOTALE COMPLESSIVO 14,00"), Plain("Pagamento elettronico 4,00"),
+            Plain("Ticket 10,00"), Plain("Importo pagato 4,00"));
+        var value = c.Run([new("Total", [c.F(1)], c.Tok(1, "14,00"))], Item([c.F(0)], c.Tok(0, "14,00")),
+            Event("AppliedPayment", [c.F(2)], c.Tok(2, "4,00"), "Card"), Event("Tendered", [c.F(3)], c.Tok(3, "10,00")),
+            Event("Change", [c.F(4)], c.Tok(4, "4,00")));
+        Assert.Equal([("Card", "4.00", (string?)null, (string?)null), ("Voucher", "10.00", null, null)],
+            value.Payments.Select(payment => (payment.Method, payment.Amount, payment.Tendered, payment.Change)));
+        Assert.Contains("TenderReadAsPayment", value.Warnings);
+        Assert.Contains("PaymentSummaryNotCounted", value.Warnings);
+        Assert.Empty(value.Anomalies!);
+    }
+
+    [Fact]
+    public void A_labelled_change_without_any_cash_tender_is_reported_not_silently_dropped()
+    {
+        var c = new Case(Row("ARTICOLO", "22,0%", "4,00"), Plain("TOTALE 4,00"), Plain("Carta 4,00"), Plain("RESTO 1,00"));
+        var value = c.Run([new("Total", [c.F(1)], c.Tok(1, "4,00"))], Item([c.F(0)], c.Tok(0, "4,00")),
+            Event("AppliedPayment", [c.F(2)], c.Tok(2, "4,00"), "Card"), Event("Change", [c.F(3)], c.Tok(3, "1,00")));
+        Assert.Equal(["Card"], value.Payments.Select(payment => payment.Method));
+        Assert.Contains(value.Anomalies!, anomaly => anomaly.Code == ReceiptAnomalyCodes.DroppedEvent && anomaly.Reason == "ChangeWithoutTender");
+    }
+
+    [Fact]
+    public void Terminal_slip_rows_after_the_total_are_not_skipped_articles_but_an_amount_there_is_still_reported()
+    {
+        var c = new Case(Row("ARTICOLO", "22,0%", "4,00"), Row("ARTICOLO DUE", "10,0%", "0,"), Plain("TOTALE 4,00"),
+            Plain("Carta di credito 4,00"), Row("Esercente ID", "12345678"), Row("TML 10976002", "STAN 2858"), Plain("IMPORTO EUR 9,99"));
+        var value = c.Run([new("Total", [c.F(2)], c.Tok(2, "4,00"))], Item([c.F(0)], c.Tok(0, "4,00")),
+            Event("AppliedPayment", [c.F(3)], c.Tok(3, "4,00"), "Card"));
+        // The skipped article before the total is still an uncited row; the terminal codes after it are not; the unexplained
+        // amount after it is still uncovered.
+        Assert.Equal([(ReceiptAnomalyCodes.UncitedRow, "L2"), (ReceiptAnomalyCodes.UncoveredAmount, "L7")],
+            value.Anomalies!.Select(anomaly => (anomaly.Code, string.Join('+', anomaly.FragmentIds))));
     }
 
     [Fact]

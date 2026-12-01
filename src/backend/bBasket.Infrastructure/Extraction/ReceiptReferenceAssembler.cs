@@ -207,9 +207,62 @@ internal static class ReceiptReferenceAssembler
             if (ok) covered.UnionWith(refs);
         }
 
+        // Every printed payment amount the answer named settles coverage, counted or not: it is printed and accounted for.
+        var printedPayments = applied.Select(payment => payment.Amount)
+            .Concat(new[] { tendered?.Amount, change?.Amount }.OfType<decimal>()).ToArray();
+        string LabelOf(string[] refs) => string.Join(' ', refs.Select(id => evidence.Fragments[id].Text)).ToUpperInvariant();
+
+        // A tender whose own printed label names a meal voucher or an electronic payment ("Ticket 10,00") is that payment
+        // applied in full, not cash handed over: there is nothing to give change on.
+        if (tendered is { } labelledTender && PaymentLabel.MethodOf(LabelOf(labelledTender.Refs)) is { } tenderMethod and not "Cash")
+        {
+            applied.Add((labelledTender.Refs, tenderMethod, labelledTender.Amount));
+            tendered = null;
+            warnings.Add("TenderReadAsPayment");
+        }
+        // Change is printed as change ("RESTO"). Without that label, or without any cash tender, the row is the amount paid
+        // repeated by the receipt ("Importo pagato"): acknowledged, never counted. A labelled change without a tender is reported.
+        if (change is { } given && (tendered is null || !PaymentLabel.IsChange(LabelOf(given.Refs))))
+        {
+            if (PaymentLabel.IsChange(LabelOf(given.Refs)))
+                Anomaly(ReceiptAnomalyCodes.DroppedEvent, "Change", given.Refs, [], "ChangeWithoutTender", false);
+            else warnings.Add("PaymentSummaryNotCounted");
+            change = null;
+        }
+        // The method named by the payment's own printed label wins over the interpreter's guess when it is unambiguous.
+        for (var index = 0; index < applied.Count; index++)
+        {
+            if (PaymentLabel.MethodOf(LabelOf(applied[index].Refs)) is not { } method || method == applied[index].Method) continue;
+            applied[index] = applied[index] with { Method = method };
+            warnings.Add("PaymentMethodFromLabel");
+        }
         // Cash applied to the receipt is the printed tender less the printed change, never an applied payment of its own: when the
         // answer also names cash as an applied payment, that payment (often the amount handed over) is ignored.
         if (tendered is not null && applied.RemoveAll(payment => payment.Method == "Cash") > 0) warnings.Add("CashAppliedPaymentIgnored");
+        // A payment-detail section ("DETTAGLIO FORME DI PAGAMENTO") repeats the payments of the fiscal block. A payment read only
+        // from that section is not counted when the fiscal block holds a payment of the same method and amount (paired one to
+        // one by provenance, never by amount alone); a detail payment with no counterpart is the only evidence and is counted.
+        var detailStart = evidence.Fragments.Values.Where(fragment => PaymentLabel.IsDetailHeading(fragment.Text))
+            .Select(fragment => (int?)fragment.Order).Min();
+        if (detailStart is { } start)
+        {
+            bool InDetail((string[] Refs, string Method, decimal Amount) payment) => payment.Refs.All(id => evidence.Fragments[id].Order > start);
+            var fiscal = applied.Where(payment => !InDetail(payment)).ToList();
+            if (tendered is { } cashTender) fiscal.Add((cashTender.Refs, "Cash", cashTender.Amount - (change?.Amount ?? 0m)));
+            var repeated = new List<(string[] Refs, string Method, decimal Amount)>();
+            foreach (var payment in applied.Where(InDetail).ToList())
+            {
+                var match = fiscal.FindIndex(item => item.Method == payment.Method && item.Amount == payment.Amount);
+                if (match < 0) continue;
+                fiscal.RemoveAt(match);
+                repeated.Add(payment);
+            }
+            if (repeated.Count > 0)
+            {
+                applied.RemoveAll(payment => repeated.Any(item => ReferenceEquals(item.Refs, payment.Refs)));
+                warnings.Add("PaymentDetailNotCounted");
+            }
+        }
         var payments = applied.Select(payment => new AiReceiptWirePayment(payment.Refs, payment.Method, Format(payment.Amount), null, null,
             string.Join('\n', payment.Refs.Select(id => evidence.Fragments[id].Text)))).ToList();
         if (tendered is { } cash)
@@ -298,10 +351,11 @@ internal static class ReceiptReferenceAssembler
         // change) adds no economic event; zero amounts are ignored. Informational lines are acknowledged as Info events.
         // A table row (or a row with a rate and a further number) that nothing cites and whose amount is not a readable money
         // value is a purchase row the interpreter skipped: reported, never silent.
-        var settled = new HashSet<decimal>(applied.Select(payment => payment.Amount));
+        var settled = new HashSet<decimal>(printedPayments);
         if (facts.GetValueOrDefault("Total").Token?.Value is { } printedTotal) settled.Add(printedTotal);
-        if (tendered is { } paidCash) settled.Add(paidCash.Amount);
-        if (change is { } paidChange) settled.Add(paidChange.Amount);
+        // No purchase row is printed after the fiscal total: rows below it (payment terminal slip, terminal and card codes) are
+        // not skipped articles. A printed amount there that nothing accounts for is still reported as uncovered.
+        var totalOrder = facts.TryGetValue("Total", out var totalFact) ? totalFact.Refs.Max(id => evidence.Fragments[id].Order) : (int?)null;
         var namedByAnomaly = anomalies.SelectMany(anomaly => anomaly.FragmentIds).ToHashSet(StringComparer.Ordinal);
         var moneyByFragment = evidence.Tokens.Values.Where(token => token.Form == "money" && token.Value is not null and not 0m)
             .ToLookup(token => token.FragmentId, StringComparer.Ordinal);
@@ -311,7 +365,7 @@ internal static class ReceiptReferenceAssembler
             var open = moneyByFragment[fragment.Id].FirstOrDefault(token => !settled.Contains(token.Value!.Value));
             if (open is not null)
                 Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Unknown", [fragment.Id], [open.Id], "UncoveredPrintedAmount", true);
-            else if (!moneyByFragment[fragment.Id].Any() && LooksLikePurchaseRow(fragment, out var numericId))
+            else if (!moneyByFragment[fragment.Id].Any() && !(fragment.Order > totalOrder) && LooksLikePurchaseRow(fragment, out var numericId))
                 Anomaly(ReceiptAnomalyCodes.UncitedRow, "Unknown", [fragment.Id], [numericId], "UnreadAmountInPrintedRow", false, anyForm: true);
         }
 
@@ -486,4 +540,32 @@ internal static class ReceiptReferenceAssembler
     }
 
     private static string? Format(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
+}
+
+/// <summary>
+/// What the printed label of a payment row says about it (Italian receipts): the payment method it names, whether it is a
+/// change row and whether it opens the payment-detail section. Only printed words count; amounts never decide.
+/// </summary>
+internal static class PaymentLabel
+{
+    private static readonly (string Method, Regex Words)[] Methods =
+    [
+        ("Voucher", new(@"\b(TICKET|BUON[OI]|PASTO|EDENRED|ENDERED|VOUCHER)\b", RegexOptions.CultureInvariant)),
+        ("Card", new(@"\b(CARTA|CARTE|BANCOMAT|PAGOBANCOMAT|ELETTRONIC[OA]|SATISPAY|POS|CREDITO|DEBITO|MASTERCARD|VISA|MAESTRO|AMEX)\b", RegexOptions.CultureInvariant)),
+        ("Cash", new(@"\b(CONTANT[EI]|CASH|DENARO)\b", RegexOptions.CultureInvariant)),
+    ];
+
+    private static readonly Regex Change = new(@"\b(RESTO|CHANGE)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex DetailHeading = new(@"\bDETTAGLIO\s+(FORME\s+DI\s+)?PAGAMENT", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
+
+    /// <summary>The single method the label names, or null when it names none or more than one.</summary>
+    public static string? MethodOf(string upperLabel)
+    {
+        var named = Methods.Where(entry => entry.Words.IsMatch(upperLabel)).Select(entry => entry.Method).ToArray();
+        return named.Length == 1 ? named[0] : null;
+    }
+
+    public static bool IsChange(string upperLabel) => Change.IsMatch(upperLabel);
+
+    public static bool IsDetailHeading(string text) => DetailHeading.IsMatch(text);
 }

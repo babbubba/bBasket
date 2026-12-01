@@ -73,6 +73,10 @@ public sealed class ReceiptLedgerTests
         var partial = ReceiptLedger.Evaluate(input);
         Assert.Equal(LedgerStatus.Reconciled, partial.Status);
         Assert.Equal(5m, partial.AppliedPaymentTotal);
+        // While payments may be missing the shortfall is not a mismatch, but the reconciliation is reported as not verifiable.
+        Assert.Contains(partial.Issues, issue => issue.Code == LedgerIssueCode.IncompletePayments &&
+            issue.Severity == LedgerIssueSeverity.Warning && issue.ExpectedAmount == 45.28m && issue.ActualAmount == 5m);
+        Assert.DoesNotContain(partial.Issues, issue => issue.Code == LedgerIssueCode.PaymentMismatch);
 
         var complete = ReceiptLedger.Evaluate(input with { PaymentsComplete = true });
         Assert.Equal(LedgerStatus.NeedsReview, complete.Status);
