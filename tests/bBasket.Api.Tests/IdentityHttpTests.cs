@@ -320,6 +320,24 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
     public Guid SharedProductId { get; } = Guid.NewGuid();
     public Guid UnverifiedProductId { get; } = Guid.NewGuid();
 
+    /// <summary>
+    /// Each test run migrates and drops its own database derived from the configured one, so
+    /// state left by a previous local run (global AI configuration, catalog seeds) cannot leak in.
+    /// </summary>
+    internal string? Connection { get; } = IsolatedConnection(Environment.GetEnvironmentVariable(ConnectionVariable));
+
+    private static string? IsolatedConnection(string? configured)
+    {
+        if (string.IsNullOrWhiteSpace(configured)) return null;
+        var builder = new Npgsql.NpgsqlConnectionStringBuilder(configured);
+        builder.Database = $"{builder.Database ?? "bbasket_test"}_{Convert.ToHexString(RandomNumberGenerator.GetBytes(4)).ToLowerInvariant()}";
+        return builder.ConnectionString;
+    }
+
+    private DbContextOptions<BasketDbContext> MigrationOptions(string connection)
+        => new DbContextOptionsBuilder<BasketDbContext>().UseNpgsql(connection, postgres =>
+            postgres.SetPostgresVersion(18, 0).MigrationsHistoryTable("__ef_migrations_history", "public")).Options;
+
     public IdentityDatabase()
     {
         using var rsa = RSA.Create(2048);
@@ -339,7 +357,7 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
             ["Auth:DataProtection:KeyDirectory"] = KeyDirectory,
             ["Auth:DataProtection:CertificatePath"] = CertificatePath,
             ["Auth:DataProtection:CertificatePassword"] = CertificatePassword,
-            ["ConnectionStrings:Basket"] = Environment.GetEnvironmentVariable(ConnectionVariable),
+            ["ConnectionStrings:Basket"] = Connection,
             ["Processing:Enabled"] = "true",
             ["Storage:RootPath"] = StorageRoot
         }));
@@ -363,11 +381,8 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
 
     public async Task InitializeAsync()
     {
-        var connection = Environment.GetEnvironmentVariable(ConnectionVariable);
-        if (string.IsNullOrWhiteSpace(connection)) return;
-        var options = new DbContextOptionsBuilder<BasketDbContext>().UseNpgsql(connection, postgres =>
-            postgres.SetPostgresVersion(18, 0).MigrationsHistoryTable("__ef_migrations_history", "public")).Options;
-        await using (var migrations = new BasketDbContext(options))
+        if (Connection is not { } connection) return;
+        await using (var migrations = new BasketDbContext(MigrationOptions(connection)))
         {
             await migrations.Database.MigrateAsync();
         }
@@ -411,6 +426,12 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
     async Task IAsyncLifetime.DisposeAsync()
     {
         await DisposeAsync();
+        if (Connection is { } connection)
+        {
+            Npgsql.NpgsqlConnection.ClearAllPools();
+            await using var cleanup = new BasketDbContext(MigrationOptions(connection));
+            await cleanup.Database.EnsureDeletedAsync();
+        }
         state.Delete(recursive: true);
     }
 
