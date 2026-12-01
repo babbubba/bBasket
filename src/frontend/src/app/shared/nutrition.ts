@@ -90,8 +90,8 @@ export interface BasisLike {
 }
 
 export function basisTitle(basis: Pick<BasisLike, 'kind' | 'baseQuantity' | 'baseUnit' | 'label'>): string {
-  const name = basis.kind === 'Per100g' ? 'Per 100 g' : basis.kind === 'Per100ml' ? 'Per 100 ml'
-    : basis.baseQuantity !== null && basis.baseQuantity !== undefined
+  const name = basis.kind === 'Per100g' ? 'Per 100 g' : basis.kind === 'Per100gDrained' ? 'Per 100 g di prodotto sgocciolato'
+    : basis.kind === 'Per100ml' ? 'Per 100 ml' : basis.baseQuantity !== null && basis.baseQuantity !== undefined
       ? `Per porzione da ${formatNumber(basis.baseQuantity)} ${basis.baseUnit ?? ''}`.trim() : 'Per porzione (porzione non dichiarata)';
   return basis.kind === 'Portion' && basis.label ? `${name} · ${basis.label}` : name;
 }
@@ -101,9 +101,10 @@ export const warningTexts: Record<string, string> = {
   macros_exceed_basis: 'la somma di grassi, carboidrati, proteine e fibre supera la quantità della colonna: controlla i valori.',
 };
 
-/** The server names a column `Per100g`, `Per100ml`, `Portion 30 g` or `Portion <label>`. */
+/** The server names a column `Per100g`, `Per100gDrained`, `Per100ml`, `Portion 30 g` or `Portion <label>`. */
 function warningBasis(basis: string): string {
   if (basis === 'Per100g') return 'Per 100 g';
+  if (basis === 'Per100gDrained') return 'Per 100 g di prodotto sgocciolato';
   if (basis === 'Per100ml') return 'Per 100 ml';
   return basis.startsWith('Portion') ? `Per porzione${basis.slice(7)}` : basis;
 }

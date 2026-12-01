@@ -187,6 +187,16 @@ internal static partial class NutritionExtractionMapper
             return null;
         }
 
+        // Salt and sodium are different nutrients that sit next to each other: a row that names only the other one is
+        // not a reading of this nutrient (never converted, never relabelled).
+        var namesSodium = SodiumText().IsMatch(source.RawText);
+        var namesSalt = SaltText().IsMatch(source.RawText);
+        if ((code == "salt" && namesSodium && !namesSalt) || (code == "sodium" && namesSalt && !namesSodium))
+        {
+            dropped = Drop("salt_sodium_mismatch");
+            return null;
+        }
+
         // A cell with printed content can support only the value and qualifier it shows. A model may provide a
         // location and a complete raw row even when it cannot supply a separate printed-cell string.
         bool Supports(string text) => qualifier switch
@@ -284,6 +294,12 @@ internal static partial class NutritionExtractionMapper
 
     [GeneratedRegex(@"\b(?:tracc\w*|traces?)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex TraceText();
+
+    [GeneratedRegex(@"\b(?:sodi\w*|natri\w*|natrium)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex SodiumText();
+
+    [GeneratedRegex(@"\b(?:sale|sali|salt|sel|salz)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex SaltText();
 
     [GeneratedRegex(@"\b(?:sgocciol\w*|drained|égoutt\w*|abgetropft\w*|escurr\w*|escorr\w*)\b", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
     private static partial Regex DrainedText();

@@ -17,7 +17,7 @@ import {
   describeWarning, NUTRIENTS, nutrientLabel, NutritionTable, QUALIFIERS, unitLabel,
 } from '../shared/nutrition';
 
-type Kind = 'Per100g' | 'Per100ml' | 'Portion';
+type Kind = 'Per100g' | 'Per100gDrained' | 'Per100ml' | 'Portion';
 interface Row { nutrient: string; qualifier: string; value: string; bound: string; unit: string; }
 interface Col { kind: Kind; quantity: string; unit: string; label: string; rows: Row[]; }
 interface Editor {
@@ -26,7 +26,9 @@ interface Editor {
 }
 
 const captureStatus: Record<string, string> = { Draft: 'Bozza', Submitted: 'Inviata', Discarded: 'Scartata' };
-const kindLabels: Record<Kind, string> = { Per100g: 'Per 100 g', Per100ml: 'Per 100 ml', Portion: 'Per porzione' };
+const kindLabels: Record<Kind, string> = {
+  Per100g: 'Per 100 g', Per100gDrained: 'Per 100 g di prodotto sgocciolato', Per100ml: 'Per 100 ml', Portion: 'Per porzione',
+};
 const reopenable = new Set(['Draft', 'Rejected', 'Conflicting', 'Withdrawn']);
 const coreCodes = NUTRIENTS.filter(nutrient => nutrient.core).map(nutrient => nutrient.code);
 
@@ -72,7 +74,7 @@ export class Nutrition {
   protected readonly notice = signal('');
   protected readonly missingBases = computed(() => {
     const present = new Set(this.editor()?.cols.map(col => col.kind));
-    return (['Per100g', 'Per100ml', 'Portion'] as Kind[]).filter(kind => kind === 'Portion' || !present.has(kind));
+    return (['Per100g', 'Per100gDrained', 'Per100ml', 'Portion'] as Kind[]).filter(kind => kind === 'Portion' || !present.has(kind));
   });
   protected readonly canSubmit = computed(() => {
     const editor = this.editor();

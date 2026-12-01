@@ -10,6 +10,7 @@ using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using SkiaSharp;
 using Xunit;
 
 namespace bBasket.Api.Tests;
@@ -684,6 +685,191 @@ public sealed class NutritionTests(IdentityDatabase factory)
             release.TrySetResult();
             provider.Script(AiSpecialist.NutritionExtractor, null);
         }
+    }
+
+    [PostgresFact]
+    public async Task A_three_photo_label_is_one_acquisition_read_in_one_call_and_stays_private_to_its_owner()
+    {
+        using var owner = await LoginAsync(factory.AccountA);
+        using var peer = await LoginAsync(factory.PeerWorkspace);
+        var provider = factory.Services.GetRequiredService<FakeAiProvider>();
+        var photos = new[] { Photo(40), Photo(120), Photo(200) };
+        var calls = 0;
+        // The tuna label: the table starts on photo 0, continues (overlapping) on photo 1; the weights are on photo 2.
+        var label = new AiNutritionExtraction(
+            [new("Per100g", "100", "g", "Valori medi per 100 g", [
+                new("fat", "0.9", null, "g", "Exact", "Grassi 0,9 g", [new("fat", 0, "Grassi 0,9 g", null, "Exact"), new("fat", 1, "Grassi 0,9 g", null, "Exact")]),
+                Read("energy_kj", "424", "kJ", "Energia 424 kJ", 1),
+                Read("protein", "23", "g", "Proteine 23 g", 1), Read("salt", "1.5", "g", "Sale 1,5 g", 1)])],
+            new AiNutritionCoverage([0, 1, 2], false), [],
+            [new("Net", "160", "g", "Peso netto 160 g", 2), new("Drained", "112", "g", "Peso sgocciolato 112 g", 2)]);
+        provider.Script(AiSpecialist.NutritionExtractor, (request, _) =>
+        {
+            Assert.Equal(3, request.Input.Images.Count);
+            Interlocked.Increment(ref calls);
+            return Task.FromResult(new AiProviderResult(JsonSerializer.Serialize(label, JsonSerializerOptions.Web), null));
+        });
+        try
+        {
+            var before = (await GetAsync(owner, "/api/v1/nutrition/captures")).GetArrayLength();
+            using var tooMany = await PostPhotoAsync(owner, null, photos[0], photos[1], photos[2], Photo(250));
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, tooMany.StatusCode);
+            Assert.Equal("nutrition_image_count", (await BodyAsync(tooMany)).GetProperty("code").GetString());
+            Assert.Equal(before, (await GetAsync(owner, "/api/v1/nutrition/captures")).GetArrayLength());
+
+            using var created = await PostPhotoAsync(owner, null, photos);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var initial = await BodyAsync(created);
+            var url = created.Headers.Location!.ToString();
+            Assert.Equal(3, initial.GetProperty("imageCount").GetInt32());
+
+            var view = await WaitForExtractionAsync(owner, url);
+            var extraction = view.GetProperty("extraction");
+            Assert.Equal(("NeedsReview", 1, 1), (extraction.GetProperty("status").GetString(), extraction.GetProperty("callsUsed").GetInt32(), calls));
+            Assert.Equal([0, 1, 2], view.GetProperty("images").EnumerateArray().Select(image => image.GetProperty("pageIndex").GetInt32()).ToArray());
+            var report = extraction.GetProperty("report");
+            Assert.Equal(3, report.GetProperty("images").GetInt32());
+            Assert.Equal([0, 1, 2], report.GetProperty("coverage").GetProperty("pages").EnumerateArray().Select(page => page.GetInt32()).ToArray());
+            Assert.False(report.GetProperty("coverage").GetProperty("incomplete").GetBoolean());
+            Assert.Equal([0, 1, 1, 1, 1], report.GetProperty("evidence").EnumerateArray().Select(item => item.GetProperty("image").GetInt32()).Order().ToArray());
+            // One column: a separate drained weight does not turn the 100 g column into a drained one, and weights are not bases.
+            var basis = Assert.Single(view.GetProperty("draft").GetProperty("bases").EnumerateArray());
+            Assert.Equal("Per100g", basis.GetProperty("kind").GetString());
+            Assert.Equal(4, basis.GetProperty("values").GetArrayLength());
+            var weights = report.GetProperty("weights").EnumerateArray().Select(weight =>
+                (weight.GetProperty("kind").GetString(), weight.GetProperty("value").GetDecimal(), weight.GetProperty("image").GetInt32())).ToArray();
+            Assert.Equal([("Net", 160m, 2), ("Drained", 112m, 2)], weights);
+
+            foreach (var image in view.GetProperty("images").EnumerateArray())
+            {
+                var imageUrl = $"{url}/images/{image.GetProperty("id").GetGuid()}";
+                using var mine = await owner.Http.GetAsync(imageUrl);
+                Assert.Equal(HttpStatusCode.OK, mine.StatusCode);
+                using var theirs = await peer.Http.GetAsync(imageUrl);
+                Assert.Equal(HttpStatusCode.NotFound, theirs.StatusCode);
+            }
+
+            // Discarding the capture withdraws its photos from every route, the owner's included.
+            var firstImage = $"{url}/images/{view.GetProperty("images")[0].GetProperty("id").GetGuid()}";
+            using var discarded = await SendAsync(owner, HttpMethod.Delete, url, new { });
+            Assert.Equal(HttpStatusCode.NoContent, discarded.StatusCode);
+            using var gone = await owner.Http.GetAsync(firstImage);
+            Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
+        }
+        finally { provider.Script(AiSpecialist.NutritionExtractor, null); }
+    }
+
+    [PostgresFact]
+    public async Task A_transient_provider_failure_retries_the_pinned_model_and_writes_the_draft_once()
+    {
+        using var owner = await LoginAsync(factory.AccountA);
+        var provider = factory.Services.GetRequiredService<FakeAiProvider>();
+        var models = new List<string>();
+        provider.Script(AiSpecialist.NutritionExtractor, (request, _) =>
+        {
+            int attempt;
+            lock (models)
+            {
+                models.Add(request.Pin.Model);
+                attempt = models.Count;
+            }
+            return Task.FromResult(attempt == 1
+                ? AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Transient: true))
+                : new AiProviderResult(JsonSerializer.Serialize(PhotoLabel(), JsonSerializerOptions.Web), null));
+        });
+        try
+        {
+            using var created = await PostPhotoAsync(owner, null, Photo(10), Photo(90));
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var url = created.Headers.Location!.ToString();
+            var initial = await BodyAsync(created);
+            var view = await WaitForExtractionAsync(owner, url);
+            var extraction = view.GetProperty("extraction");
+            Assert.Equal(("NeedsReview", 2), (extraction.GetProperty("status").GetString(), extraction.GetProperty("callsUsed").GetInt32()));
+            lock (models) Assert.Equal(2, models.Count);
+            lock (models) Assert.Single(models.Distinct());
+            // The retry did not duplicate or re-apply the result: the capture moved exactly one version.
+            Assert.Equal(initial.GetProperty("version").GetInt64() + 1, view.GetProperty("version").GetInt64());
+
+            await using var scope = factory.Services.CreateAsyncScope();
+            scope.ServiceProvider.GetRequiredService<WorkspaceScope>().Bind(factory.AccountA.WorkspaceId!.Value);
+            var job = await scope.ServiceProvider.GetRequiredService<BasketDbContext>().NutritionJobs.AsNoTracking()
+                .SingleAsync(row => row.CaptureId == initial.GetProperty("id").GetGuid());
+            Assert.Equal((2, 2), (job.Attempt, job.CallsUsed));
+            var pin = await scope.ServiceProvider.GetRequiredService<AiConfigurationStore>()
+                .ResolvePinAsync(job.ConfigurationVersion, AiSpecialist.NutritionExtractor, default);
+            lock (models) Assert.Equal(models[0], pin?.Model);
+        }
+        finally { provider.Script(AiSpecialist.NutritionExtractor, null); }
+    }
+
+    [Fact]
+    public void Mapper_keeps_drained_and_net_apart_and_never_turns_a_package_weight_into_a_basis()
+    {
+        AiNutritionExtraction Table(AiNutritionBasis[] bases, params AiNutritionWeight[] weights)
+            => new(bases, new AiNutritionCoverage([0, 1, 2], false), [], weights);
+
+        // A column called drained by the model but not printed as drained is not guessed into a drained column.
+        var claimed = NutritionExtractionMapper.Map(Table(
+            [new("Per100gDrained", "100", "g", "Per 100 g", [Read("fat", "1", "g", "Grassi 1 g", 0)])]), 3);
+        Assert.Empty(claimed.Profile.Bases);
+        Assert.Contains(claimed.Report.Notes, note => note is { Code: "DroppedBasis", Reason: "inconsistent_basis" });
+
+        var mapped = NutritionExtractionMapper.Map(Table(
+            [new("Per100g", "100", "g", "Per 100 g", [Read("fat", "1", "g", "Grassi 1 g", 0)]),
+             new("Serving", "160", "g", "Per porzione", [Read("fat", "1.6", "g", "Grassi 1,6 g", 1)])],
+            new AiNutritionWeight("Net", "160", "g", "Peso netto 160 g", 2),
+            new AiNutritionWeight("Drained", "112", "g", "Peso sgocciolato 112 g", 2),
+            new AiNutritionWeight("Net", "112", "g", "Peso sgocciolato 112 g", 2),
+            new AiNutritionWeight("Drained", "160", "g", "Peso netto 160 g", 2)), 3);
+        Assert.Equal([NutritionBasisKind.Per100g, NutritionBasisKind.Portion], mapped.Profile.Bases.Select(basis => basis.Kind).ToArray());
+        // The net weight of the pack is a pack observation: it never becomes the denominator of a portion that does not print it.
+        Assert.Null(mapped.Profile.Bases[1].BaseQuantity);
+        Assert.Contains(mapped.Report.Notes, note => note.Code == "BasisUncertain");
+        Assert.Equal([("Net", 160m), ("Drained", 112m)], mapped.Report.Weights.Select(weight => (weight.Kind, weight.Value)).ToArray());
+        Assert.Equal(2, mapped.Report.Notes.Count(note => note is { Code: "DroppedWeight", Reason: "weight_not_in_printed_text" }));
+
+        // A column printed as drained keeps its own kind next to the generic 100 g column.
+        var both = NutritionExtractionMapper.Map(Table(
+            [new("Per100g", "100", "g", "Per 100 g", [Read("protein", "20", "g", "Proteine 20 g", 0)]),
+             new("Per100g", "100", "g", "Per 100 g di prodotto sgocciolato", [Read("protein", "25", "g", "Proteine 25 g", 1)])]), 3);
+        Assert.Equal([NutritionBasisKind.Per100g, NutritionBasisKind.Per100gDrained], both.Profile.Bases.Select(basis => basis.Kind).ToArray());
+        Assert.Equal(20m, both.Profile.Bases[0].Values.Single().Value);
+        Assert.Equal(25m, both.Profile.Bases[1].Values.Single().Value);
+    }
+
+    [Fact]
+    public void Mapper_never_converts_salt_into_sodium_and_checks_evidence_against_the_photos_sent()
+    {
+        var table = new AiNutritionBasis("Per100g", "100", "g", "Per 100 g", [
+            Read("salt", "0.18", "g", "Sodio 0,18 g", 0),
+            Read("sodium", "0.45", "g", "Sale 0,45 g", 0),
+            Read("fat", "2", "g", "Grassi 2 g", 3),
+            Read("protein", "7", "g", "Proteine 7 g", 2),
+            Read("fibre", "3", "g", "Fibre 3 g", 2)]);
+        var mapped = NutritionExtractionMapper.Map(new AiNutritionExtraction([table], new AiNutritionCoverage([0, 2, 7], false), [], []), 3);
+        var values = Assert.Single(mapped.Profile.Bases).Values.Select(value => value.Nutrient).Order().ToArray();
+        Assert.Equal(["fibre", "protein"], values);
+        Assert.Equal(2, mapped.Report.Notes.Count(note => note is { Code: "DroppedValue", Reason: "salt_sodium_mismatch" }));
+        // Evidence outside the photos sent is not evidence; page 2 of three photos is.
+        Assert.Contains(mapped.Report.Notes, note => note is { Code: "DroppedValue", Nutrient: "fat", Reason: "missing_readable_evidence" });
+        Assert.Equal([2], mapped.Report.Evidence.Select(item => item.Image).Distinct().ToArray());
+        Assert.Equal([0, 2], mapped.Report.Coverage.Pages.Order().ToArray());
+
+        // Both words in one printed row (a label that prints the sodium equivalent of the salt) stay readable for each row.
+        var equivalent = NutritionExtractionMapper.Map(new AiNutritionExtraction([table with { Nutrients = [
+            Read("salt", "0.45", "g", "Sale 0,45 g (sodio 0,18 g)", 0), Read("sodium", "180", "mg", "Sodio 180 mg", 0)] }],
+            new AiNutritionCoverage([0], false), [], []), 1);
+        Assert.Equal(["salt", "sodium"], Assert.Single(equivalent.Profile.Bases).Values.Select(value => value.Nutrient).Order().ToArray());
+    }
+
+    private static byte[] Photo(byte shade)
+    {
+        using var bitmap = new SKBitmap(48, 24);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(new SKColor(shade, shade, 255));
+        using var jpeg = bitmap.Encode(SKEncodedImageFormat.Jpeg, 95);
+        return jpeg.ToArray();
     }
 
     [Fact]
