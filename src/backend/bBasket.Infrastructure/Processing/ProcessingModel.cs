@@ -21,6 +21,8 @@ internal static class ProcessingModel
             });
             job.Property(row => row.Status).HasConversion<string>().HasMaxLength(24).IsConcurrencyToken();
             job.Property(row => row.Checkpoint).HasConversion<string>().HasMaxLength(24);
+            job.Property(row => row.Kind).HasConversion<string>().HasMaxLength(16).HasDefaultValue(ProcessingJobKind.Extraction);
+            job.Property(row => row.RequestJson).HasColumnType("text");
             job.Property(row => row.LastError).HasConversion<string>().HasMaxLength(32);
             job.Property(row => row.ConfigurationVersion).HasMaxLength(64);
             job.Property(row => row.ExecutionGeneration).IsConcurrencyToken();

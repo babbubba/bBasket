@@ -1116,6 +1116,139 @@
         }
       }
     },
+    "/api/v1/receipts/{receiptId}/drafts/{draftId}/resolution/recompute": {
+      "post": {
+        "tags": [
+          "Receipts"
+        ],
+        "summary": "Recompute the routing of the draft's lines as a resolution-only job (no extraction); 202 with the job id.",
+        "operationId": "RecomputeReceiptResolution",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "draftId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ReceiptRecomputeInput"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptMutationResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Precondition Failed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Precondition Required",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/receipts/{receiptId}/drafts/{draftId}/duplicate-decision": {
       "post": {
         "tags": [
@@ -7699,6 +7832,12 @@
                 "$ref": "#/components/schemas/ProductSuggestionInput"
               }
             ]
+          },
+          "includeEquivalent": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         },
         "additionalProperties": false
@@ -7825,6 +7964,16 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "equivalentLineIdentityIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -10370,6 +10519,29 @@
           },
           "reason": {
             "type": "string"
+          },
+          "lineIdentityId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "sourceFragmentIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11219,6 +11391,12 @@
           "stale": {
             "type": "boolean",
             "default": false
+          },
+          "identityHash": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11323,6 +11501,54 @@
             "format": "uuid"
           },
           "resolutionSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "printedDescription": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "nameSource": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "descriptionEdited": {
+            "type": "boolean",
+            "default": false
+          },
+          "occurrenceKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "proposalId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "proposalBundleId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "proposalStatus": {
             "type": [
               "null",
               "string"
@@ -11597,6 +11823,12 @@
               "null",
               "string"
             ]
+          },
+          "variantHint": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11681,6 +11913,21 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "ReceiptRecomputeInput": {
+        "type": "object",
+        "properties": {
+          "lineIdentityIds": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -11878,6 +12125,15 @@
             ],
             "items": {
               "$ref": "#/components/schemas/ReceiptExtractionLineSource"
+            }
+          },
+          "activeWarnings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
             }
           }
         }

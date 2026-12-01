@@ -27,6 +27,10 @@ export function explain(error: unknown): string {
     case 'invalid_receipt_decimal': return 'Controlla quantità e importi. Il totale ammette due cifre decimali.';
     case 'confirmation_requires_review': return 'La bozza richiede una verifica prima della conferma.';
     case 'idempotency_in_progress': return 'Operazione ancora in corso. Attendi un momento e riprova.';
+    case 'draft_not_editable': return 'La bozza non è più modificabile.';
+    case 'extraction_required': return 'Serve un’estrazione dalle immagini per ricalcolare i suggerimenti.';
+    case 'recompute_in_progress': return 'Un ricalcolo dei suggerimenti è già in corso. Attendi il termine.';
+    case 'unknown_receipt_line': return 'La riga non esiste più. Ricarica lo scontrino.';
     case 'invalid_product_link': return 'Il prodotto o il formato scelto non è verificato.';
     case 'draft_version_mismatch': return 'La bozza è cambiata. Ricarica lo scontrino e riprova.';
     case 'invalid_page_manifest': return 'Le pagine caricate sono cambiate. Controlla l’ordine delle immagini.';

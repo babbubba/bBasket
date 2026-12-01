@@ -348,9 +348,9 @@ public sealed class ProductResolverTests(IdentityDatabase factory)
     }
 
     [Fact]
-    public void Contract_v3_is_strict_bounded_without_GUID_patterns_and_v2_stays_untouched_but_unused()
+    public void Contract_v4_is_strict_bounded_without_GUID_patterns_and_v2_and_v3_stay_untouched_but_unused()
     {
-        Assert.Equal("product-resolve-v3", AiContracts.Products.Version);
+        Assert.Equal("product-resolve-v4", AiContracts.Products.Version);
         Assert.Equal(AiSpecialist.ProductResolver, AiContracts.Products.Specialist);
         var root = AiContracts.Products.Schema;
         Assert.False(root.GetProperty("additionalProperties").GetBoolean());
@@ -358,12 +358,13 @@ public sealed class ProductResolverTests(IdentityDatabase factory)
         Assert.Equal(20, list.GetProperty("maxItems").GetInt32());
         var item = list.GetProperty("items");
         Assert.False(item.GetProperty("additionalProperties").GetBoolean());
-        Assert.Equal(["lineId", "decision", "candidateProductId", "candidateFormatId", "proposedName", "proposedBrand", "proposedFormat",
+        Assert.Equal(["lineId", "decision", "candidateProductId", "candidateFormatId", "proposedName", "proposedBrand", "proposedFormat", "proposedVariant",
             "evidenceRefs", "reason", "uncertainty"], item.GetProperty("required").EnumerateArray().Select(row => row.GetString()!).ToArray());
         Assert.Equal(["Candidate", "NewProposal", "Ambiguous", "Unknown"],
             item.GetProperty("properties").GetProperty("decision").GetProperty("enum").EnumerateArray().Select(row => row.GetString()!).ToArray());
         var properties = item.GetProperty("properties");
-        Assert.Equal(10, properties.EnumerateObject().Count());
+        Assert.Equal(11, properties.EnumerateObject().Count());
+        Assert.Equal(120, properties.GetProperty("proposedVariant").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
         Assert.Equal(200, properties.GetProperty("proposedName").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
         Assert.Equal(240, properties.GetProperty("reason").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
         Assert.DoesNotContain("pattern", AiContracts.Products.Schema.GetRawText(), StringComparison.Ordinal);
@@ -377,10 +378,18 @@ public sealed class ProductResolverTests(IdentityDatabase factory)
             Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(v2))));
         Assert.Contains("pattern", v2, StringComparison.Ordinal);
         Assert.NotEqual("product-resolve-v2", AiContracts.VersionFor(AiSpecialist.ProductResolver));
+
+        // v3 (superseded by X3) stays in the assembly byte for byte; the code selects v4.
+        using var v3Stream = typeof(AiContracts).Assembly.GetManifestResourceStream("bBasket.Infrastructure.Ai.Schemas.product-resolve-v3.json")!;
+        using var v3Reader = new StreamReader(v3Stream);
+        var v3 = v3Reader.ReadToEnd().Replace("\r", "", StringComparison.Ordinal);
+        Assert.Equal("3732775f18563e6d04269a807de8a9e0587cd20393d5de631a8f6fcb675af58a",
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(v3))));
+        Assert.NotEqual("product-resolve-v3", AiContracts.VersionFor(AiSpecialist.ProductResolver));
     }
 
     private const string Line1 = "R1";
-    private const string Tail = "\"candidateProductId\":null,\"candidateFormatId\":null,\"proposedName\":null,\"proposedBrand\":null,\"proposedFormat\":null,\"evidenceRefs\":[],\"reason\":null,\"uncertainty\":null";
+    private const string Tail = "\"candidateProductId\":null,\"candidateFormatId\":null,\"proposedName\":null,\"proposedBrand\":null,\"proposedFormat\":null,\"proposedVariant\":null,\"evidenceRefs\":[],\"reason\":null,\"uncertainty\":null";
 
     [Theory]
     [InlineData("{", AiFailureCode.MalformedOutput)]
@@ -388,7 +397,7 @@ public sealed class ProductResolverTests(IdentityDatabase factory)
     [InlineData("{\"decisions\":[{\"lineId\":\"" + Line1 + "\",\"decision\":\"Unknown\"}]}", AiFailureCode.InvalidSchema)]
     [InlineData("{\"decisions\":[{\"lineId\":\"" + Line1 + "\",\"decision\":\"Create\"," + Tail + "}]}", AiFailureCode.InvalidSchema)]
     [InlineData("{\"decisions\":[{\"lineId\":\"" + Line1 + "\",\"decision\":\"Unknown\"," + Tail + ",\"extra\":1}]}", AiFailureCode.InvalidSchema)]
-    [InlineData("{\"decisions\":[{\"lineId\":\"" + Line1 + "\",\"decision\":\"Unknown\",\"candidateProductId\":null,\"candidateFormatId\":null,\"proposedName\":null,\"proposedBrand\":null,\"proposedFormat\":null,\"evidenceRefs\":[\"\"],\"reason\":null,\"uncertainty\":null}]}", AiFailureCode.InvalidSchema)]
+    [InlineData("{\"decisions\":[{\"lineId\":\"" + Line1 + "\",\"decision\":\"Unknown\",\"candidateProductId\":null,\"candidateFormatId\":null,\"proposedName\":null,\"proposedBrand\":null,\"proposedFormat\":null,\"proposedVariant\":null,\"evidenceRefs\":[\"\"],\"reason\":null,\"uncertainty\":null}]}", AiFailureCode.InvalidSchema)]
     [InlineData("{\"decisions\":[{\"lineId\":\"\",\"decision\":\"Unknown\"," + Tail + "}]}", AiFailureCode.InvalidSchema)]
     // A GUID or any other ID the request did not offer is not a schema problem: its item is discarded, and with no item left the answer is rejected.
     [InlineData("{\"decisions\":[{\"lineId\":\"x\",\"decision\":\"Unknown\"," + Tail + "}]}", AiFailureCode.InvalidOutputReference)]
@@ -494,7 +503,7 @@ public sealed class ProductResolverTests(IdentityDatabase factory)
         => new
         {
             lineId = line, decision, candidateProductId = product, candidateFormatId = formatId,
-            proposedName = name, proposedBrand = brand, proposedFormat = format, evidenceRefs = refs ?? [], reason, uncertainty
+            proposedName = name, proposedBrand = brand, proposedFormat = format, proposedVariant = (string?)null, evidenceRefs = refs ?? [], reason, uncertainty
         };
 
     /// <summary>Short reference (P3, F2) of the first row of the first line whose text after the reference starts with the given label.</summary>

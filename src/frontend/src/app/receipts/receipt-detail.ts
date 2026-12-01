@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { IonButton, IonProgressBar } from '@ionic/angular';
 import { cancelReceiptDraft, confirmReceiptDraft, createProposalFromLine, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
-  listProposalBundles, listReceiptRevisions, readReceiptDraft, readReceiptExtraction, readReceiptJob, readReceiptRevision,
+  listProposalBundles, listReceiptRevisions, readReceiptDraft, recomputeReceiptResolution, readReceiptExtraction, readReceiptJob, readReceiptRevision,
   reprocessReceipt, reviseReceipt, reviewReceiptDraft, submitProposalBundle, voidReceipt } from '../api/generated/sdk.gen';
 import type { DuplicateDecisionInput, ExtractionView, ReceiptAnomaly, ReceiptConfirmationInput, ReceiptDraftView, ReceiptHeaderInput,
   ReceiptHistoryResponse, ReceiptJobView, ReceiptLineInput, ReceiptLineView, ReceiptReviewResponse, ReceiptRevisionView,
@@ -13,7 +13,7 @@ import { Session } from '../auth/session';
 import { explain, ReceiptClient, RequestFailed } from './receipt-client';
 import { explainProblem } from '../shared/problems';
 import { LineEvidence, ReceiptEvidence } from './receipt-evidence';
-import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, recomputeResolution, reviewExtras } from './receipt-extras';
+import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, reviewExtras } from './receipt-extras';
 import { AcceptEvent, ProposeEvent, ProposeOutcome, ReceiptResolution } from './receipt-resolution';
 
 interface Versioned<T> { data: T; etag: string; }
@@ -515,8 +515,9 @@ export class ReceiptDetail implements OnInit {
     await this.run(async () => {
       const path = { receiptId: this.receiptId(), draftId: draft.data.draftId };
       const { data } = await this.client.versioned(['recompute', path, draft.etag], draft.etag,
-        headers => recomputeResolution(this.client.options(), path, headers, null));
-      this.notice.set('Ricalcolo dei suggerimenti in corso…');
+        headers => recomputeReceiptResolution({ ...this.client.options(), headers, path, body: { lineIdentityIds: null } }));
+      // La 202 ha già incrementato la versione della bozza: il job è vincolato a quella; la UI resta bloccata (busy) finché non termina.
+      this.notice.set('Ricalcolo dei suggerimenti in corso: la bozza resta bloccata fino al termine…');
       const jobId = data?.jobId ?? null;
       let status = jobId ? 'Queued' : 'Succeeded';
       for (let attempt = 0; jobId && !terminalJobs.has(status) && attempt < 90 && !this.destroy.destroyed; attempt++) {
@@ -526,6 +527,7 @@ export class ReceiptDetail implements OnInit {
       }
       await this.loadDraft(draft.data.draftId);
       if (status === 'Succeeded') this.notice.set('Suggerimenti AI aggiornati.');
+      else if (status === 'Cancelled') this.feedback.set('Il ricalcolo è stato annullato perché la bozza è cambiata nel frattempo. Puoi rilanciarlo.');
       else if (terminalJobs.has(status)) this.feedback.set('Il ricalcolo dei suggerimenti non è riuscito. Puoi riprovare.');
       else this.notice.set('Il ricalcolo richiede più tempo del previsto: aggiorna la pagina tra poco per vedere i nuovi suggerimenti.');
     });

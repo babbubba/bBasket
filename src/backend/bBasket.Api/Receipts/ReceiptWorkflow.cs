@@ -79,6 +79,42 @@ internal sealed class ReceiptWorkflow(
         return result;
     }
 
+    /// <summary>
+    /// Recomputes the routing of the draft's lines (alias lookup, ProductResolver, MerchandiseClassifier) as a resolution-only job:
+    /// no transcription, no extraction. The job is bound to the new draft version (any later edit fences it out), the draft stays
+    /// editable, and the result lands in the Resolution of the draft's current extraction. 202 with the job id.
+    /// </summary>
+    internal async Task<ReceiptOperationResult<ReceiptMutationResponse>> RecomputeResolutionAsync(Guid receiptId, Guid draftId,
+        ReceiptRecomputeInput? input, long expectedVersion, string key, CancellationToken ct)
+    {
+        var ids = input?.LineIdentityIds?.Distinct().Order().ToArray() ?? [];
+        if (ids.Length > 500 || ids.Any(id => id == Guid.Empty)) throw new ReceiptApiException(422, "invalid_receipt_line");
+        var queue = services.GetService<ReceiptProcessingQueue>() ?? throw new ReceiptApiException(503, "processing_unavailable");
+        var result = await idempotency.RunAsync("resolution-recompute", key,
+            ReceiptInput.Hash(new { receiptId, draftId, expectedVersion, ids }), async token =>
+        {
+            var receipt = await LockReceiptAsync(receiptId, token);
+            var draft = await LockDraftAsync(receiptId, draftId, token);
+            EnsureVersion(draft.Version, expectedVersion);
+            EnsureEditable(receipt, draft);
+            if (!await db.ReceiptDraftExtractions.AnyAsync(row => row.ReceiptId == receiptId && row.DraftId == draftId, token))
+                throw new ReceiptApiException(409, "extraction_required");
+            if (await db.ProcessingJobs.AnyAsync(row => row.ReceiptId == receiptId && row.DraftId == draftId &&
+                    (row.Status == ProcessingJobStatus.Queued || row.Status == ProcessingJobStatus.Running ||
+                     row.Status == ProcessingJobStatus.RetryScheduled), token))
+                throw new ReceiptApiException(409, "recompute_in_progress");
+            if (ids.Length > 0 && await db.ReceiptLineVersions.CountAsync(row => row.DraftId == draftId && ids.Contains(row.LineIdentityId), token) != ids.Length)
+                throw new ReceiptApiException(422, "unknown_receipt_line");
+            // Each request gets its own draft version: the job is fenced to it and a request never collides with another job.
+            Touch(draft);
+            var jobId = await queue.AddResolutionAsync(draft, actor.UserId, ids, token);
+            await db.SaveChangesAsync(token);
+            return await ResultAsync(receipt, draft, jobId, token);
+        }, ct);
+        if (result.Body.JobId is { } job) await queue.DispatchAfterCommitAsync(job, ct);
+        return result;
+    }
+
     internal async Task<ReceiptDraftView> EditAsync(Guid receiptId, Guid draftId, ReceiptDraftInput input,
         long expectedVersion, CancellationToken ct)
     {
@@ -235,8 +271,9 @@ internal sealed class ReceiptWorkflow(
             .OrderBy(row => row.PageIndex).Select(row => new { row.Id, row.PageIndex, row.Data.MimeType, row.Data.Bytes }).ToArrayAsync(ct);
         var payments = await db.ReceiptPayments.AsNoTracking().Where(row => row.DraftId == draft.Id)
             .OrderBy(row => row.Kind).ThenByDescending(row => row.AppliedAmount).ThenBy(row => row.Id).ToArrayAsync(ct);
+        var lineContext = await ReceiptDraftLines.LoadContextAsync(db, draft.Id, lines, ct);
         return new ReceiptDraftView(draft.ReceiptId, draft.Id, draft.Version, draft.Status.ToString(), header,
-            lines.Select(ReceiptDraftLines.View).ToArray(),
+            lines.Select(row => ReceiptDraftLines.View(row, lineContext)).ToArray(),
             images.Select(row => new ReceiptImageView(row.Id, row.PageIndex, row.MimeType, row.Bytes,
                 $"/api/v1/receipt-images/{row.Id}")).ToArray(), await DuplicateAsync(draft, ct),
             draft.BasePublishedRevisionId, draft.PreviousWorkingDraftId,

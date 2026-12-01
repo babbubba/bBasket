@@ -28,6 +28,9 @@ internal static class ReceiptEndpoints
         draft.MapGet("", ReadDraftAsync).WithName("ReadReceiptDraft").Produces<ReceiptDraftView>().ProducesProblem(404);
         draft.MapPatch("", EditDraftAsync).WithName("EditReceiptDraft").Produces<ReceiptDraftView>()
             .ProducesProblem(412).ProducesProblem(422).ProducesProblem(428);
+        draft.MapPost("/resolution/recompute", RecomputeAsync).WithName("RecomputeReceiptResolution")
+            .WithSummary("Recompute the routing of the draft's lines as a resolution-only job (no extraction); 202 with the job id.")
+            .Produces<ReceiptMutationResponse>(202).Versioned();
         draft.MapPost("/duplicate-decision", DecideAsync).WithName("DecideReceiptDuplicate")
             .Produces<ReceiptMutationResponse>().ProducesProblem(409).ProducesProblem(412).ProducesProblem(422);
         intake.MapGet("/jobs/{id:guid}", ReadJobAsync).WithName("ReadReceiptJob")
@@ -51,6 +54,11 @@ internal static class ReceiptEndpoints
     private static async Task<IResult> EditDraftAsync(Guid receiptId, Guid draftId, ReceiptDraftInput input, HttpContext context,
         ReceiptWorkflow workflow, CancellationToken ct)
         => DraftResponse(context, await workflow.EditAsync(receiptId, draftId, input, ReceiptStorageEndpoints.ReadEtag(context.Request), ct));
+
+    private static async Task<IResult> RecomputeAsync(Guid receiptId, Guid draftId, ReceiptRecomputeInput? input, HttpContext context,
+        ReceiptWorkflow workflow, CancellationToken ct)
+        => Respond(context, await workflow.RecomputeResolutionAsync(receiptId, draftId, input,
+            ReceiptStorageEndpoints.ReadEtag(context.Request), ReceiptStorageEndpoints.ReadIdempotencyKey(context.Request), ct));
 
     private static async Task<IResult> DecideAsync(Guid receiptId, Guid draftId, DuplicateDecisionInput input, HttpContext context,
         ReceiptWorkflow workflow, CancellationToken ct)

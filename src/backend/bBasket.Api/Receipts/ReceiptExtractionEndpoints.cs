@@ -49,6 +49,10 @@ internal static class ReceiptExtractionEndpoints
                 .Where(row => row.FragmentIds.Count > 0).ToArray() };
         }
         details = details with { Resolution = CurrentResolution(details.Resolution, edited) };
+        var places = fragments.ToDictionary(row => row.Id, row => (row.PageIndex, row.SegmentIndex));
+        var lineSegments = (details.LineSources ?? []).Where(row => row.FragmentIds.Count > 0)
+            .ToDictionary(row => row.LineIdentityId, row => places.TryGetValue(row.FragmentIds[0], out var place) ? place : (null, null));
+        details = ReceiptAnomalyReview.Apply(details, edited, lineSegments);
         await transaction.CommitAsync(ct);
         return TypedResults.Ok(new ExtractionView(latest.JobId, latest.AppliedDraftVersion, latest.CoverageComplete, details,
             fragments.Select(row => new ExtractionFragment(row.Id, row.Sequence, row.PageIndex, row.SegmentIndex,
@@ -62,10 +66,10 @@ internal static class ReceiptExtractionEndpoints
     internal static ReceiptResolutionReview? CurrentResolution(ReceiptResolutionReview? resolution, IReadOnlyList<ReceiptLineVersion> current)
     {
         if (resolution is null) return null;
-        var hashes = current.ToDictionary(row => row.LineIdentityId, ReceiptLineText.Hash);
+        var lines = current.ToDictionary(row => row.LineIdentityId);
         return resolution with
         {
-            Lines = resolution.Lines.Select(line => hashes.TryGetValue(line.LineIdentityId, out var hash) && hash == line.TextHash ? line
+            Lines = resolution.Lines.Select(line => lines.TryGetValue(line.LineIdentityId, out var row) && ReceiptLineText.Matches(line, row) ? line
                 : line with
                 {
                     Stale = true, Provenance = ResolutionProvenance.None, ProductId = null, FormatId = null, FormatSource = null,

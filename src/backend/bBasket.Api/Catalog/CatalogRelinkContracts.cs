@@ -8,7 +8,7 @@ namespace bBasket.Api.Catalog;
 internal sealed record LineLinkInput(Guid? ReceiptId, Guid? DraftId, Guid? LineIdentityId, Guid? ProposalId, long? ExpectedDraftVersion);
 
 internal sealed record LineLinkView(Guid ReceiptId, Guid DraftId, long DraftVersion, Guid LineIdentityId, Guid? ProposalId,
-    Guid? ProductId, Guid? FormatId);
+    Guid? ProductId, Guid? FormatId, Guid[]? EquivalentLineIdentityIds = null);
 
 /// <summary>What a resolver stage proposed for an unknown line (mirrors the product proposal draft: name, brand and format hints).</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -17,7 +17,7 @@ internal sealed record ProductSuggestionInput(string? Name, string? BrandHint, s
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record FromLineInput(Guid? ReceiptId, Guid? DraftId, Guid? LineIdentityId, long? ExpectedDraftVersion,
-    ProductSuggestionInput? Suggestion);
+    ProductSuggestionInput? Suggestion, bool? IncludeEquivalent = null);
 
 internal sealed record FromLineView(ProposalBundleView Bundle, LineLinkView Link);
 

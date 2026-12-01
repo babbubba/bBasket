@@ -51,10 +51,11 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             if (segment.Value is not { } value) continue;
             // Codes raised by the deterministic assembler (dropped references, manual review), never model text.
             foreach (var code in value.Warnings) warnings.Add(code);
-            if (value.Anomalies is { } found) anomalies.AddRange(found);
             var sources = AddFragments(segment.Geometry, value.Fragments);
             headers.Add(ReadHeader(segment.Geometry, value, sources));
             if (!preserveExisting) AddFiscalClaims(segment.Geometry, value, sources);
+            // Anomalies keep the local ids the assembler used and, new in X3, the real fragments and (for an unread amount) the line.
+            if (value.Anomalies is { } found) anomalies.AddRange(found.Select(item => Link(item, sources)));
         }
 
         ApplyHeader(headers);
@@ -70,6 +71,16 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             AppliedDraftVersion = draft.Version + 1, CoverageComplete = complete,
             ReviewJson = JsonSerializer.Serialize(review, JsonSerializerOptions.Web)
         });
+    }
+
+    private ReceiptAnomaly Link(ReceiptAnomaly anomaly, Dictionary<string, RawPrintedFragment> sources)
+    {
+        var ids = anomaly.FragmentIds.Where(sources.ContainsKey).Select(id => sources[id].Id).Distinct().ToArray();
+        if (ids.Length == 0) return anomaly;
+        // A purchase row kept without amount is the line made of exactly the fragments the anomaly names.
+        Guid? line = anomaly.Code == ReceiptAnomalyCodes.UnreadAmount &&
+                     knownLines.TryGetValue(string.Join(',', ids.Order()), out var known) ? known.Line.LineIdentityId : null;
+        return anomaly with { LineIdentityId = line, SourceFragmentIds = ids };
     }
 
     // Annotation rows (promotion labels, offer text) by line, additive to the evidence of the line itself.

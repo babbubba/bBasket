@@ -77,7 +77,17 @@ public sealed record AiReceiptExtraction(AiReceiptMerchant Merchant, AiReceiptDo
 /// assembler constants (see ReceiptAnomalyCodes), never model text; FragmentIds are local to PageIndex/SegmentIndex.
 /// </summary>
 public sealed record ReceiptAnomaly(string Code, string EventKind, string? RawText, string? AmountText, int PageIndex,
-    int SegmentIndex, IReadOnlyList<string> FragmentIds, string Reason);
+    int SegmentIndex, IReadOnlyList<string> FragmentIds, string Reason, Guid? LineIdentityId = null,
+    IReadOnlyList<Guid>? SourceFragmentIds = null, string? Status = null);
+
+/// <summary>Review status of an anomaly, computed at every read of the extraction (never stored).</summary>
+public static class ReceiptAnomalyStatus
+{
+    public const string Open = "Open";
+    public const string ResolvedManual = "ResolvedManual";
+    public const string ResolvedAuto = "ResolvedAuto";
+    public const string NeedsVerification = "NeedsVerification";
+}
 
 public static class ReceiptAnomalyCodes
 {
@@ -124,7 +134,7 @@ public sealed record AiReceiptReferences(
 
 public sealed record AiProductDecision(string LineId, string Decision, string? CandidateProductId, string? CandidateFormatId,
     string? ProposedName, string? ProposedBrand, string? ProposedFormat, IReadOnlyList<string> EvidenceRefs, string? Reason,
-    string? Uncertainty);
+    string? Uncertainty, string? ProposedVariant = null);
 public sealed record AiProductResolution(IReadOnlyList<AiProductDecision> Decisions);
 public sealed record AiMerchandiseDecision(string CorrelationId, string Decision, string? MerchandiseProductId,
     string? ProposedCanonicalName, string? CategoryCandidateId, string? Reason);

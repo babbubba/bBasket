@@ -55,10 +55,13 @@ internal static class CatalogLinking
     }
 
     /// <summary>
-    /// The text the receipt resolution step looks aliases up with (manual text, else the first printed fragment without the line's
-    /// own amounts). Proposals and relinks must use the same text: an alias written with the printed price never matches again.
+    /// The identity text of the line (line-text-v2): the owner's description or the printed one, always without the economic tail
+    /// (prices, VAT rate and letter). The resolution step looks aliases up with it; an alias written with a price never matches again.
     /// </summary>
-    public static string LineText(ReceiptLineVersion line) => ReceiptLineText.Resolution(line) ?? "";
+    public static string LineText(ReceiptLineVersion line) => ReceiptLineText.IdentityText(line) ?? "";
+
+    /// <summary>The text a new alias is written with: the printed description without its economic tail, never an owner's rename.</summary>
+    public static string AliasText(ReceiptLineVersion line) => ReceiptLineText.PrintedDescription(line) ?? LineText(line);
 
     /// <summary>Sets the canonical product (and format when one applies) on a line; an existing format is kept when none applies.</summary>
     public static void Apply(ReceiptLineVersion line, RelinkTarget target, Guid? format)

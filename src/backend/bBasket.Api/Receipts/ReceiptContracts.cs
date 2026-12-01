@@ -12,6 +12,8 @@ internal sealed record ReceiptHeaderInput(Guid? StoreId, string? MerchantName, s
 internal sealed record ReceiptLineInput(Guid? LineIdentityId, string? Description, string? Kind,
     string? Quantity, string? SaleUnit, string? UnitPrice, string? LineAmount,
     bool? ResolutionChange = null, Guid? ProductId = null, Guid? FormatId = null);
+/// <summary>Body of the resolution recompute: the line identities to recompute, or none (every line of the draft).</summary>
+internal sealed record ReceiptRecomputeInput(Guid[]? LineIdentityIds = null);
 internal sealed record CompleteReceiptUploadInput(string? Mode, string[]? PageHashes, ReceiptDraftInput? Receipt);
 internal sealed record DuplicateDecisionInput(string? Decision, Guid CandidateReceiptId, string? Reason, long? ExpectedCandidateDraftVersion);
 
@@ -21,7 +23,9 @@ internal sealed record ReceiptDraftView(Guid ReceiptId, Guid DraftId, long Draft
 internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, int Sequence, string Kind,
     string? Description, string? RawText, string? Quantity, string? SaleUnit, string? UnitPrice, string? LineAmount,
     string QuantitySource, string UnitPriceSource, Guid? ManualSourceFragmentId,
-    Guid? ProductId = null, Guid? FormatId = null, string? ResolutionSource = null);
+    Guid? ProductId = null, Guid? FormatId = null, string? ResolutionSource = null,
+    string? PrintedDescription = null, string? DisplayName = null, string? NameSource = null, bool DescriptionEdited = false,
+    string? OccurrenceKey = null, Guid? ProposalId = null, Guid? ProposalBundleId = null, string? ProposalStatus = null);
 internal sealed record ReceiptImageView(Guid Id, int PageIndex, string MimeType, long Bytes, string Href);
 internal sealed record ReceiptDuplicateView(bool Pending, Guid[] CandidateReceiptIds, string? Decision = null,
     Guid? CandidateReceiptId = null);

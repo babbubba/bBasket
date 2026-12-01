@@ -12,6 +12,10 @@ public sealed class ProcessingJob : IWorkspaceOwned
     public Guid ReceiptId { get; internal init; }
     public Guid DraftId { get; internal init; }
     public long DraftVersion { get; internal init; }
+    /// <summary>Extraction (the pipeline: extraction then routing) or Resolution (X3: routing only, on a draft that stays editable).</summary>
+    public ProcessingJobKind Kind { get; internal init; } = ProcessingJobKind.Extraction;
+    /// <summary>Request data of a Resolution job (JSON: the line identities to recompute); null for an Extraction job.</summary>
+    public string? RequestJson { get; internal init; }
     public Guid RequestedByUserId { get; internal init; }
     public required string ConfigurationVersion { get; init; }
     public ProcessingJobStatus Status { get; internal set; }
@@ -36,6 +40,7 @@ public sealed class ProcessingJob : IWorkspaceOwned
     internal bool ExtractionApplied { get; set; }
 }
 
+public enum ProcessingJobKind { Extraction, Resolution }
 public enum ProcessingJobStatus { Queued, Running, RetryScheduled, Succeeded, Failed, Cancelled }
 public enum ProcessingCheckpoint { Queued, Started, Completed }
 public enum ProcessingError { TargetChanged, AuthorizationRevoked, Transient, StageFailed, BudgetExceeded, DeadlineExpired, RecoveryMissing }
@@ -51,7 +56,8 @@ public sealed record ProcessingExecution(
     DateTimeOffset DeadlineAt,
     string ConfigurationVersion,
     ProcessingCheckpoint Checkpoint,
-    int CallBudget = 8);
+    int CallBudget = 8,
+    ProcessingJobKind Kind = ProcessingJobKind.Extraction);
 
 public readonly record struct ProcessingResult(ProcessingOutcome Outcome, TimeSpan? RetryAfter = null,
     ReceiptExtractionOutput? Extraction = null, ReceiptResolutionReview? Resolution = null);

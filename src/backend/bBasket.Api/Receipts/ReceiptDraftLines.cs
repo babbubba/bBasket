@@ -1,3 +1,5 @@
+using System.Text.Json;
+using bBasket.Infrastructure.Extraction;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Resolution;
 using Microsoft.EntityFrameworkCore;
@@ -6,6 +8,25 @@ namespace bBasket.Api.Receipts;
 
 internal static class ReceiptDraftLines
 {
+    /// <summary>Per line working values of one save, before any row is written.</summary>
+    private sealed class Planned(ReceiptLineInput data, Guid identity, ReceiptLineVersion? prior)
+    {
+        public ReceiptLineInput Data { get; } = data;
+        public Guid Identity { get; } = identity;
+        public ReceiptLineVersion? Prior { get; } = prior;
+        public string? Description { get; set; } = data.Description;
+        public Guid? ProductId { get; set; }
+        public Guid? FormatId { get; set; }
+        public Guid? ProposalId { get; set; }
+        public ValueOrigin Source { get; set; } = ValueOrigin.Unknown;
+        public decimal? NetQuantity { get; set; }
+        public string? NetUnit { get; set; }
+        /// <summary>The description differs from the one the owner saw (the previous display text): a real edit made in this save.</summary>
+        public bool DescriptionChanged { get; set; }
+        /// <summary>The owner changed this line in this save (description or product choice): it is never a propagation target.</summary>
+        public bool Touched => DescriptionChanged || Data.ResolutionChange == true;
+    }
+
     public static async Task ReplaceAsync(BasketDbContext db, ReceiptDraft draft, ReceiptLineInput[] input,
         DateTimeOffset now, CancellationToken ct)
     {
@@ -25,6 +46,47 @@ internal static class ReceiptDraftLines
             .AsNoTracking().Where(row => pickedFormats.Contains(row.Id) && row.Status == CatalogStatus.Verified)
             .ToDictionaryAsync(row => row.Id, ct);
 
+        // Pass 1: what each line becomes, from the owner's input only.
+        var plan = new List<Planned>(input.Length);
+        foreach (var data in input)
+        {
+            var identity = data.LineIdentityId ?? Guid.NewGuid();
+            previous.TryGetValue(identity, out var prior);
+            var item = new Planned(data, identity, prior);
+            if (prior is not null)
+                item.DescriptionChanged = !string.Equals(data.Description?.Trim() ?? "", ReceiptLineText.Display(prior)?.Trim() ?? "", StringComparison.Ordinal);
+            // The identity assigned by the routing step (or a proposal link) belongs to the line's identity text, not to its price or
+            // to the economic tail of the description: it is kept while the identity hash is unchanged, and an explicit owner
+            // choice is kept whatever the text. A real change of product text (Zero to Light) discards it.
+            var identityKept = prior is null || prior.ResolutionSource is ValueOrigin.Manual || !IdentityChanged(prior, data.Description);
+            item.ProductId = identityKept ? prior?.ProductId : null;
+            item.FormatId = identityKept ? prior?.FormatId : null;
+            item.ProposalId = identityKept ? prior?.ProposalId : null;
+            item.Source = identityKept ? prior?.ResolutionSource ?? ValueOrigin.Unknown : ValueOrigin.Unknown;
+            item.NetQuantity = identityKept ? prior?.FormatNetQuantity : null;
+            item.NetUnit = identityKept ? prior?.FormatNetUnit : null;
+            if (data.ResolutionChange == true)
+            {
+                // An explicit owner choice: only a verified product and one of its verified formats can be assigned.
+                ProductFormat? format = null;
+                if (data.ProductId is { } picked && (!verifiedProducts.Contains(picked) ||
+                    data.FormatId is { } pickedFormat && !(verifiedFormats.TryGetValue(pickedFormat, out format) && format.ProductId == picked)))
+                {
+                    throw new ReceiptApiException(422, "invalid_product_link");
+                }
+                if (data.ProductId != item.ProductId) item.ProposalId = null;
+                item.ProductId = data.ProductId;
+                item.FormatId = data.FormatId;
+                item.Source = item.ProductId.HasValue ? ValueOrigin.Manual : ValueOrigin.Unknown;
+                item.NetQuantity = format?.NetQuantity;
+                item.NetUnit = format?.NetUnit;
+            }
+            plan.Add(item);
+        }
+
+        // Pass 2: an edited description reaches the equivalent occurrences of the same printed article.
+        Propagate(plan);
+
         // Line edits invalidate ledger rows derived from lines. Printed evidence stays intact, and so do standalone
         // printed adjustments (a discount or rounding not attached to a line): the line editor cannot recreate them.
         var derived = db.EconomicComponents.Where(row => row.DraftId == draft.Id &&
@@ -38,21 +100,21 @@ internal static class ReceiptDraftLines
         var fragmentSequence = (await db.RawPrintedFragments.Where(row => row.DraftId == draft.Id)
             .MaxAsync(row => (int?)row.Sequence, ct) ?? -1) + 1;
 
-        for (var sequence = 0; sequence < input.Length; sequence++)
+        for (var sequence = 0; sequence < plan.Count; sequence++)
         {
-            var data = input[sequence];
-            var identity = data.LineIdentityId ?? Guid.NewGuid();
-            previous.TryGetValue(identity, out var prior);
+            var item = plan[sequence];
+            var data = item.Data;
+            var prior = item.Prior;
             if (prior is null)
             {
                 db.ReceiptLineIdentities.Add(new ReceiptLineIdentity
-                    { Id = identity, WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, CreatedAt = now });
+                    { Id = item.Identity, WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, CreatedAt = now });
             }
 
             var fragment = new RawPrintedFragment
             {
                 Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, SnapshotId = draft.Id,
-                Origin = FragmentOrigin.Manual, Sequence = fragmentSequence++, RawText = data.Description,
+                Origin = FragmentOrigin.Manual, Sequence = fragmentSequence++, RawText = item.Description,
                 Kind = Enum.Parse<FragmentKind>(data.Kind!)
             };
             db.RawPrintedFragments.Add(fragment);
@@ -60,43 +122,17 @@ internal static class ReceiptDraftLines
             var quantity = ReceiptInput.ReadDecimal(data.Quantity);
             var unitPrice = ReceiptInput.ReadDecimal(data.UnitPrice);
             var lineAmount = ReceiptInput.ReadDecimal(data.LineAmount);
-            // The identity assigned by the routing step was computed for the old text: an edited description discards it
-            // (a manual identity is kept), and the review drops the suggestions computed for that text.
-            var identityKept = prior is null || prior.ResolutionSource is ValueOrigin.Manual ||
-                               string.Equals(ReceiptLineText.Display(prior), data.Description, StringComparison.Ordinal);
-            Guid? productId = identityKept ? prior?.ProductId : null;
-            Guid? formatId = identityKept ? prior?.FormatId : null;
-            var proposalId = identityKept ? prior?.ProposalId : null;
-            var source = identityKept ? prior?.ResolutionSource ?? ValueOrigin.Unknown : ValueOrigin.Unknown;
-            var netQuantity = identityKept ? prior?.FormatNetQuantity : null;
-            var netUnit = identityKept ? prior?.FormatNetUnit : null;
-            if (data.ResolutionChange == true)
-            {
-                // An explicit owner choice: only a verified product and one of its verified formats can be assigned.
-                ProductFormat? format = null;
-                if (data.ProductId is { } picked && (!verifiedProducts.Contains(picked) ||
-                    data.FormatId is { } pickedFormat && !(verifiedFormats.TryGetValue(pickedFormat, out format) && format.ProductId == picked)))
-                {
-                    throw new ReceiptApiException(422, "invalid_product_link");
-                }
-                if (data.ProductId != productId) proposalId = null;
-                productId = data.ProductId;
-                formatId = data.FormatId;
-                source = productId.HasValue ? ValueOrigin.Manual : ValueOrigin.Unknown;
-                netQuantity = format?.NetQuantity;
-                netUnit = format?.NetUnit;
-            }
-            var keepsPrintedPrice =prior is not null && !prior.ManualUnitPrice.HasValue && unitPrice == prior.PrintedUnitPrice;
+            var keepsPrintedPrice = prior is not null && !prior.ManualUnitPrice.HasValue && unitPrice == prior.PrintedUnitPrice;
             var keepsPrintedAmount = prior is not null && !prior.ManualLineAmount.HasValue && lineAmount == prior.PrintedAmount;
             db.ReceiptLineVersions.Add(new ReceiptLineVersion
             {
                 Id = prior?.Id ?? Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId,
-                SnapshotId = draft.Id, LineIdentityId = identity, Sequence = sequence, Kind = Enum.Parse<ReceiptLineKind>(data.Kind!),
-                RawText = prior?.RawText, ManualDescription = data.Description, ManualSourceFragmentId = fragment.Id,
-                PrintedCode = prior?.PrintedCode, ProductId = productId, FormatId = formatId,
-                // A proposal link describes the line's old text too: it goes with the identity when the description changes.
-                ProposalId = proposalId, ResolutionSource = source,
-                FormatNetQuantity = netQuantity, FormatNetUnit = netUnit,
+                SnapshotId = draft.Id, LineIdentityId = item.Identity, Sequence = sequence, Kind = Enum.Parse<ReceiptLineKind>(data.Kind!),
+                RawText = prior?.RawText, ManualDescription = item.Description, ManualSourceFragmentId = fragment.Id,
+                PrintedCode = prior?.PrintedCode, ProductId = item.ProductId, FormatId = item.FormatId,
+                // A proposal link describes the line's identity: it goes with the identity when the product text really changes.
+                ProposalId = item.ProposalId, ResolutionSource = item.Source,
+                FormatNetQuantity = item.NetQuantity, FormatNetUnit = item.NetUnit,
                 Quantity = quantity, SaleUnit = data.SaleUnit,
                 QuantitySource = prior is not null && quantity == prior.Quantity && data.SaleUnit == prior.SaleUnit
                     ? prior.QuantitySource : quantity.HasValue ? ValueOrigin.Manual : ValueOrigin.Unknown,
@@ -108,13 +144,111 @@ internal static class ReceiptDraftLines
         }
     }
 
+    /// <summary>True when the new description changes the identity of the line (<c>line-id-v1</c>), not only its price tail or case.</summary>
+    private static bool IdentityChanged(ReceiptLineVersion prior, string? description)
+    {
+        var edited = new ReceiptLineVersion { RawText = prior.RawText, ManualDescription = description, PrintedCode = prior.PrintedCode,
+            PrintedAmount = prior.PrintedAmount, PrintedUnitPrice = prior.PrintedUnitPrice, ManualLineAmount = prior.ManualLineAmount,
+            ManualUnitPrice = prior.ManualUnitPrice, VatRate = prior.VatRate };
+        return ReceiptLineText.IdentityHash(edited) != ReceiptLineText.IdentityHash(prior);
+    }
+
+    /// <summary>
+    /// The source is a line whose description changed in this save. Destinations are the other lines with the same occurrence key
+    /// (cleaned printed text, printed code and kind; never a generic text) that the owner did not touch, never edited and that do
+    /// not carry another verified product or proposal. Only the description and the product/format/proposal link travel: never
+    /// amounts, quantities, discounts, VAT, evidence or anomalies. Two sources of one key with different texts, or a source
+    /// without a unique link, propagate nothing (the review offers "apply to N similar lines").
+    /// </summary>
+    private static void Propagate(List<Planned> plan)
+    {
+        var sources = plan.Where(item => item.Prior is not null && item.DescriptionChanged)
+            .Select(item => (Item: item, Key: ReceiptLineText.OccurrenceKey(item.Prior!))).Where(row => row.Key is not null)
+            .GroupBy(row => row.Key!);
+        foreach (var group in sources)
+        {
+            var texts = group.Select(row => row.Item.Description?.Trim()).Distinct(StringComparer.Ordinal).ToArray();
+            var links = group.Select(row => (row.Item.ProductId, row.Item.FormatId, row.Item.ProposalId)).Distinct().ToArray();
+            if (texts.Length != 1 || links.Length != 1 || texts[0] is not { Length: > 0 }) continue;
+            var source = group.First().Item;
+            foreach (var target in plan)
+            {
+                if (target.Prior is not { } prior || target.Touched || ReferenceEquals(target, source) ||
+                    ReceiptLineText.IsEdited(prior) || ReceiptLineText.OccurrenceKey(prior) != group.Key) continue;
+                if (prior.ProductId is { } existing && existing != source.ProductId ||
+                    prior.ProposalId is { } proposal && proposal != source.ProposalId) continue;
+                target.Description = source.Description;
+                if (source.ProductId is not null && prior.ProductId is null)
+                {
+                    target.ProductId = source.ProductId;
+                    target.FormatId = source.FormatId;
+                    target.NetQuantity = source.NetQuantity;
+                    target.NetUnit = source.NetUnit;
+                    target.Source = source.Source;
+                }
+                if (source.ProposalId is not null && prior.ProposalId is null) target.ProposalId = source.ProposalId;
+            }
+        }
+    }
+
+    // ---- Views ----------------------------------------------------------------------------------------------------------
+
+    /// <summary>Names and proposal states the draft view needs next to the lines (loaded once per view).</summary>
+    internal sealed class ViewContext
+    {
+        public static readonly ViewContext Empty = new();
+        public Dictionary<Guid, string> ProductNames { get; init; } = [];
+        public Dictionary<Guid, (Guid BundleId, ProposalStatus Status)> Proposals { get; init; } = [];
+        public Dictionary<Guid, ReceiptLineResolution> Resolution { get; init; } = [];
+    }
+
+    private sealed record ResolutionOnly(ReceiptResolutionReview? Resolution);
+
+    public static async Task<ViewContext> LoadContextAsync(BasketDbContext db, Guid draftId, IReadOnlyList<ReceiptLineVersion> lines,
+        CancellationToken ct)
+    {
+        var productIds = lines.Where(row => row.ProductId.HasValue).Select(row => row.ProductId!.Value).Distinct().ToArray();
+        var names = productIds.Length == 0 ? [] : await db.CommercialProducts.AsNoTracking()
+            .Where(row => productIds.Contains(row.Id) && row.Status == CatalogStatus.Verified)
+            .ToDictionaryAsync(row => row.Id, row => row.CanonicalName, ct);
+        var proposalIds = lines.Where(row => row.ProposalId.HasValue).Select(row => row.ProposalId!.Value).Distinct().ToArray();
+        var proposals = proposalIds.Length == 0 ? [] : (await db.CatalogProposals.AsNoTracking().Where(row => proposalIds.Contains(row.Id))
+            .Select(row => new { row.Id, row.BundleId, row.Status }).ToArrayAsync(ct)).ToDictionary(row => row.Id, row => (row.BundleId, row.Status));
+        // The AI name lives in the resolution of the current extraction: read only when some line could still show it.
+        var resolution = new Dictionary<Guid, ReceiptLineResolution>();
+        if (lines.Any(row => !row.ProductId.HasValue && !ReceiptLineText.IsEdited(row)))
+        {
+            var json = await db.ReceiptDraftExtractions.AsNoTracking().Where(row => row.DraftId == draftId)
+                .OrderByDescending(row => row.AppliedDraftVersion).Select(row => row.ReviewJson).FirstOrDefaultAsync(ct);
+            if (json is not null && JsonSerializer.Deserialize<ResolutionOnly>(json, JsonSerializerOptions.Web)?.Resolution is { } review)
+                foreach (var entry in review.Lines) resolution[entry.LineIdentityId] = entry;
+        }
+        return new ViewContext { ProductNames = names, Proposals = proposals, Resolution = resolution };
+    }
+
     // The editable description is one line; printed lines of a multi-fragment item stay intact in RawText.
-    public static ReceiptLineView View(ReceiptLineVersion line)
-        => new(line.LineIdentityId, line.Id, line.Sequence, line.Kind.ToString(),
-            line.ManualDescription ?? (line.RawText is { } raw ? string.Join(' ', raw.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) : null),
+    public static ReceiptLineView View(ReceiptLineVersion line) => View(line, ViewContext.Empty);
+
+    public static ReceiptLineView View(ReceiptLineVersion line, ViewContext context)
+    {
+        var printed = ReceiptLineText.PrintedDescription(line);
+        var edited = ReceiptLineText.IsEdited(line);
+        var description = ReceiptLineText.Display(line);
+        string? name;
+        string source;
+        if (edited) (name, source) = (line.ManualDescription, "Manual");
+        else if (line.ProductId is { } product && context.ProductNames.TryGetValue(product, out var canonical)) (name, source) = (canonical, "Catalog");
+        else if (context.Resolution.TryGetValue(line.LineIdentityId, out var entry) && ReceiptLineText.Matches(entry, line) &&
+                 entry.Proposal?.Name is { Length: > 0 } suggested) (name, source) = (suggested, "Ai");
+        else if (printed is not null) (name, source) = (printed, "Printed");
+        else (name, source) = (description, "Raw");
+        var proposal = line.ProposalId is { } id && context.Proposals.TryGetValue(id, out var found) ? found : ((Guid BundleId, ProposalStatus Status)?)null;
+        return new ReceiptLineView(line.LineIdentityId, line.Id, line.Sequence, line.Kind.ToString(), description,
             line.RawText, ReceiptInput.Format(line.Quantity, 6), line.SaleUnit,
             ReceiptInput.Format(line.ManualUnitPrice ?? line.PrintedUnitPrice ?? line.ComputedUnitPrice, 4),
             ReceiptInput.Format(line.ManualLineAmount ?? line.PrintedAmount, 2),
             line.QuantitySource.ToString(), line.UnitPriceSource.ToString(), line.ManualSourceFragmentId,
-            line.ProductId, line.FormatId, line.ResolutionSource.ToString());
+            line.ProductId, line.FormatId, line.ResolutionSource.ToString(),
+            printed, name, source, edited, ReceiptLineText.OccurrenceKey(line), line.ProposalId, proposal?.BundleId, proposal?.Status.ToString());
+    }
 }

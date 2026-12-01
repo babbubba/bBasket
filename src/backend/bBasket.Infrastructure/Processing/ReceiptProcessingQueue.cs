@@ -48,6 +48,35 @@ public sealed class ReceiptProcessingQueue(
         return job.Id;
     }
 
+    /// <summary>
+    /// Adds a resolution-only job (X3 recompute) to the transaction of an editable draft. The caller has already moved the draft
+    /// version, so the job is bound to that version: any later edit fences it out. No extraction, no transcription.
+    /// </summary>
+    public async Task<Guid> AddResolutionAsync(ReceiptDraft draft, Guid actorId, IReadOnlyCollection<Guid>? lineIdentityIds,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (draft.WorkspaceId != workspace.WorkspaceId || draft.Id == Guid.Empty || draft.ReceiptId == Guid.Empty ||
+            draft.Status is not (ReceiptDraftStatus.Draft or ReceiptDraftStatus.NeedsReview or ReceiptDraftStatus.Failed) ||
+            draft.Version < 1 || actorId == Guid.Empty)
+        {
+            throw new ArgumentException("The job requires a scoped, versioned, editable draft and an actor.");
+        }
+
+        var pin = aiConfiguration is null ? "m1-stub-v1" : await aiConfiguration.PinCurrentAsync(cancellationToken);
+        var now = clock.GetUtcNow();
+        var job = new ProcessingJob
+        {
+            Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id,
+            DraftVersion = draft.Version, Kind = ProcessingJobKind.Resolution, RequestedByUserId = actorId,
+            RequestJson = lineIdentityIds is { Count: > 0 }
+                ? System.Text.Json.JsonSerializer.Serialize(new { lineIdentityIds }, System.Text.Json.JsonSerializerOptions.Web) : null,
+            ConfigurationVersion = pin, CreatedAt = now, UpdatedAt = now, NextAttemptAt = now
+        };
+        db.ProcessingJobs.Add(job);
+        return job.Id;
+    }
+
     /// <summary>Schedules a job already committed with its draft.</summary>
     public Task DispatchAfterCommitAsync(Guid jobId, CancellationToken cancellationToken = default)
         => dispatcher.DispatchScopedAsync(jobId, RequireWorkspace(), cancellationToken);

@@ -29,7 +29,8 @@ public sealed record UnresolvedLine(Guid LineId, string RawText, DateOnly LocalD
 /// Draft for T24/T25 (curator proposal). Name is a generic product name without invented SKU, brand or weight; the
 /// brand and format hints survive only when the printed text supports them. Nothing here is written to the catalog.
 /// </summary>
-public sealed record ProductProposalDraft(string Name, string? BrandHint, string? FormatHint, IReadOnlyList<string> EvidenceRefs);
+public sealed record ProductProposalDraft(string Name, string? BrandHint, string? FormatHint, IReadOnlyList<string> EvidenceRefs,
+    string? Variant = null);
 
 /// <summary>
 /// One outcome per input line. <c>Reason</c> is a stable code when the resolver decided (NotUnresolved, InvalidCandidate,
@@ -205,7 +206,8 @@ internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner ru
                 var brand = GroundedBrand(line, decision.ProposedBrand, notes);
                 var formatHint = GroundedFormat(line, decision.ProposedFormat, notes);
                 return new(id, ProductDecisionKind.NewProposal, null, null, ProductProvenance.AIProposal, true,
-                    new ProductProposalDraft(name, brand, formatHint, refs), refs, reason, uncertainty, notes);
+                    new ProductProposalDraft(name, brand, formatHint, refs, MerchandiseClassifier.Clean(decision.ProposedVariant, 120)),
+                    refs, reason, uncertainty, notes);
             case "Ambiguous":
                 return new(id, ProductDecisionKind.Ambiguous, null, null, ProductProvenance.None, true, null, refs, reason,
                     uncertainty, []);
@@ -300,7 +302,7 @@ internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner ru
             });
         }
         // Untrusted text travels only as JSON string values so it cannot be mistaken for instructions.
-        return (JsonSerializer.Serialize(new { promptVersion = "product-resolve-it-2", lines }, JsonSerializerOptions.Web), refs);
+        return (JsonSerializer.Serialize(new { promptVersion = "product-resolve-it-3", lines }, JsonSerializerOptions.Web), refs);
     }
 
     private async Task<LineShortlist[]> LoadShortlistsAsync((int Index, UnresolvedLine Line, string Text)[] batch, CancellationToken ct)
