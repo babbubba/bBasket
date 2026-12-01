@@ -1,3 +1,4 @@
+using bBasket.Api.Market;
 using bBasket.Api.Security;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -59,7 +60,7 @@ internal sealed class AuthorizationRow
 /// Revoking Catalog or Alias applies <see cref="CatalogRevocation"/> in the same transaction.
 /// </summary>
 internal sealed class ContributionService(BasketDbContext db, PrivateWriter writer, RequestActor actor, CatalogRevocation revocation,
-    TimeProvider clock)
+    PriceProjection prices, TimeProvider clock)
 {
     public async Task<ContributionView[]> ListAsync(CancellationToken ct)
     {
@@ -83,8 +84,10 @@ internal sealed class ContributionService(BasketDbContext db, PrivateWriter writ
         {
             var workspace = writer.Workspace;
             var name = type.ToString();
+            if (type == ContributionType.Price || !authorized && type is ContributionType.Catalog or ContributionType.Alias)
+                await prices.LockCatalogGateAsync(exclusive: type != ContributionType.Price, ct);
             // Serializes decisions of the same type (also the very first one, when there is no row to lock yet).
-            var lockKey = $"authorization:{workspace:N}:{name}";
+            var lockKey = type == ContributionType.Price ? PriceProjection.AuthorizationLockKey(workspace) : $"authorization:{workspace:N}:{name}";
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 19))", ct);
             var current = await db.Database.SqlQuery<AuthorizationRow>($"""
                 SELECT id AS "Id", type AS "Type", version AS "Version", is_authorized AS "IsAuthorized"
@@ -94,7 +97,11 @@ internal sealed class ContributionService(BasketDbContext db, PrivateWriter writ
             if (input.ExpectedVersion is { } expected && expected != (current?.Version ?? 0))
                 throw new CatalogApiException(412, "stale_version");
             if (current is not null && current.IsAuthorized == authorized)
+            {
+                // Repeating a grant is a safe retry of the idempotent backfill (nothing changes when already projected).
+                if (authorized && type == ContributionType.Price) await prices.AuthorizationChangedAsync(workspace, true, ct);
                 return ToView(await db.ContributionAuthorizations.AsNoTracking().SingleAsync(row => row.Id == current.Id, ct));
+            }
             if (current is null && !authorized) return new ContributionView(name, false, 0, null, null);
 
             if (current is not null)
@@ -108,6 +115,9 @@ internal sealed class ContributionService(BasketDbContext db, PrivateWriter writ
             await writer.SaveAsync(ct);
             if (!authorized && type is ContributionType.Catalog or ContributionType.Alias)
                 await revocation.ApplyAsync(workspace, type, ct);
+            // Price: the observations of this workspace are withdrawn (revoke) or published (grant) in this very transaction,
+            // while the authorization row is still locked FOR UPDATE.
+            if (type == ContributionType.Price) await prices.AuthorizationChangedAsync(workspace, authorized, ct);
             return ToView(decision);
         }, ct);
     }

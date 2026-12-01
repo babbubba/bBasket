@@ -1,0 +1,181 @@
+using bBasket.Domain.Pricing;
+using Xunit;
+
+namespace bBasket.Api.Tests;
+
+/// <summary>T28: the deterministic, versioned eligibility of a receipt line to become a shared market price (pure policy).</summary>
+public sealed class PricePublicationPolicyTests
+{
+    private static readonly FormatFact Grams400 = new(400m, "g", null, null, null, null);
+
+    private static PriceSourceFacts Eligible(Func<PriceSourceFacts, PriceSourceFacts>? change = null)
+    {
+        var facts = new PriceSourceFacts
+        {
+            ReceiptActive = true, RevisionCurrent = true, Reconciled = true, LineKind = PriceLineKind.Product,
+            ProductId = Guid.NewGuid(), ProductVerified = true, StoreId = Guid.NewGuid(), StoreVerified = true,
+            FormatId = Guid.NewGuid(), FormatVerified = true, Format = Grams400, Currency = "EUR",
+            Quantity = 1m, QuantityKnown = true, SaleUnit = "piece", PrintedUnitPrice = 3m, NetAmount = 3m, Authorized = true
+        };
+        return change is null ? facts : change(facts);
+    }
+
+    [Fact]
+    public void Verified_confirmed_reconciled_line_with_authorization_is_published_with_its_normalized_price()
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible());
+        Assert.Equal(PriceSourceOutcome.Published, decision.Outcome);
+        Assert.Equal(PricePublicationPolicy.RuleVersion, "price-norm-v1+eligibility-v1");
+        var price = decision.Price!;
+        Assert.Equal((PriceBasis.NetMass, PromotionKind.Regular), (price.Basis, price.Promotion));
+        Assert.Equal(7.5m, price.NormalizedValue);
+        Assert.Equal(PriceQuality.Normalized, PricePublicationPolicy.QualityOf(price));
+    }
+
+    [Fact]
+    public void Multipack_format_uses_pack_count_times_piece_quantity_once()
+    {
+        var facts = Eligible(f => f with { Format = new FormatFact(null, "g", null, null, 6, 400m), NetAmount = 3.54m });
+        var price = PricePublicationPolicy.Decide(facts).Price!;
+        Assert.Equal(1.475m, price.NormalizedValue);
+    }
+
+    [Fact]
+    public void Without_the_general_opt_in_the_price_is_derived_but_pending_authorization()
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible(f => f with { Authorized = false }));
+        Assert.Equal((PriceSourceOutcome.PendingAuthorization, "PriceOptInRequired"), (decision.Outcome, decision.Reason));
+        Assert.NotNull(decision.Price);
+    }
+
+    [Fact]
+    public void Identity_must_be_verified_and_a_suspended_one_is_pending_identity()
+    {
+        Assert.Equal(("PendingIdentity", "VerifiedIdentityRequired"), Pair(Eligible(f => f with { ProductId = null })));
+        Assert.Equal(("PendingIdentity", "VerifiedIdentityRequired"), Pair(Eligible(f => f with { StoreId = null })));
+        Assert.Equal(("PendingIdentity", "IdentitySuspended"), Pair(Eligible(f => f with { ProductVerified = false })));
+        Assert.Equal(("PendingIdentity", "IdentitySuspended"), Pair(Eligible(f => f with { StoreVerified = false })));
+        Assert.Equal(("PendingIdentity", "IdentitySuspended"), Pair(Eligible(f => f with { FormatVerified = false })));
+    }
+
+    [Fact]
+    public void Receipt_state_discrepancy_and_non_product_lines_never_publish()
+    {
+        Assert.Equal(("Withdrawn", "ReceiptVoided"), Pair(Eligible(f => f with { ReceiptActive = false })));
+        Assert.Equal(("Withdrawn", "ReceiptRevisionSuperseded"), Pair(Eligible(f => f with { RevisionCurrent = false })));
+        Assert.Equal(("Ineligible", "ReceiptDiscrepancy"), Pair(Eligible(f => f with { Reconciled = false })));
+        foreach (var kind in new[] { PriceLineKind.Return, PriceLineKind.Service, PriceLineKind.Deposit })
+            Assert.Equal(("Ineligible", "NotAProductLine"), Pair(Eligible(f => f with { LineKind = kind })));
+    }
+
+    [Fact]
+    public void Unknown_price_quantity_unit_or_currency_stay_in_review()
+    {
+        Assert.Equal(("PendingReview", "PriceUnknown"), Pair(Eligible(f => f with { NetAmount = null })));
+        Assert.Equal(("PendingReview", "PriceUnknown"), Pair(Eligible(f => f with { NetAmount = 0m })));
+        Assert.Equal(("PendingReview", "QuantityUncertain"), Pair(Eligible(f => f with { QuantityKnown = false })));
+        Assert.Equal(("PendingReview", "QuantityUncertain"), Pair(Eligible(f => f with { Quantity = null })));
+        Assert.Equal(("PendingReview", "SaleUnitUnknown"), Pair(Eligible(f => f with { SaleUnit = "scatola" })));
+        Assert.Equal(("PendingReview", "CurrencyUnknown"), Pair(Eligible(f => f with { Currency = null })));
+        Assert.Equal(("PendingReview", "FormatUnitUnknown"), Pair(Eligible(f => f with { Format = new FormatFact(400m, "xyz", null, null, null, null) })));
+    }
+
+    [Fact]
+    public void Unknown_attribution_and_unseparable_personal_discount_have_no_market_value()
+    {
+        var unknown = Eligible(f => f with { LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.Unknown)] });
+        Assert.Equal(("PendingReview", "AttributionUnknown"), Pair(unknown));
+        Assert.Null(PricePublicationPolicy.Decide(unknown).Price);
+        var unknownInclusion = Eligible(f => f with { LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.General, InclusionKnown: false)] });
+        Assert.Equal(("PendingReview", "AttributionUnknown"), Pair(unknownInclusion));
+        var personal = Eligible(f => f with { LineDiscounts = [new LineDiscountFact(null, DiscountOrigin.Personal)] });
+        Assert.Equal(("Ineligible", "PersonalDiscountNotSeparable"), Pair(personal));
+        Assert.Equal(("PendingReview", "AttributionUnknown"), Pair(Eligible(f => f with { UnattributedDocumentDiscount = true })));
+    }
+
+    [Fact]
+    public void Separable_personal_discount_is_added_back_and_general_promotion_keeps_the_realized_price()
+    {
+        var personal = PricePublicationPolicy.Decide(Eligible(f => f with
+        {
+            NetAmount = 2.5m, LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.Personal)]
+        }));
+        Assert.Equal(PriceSourceOutcome.Published, personal.Outcome);
+        Assert.Equal((3.0m, PromotionKind.Personal), (personal.Price!.Numerator, personal.Price.Promotion));
+
+        var promo = PricePublicationPolicy.Decide(Eligible(f => f with
+        {
+            NetAmount = 2.5m, LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.General)]
+        }));
+        Assert.Equal((2.5m, PromotionKind.GeneralPromotion), (promo.Price!.Numerator, promo.Price.Promotion));
+
+        var both = PricePublicationPolicy.Decide(Eligible(f => f with
+        {
+            NetAmount = 2.0m, LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.General), new LineDiscountFact(-0.5m, DiscountOrigin.Personal)]
+        }));
+        Assert.Equal((2.5m, PromotionKind.GeneralPromotion), (both.Price!.Numerator, both.Price.Promotion));
+        Assert.True(both.PersonalDiscountSeparated);
+    }
+
+    [Fact]
+    public void Pack_price_is_allowed_with_unknown_format_and_flagged_as_pack_quality()
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible(f => f with { FormatId = null, FormatVerified = false, Format = null }));
+        Assert.Equal(PriceSourceOutcome.Published, decision.Outcome);
+        Assert.Equal(PriceBasis.Pack, decision.Price!.Basis);
+        Assert.Equal(PriceQuality.PackPrice, PricePublicationPolicy.QualityOf(decision.Price));
+        Assert.Null(decision.Price.PhysicalTotalQuantity);
+    }
+
+    [Fact]
+    public void Variable_weight_sale_normalizes_without_a_format()
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible(f => f with
+        {
+            FormatId = null, FormatVerified = false, Format = null, SaleUnit = "kg", Quantity = 0.8m, NetAmount = 4.8m
+        }));
+        Assert.Equal(6m, decision.Price!.NormalizedValue);
+        Assert.Equal(PriceBasis.NetMass, decision.Price.Basis);
+    }
+
+    [Fact]
+    public void Drained_weight_is_used_as_its_own_basis_when_it_is_the_only_physical_quantity()
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible(f => f with { Format = new FormatFact(null, null, 300m, "g", null, null) }));
+        Assert.Equal(PriceSourceOutcome.Published, decision.Outcome);
+        Assert.Equal((PriceBasis.DrainedMass, 10m), (decision.Price!.Basis, decision.Price.NormalizedValue));
+    }
+
+    [Fact]
+    public void An_out_of_range_derived_price_leaves_the_confirmed_purchase_pending_review()
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible(f => f with { Quantity = 0.000001m, NetAmount = 999_999_999m }));
+        Assert.Equal(("PendingReview", "PriceOutsidePrecision"), (decision.Outcome.ToString(), decision.Reason));
+    }
+
+    [Theory]
+    [InlineData("g", PriceUnit.Gram)]
+    [InlineData(" KG ", PriceUnit.Kilogram)]
+    [InlineData("ml", PriceUnit.Milliliter)]
+    [InlineData("cl", PriceUnit.Centiliter)]
+    [InlineData("lt", PriceUnit.Liter)]
+    [InlineData("Piece", PriceUnit.Piece)]
+    [InlineData("pz", PriceUnit.Piece)]
+    public void Unit_text_is_parsed_case_insensitively(string text, PriceUnit expected)
+    {
+        Assert.True(PriceUnitParser.TryParse(text, out var unit));
+        Assert.Equal(expected, unit);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("scatola")]
+    public void Other_unit_text_is_unknown(string? text) => Assert.False(PriceUnitParser.TryParse(text, out _));
+
+    private static (string, string) Pair(PriceSourceFacts facts)
+    {
+        var decision = PricePublicationPolicy.Decide(facts);
+        return (decision.Outcome.ToString(), decision.Reason);
+    }
+}

@@ -28,8 +28,10 @@ public sealed class PriceObservationSource : IWorkspaceOwned
     public required string RuleVersion { get; set; }
     public PriceSourceStatus Status { get; set; }
     public string? Reason { get; set; }
+    /// <summary>Private pointer to the shared observation (never the inverse); set once, the same row is reused on reactivation.</summary>
+    public Guid? ObservationId { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
 public enum ContributionType { Price, Catalog, Alias, Nutrition }
-public enum PriceSourceStatus { PendingIdentity, PendingAuthorization, PendingReview, Ineligible, Withdrawn }
+public enum PriceSourceStatus { PendingIdentity, PendingAuthorization, PendingReview, Published, Ineligible, Withdrawn }

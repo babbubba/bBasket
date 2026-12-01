@@ -1,3 +1,4 @@
+using bBasket.Api.Market;
 using bBasket.Api.Security;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http;
@@ -19,7 +20,7 @@ internal sealed class SourceRow
 /// SourceRevoked), is audited and queued for curator review. Identities and historical snapshots are never deleted.
 /// Lock order (shared with approval): authorization row, then bundle, then sources, then global records.
 /// </summary>
-internal sealed class CatalogRevocation(BasketDbContext db, RequestActor actor, IHttpContextAccessor http, TimeProvider clock)
+internal sealed class CatalogRevocation(BasketDbContext db, RequestActor actor, IHttpContextAccessor http, PriceProjection prices, TimeProvider clock)
 {
     public const string SourceRevokedReason = "SourceRevoked";
 
@@ -73,6 +74,8 @@ internal sealed class CatalogRevocation(BasketDbContext db, RequestActor actor, 
 
             await CatalogRecordSql.SetStatusAsync(db, record.Type, record.CanonicalId, CatalogStatus.Verified, CatalogStatus.Conflicting, ct);
             await CatalogRecordSql.BumpVersionAsync(db, record.Type, record.CanonicalId, null, ct);
+            // Prices derived from the suspended identity are withdrawn until it is verified again.
+            await prices.IdentityChangedAsync(record.Type, record.CanonicalId, ct);
             db.CatalogReviewItems.Add(new CatalogReviewItem
             {
                 Id = Guid.NewGuid(), EntityType = record.Type, EntityId = record.CanonicalId, Reason = SourceRevokedReason,

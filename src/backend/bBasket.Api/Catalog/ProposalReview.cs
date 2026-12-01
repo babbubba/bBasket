@@ -1,4 +1,5 @@
 using System.Text.Json;
+using bBasket.Api.Market;
 using bBasket.Api.Security;
 using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
@@ -16,7 +17,7 @@ namespace bBasket.Api.Catalog;
 /// first makes the approval fail with 409 authorization_revoked before anything is published.
 /// </summary>
 internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, ProposalService proposals, RequestActor actor,
-    TimeProvider clock)
+    PriceProjection prices, TimeProvider clock)
 {
     // ---- Sanitized queue ---------------------------------------------------------------------------------------
 
@@ -54,7 +55,11 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
     {
         if (input.ExpectedVersion is null) throw new CatalogApiException(422, "expected_version_required");
         curator.AuditSource = "approval";
-        return curator.WriteAsync(() => ApproveCoreAsync(bundleId, input.ExpectedVersion, input.Mappings, contextual: false, ct), ct);
+        return curator.WriteAsync(async () =>
+        {
+            await prices.LockCatalogGateAsync(exclusive: true, ct);
+            return await ApproveCoreAsync(bundleId, input.ExpectedVersion, input.Mappings, contextual: false, ct);
+        }, ct);
     }
 
     public Task<BundleDecisionView> RejectAsync(Guid bundleId, BundleDecisionInput input, CancellationToken ct)
@@ -70,6 +75,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
     public async Task<BundleApprovalView> ProposeAndApproveAsync(ContextualApproveInput input, CancellationToken ct)
     {
         await using var own = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await prices.LockCatalogGateAsync(exclusive: true, ct);
         var correlation = curator.CorrelationId;
         var (created, _) = await proposals.CreateAsync(new ProposalBundleInput(input.Items), ct);
         var submitted = await proposals.SubmitAsync(created.Id, null, ct);
@@ -321,6 +327,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         if (input.Resolution is not ("Reinstate" or "Deprecate")) throw new CatalogApiException(422, "invalid_resolution");
         return curator.WriteAsync(async () =>
         {
+            await prices.LockCatalogGateAsync(exclusive: true, ct);
             var item = await db.CatalogReviewItems.SingleOrDefaultAsync(row => row.Id == id, ct) ?? throw new CatalogApiException(404, "not_found");
             if (item.Status == ReviewItemStatus.Resolved) return await ViewAsync(item, ct);
             var current = await CatalogRecordSql.LockAsync(db, item.EntityType, item.EntityId, exclusive: true, ct);
@@ -335,6 +342,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                 throw new CatalogApiException(409, "catalog_conflict");
             }
             await CatalogRecordSql.BumpVersionAsync(db, item.EntityType, item.EntityId, target == CatalogStatus.Verified ? CatalogOrigin.Curator : null, ct);
+            // Reinstated identities re-verify (and republish) the price sources that point at them; deprecated ones stay withdrawn.
+            await prices.IdentityChangedAsync(item.EntityType, item.EntityId, ct);
             item.Status = ReviewItemStatus.Resolved;
             item.ResolvedAt = clock.GetUtcNow();
             item.Resolution = input.Resolution;

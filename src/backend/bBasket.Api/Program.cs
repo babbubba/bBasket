@@ -1,6 +1,7 @@
 using bBasket.Api.Ai;
 using bBasket.Api.Catalog;
 using bBasket.Api.Configuration;
+using bBasket.Api.Market;
 using bBasket.Api.Receipts;
 using bBasket.Api.Security;
 using bBasket.Api.Storage;
@@ -14,13 +15,14 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 var provisioning = args.Length > 0 && args[0] == "--provision-account";
 var sweepingStorage = args is ["--sweep-storage"];
 var migrating = args is ["--migrate"];
+var backfillingPrices = args is ["--backfill-prices"];
 if (provisioning && args.Length != 2)
 {
     Console.Error.WriteLine("Usage: bBasket.Api --provision-account <private-config-file>");
     return 2;
 }
 
-var builder = WebApplication.CreateBuilder(provisioning || sweepingStorage || migrating ? [] : args);
+var builder = WebApplication.CreateBuilder(provisioning || sweepingStorage || migrating || backfillingPrices ? [] : args);
 var configDirectory = Environment.GetEnvironmentVariable("BBASKET_CONFIG_DIRECTORY");
 if (!string.IsNullOrEmpty(configDirectory))
 {
@@ -45,18 +47,25 @@ builder.Services.AddProblemDetails(options =>
 });
 builder.Services.AddOpenApi("v1");
 builder.Services.AddInfrastructure(builder.Configuration);
-builder.Services.AddReceiptIntake();
-builder.Services.AddRetailerCatalog();
-if (migrating)
+builder.Services.AddMarket();
+if (migrating || backfillingPrices)
 {
     await using var migrationApp = builder.Build();
     await using var scope = migrationApp.Services.CreateAsyncScope();
-    var database = scope.ServiceProvider.GetRequiredService<BasketDbContext>().Database;
-    await database.MigrateAsync();
-    Console.WriteLine("Database migrations applied.");
+    if (migrating)
+    {
+        var database = scope.ServiceProvider.GetRequiredService<BasketDbContext>().Database;
+        await database.MigrateAsync();
+        Console.WriteLine("Database migrations applied.");
+    }
+
+    var workspaces = await scope.ServiceProvider.GetRequiredService<PriceProjection>().BackfillAllAsync(CancellationToken.None);
+    Console.WriteLine($"Price sources re-evaluated for {workspaces} workspace(s).");
     return 0;
 }
 
+builder.Services.AddReceiptIntake();
+builder.Services.AddRetailerCatalog();
 builder.Services.AddBasketIdentity(builder.Configuration);
 builder.Services.AddReceiptStorage(builder.Configuration);
 builder.Services.AddAiHarness(builder.Configuration);
@@ -99,6 +108,7 @@ api.MapRetailerCatalog();
 api.MapCommercialCatalog();
 api.MapCatalogProposals();
 api.MapCatalogRelink();
+api.MapMarket();
 api.MapGet("/health", () => Results.Ok(new { status = "ok" }))
     .AllowAnonymous()
     .WithTags("Operations")
