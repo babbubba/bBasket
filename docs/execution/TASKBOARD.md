@@ -26,10 +26,10 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T20](tasks/M3.md#t20) | M3 | DONE | M3-T20 | T18 | [handoff](../handoffs/20261201-T20-catalog.md) | merge `e6c41ae`, 90/90; proposte utente, Idempotency-Key, merge prodotti e unicità nome brand/prodotto rinviati a T24 | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
 | X1 | M3 | DONE | M3-X1 | T18 | [handoff](../handoffs/20261201-X1-anomalies.md) | merge `27f67a8` (migrazione rigenerata su T20), 114/114. Interpret `receipt-interpret-v3` aggiunge `Info`: smoke live breve da fare al G3 per escludere falsi `UncoveredAmount` | 2026-12-01 | sonnet/high richiesto; effettivo Unknown |
 | [T21](tasks/M3.md#t21) | M3 | DONE | M3-T21 | T19,T20 | [handoff](../handoffs/20261201-T21-aliases.md) | merge con 186/186; collisioni alias verificati bloccate da gist (409), override privati per workspace, pg_trgm solo candidati; FK proposal_id, chiusura validità e Idempotency-Key a T24 | 2026-12-01 | sonnet/high richiesto; effettivo Unknown |
-| [T22](tasks/M3.md#t22) | M3 | IN_PROGRESS | M3-T22 | T12,T21 | — | — | 2026-12-01 | richiesto sonnet/medium |
+| [T22](tasks/M3.md#t22) | M3 | DONE | M3-T22 | T12,T21 | [handoff](../handoffs/20261201-T22-resolver.md) | merge `16b4225`, 212/212; contratto v1 con prompt `product-resolve-it-1`; candidato = AIProposal sempre in review; tassonomia classificatore su pg_trgm limitato | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
 | [T23](tasks/M3.md#t23) | M3 | DONE | M3-T23 | T20,T12 | [handoff](../handoffs/20261201-T23-classifier.md) | merge `601e328`, 137/137; contratto v1 invariato con prompt `merchandise-it-1`; validazione ID candidati per elemento nel classificatore (harness controlla solo correlationId); retrieval tassonomia da passare a pg_trgm dopo T21 | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
 | [T24](tasks/M3.md#t24) | M3 | IN_PROGRESS | M3-T24 | T19,T20,T21 | — | — | 2026-12-01 | richiesto sonnet/high |
-| [T25](tasks/M3.md#t25) | M3 | TODO | — | T16,T21,T22,T23,T24 | — | prerequisiti di milestone/task | — | — |
+| [T25](tasks/M3.md#t25) | M3 | IN_PROGRESS | M3-T25 | T16,T21,T22,T23,T24 | — | avviato prima della chiusura di T24: le proposte AI restano suggerimenti in review; la conversione in proposte curatore si aggancia a T24 | 2026-12-01 | richiesto sonnet/high |
 | [T26](tasks/M3.md#t26) | M3 | IN_PROGRESS | M3-T26.1 | T17,T24,T25 | — | T26.1 integrato (pagina admin AI, catalogo e moduli curatore; lint/typecheck/build 0, runtime e temi da verificare allo smoke G3); T26.2 (proposte, review, bulk relink, A→B G3) attende T24/T25 | 2026-12-01 | richiesto sonnet/medium |
 | [T27](tasks/M4.md#t27) | M4 | TODO | — | T26 | — | prerequisiti di milestone/task | — | — |
 | [T28](tasks/M4.md#t28) | M4 | TODO | — | T16,T24,T27 | — | prerequisiti di milestone/task | — | — |
@@ -58,7 +58,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
 | M3-T21 | T21 | subagente backend | `feature/t21-aliases` / `bBasket-t21` | 2026-12-01 | alias globali/override privati, normalizzatore, lookup, migrazione T21, `Api/Catalog` alias | `docs/handoffs/20261201-T21-aliases.md` | sonnet/high | Unknown |
-| M3-T22 | T22 | subagente AI | `feature/t22-resolver` / `bBasket-t22` | 2026-12-01 | `Infrastructure/Classification` resolver prodotti, retrieval tassonomia pg_trgm | `docs/handoffs/20261201-T22-resolver.md` | sonnet/medium | Unknown |
+| M3-T25 | T25 | subagente backend/AI | `feature/t25-orchestration` / `bBasket-t25` | 2026-12-01 | stage risoluzione in `Infrastructure/Processing` e `Extraction`, budget, suggerimenti in review JSON, DTO revisione | `docs/handoffs/20261201-T25-orchestration.md` | sonnet/high | Unknown |
 | M3-T24 | T24 | subagente backend/security | `feature/t24-proposals` / `bBasket-t24` | 2026-12-01 | proposte/bundle/approvazione, autorizzazioni contributi, relink, migrazione T24, `Api/Catalog` scritture | `docs/handoffs/20261201-T24-proposals.md` | sonnet/high | Unknown |
 
 ## Blockers/decisions
