@@ -299,6 +299,231 @@
         }
       }
     },
+    "/api/v1/spending/summary": {
+      "get": {
+        "tags": [
+          "Spending"
+        ],
+        "summary": "Private spending totals for active published receipts, split by currency, chain and store. Dates are inclusive purchase days.",
+        "operationId": "GetSpendingSummary",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chainId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "storeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unknownStore",
+            "in": "query",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpendingSummaryView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/prices/personal": {
+      "get": {
+        "tags": [
+          "Spending"
+        ],
+        "summary": "Private purchase lines from active published revisions, with realized line net and historically applicable units.",
+        "operationId": "ListPersonalPrices",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "productId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "storeId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "chainId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalPricesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/receipts/{receiptId}/drafts/{draftId}/extraction": {
       "get": {
         "tags": [
@@ -7969,6 +8194,205 @@
           }
         }
       },
+      "PersonalFormatView": {
+        "required": [
+          "netQuantity",
+          "netUnit",
+          "drainedQuantity",
+          "drainedUnit",
+          "packCount",
+          "perPieceQuantity",
+          "perPieceUnit"
+        ],
+        "type": "object",
+        "properties": {
+          "netQuantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "netUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "drainedQuantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "drainedUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "packCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "perPieceQuantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "perPieceUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PersonalPricesView": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonalPriceView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PersonalPriceView": {
+        "required": [
+          "receiptId",
+          "lineId",
+          "date",
+          "currency",
+          "name",
+          "kind",
+          "chain",
+          "storeAddress",
+          "storeCity",
+          "printedMerchant",
+          "saleUnit",
+          "saleQuantity",
+          "lineNet",
+          "recordedUnitPrice",
+          "prices",
+          "format"
+        ],
+        "type": "object",
+        "properties": {
+          "receiptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lineId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "chain": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "storeAddress": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "storeCity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "printedMerchant": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "saleUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "saleQuantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lineNet": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedUnitPrice": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonalUnitPriceView"
+            }
+          },
+          "format": {
+            "$ref": "#/components/schemas/PersonalFormatView"
+          }
+        }
+      },
+      "PersonalUnitPriceView": {
+        "required": [
+          "basis",
+          "amount"
+        ],
+        "type": "object",
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "string"
+          }
+        }
+      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -11577,6 +12001,186 @@
           }
         }
       },
+      "SpendingChainView": {
+        "required": [
+          "chainId",
+          "chainName",
+          "totals",
+          "stores"
+        ],
+        "type": "object",
+        "properties": {
+          "chainId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "chainName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totals": {
+            "$ref": "#/components/schemas/SpendingTotalsView"
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpendingStoreView"
+            }
+          }
+        }
+      },
+      "SpendingCurrencyView": {
+        "required": [
+          "currency",
+          "totals",
+          "chains"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/SpendingTotalsView"
+          },
+          "chains": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpendingChainView"
+            }
+          }
+        }
+      },
+      "SpendingStoreView": {
+        "required": [
+          "storeId",
+          "address",
+          "city",
+          "storeCode",
+          "totals"
+        ],
+        "type": "object",
+        "properties": {
+          "storeId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "address": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "city": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "storeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totals": {
+            "$ref": "#/components/schemas/SpendingTotalsView"
+          }
+        }
+      },
+      "SpendingSummaryView": {
+        "required": [
+          "currencies"
+        ],
+        "type": "object",
+        "properties": {
+          "currencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpendingCurrencyView"
+            }
+          }
+        }
+      },
+      "SpendingTotalsView": {
+        "required": [
+          "receiptCount",
+          "declaredDue",
+          "computedDue",
+          "difference",
+          "discrepancyCount",
+          "appliedPayments",
+          "coveredPaymentCount",
+          "partialPaymentCount",
+          "missingPaymentCount"
+        ],
+        "type": "object",
+        "properties": {
+          "receiptCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "declaredDue": {
+            "type": "string"
+          },
+          "computedDue": {
+            "type": "string"
+          },
+          "difference": {
+            "type": "string"
+          },
+          "discrepancyCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "appliedPayments": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "coveredPaymentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "partialPaymentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "missingPaymentCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "StoreCandidateInput": {
         "required": [
           "chainId",
@@ -11929,6 +12533,9 @@
     },
     {
       "name": "Receipts"
+    },
+    {
+      "name": "Spending"
     },
     {
       "name": "Operations"

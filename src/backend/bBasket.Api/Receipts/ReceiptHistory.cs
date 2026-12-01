@@ -8,6 +8,14 @@ namespace bBasket.Api.Receipts;
 
 internal sealed class ReceiptHistory(BasketDbContext db)
 {
+    internal static IQueryable<ReceiptRevision> ActiveRevisions(BasketDbContext db) =>
+        from receipt in db.Receipts.AsNoTracking()
+        join revision in db.ReceiptRevisions.AsNoTracking()
+            on new { ReceiptId = receipt.Id, RevisionId = receipt.PublishedRevisionId }
+            equals new { revision.ReceiptId, RevisionId = (Guid?)revision.Id }
+        where receipt.Status == ReceiptStatus.Active
+        select revision;
+
     internal async Task<ReceiptCollectionResponse> ListAsync(int? limit, string? cursor, CancellationToken ct)
     {
         var pageSize = limit is null ? 25 : ValidateLimit(limit.Value);

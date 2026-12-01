@@ -1,0 +1,41 @@
+.price-filters, .price-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  align-items: end;
+  gap: .75rem 1rem;
+}
+.price-filters ion-button {
+  justify-self: start;
+  margin-inline: 0;
+}
+.price-metrics {
+  align-items: start;
+}
+.price-metrics dt {
+  color: var(--muted);
+}
+.price-metrics dd {
+  margin: .25rem 0 0;
+  font-weight: 650;
+  font-size: 1.15rem;
+}
+.price-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.price-list li {
+  padding: .8rem 0;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .25rem 1rem;
+  overflow-wrap: anywhere;
+}
+.price-list p {
+  margin: .2rem 0 0;
+}
+.spending-group + .spending-group {
+  margin-top: 1rem;
+}

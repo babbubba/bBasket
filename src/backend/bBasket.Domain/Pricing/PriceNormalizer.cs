@@ -50,12 +50,19 @@ public static class PriceNormalizer
 
     public static PriceNormalization Normalize(
         PriceLineInput line, PriceAttribution attribution, PriceFormatSnapshot? format, PriceBasis? preferredBasis = null)
+        => NormalizeCore(line, attribution, format, preferredBasis);
+
+    public static PriceNormalization NormalizePersonal(PriceLineInput line, PriceFormatSnapshot? format, PriceBasis basis)
+        => NormalizeCore(line, null, format, basis);
+
+    private static PriceNormalization NormalizeCore(
+        PriceLineInput line, PriceAttribution? attribution, PriceFormatSnapshot? format, PriceBasis? preferredBasis)
     {
         var ctx = new PriceNormalization
         {
             Status = NormalizationStatus.Unknown, RuleVersion = RuleVersion, Currency = line.Currency,
             SaleQuantity = line.SaleQuantity, SaleUnit = line.SaleUnit, PrintedUnitPrice = line.PrintedUnitPrice,
-            Promotion = attribution.Kind, FormatSnapshot = format
+            Promotion = attribution?.Kind ?? PromotionKind.Unknown, FormatSnapshot = format
         };
         if (line.Kind != PriceLineKind.Product)
             return ctx with { Status = NormalizationStatus.Ineligible, Reason = $"{line.Kind} lines are not price observations" };
@@ -66,14 +73,14 @@ public static class PriceNormalizer
         if (line.SaleUnit is not { } saleUnit) return ctx with { Reason = "Sale unit missing" };
 
         decimal comparable;
-        switch (attribution.Kind)
+        switch (attribution?.Kind)
         {
-            case PromotionKind.Personal when attribution.SeparablePersonalDiscount is not > 0m:
+            case PromotionKind.Personal when attribution?.SeparablePersonalDiscount is not > 0m:
                 return ctx with { Reason = "Personal discount not separable: no market comparable price" };
             case PromotionKind.Unknown:
                 return ctx with { Reason = "Attribution unknown: no market comparable price" };
             default:
-                comparable = net + (attribution.SeparablePersonalDiscount is > 0m ? attribution.SeparablePersonalDiscount.Value : 0m);
+                comparable = net + (attribution?.SeparablePersonalDiscount is > 0m ? attribution.SeparablePersonalDiscount.Value : 0m);
                 break;
         }
         ctx = ctx with { Numerator = comparable, UnitSalePrice = comparable / qty };

@@ -73,7 +73,7 @@ internal static class ReceiptEndpoints
         return TypedResults.Json(result.Body, statusCode: result.StatusCode);
     }
 
-    private static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    internal static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         try { return await next(context); }
         catch (ReceiptApiException exception)

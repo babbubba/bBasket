@@ -11,6 +11,13 @@ function requireCapability(capability?: string): CanActivateFn {
   };
 }
 
+const requireWorkspace: CanActivateFn = async () => {
+  const session = inject(Session);
+  const router = inject(Router);
+  if (!await session.restore()) return router.createUrlTree(['/accedi']);
+  return !!session.principal()?.workspaceId || router.createUrlTree(['/']);
+};
+
 export const routes: Routes = [
   {
     path: '',
@@ -56,6 +63,18 @@ export const routes: Routes = [
     title: 'Nutrizione · bBasket',
     canActivate: [requireCapability()],
     loadComponent: () => import('./nutrition/nutrition').then(module => module.Nutrition),
+  },
+  {
+    path: 'spesa',
+    title: 'La mia spesa · bBasket',
+    canActivate: [requireWorkspace],
+    loadComponent: () => import('./prices/spending').then(module => module.Spending),
+  },
+  {
+    path: 'acquisti',
+    title: 'Storico acquisti · bBasket',
+    canActivate: [requireWorkspace],
+    loadComponent: () => import('./prices/personal-prices').then(module => module.PersonalPrices),
   },
   {
     path: 'impostazioni',

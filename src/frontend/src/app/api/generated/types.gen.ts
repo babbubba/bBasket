@@ -470,6 +470,45 @@ export type NutritionWarning = {
     nutrient: string;
 };
 
+export type PersonalFormatView = {
+    netQuantity: null | string;
+    netUnit: null | string;
+    drainedQuantity: null | string;
+    drainedUnit: null | string;
+    packCount: null | number | string;
+    perPieceQuantity: null | string;
+    perPieceUnit: null | string;
+};
+
+export type PersonalPricesView = {
+    items: Array<PersonalPriceView>;
+    nextCursor: null | string;
+};
+
+export type PersonalPriceView = {
+    receiptId: string;
+    lineId: string;
+    date: string;
+    currency: string;
+    name: null | string;
+    kind: string;
+    chain: null | string;
+    storeAddress: null | string;
+    storeCity: null | string;
+    printedMerchant: null | string;
+    saleUnit: null | string;
+    saleQuantity: null | string;
+    lineNet: null | string;
+    recordedUnitPrice: null | string;
+    prices: Array<PersonalUnitPriceView>;
+    format: PersonalFormatView;
+};
+
+export type PersonalUnitPriceView = {
+    basis: string;
+    amount: string;
+};
+
 export type ProblemDetails = {
     type?: null | string;
     title?: null | string;
@@ -1147,6 +1186,43 @@ export type SessionResponse = {
     capabilities: Array<string>;
 };
 
+export type SpendingChainView = {
+    chainId: null | string;
+    chainName: null | string;
+    totals: SpendingTotalsView;
+    stores: Array<SpendingStoreView>;
+};
+
+export type SpendingCurrencyView = {
+    currency: string;
+    totals: SpendingTotalsView;
+    chains: Array<SpendingChainView>;
+};
+
+export type SpendingStoreView = {
+    storeId: null | string;
+    address: null | string;
+    city: null | string;
+    storeCode: null | string;
+    totals: SpendingTotalsView;
+};
+
+export type SpendingSummaryView = {
+    currencies: Array<SpendingCurrencyView>;
+};
+
+export type SpendingTotalsView = {
+    receiptCount: number | string;
+    declaredDue: string;
+    computedDue: string;
+    difference: string;
+    discrepancyCount: number | string;
+    appliedPayments: null | string;
+    coveredPaymentCount: number | string;
+    partialPaymentCount: number | string;
+    missingPaymentCount: number | string;
+};
+
 export type StoreCandidateInput = {
     chainId: null | string;
     storeCode: null | string;
@@ -1393,6 +1469,89 @@ export type GetApiV1ReceiptsByIdResponses = {
 };
 
 export type GetApiV1ReceiptsByIdResponse = GetApiV1ReceiptsByIdResponses[keyof GetApiV1ReceiptsByIdResponses];
+
+export type GetSpendingSummaryData = {
+    body?: never;
+    path?: never;
+    query?: {
+        from?: string;
+        to?: string;
+        currency?: string;
+        chainId?: string;
+        storeId?: string;
+        unknownStore?: boolean;
+    };
+    url: '/api/v1/spending/summary';
+};
+
+export type GetSpendingSummaryErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type GetSpendingSummaryError = GetSpendingSummaryErrors[keyof GetSpendingSummaryErrors];
+
+export type GetSpendingSummaryResponses = {
+    /**
+     * OK
+     */
+    200: SpendingSummaryView;
+};
+
+export type GetSpendingSummaryResponse = GetSpendingSummaryResponses[keyof GetSpendingSummaryResponses];
+
+export type ListPersonalPricesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        from?: string;
+        to?: string;
+        currency?: string;
+        q?: string;
+        productId?: string;
+        storeId?: string;
+        chainId?: string;
+        limit?: number | string;
+        cursor?: string;
+    };
+    url: '/api/v1/prices/personal';
+};
+
+export type ListPersonalPricesErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type ListPersonalPricesError = ListPersonalPricesErrors[keyof ListPersonalPricesErrors];
+
+export type ListPersonalPricesResponses = {
+    /**
+     * OK
+     */
+    200: PersonalPricesView;
+};
+
+export type ListPersonalPricesResponse = ListPersonalPricesResponses[keyof ListPersonalPricesResponses];
 
 export type ReadReceiptExtractionData = {
     body?: never;
