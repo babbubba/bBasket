@@ -18,6 +18,7 @@ internal static class CatalogRecordSql
         ProposalTargetType.ProductFormat => "catalog.product_formats",
         ProposalTargetType.ProductIdentifier => "catalog.product_identifiers",
         ProposalTargetType.GlobalReceiptAlias => "catalog.global_receipt_aliases",
+        ProposalTargetType.NutritionProfile => "catalog.nutrition_profiles",
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
 

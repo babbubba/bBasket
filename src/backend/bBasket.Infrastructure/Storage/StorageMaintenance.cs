@@ -17,6 +17,7 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
         var uploads = db.ReceiptUploads.IgnoreQueryFilters();
         var pages = db.ReceiptUploadPages.IgnoreQueryFilters();
         var images = db.ReceiptImages.IgnoreQueryFilters();
+        var nutritionImages = db.NutritionImages.IgnoreQueryFilters();
         var expired = uploads.Where(upload => upload.Status == ReceiptUploadStatus.Open && upload.ExpiresAt <= now);
         await pages.Where(page => expired.Any(upload => upload.WorkspaceId == page.WorkspaceId && upload.Id == page.UploadId))
             .ExecuteDeleteAsync(cancellationToken);
@@ -40,6 +41,8 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
             if (!candidate.Temporary && (await pages.AnyAsync(page => page.WorkspaceId == workspaceId &&
                     (page.Data.OriginalKey == key || page.Data.DerivedKey == key), cancellationToken) ||
                 await images.AnyAsync(image => image.WorkspaceId == workspaceId &&
+                    (image.Data.OriginalKey == key || image.Data.DerivedKey == key), cancellationToken) ||
+                await nutritionImages.AnyAsync(image => image.WorkspaceId == workspaceId &&
                     (image.Data.OriginalKey == key || image.Data.DerivedKey == key), cancellationToken)))
             {
                 continue;
