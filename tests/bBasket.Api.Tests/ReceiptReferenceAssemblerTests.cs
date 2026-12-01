@@ -43,7 +43,12 @@ public sealed class ReceiptReferenceAssemblerTests
         DOC. 0067-0002
         """;
 
-    internal static AiReceiptWireExtraction AssembleSynthetic(ReceiptSegmentGeometry geometry, Func<string, string>? edit = null)
+    /// <summary>
+    /// A fully valid synthetic receipt by default. <paramref name="editEvent"/> may replace any interpreter event and
+    /// <paramref name="withRejectedPayment"/> adds a card payment reusing the grand-total token, which the assembler rejects.
+    /// </summary>
+    internal static AiReceiptWireExtraction AssembleSynthetic(ReceiptSegmentGeometry geometry,
+        Func<AiReceiptEventRef, AiReceiptEventRef>? editEvent = null, bool withRejectedPayment = false)
     {
         var layout = ReceiptLayoutReader.Parse(Layout).Value!;
         var evidence = ReceiptReferenceAssembler.Prepare(layout)!;
@@ -52,17 +57,19 @@ public sealed class ReceiptReferenceAssemblerTests
         AiReceiptEventRef Event(string kind, string[] refs, string? amount, string? quantity = null, string? unit = null,
             string? rate = null, string? method = null) => new(kind, refs, amount, quantity, unit, rate, method);
         var total = Token("59,90");
+        List<AiReceiptEventRef> events =
+            [Event("Item", [Line("PRODOTTO 4.0")], Token("11,90"), quantity: Token("4.0"), rate: Token("22%")),
+             Event("Item", [Line("PRODOTTO DUE")], Token("49,00"), rate: evidence.Tokens.Values.Last(token => token.Printed == "22%").Id),
+             Event("Discount", [Line("SCONTO")], Token("1,00-")),
+             Event("Tendered", [Line("CONTANTI")], Token("70,00")), Event("Change", [Line("RESTO")], Token("10,10"))];
+        // Reuses the grand-total token: the payment is dropped, the receipt is not rejected.
+        if (withRejectedPayment) events.Add(Event("AppliedPayment", [Line("59,90")], total, method: "Card"));
         var answer = new AiReceiptReferences(
             [new("Merchant", [Line("BAR")], null), new("Address", [Line("VIA")], null),
              new("Number", [Line("DOC.")], Token("0067-0002")), new("Date", [Line("18-11")], Token("18-11-2026")),
              new("Time", [Line("18-11")], Token("09:59")), new("Currency", [Line("TOTALE")], Token("EURO")),
              new("Total", [Line("TOTALE"), Line("59,90")], total)],
-            [Event("Item", [Line("PRODOTTO 4.0")], Token("11,90"), quantity: Token("4.0"), rate: Token("22%")),
-             Event("Item", [Line("PRODOTTO DUE")], Token("49,00"), rate: evidence.Tokens.Values.Last(token => token.Printed == "22%").Id),
-             Event("Discount", [Line("SCONTO")], Token("1,00-")),
-             Event("Tendered", [Line("CONTANTI")], Token("70,00")), Event("Change", [Line("RESTO")], Token("10,10")),
-             // Reuses the grand-total token: the payment is dropped, the receipt is not rejected.
-             Event("AppliedPayment", [Line("59,90")], total, method: "Card")]);
+            [.. events.Select(item => editEvent?.Invoke(item) ?? item)]);
         return ReceiptReferenceAssembler.Assemble(evidence, answer, geometry);
     }
 
@@ -100,7 +107,7 @@ public sealed class ReceiptReferenceAssemblerTests
     public void Values_come_from_printed_tokens_and_bad_references_drop_only_their_field()
     {
         var geometry = new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1);
-        var value = AssembleSynthetic(geometry);
+        var value = AssembleSynthetic(geometry, withRejectedPayment: true);
         Assert.Equal(("2026-11-18", "09:59", "EUR", "59.90"),
             (value.Document.LocalDate, value.Document.LocalTime, value.Document.Currency, value.Document.Total));
         Assert.Equal(("BAR SINTETICO", "VIA SINTETICA 1", "0067-0002"), (value.Merchant.ChainName, value.Merchant.StoreAddress, value.Document.Number));
@@ -112,8 +119,111 @@ public sealed class ReceiptReferenceAssemblerTests
         var cash = Assert.Single(value.Payments);
         Assert.Equal(("Cash", "59.90", "70.00", "10.10"), (cash.Method, cash.Amount, cash.Tendered, cash.Change));
         Assert.Contains("DroppedReference", value.Warnings);
-        Assert.False(value.Coverage.Incomplete);
         Assert.All(value.Fragments, fragment => Assert.Equal("p0-s0", fragment.SegmentId));
+        // The rejected payment is no longer silent: it is an anomaly that keeps coverage incomplete.
+        Assert.True(value.Coverage.Incomplete);
+        var payment = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.DroppedEvent, "AppliedPayment", "59,90", "59,90", "TokenAlreadyUsed"),
+            (payment.Code, payment.EventKind, payment.RawText, payment.AmountText, payment.Reason));
+    }
+
+    [Fact]
+    public void A_valid_receipt_has_no_anomaly_and_complete_coverage()
+    {
+        var value = AssembleSynthetic(new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Empty(value.Anomalies!);
+        Assert.False(value.Coverage.Incomplete);
+        Assert.Empty(value.Warnings);
+    }
+
+    [Fact]
+    public void A_discount_with_an_invalid_fragment_reference_is_neither_counted_nor_lost()
+    {
+        var geometry = new ReceiptSegmentGeometry(2, 3, 1000, 0, 1000, 1);
+        var value = AssembleSynthetic(geometry, item => item.Kind == "Discount" ? item with { Refs = ["L99"] } : item);
+        Assert.Empty(value.Adjustments);
+        Assert.Equal(["11.90", "49.00"], value.Lines.Select(line => line.LineAmount));
+        Assert.True(value.Coverage.Incomplete);
+        Assert.Contains("DroppedReference", value.Warnings);
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.DroppedEvent, "Discount", "SCONTO 1,00-", "1,00-", "InvalidFragmentReference", 2, 3),
+            (anomaly.Code, anomaly.EventKind, anomaly.RawText, anomaly.AmountText, anomaly.Reason, anomaly.PageIndex, anomaly.SegmentIndex));
+        // The printed fragment is named, so it is not additionally reported as an uncovered amount.
+        Assert.Equal(["L5"], anomaly.FragmentIds);
+    }
+
+    [Fact]
+    public void A_discount_whose_amount_token_is_not_printed_in_the_cited_fragment_keeps_its_printed_text_in_an_anomaly()
+    {
+        var value = AssembleSynthetic(new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1),
+            item => item.Kind == "Discount" ? item with { Amount = "N1" } : item);
+        Assert.Empty(value.Adjustments);
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.DroppedEvent, "SCONTO 1,00-", "1,00-", "TokenOutsideCitedFragments"),
+            (anomaly.Code, anomaly.RawText, anomaly.AmountText, anomaly.Reason));
+    }
+
+    // Three printed lines: an item, an extra amount line and the total.
+    private static (ReceiptReferenceAssembler.Evidence Evidence, Func<string, string> Token) Basket(string middle)
+    {
+        var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(
+            $"image_index=0 text [0, 0, 1000, 100]\nPOMODORI 3,54\n{middle}\nTOTALE 6,04").Value!)!;
+        return (evidence, printed => evidence.Tokens.Values.Last(token => token.Printed == printed).Id);
+    }
+
+    [Fact]
+    public void A_printed_amount_no_accepted_event_covers_is_an_uncovered_amount_anomaly()
+    {
+        var (evidence, token) = Basket("BISCOTTI 2,50");
+        var answer = new AiReceiptReferences([new("Total", ["L3"], token("6,04"))],
+            [new("Item", ["L1"], token("3,54"), null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 1, 1000, 0, 1000, 1));
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.UncoveredAmount, "BISCOTTI 2,50", "2,50", "UncoveredPrintedAmount", 1), (anomaly.Code, anomaly.RawText,
+            anomaly.AmountText, anomaly.Reason, anomaly.SegmentIndex));
+        Assert.Equal(["L2"], anomaly.FragmentIds);
+        Assert.True(value.Coverage.Incomplete);
+    }
+
+    [Fact]
+    public void Informational_and_repeated_total_lines_do_not_raise_uncovered_amounts()
+    {
+        var (evidence, token) = Basket("SUBTOTALE 6,04");
+        var info = ReceiptReferenceAssembler.Assemble(evidence, new AiReceiptReferences([new("Total", ["L3"], token("6,04"))],
+            [new("Item", ["L1"], token("3,54"), null, null, null, null)]), new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Empty(info.Anomalies!);
+
+        (evidence, token) = Basket("PUNTI 12,00");
+        var acknowledged = ReceiptReferenceAssembler.Assemble(evidence, new AiReceiptReferences([new("Total", ["L3"], token("6,04"))],
+            [new("Item", ["L1"], token("3,54"), null, null, null, null), new("Info", ["L2"], null, null, null, null, null)]),
+            new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Empty(acknowledged.Anomalies!);
+        Assert.False(acknowledged.Coverage.Incomplete);
+    }
+
+    [Fact]
+    public void A_total_fact_with_an_unprinted_token_is_a_dropped_field_anomaly()
+    {
+        var (evidence, token) = Basket("BISCOTTI 2,50");
+        var answer = new AiReceiptReferences([new("Total", ["L3"], token("3,54"))],
+            [new("Item", ["L1"], token("3,54"), null, null, null, null), new("Item", ["L2"], token("2,50"), null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Null(value.Document.Total);
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.DroppedField, "Total", "TOTALE 6,04", "6,04"), (anomaly.Code, anomaly.EventKind,
+            anomaly.RawText, anomaly.AmountText));
+    }
+
+    [Fact]
+    public void A_rejected_optional_line_field_is_reported_without_dropping_the_line()
+    {
+        var (evidence, token) = Basket("BISCOTTI 2,50");
+        var answer = new AiReceiptReferences([new("Total", ["L3"], token("6,04"))],
+            [new("Item", ["L1"], token("3,54"), "N5", null, null, null), new("Item", ["L2"], token("2,50"), null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Equal(2, value.Lines.Count);
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.DroppedField, "Item.Quantity", "UnknownToken"), (anomaly.Code, anomaly.EventKind, anomaly.Reason));
     }
 
     [Fact]

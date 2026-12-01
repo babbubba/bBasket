@@ -2264,7 +2264,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("jobs", "processing", t =>
                         {
-                            t.HasCheckConstraint("ck_processing_jobs_counters", "attempt BETWEEN 1 AND 3 AND draft_version > 0 AND dispatch_generation > 0 AND execution_generation >= 0 AND calls_used BETWEEN 0 AND call_budget AND call_budget BETWEEN 1 AND 8");
+                            t.HasCheckConstraint("ck_processing_jobs_counters", "attempt BETWEEN 1 AND 3 AND draft_version > 0 AND dispatch_generation > 0 AND execution_generation >= 0 AND calls_used BETWEEN 0 AND call_budget AND call_budget BETWEEN 1 AND 64");
 
                             t.HasCheckConstraint("ck_processing_jobs_due", "(status IN ('Queued', 'RetryScheduled') AND next_attempt_at IS NOT NULL)\nOR (status IN ('Running', 'Succeeded', 'Failed', 'Cancelled') AND next_attempt_at IS NULL)");
                         });

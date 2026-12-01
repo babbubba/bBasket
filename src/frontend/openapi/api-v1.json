@@ -2717,6 +2717,64 @@
           }
         }
       },
+      "ReceiptAnomaly": {
+        "required": [
+          "code",
+          "eventKind",
+          "rawText",
+          "amountText",
+          "pageIndex",
+          "segmentIndex",
+          "fragmentIds",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "eventKind": {
+            "type": "string"
+          },
+          "rawText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "amountText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "pageIndex": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "segmentIndex": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "fragmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
       "ReceiptCollectionResponse": {
         "required": [
           "items",
@@ -3766,6 +3824,15 @@
             ],
             "items": {
               "$ref": "#/components/schemas/ReceiptExtractionLineSource"
+            }
+          },
+          "anomalies": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReceiptAnomaly"
             }
           }
         }

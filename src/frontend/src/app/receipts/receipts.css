@@ -118,6 +118,19 @@ ion-progress-bar { --progress-background: var(--accent); --background: var(--lin
 .amount-grid dd { margin: .25rem 0 0; font-weight: 730; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .issues { margin-top: 1rem; padding: .7rem .85rem; border-radius: .65rem; background: color-mix(in srgb, #c68b38 15%, var(--panel)); }
 .issues ul { padding-inline-start: 1.2rem; }
+.anomaly-list li { margin-bottom: .55rem; }
+.anomaly-list .raw-line {
+  display: block;
+  margin-top: .25rem;
+  padding: .3rem .5rem;
+  border-radius: .4rem;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
 h3 { margin-block: .55rem; font-size: 1rem; font-weight: 680; }
 .receipt-feedback { margin: .9rem 0; padding: .85rem; border: 1px solid currentColor; border-radius: .65rem; }
 .success { color: var(--accent); }

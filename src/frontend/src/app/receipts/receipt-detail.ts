@@ -5,7 +5,7 @@ import { IonButton, IonProgressBar } from '@ionic/angular';
 import { cancelReceiptDraft, confirmReceiptDraft, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
   listReceiptRevisions, readReceiptDraft, readReceiptExtraction, readReceiptJob, readReceiptRevision,
   reprocessReceipt, reviseReceipt, reviewReceiptDraft, voidReceipt } from '../api/generated/sdk.gen';
-import type { DuplicateDecisionInput, ExtractionView, ReceiptConfirmationInput, ReceiptDraftView, ReceiptHeaderInput,
+import type { DuplicateDecisionInput, ExtractionView, ReceiptAnomaly, ReceiptConfirmationInput, ReceiptDraftView, ReceiptHeaderInput,
   ReceiptHistoryResponse, ReceiptJobView, ReceiptLineInput, ReceiptLineView, ReceiptReviewResponse, ReceiptRevisionView,
   ReceiptStatusResponse } from '../api/generated/types.gen';
 import { explain, ReceiptClient, RequestFailed } from './receipt-client';
@@ -37,6 +37,20 @@ const labels: Record<string, string> = {
   UnknownEconomicClaim: 'Alcune voci estratte richiedono una verifica.', UnverifiedPaymentAmount: 'Alcuni importi dei pagamenti sono da verificare.',
   ManualReviewRequired: 'Completa la bozza confrontandola con l’originale.',
   DroppedReference: 'Alcuni riferimenti proposti non erano verificabili sul testo stampato e sono stati ignorati.',
+  BudgetExceeded: 'Una parte dello scontrino non è stata letta: limite di chiamate raggiunto.',
+};
+const anomalyKinds: Record<string, string> = {
+  Item: 'Prodotto', Service: 'Servizio', Deposit: 'Deposito', Return: 'Reso', Discount: 'Sconto', Rounding: 'Arrotondamento',
+  AppliedPayment: 'Pagamento', Tendered: 'Contanti consegnati', Change: 'Resto', Unknown: 'Voce', Total: 'Totale',
+  Date: 'Data', Time: 'Ora', Number: 'Numero documento', Currency: 'Valuta', Merchant: 'Esercente', Address: 'Indirizzo',
+  Quantity: 'quantità', UnitPrice: 'prezzo unitario', VatRate: 'aliquota',
+};
+const anomalyReasons: Record<string, string> = {
+  InvalidFragmentReference: 'riferimento alla riga stampata non valido', UnknownToken: 'valore non presente sullo scontrino',
+  TokenOutsideCitedFragments: 'valore stampato in un’altra riga', TokenFormNotAllowed: 'valore di tipo non atteso',
+  TokenAlreadyUsed: 'valore già usato da un’altra voce', MissingToken: 'valore mancante', InvalidPrintedValue: 'valore stampato non valido',
+  DuplicateFact: 'dato indicato più volte', DuplicateEvent: 'voce indicata più volte', UnsupportedEventKind: 'tipo di voce non supportato',
+  UncoveredPrintedAmount: 'importo non associato a nessuna voce', CallBudgetExhausted: 'limite di chiamate raggiunto',
 };
 
 function editableLine(row: ReceiptLineView): EditorLine {
@@ -95,6 +109,7 @@ export class ReceiptDetail implements OnInit {
     return !!base && (JSON.stringify(this.header()) !== JSON.stringify(base.header) || this.linesChanged());
   });
   protected readonly lineSources = computed<LineEvidence[]>(() => this.extraction()?.review.lineSources ?? []);
+  protected readonly anomalies = computed<ReceiptAnomaly[]>(() => this.extraction()?.review.anomalies ?? []);
   protected readonly flagged = computed(() => this.lines().filter(line => this.isFlagged(line)));
   protected readonly regular = computed(() => this.lines().filter(line => !this.isFlagged(line)));
   protected readonly canConfirm = computed(() => {
@@ -118,6 +133,24 @@ export class ReceiptDetail implements OnInit {
   }
 
   protected label(value: string): string { return labels[value] ?? value; }
+
+  protected anomalyTitle(anomaly: ReceiptAnomaly): string {
+    const [kind = '', field] = anomaly.eventKind.split('.');
+    const subject = `${anomalyKinds[kind] ?? kind}${field ? ` · ${anomalyKinds[field] ?? field}` : ''}`;
+    switch (anomaly.code) {
+      case 'DroppedEvent': return `Riga non registrata: ${subject}`;
+      case 'DroppedField': return `Dato non registrato: ${subject}`;
+      case 'UncoveredAmount': return 'Importo stampato non associato a una voce';
+      case 'BudgetExhaustedSegment':
+        return `Parte non letta: pagina ${Number(anomaly.pageIndex) + 1}, sezione ${Number(anomaly.segmentIndex) + 1}`;
+      default: return anomaly.code;
+    }
+  }
+
+  protected anomalyDetail(anomaly: ReceiptAnomaly): string {
+    const reason = anomalyReasons[anomaly.reason] ?? anomaly.reason;
+    return anomaly.amountText ? `Importo stampato ${anomaly.amountText} · ${reason}` : reason;
+  }
 
   protected amount(value: string | null | undefined, currency?: string | null): string {
     return value == null ? '—' : `${value.replace('.', ',')} ${currency === 'EUR' ? '€' : currency ?? ''}`.trim();

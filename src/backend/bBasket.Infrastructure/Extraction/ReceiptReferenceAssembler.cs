@@ -64,6 +64,10 @@ internal static class ReceiptReferenceAssembler
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
         var warnings = new SortedSet<string>(StringComparer.Ordinal);
+        var anomalies = new List<ReceiptAnomaly>();
+        // Fragments accepted into a fact or event. Every printed amount must end up here or in an anomaly.
+        var covered = new HashSet<string>(StringComparer.Ordinal);
+        var failure = "";
         var incomplete = evidence.LayoutIncomplete;
         var facts = new Dictionary<string, (string[] Refs, Token? Token)>(StringComparer.Ordinal);
         foreach (var fact in answer.Facts)
@@ -74,8 +78,15 @@ internal static class ReceiptReferenceAssembler
                 "Date" => ["date"], "Time" => ["time"], "Number" => ["serial", "integer"], "Currency" => ["currency"],
                 "Total" => ["money"], _ => []
             });
-            if (refs is null || (fact.Kind is not ("Merchant" or "Address") && token is null) || !facts.TryAdd(fact.Kind, (refs, token)))
+            var reason = refs is null ? "InvalidFragmentReference"
+                : fact.Kind is not ("Merchant" or "Address") && token is null ? failure : null;
+            if (reason is null && !facts.TryAdd(fact.Kind, (refs!, token))) reason = "DuplicateFact";
+            if (reason is null) covered.UnionWith(refs!);
+            else
+            {
                 warnings.Add("DroppedReference");
+                Anomaly(ReceiptAnomalyCodes.DroppedField, fact.Kind, fact.Refs, [fact.Token], reason, fact.Kind == "Total");
+            }
         }
 
         var lines = new List<AiReceiptWireLine>();
@@ -85,21 +96,29 @@ internal static class ReceiptReferenceAssembler
         foreach (var item in answer.Events)
         {
             var refs = Refs(item.Refs);
+            // An informational amount line (subtotal, VAT breakdown, points) is acknowledged by reference only.
+            if (item.Kind == "Info")
+            {
+                if (refs is not null) covered.UnionWith(refs);
+                continue;
+            }
             var amount = refs is null ? null : Resolve(item.Amount, refs, ["money"]);
             if (refs is null || (amount is null && item.Kind != "Unknown"))
             {
                 warnings.Add("DroppedReference");
-                incomplete |= item.Kind is not ("AppliedPayment" or "Tendered" or "Change");
+                Anomaly(ReceiptAnomalyCodes.DroppedEvent, item.Kind, item.Refs, [item.Amount],
+                    refs is null ? "InvalidFragmentReference" : failure, true);
                 continue;
             }
+            var accepted = true;
             var text = string.Join('\n', refs.Select(id => evidence.Fragments[id].Text));
             switch (item.Kind)
             {
                 case "Item" or "Service" or "Deposit" or "Return" or "Unknown":
                     if (item.Kind == "Unknown") incomplete = true;
-                    var quantity = Resolve(item.Quantity, refs, Quantities);
-                    var unitPrice = Resolve(item.UnitPrice, refs, Quantities);
-                    var rate = Resolve(item.VatRate, refs, ["rate"]);
+                    var quantity = Optional(item, refs, "Quantity", item.Quantity, Quantities);
+                    var unitPrice = Optional(item, refs, "UnitPrice", item.UnitPrice, Quantities);
+                    var rate = Optional(item, refs, "VatRate", item.VatRate, ["rate"]);
                     // Quantity and unit price are kept only when they reproduce the printed line amount.
                     var consistent = quantity?.Value is { } q && q > 0 && unitPrice?.Value is { } u && u >= 0 && amount?.Value is { } a &&
                         decimal.Round(q * u, 2, MidpointRounding.AwayFromZero) == decimal.Abs(a);
@@ -122,9 +141,13 @@ internal static class ReceiptReferenceAssembler
                     change = (refs, amount!.Value!.Value);
                     break;
                 default:
+                    accepted = false;
                     warnings.Add("DroppedReference");
+                    Anomaly(ReceiptAnomalyCodes.DroppedEvent, item.Kind, item.Refs, [item.Amount],
+                        item.Kind is "Tendered" or "Change" ? "DuplicateEvent" : "UnsupportedEventKind", true);
                     break;
             }
+            if (accepted) covered.UnionWith(refs);
         }
 
         var payments = applied.Select(payment => new AiReceiptWirePayment(payment.Refs, payment.Method, Format(payment.Amount), null, null,
@@ -150,6 +173,24 @@ internal static class ReceiptReferenceAssembler
             warnings.Add("ManualReviewRequired");
         }
 
+        // Coverage: a printed line carrying an amount that no accepted fact or event cites, and that no anomaly already
+        // names, is an uncovered amount. A line only repeating an amount already settled (printed total, payment, tender,
+        // change) adds no economic event; zero amounts are ignored. Informational lines are acknowledged as Info events.
+        var settled = new HashSet<decimal>(applied.Select(payment => payment.Amount));
+        if (facts.GetValueOrDefault("Total").Token?.Value is { } printedTotal) settled.Add(printedTotal);
+        if (tendered is { } paidCash) settled.Add(paidCash.Amount);
+        if (change is { } paidChange) settled.Add(paidChange.Amount);
+        var named = anomalies.SelectMany(anomaly => anomaly.FragmentIds).ToHashSet(StringComparer.Ordinal);
+        var moneyByFragment = evidence.Tokens.Values.Where(token => token.Form == "money" && token.Value is not null and not 0m)
+            .ToLookup(token => token.FragmentId, StringComparer.Ordinal);
+        foreach (var fragment in evidence.Fragments.Values)
+        {
+            if (covered.Contains(fragment.Id) || named.Contains(fragment.Id)) continue;
+            var open = moneyByFragment[fragment.Id].FirstOrDefault(token => !settled.Contains(token.Value!.Value));
+            if (open is not null)
+                Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Unknown", [fragment.Id], [open.Id], "UncoveredPrintedAmount", true);
+        }
+
         // Merchant name and address are printed text cited by fragment, never rewritten.
         string? Printed(string kind, int limit) => facts.GetValueOrDefault(kind).Refs is { } cited &&
             evidence.Fragments[cited[0]].Text is { } text && text.Length <= limit ? text : null;
@@ -171,7 +212,32 @@ internal static class ReceiptReferenceAssembler
             document, new AiReceiptCoverage([geometry.PageIndex], incomplete),
             evidence.Fragments.Values.Select(fragment => new AiReceiptWireFragment(fragment.Id, geometry.PageIndex, geometry.Id,
                 fragment.Order, fragment.Text, fragment.Bbox)).ToArray(),
-            lines, adjustments, payments, warnings.ToArray());
+            lines, adjustments, payments, warnings.ToArray(), anomalies.ToArray());
+
+        // Records printed content that was not accepted. The raw printed text is that of the cited IDs that exist, or, when none
+        // exists, of the fragments the named tokens are printed in. The amount is the named money token printed in that text,
+        // else (when asked) the last printed amount of it.
+        void Anomaly(string code, string kind, IReadOnlyList<string> cited, IEnumerable<string?> tokenIds, string reason, bool amountFallback)
+        {
+            var tokens = tokenIds.Select(id => id is null ? null : evidence.Tokens.GetValueOrDefault(Canonical(id))).OfType<Token>().ToArray();
+            var ids = cited.Select(Canonical).Where(evidence.Fragments.ContainsKey).Distinct(StringComparer.Ordinal).ToArray();
+            if (ids.Length == 0) ids = tokens.Select(token => token.FragmentId).Distinct(StringComparer.Ordinal).ToArray();
+            ids = ids.OrderBy(id => evidence.Fragments[id].Order).ToArray();
+            var amount = tokens.FirstOrDefault(token => token.Form == "money" && ids.Contains(token.FragmentId)) ??
+                (amountFallback ? evidence.Tokens.Values.LastOrDefault(token => token.Form == "money" && ids.Contains(token.FragmentId)) : null);
+            anomalies.Add(new ReceiptAnomaly(code, kind, ids.Length == 0 ? null : string.Join('\n', ids.Select(id => evidence.Fragments[id].Text)),
+                amount?.Printed, geometry.PageIndex, geometry.SegmentIndex, ids, reason));
+            incomplete = true;
+        }
+
+        // Quantity, unit price and VAT rate are optional: a rejected token drops only that field of an accepted line.
+        Token? Optional(AiReceiptEventRef item, string[] refs, string field, string? id, string[] forms)
+        {
+            var token = Resolve(id, refs, forms);
+            if (id is not null && token is null)
+                Anomaly(ReceiptAnomalyCodes.DroppedField, $"{item.Kind}.{field}", refs, [id], failure, false);
+            return token;
+        }
 
         string[]? Refs(IReadOnlyList<string> cited)
         {
@@ -183,16 +249,25 @@ internal static class ReceiptReferenceAssembler
         // A token must be listed, printed inside one of the cited fragments, of an allowed form and not already used.
         Token? Resolve(string? id, string[]? refs, string[] forms)
         {
-            if (id is null || refs is null) return null;
-            if (!evidence.Tokens.TryGetValue(Canonical(id), out var token) || !refs.Contains(token.FragmentId) || !forms.Contains(token.Form) ||
-                (token.Form == "date" && !DateOnly.TryParseExact(token.Printed, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) ||
-                (token.Form == "time" && !TimeOnly.TryParseExact(token.Printed, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) ||
-                !used.Add(token.Id))
+            if (id is null || refs is null)
             {
-                warnings.Add("DroppedReference");
+                failure = id is null ? "MissingToken" : "InvalidFragmentReference";
                 return null;
             }
-            return token;
+            if (!evidence.Tokens.TryGetValue(Canonical(id), out var token)) return Reject("UnknownToken");
+            if (!refs.Contains(token.FragmentId)) return Reject("TokenOutsideCitedFragments");
+            if (!forms.Contains(token.Form)) return Reject("TokenFormNotAllowed");
+            if ((token.Form == "date" && !DateOnly.TryParseExact(token.Printed, DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) ||
+                (token.Form == "time" && !TimeOnly.TryParseExact(token.Printed, TimeFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out _)))
+                return Reject("InvalidPrintedValue");
+            return used.Add(token.Id) ? token : Reject("TokenAlreadyUsed");
+        }
+
+        Token? Reject(string reason)
+        {
+            failure = reason;
+            warnings.Add("DroppedReference");
+            return null;
         }
     }
 

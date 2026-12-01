@@ -78,6 +78,17 @@ export type ProblemDetails = {
     instance?: null | string;
 };
 
+export type ReceiptAnomaly = {
+    code: string;
+    eventKind: string;
+    rawText: null | string;
+    amountText: null | string;
+    pageIndex: number | string;
+    segmentIndex: number | string;
+    fragmentIds: Array<string>;
+    reason: string;
+};
+
 export type ReceiptCollectionResponse = {
     items: Array<ReceiptListItem>;
     nextCursor: null | string;
@@ -278,6 +289,7 @@ export type ReceiptReviewDetails = {
     segments: Array<ReceiptSegmentReview>;
     evidence: Array<ReceiptFieldEvidence>;
     lineSources?: null | Array<ReceiptExtractionLineSource>;
+    anomalies?: null | Array<ReceiptAnomaly>;
 };
 
 export type ReceiptReviewResponse = {

@@ -12,7 +12,7 @@ internal static class ProcessingModel
             job.ToTable("jobs", "processing", table =>
             {
                 table.HasCheckConstraint("ck_processing_jobs_counters",
-                    "attempt BETWEEN 1 AND 3 AND draft_version > 0 AND dispatch_generation > 0 AND execution_generation >= 0 AND calls_used BETWEEN 0 AND call_budget AND call_budget BETWEEN 1 AND 8");
+                    "attempt BETWEEN 1 AND 3 AND draft_version > 0 AND dispatch_generation > 0 AND execution_generation >= 0 AND calls_used BETWEEN 0 AND call_budget AND call_budget BETWEEN 1 AND 64");
                 table.HasCheckConstraint("ck_processing_jobs_due",
                     """
                     (status IN ('Queued', 'RetryScheduled') AND next_attempt_at IS NOT NULL)

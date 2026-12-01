@@ -16,7 +16,8 @@ public sealed class ProcessingJob : IWorkspaceOwned
     public int Attempt { get; internal set; } = 1;
     public long DispatchGeneration { get; internal set; } = 1;
     public long ExecutionGeneration { get; internal set; }
-    public int CallBudget { get; internal init; } = 8;
+    /// <summary>Provider calls allowed for the job. Starts at the default and is fixed once from the extraction segmentation.</summary>
+    public int CallBudget { get; internal set; } = 8;
     public int CallsUsed { get; internal set; }
     public ProcessingCheckpoint Checkpoint { get; internal set; }
     public ProcessingError? LastError { get; internal set; }

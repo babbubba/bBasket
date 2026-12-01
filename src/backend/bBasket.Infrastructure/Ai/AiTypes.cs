@@ -64,7 +64,24 @@ public sealed record AiReceiptPayment(IReadOnlyList<string> FragmentIds, string 
     string? Tendered, string? Change, string RawText, IReadOnlyList<AiEvidence> Evidence);
 public sealed record AiReceiptExtraction(AiReceiptMerchant Merchant, AiReceiptDocument Document, AiReceiptCoverage Coverage,
     IReadOnlyList<AiReceiptFragment> Fragments, IReadOnlyList<AiReceiptLine> Lines, IReadOnlyList<AiReceiptAdjustment> Adjustments,
-    IReadOnlyList<AiReceiptPayment> Payments, IReadOnlyList<string> Warnings);
+    IReadOnlyList<AiReceiptPayment> Payments, IReadOnlyList<string> Warnings, IReadOnlyList<ReceiptAnomaly>? Anomalies = null);
+
+/// <summary>
+/// Printed economic content that deterministic validation could not accept. It carries the printed text the model pointed at
+/// (or the uncovered printed amount line) so the owner can add or fix the line by hand. RawText is the owner's private
+/// receipt content: it is shown only through the owner's draft review and never logged. Code, EventKind and Reason are
+/// assembler constants (see ReceiptAnomalyCodes), never model text; FragmentIds are local to PageIndex/SegmentIndex.
+/// </summary>
+public sealed record ReceiptAnomaly(string Code, string EventKind, string? RawText, string? AmountText, int PageIndex,
+    int SegmentIndex, IReadOnlyList<string> FragmentIds, string Reason);
+
+public static class ReceiptAnomalyCodes
+{
+    public const string DroppedEvent = "DroppedEvent";
+    public const string DroppedField = "DroppedField";
+    public const string UncoveredAmount = "UncoveredAmount";
+    public const string BudgetExhaustedSegment = "BudgetExhaustedSegment";
+}
 
 /// <summary>Printed lines read by the transcriber, in reading order. A null box means the position is unknown.</summary>
 public sealed record AiLayoutLine(string Text, AiBoundingBox? Bbox);

@@ -17,4 +17,4 @@ internal sealed record AiReceiptWirePayment(IReadOnlyList<string> FragmentIds, s
     string? Tendered, string? Change, string RawText);
 internal sealed record AiReceiptWireExtraction(AiReceiptWireMerchant Merchant, AiReceiptWireDocument Document, AiReceiptCoverage Coverage,
     IReadOnlyList<AiReceiptWireFragment> Fragments, IReadOnlyList<AiReceiptWireLine> Lines, IReadOnlyList<AiReceiptWireAdjustment> Adjustments,
-    IReadOnlyList<AiReceiptWirePayment> Payments, IReadOnlyList<string> Warnings);
+    IReadOnlyList<AiReceiptWirePayment> Payments, IReadOnlyList<string> Warnings, IReadOnlyList<ReceiptAnomaly>? Anomalies = null);
