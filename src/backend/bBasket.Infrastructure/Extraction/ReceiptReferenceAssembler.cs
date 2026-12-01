@@ -104,6 +104,9 @@ internal static class ReceiptReferenceAssembler
             else
             {
                 warnings.Add("DroppedReference");
+                // A currency named on a row that prints no currency token (the total row of a receipt whose euro sign is in the
+                // column header) loses nothing economic: a warning, not a printed value for the user to re-enter.
+                if (fact.Kind == "Currency" && refs is not null) continue;
                 // A total named without any token must not borrow another printed amount of its rows (a VAT line) as "the amount".
                 Anomaly(ReceiptAnomalyCodes.DroppedField, fact.Kind, fact.Refs, [fact.Token], reason, fact.Kind == "Total" && fact.Token is not null);
             }

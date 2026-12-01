@@ -164,6 +164,16 @@ public sealed class ReceiptSemanticsTests
     }
 
     [Fact]
+    public void A_currency_named_on_a_row_without_a_currency_token_is_a_warning_not_an_anomaly()
+    {
+        var c = new Case(Plain("LATTE 4,00"), Plain("TOTALE COMPLESSIVO 4,00"));
+        var value = c.Run([new("Total", [c.F(1)], c.Tok(1, "4,00")), new("Currency", [c.F(1)], null)], Item([c.F(0)], c.Tok(0, "4,00")));
+        Assert.Equal("4.00", value.Document.Total);
+        Assert.Contains("DroppedReference", value.Warnings);
+        Assert.DoesNotContain(value.Anomalies ?? [], anomaly => anomaly.Code == ReceiptAnomalyCodes.DroppedField);
+    }
+
+    [Fact]
     public void A_total_missing_from_the_transcription_stays_null_and_is_signalled_never_rebuilt_from_the_payments()
     {
         var c = new Case(Plain("BANCO SINTETICO"), Plain("03/12/2026 10:15"), Plain("LATTE 4,00"), Plain("TOTALE COMPLESSIVO"),
