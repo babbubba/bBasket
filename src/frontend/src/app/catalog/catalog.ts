@@ -1,6 +1,6 @@
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { IonButton } from '@ionic/angular';
+import { PageHeader } from '../shared/ui/page-header';
+import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
 import {
   createBrand, createCommercialProduct, createMerchandiseCategory, createMerchandiseProduct, createProductFormat,
@@ -62,10 +62,10 @@ const num = (form: FormData, key: string): number | null => {
 
 @Component({
   selector: 'basket-catalog',
-  imports: [IonButton, RouterLink, NutritionTable],
+  imports: [PageHeader, StatusBadge, NutritionTable],
   providers: [ReceiptClient],
   templateUrl: './catalog.html',
-  styleUrls: ['../receipts/receipts.css', './catalog.css'],
+  styleUrls: ['./catalog-ui.css'],
 })
 export class Catalog {
   private readonly session = inject(Session);

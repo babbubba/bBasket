@@ -1,19 +1,15 @@
-<nav class="receipt-nav" aria-label="Revisione catalogo">
-  <a class="text-button" routerLink="/">← Scontrini</a>
-  <span>Curatela</span>
-</nav>
-<h1 class="cat-title">Revisione catalogo</h1>
-<div class="receipt-tabs" role="tablist">
-  <button class="text-button" type="button" role="tab" [attr.aria-current]="tab() === 'proposte' ? 'page' : null" [attr.aria-selected]="tab() === 'proposte'" (click)="show('proposte')">Proposte</button>
-  <button class="text-button" type="button" role="tab" [attr.aria-current]="tab() === 'sospesi' ? 'page' : null" [attr.aria-selected]="tab() === 'sospesi'" (click)="show('sospesi')">Record sospesi</button>
+<bb-page-header heading="Revisione catalogo" description="Esamina le proposte inviate e i record sospesi." />
+<div class="toolbar feature-tabs" role="group" aria-label="Sezioni della revisione">
+  <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'proposte'" (click)="show('proposte')">Proposte</button>
+  <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'sospesi'" (click)="show('sospesi')">Record sospesi</button>
 </div>
-@if (feedback()) { <p role="alert" class="receipt-feedback">{{ feedback() }}</p> }
-@if (notice()) { <p role="status" class="receipt-feedback success">{{ notice() }}</p> }
+@if (feedback()) { <p role="alert" class="feature-feedback">{{ feedback() }}</p> }
+@if (notice()) { <p role="status" class="feature-feedback success">{{ notice() }}</p> }
 
 @if (tab() === 'proposte') {
   @if (bundle(); as detail) {
-    <section class="panel" aria-labelledby="bundle-title">
-      <button class="text-button" type="button" (click)="closeBundle()">← Coda</button>
+    <section class="card feature-card" aria-labelledby="bundle-title">
+      <button class="btn btn-tertiary" type="button" (click)="closeBundle()">← Coda</button>
       <h2 id="bundle-title">Proposta inviata il {{ detail.submittedOn | date:'d MMM y' }}</h2>
       <p class="muted">Vedi solo il contenuto proposto: nessun dato dell’autore, degli scontrini o delle foto.</p>
       <ul class="cat-list">
@@ -36,20 +32,20 @@
               @if (item.targetCanonicalId) { <small>Il proponente indica un record esistente da aggiornare.</small> }
               @if (reuse().get(item.key); as chosen) {
                 <small>Riusa: <strong>{{ chosen.name }}</strong>
-                  <button class="text-button" type="button" (click)="dropReuse(item.key)">Rimuovi</button></small>
+                  <button class="btn btn-tertiary" type="button" (click)="dropReuse(item.key)">Rimuovi</button></small>
               }
             </span>
             @if (reusable(item) && !reuse().has(item.key)) {
-              <button class="text-button" type="button" [disabled]="busy()" (click)="searching.set(searching() === item.key ? null : item.key)">Riusa esistente</button>
+              <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="searching.set(searching() === item.key ? null : item.key)">Riusa esistente</button>
             }
             @if (searching() === item.key) {
               <form class="cat-form" (submit)="search(item, $event)">
-                <label>Cerca nel catalogo<input name="q" required></label>
-                <ion-button type="submit" [disabled]="busy()">Cerca</ion-button>
+                <label>Cerca nel catalogo<input class="input" name="q" required></label>
+                <button class="btn btn-primary" type="submit" [disabled]="busy()">Cerca</button>
               </form>
               <ul class="cat-sub">
                 @for (choice of choices(); track choice.id) {
-                  <li>{{ choice.name }} <button class="text-button" type="button" [disabled]="busy()" (click)="useExisting(item, choice)">Usa questo</button></li>
+                  <li>{{ choice.name }} <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="useExisting(item, choice)">Usa questo</button></li>
                 }
               </ul>
             }
@@ -60,27 +56,27 @@
         <label class="field">{{ kind === 'reject' ? 'Motivo del rifiuto' : 'Descrizione del conflitto' }}
           <textarea maxlength="400" [value]="reasonText()" (input)="reasonText.set($any($event.target).value)"></textarea>
         </label>
-        <div class="receipt-actions">
-          <ion-button [disabled]="busy() || !reasonText().trim()" (click)="decide(kind)">{{ kind === 'reject' ? 'Conferma rifiuto' : 'Segnala conflitto' }}</ion-button>
-          <button class="text-button" type="button" [disabled]="busy()" (click)="deciding.set(null)">Annulla</button>
+        <div class="toolbar">
+          <button class="btn btn-primary" type="button" [disabled]="busy() || !reasonText().trim()" (click)="decide(kind)">{{ kind === 'reject' ? 'Conferma rifiuto' : 'Segnala conflitto' }}</button>
+          <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="deciding.set(null)">Annulla</button>
         </div>
       } @else {
-        <div class="receipt-actions">
-          <ion-button [disabled]="busy()" (click)="approve()">Approva</ion-button>
-          <button class="text-button" type="button" [disabled]="busy()" (click)="deciding.set('reject')">Rifiuta</button>
-          <button class="text-button" type="button" [disabled]="busy()" (click)="deciding.set('conflict')">Segnala conflitto</button>
+        <div class="toolbar">
+          <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="approve()">Approva</button>
+          <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="deciding.set('reject')">Rifiuta</button>
+          <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="deciding.set('conflict')">Segnala conflitto</button>
         </div>
       }
     </section>
   } @else {
-    <section class="panel" aria-labelledby="queue-title">
+    <section class="card feature-card" aria-labelledby="queue-title">
       <h2 id="queue-title">Proposte in attesa</h2>
       @if (busy() && !queue().length) { <p role="status" class="muted">Caricamento…</p> }
       @if (!busy() && !queue().length && !feedback()) { <p class="muted">Nessuna proposta in attesa.</p> }
       <ul class="cat-list">
         @for (row of queue(); track row.id) {
           <li>
-            <button class="text-button cat-row" type="button" [disabled]="busy()" (click)="openBundle(row.id)">
+            <button class="btn btn-tertiary cat-row" type="button" [disabled]="busy()" (click)="openBundle(row.id)">
               <span><strong>{{ row.itemCount }} {{ row.itemCount === 1 ? 'voce' : 'voci' }}</strong>
                 <small>{{ row.submittedOn | date:'d MMM y' }} · @for (type of row.types; track type; let last = $last) { {{ types[type] ?? type }}{{ last ? '' : ', ' }} }</small></span>
               <span aria-hidden="true">›</span>
@@ -91,10 +87,10 @@
     </section>
   }
 } @else {
-  <section class="panel" aria-labelledby="records-title">
+  <section class="card feature-card" aria-labelledby="records-title">
     <div class="section-head">
       <h2 id="records-title">Record sospesi</h2>
-      <button class="text-button" type="button" [disabled]="busy()" (click)="toggleResolved()">{{ showResolved() ? 'Nascondi risolti' : 'Mostra risolti' }}</button>
+      <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="toggleResolved()">{{ showResolved() ? 'Nascondi risolti' : 'Mostra risolti' }}</button>
     </div>
     <p class="muted">Record del catalogo parcheggiati per revisione. Ripristinandoli confermi tu la loro validità; rendendoli obsoleti non saranno più usati.</p>
     @if (!busy() && !records().length && !feedback()) { <p class="muted">Nessun record da rivedere.</p> }
@@ -104,11 +100,11 @@
           <span><strong>{{ recordTitle(row) }}</strong>
             <small>{{ types[row.entityType] ?? row.entityType }} · {{ recordReason(row.reason) }} · {{ row.createdOn | date:'d MMM y' }}</small></span>
           @if (row.status === 'Open') {
-            <span class="receipt-actions">
-              <ion-button [disabled]="busy()" (click)="resolve(row, 'Reinstate')">Ripristina</ion-button>
-              <button class="text-button" type="button" [disabled]="busy()" (click)="resolve(row, 'Deprecate')">Rendi obsoleto</button>
+            <span class="toolbar">
+              <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="resolve(row, 'Reinstate')">Ripristina</button>
+              <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="resolve(row, 'Deprecate')">Rendi obsoleto</button>
             </span>
-          } @else { <span class="receipt-tag">Risolto</span> }
+          } @else { <bb-status-badge label="Risolto" tone="success" /> }
         </li>
       }
     </ul>
