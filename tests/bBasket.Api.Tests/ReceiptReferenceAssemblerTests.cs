@@ -180,6 +180,27 @@ public sealed class ReceiptReferenceAssemblerTests
     }
 
     [Fact]
+    public void A_price_column_fragment_on_the_same_visual_row_joins_the_item_but_a_distant_one_does_not()
+    {
+        // Layout read column by column: descriptions first, then the price column (same rows, later print order).
+        var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(
+            "image_index=0 text [100, 100, 400, 110]\nBISCOTTI\n\n" +
+            "image_index=0 text [100, 120, 400, 130]\nLATTE\n\n" +
+            "image_index=0 text [100, 140, 400, 150]\nTOTALE\n\n" +
+            "image_index=0 text [600, 100, 700, 110]\n2,50\n\n" +
+            "image_index=0 text [600, 120, 700, 130]\n1,20\n\n" +
+            "image_index=0 text [600, 140, 700, 150]\n3,70").Value!)!;
+        string Token(string printed) => evidence.Tokens.Values.Single(token => token.Printed == printed).Id;
+        string Fragment(string text) => evidence.Fragments.Values.Single(fragment => fragment.Text == text).Id;
+        var answer = new AiReceiptReferences([new("Total", [Fragment("TOTALE"), Fragment("3,70")], Token("3,70"))],
+            [new("Item", [Fragment("BISCOTTI")], Token("2,50"), null, null, null, null),
+             new("Item", [Fragment("BISCOTTI")], Token("1,20"), null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Equal("2.50", Assert.Single(value.Lines).LineAmount);
+        Assert.Contains(value.Anomalies!, anomaly => anomaly.Reason == "TokenOutsideCitedFragments");
+    }
+
+    [Fact]
     public void Widening_never_takes_a_row_another_event_cites()
     {
         var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(

@@ -249,10 +249,12 @@ internal static class ReceiptReferenceAssembler
                 ? ids.OrderBy(id => evidence.Fragments[id].Order).ToArray() : null;
         }
 
-        // A multi-row event (description on one printed row, amount on the next) is often cited by its description only. A known
-        // printed token names its own fragment; that fragment joins the evidence (print order) only when it is adjacent to the
-        // cited rows and no other fact or event of the answer cites it, so an event can never take another row's amount.
-        // Header facts are never widened. Form and single-use checks still apply afterwards.
+        // An event is often cited by its description only, while its amount is printed on the next row or, when the layout reads
+        // the price column separately, in another fragment on the same visual row. A known printed token names its own fragment;
+        // that fragment joins the evidence (print order) only when it is adjacent in print order or on the same visual row as a
+        // cited fragment (vertical overlap of at least half the smaller height), and no other fact or event of the answer cites
+        // it, so an event can never take another row's amount. Header facts are never widened. Form and single-use checks
+        // still apply afterwards.
         string[]? Widen(string[]? refs, params string?[] tokenIds)
         {
             if (refs is null) return null;
@@ -260,11 +262,19 @@ internal static class ReceiptReferenceAssembler
             var last = refs.Max(id => evidence.Fragments[id].Order);
             var extra = tokenIds.Select(id => id is null ? null : evidence.Tokens.GetValueOrDefault(Canonical(id))?.FragmentId)
                 .OfType<string>().Where(id => evidence.Fragments.ContainsKey(id) && !refs.Contains(id) && !citedByAnswer.Contains(id) &&
-                    evidence.Fragments[id].Order is var order && (order == first - 1 || order == last + 1))
+                    (evidence.Fragments[id].Order == first - 1 || evidence.Fragments[id].Order == last + 1 ||
+                     refs.Any(cited => SameVisualRow(evidence.Fragments[cited].Bbox, evidence.Fragments[id].Bbox))))
                 .Distinct(StringComparer.Ordinal).ToArray();
             if (extra.Length == 0) return refs;
             warnings.Add("WidenedReference");
             return refs.Concat(extra).OrderBy(id => evidence.Fragments[id].Order).ToArray();
+        }
+
+        static bool SameVisualRow(AiBoundingBox? a, AiBoundingBox? b)
+        {
+            if (a is null || b is null || a.Height <= 0 || b.Height <= 0) return false;
+            var overlap = Math.Min(a.Y + a.Height, b.Y + b.Height) - Math.Max(a.Y, b.Y);
+            return overlap >= Math.Min(a.Height, b.Height) / 2;
         }
 
         // A token must be listed, printed inside one of the cited fragments, of an allowed form and not already used.
