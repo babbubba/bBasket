@@ -358,7 +358,7 @@
 
 <ng-template #imagePane let-images let-draft="draft">
   <dialog #photo class="review-photo" id="review-original" [attr.open]="wideReview() ? '' : null"
-    [attr.role]="wideReview() ? 'complementary' : null" aria-label="Foto originale"
+    aria-label="Foto originale"
     [class.marks-muted]="!showEvidenceMarks()">
     <div class="photo-controls">
       <button class="btn btn-secondary photo-close" type="button" autofocus (click)="photo.close()">
