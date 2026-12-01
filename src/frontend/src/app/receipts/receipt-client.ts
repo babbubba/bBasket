@@ -48,7 +48,7 @@ export class ReceiptClient {
     });
   }
 
-  options = () => apiRequest(this.controller.signal);
+  options = (timeout?: number) => apiRequest(this.controller.signal, timeout);
 
   async read<T>(request: Promise<{ data?: T; error?: unknown; response?: Response }>) {
     const result = await request;

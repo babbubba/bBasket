@@ -1,11 +1,12 @@
 import { DatePipe } from '@angular/common';
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IonButton } from '@ionic/angular';
 import { Session } from '../auth/session';
 import {
-  createNutritionCapture, discardNutritionCapture, getCommercialProduct, listContributionAuthorizations,
-  listNutritionCaptures, searchCommercialProducts, submitNutritionCapture, updateNutritionCapture,
+  createNutritionCapture, createNutritionPhotoCapture, discardNutritionCapture, getCommercialProduct,
+  getNutritionCapture, listContributionAuthorizations, listNutritionCaptures, searchCommercialProducts,
+  submitNutritionCapture, updateNutritionCapture,
 } from '../api/generated/sdk.gen';
 import type {
   CommercialProductDetailView, CommercialProductView, NutritionCaptureView, NutritionDraftInput, NutritionWarning,
@@ -17,20 +18,23 @@ import {
   describeWarning, NUTRIENTS, nutrientLabel, NutritionTable, QUALIFIERS, unitLabel,
 } from '../shared/nutrition';
 
-type Kind = 'Per100g' | 'Per100ml' | 'Portion';
-interface Row { nutrient: string; qualifier: string; value: string; bound: string; unit: string; }
+type Kind = 'Per100g' | 'Per100gDrained' | 'Per100ml' | 'Portion';
+interface Row { nutrient: string; qualifier: string; value: string; bound: string; unit: string; originalText: string | null; }
 interface Col { kind: Kind; quantity: string; unit: string; label: string; rows: Row[]; }
+interface Photo { file: File; url: string; }
 interface Editor {
   id: string | null; version: number | string | null; productId: string | null; proposalId: string | null;
   formatId: string | null; validFrom: string; cols: Col[]; locked: boolean;
 }
 
 const captureStatus: Record<string, string> = { Draft: 'Bozza', Submitted: 'Inviata', Discarded: 'Scartata' };
-const kindLabels: Record<Kind, string> = { Per100g: 'Per 100 g', Per100ml: 'Per 100 ml', Portion: 'Per porzione' };
+const kindLabels: Record<Kind, string> = {
+  Per100g: 'Per 100 g', Per100gDrained: 'Per 100 g di prodotto sgocciolato', Per100ml: 'Per 100 ml', Portion: 'Per porzione',
+};
 const reopenable = new Set(['Draft', 'Rejected', 'Conflicting', 'Withdrawn']);
 const coreCodes = NUTRIENTS.filter(nutrient => nutrient.core).map(nutrient => nutrient.code);
 
-const row = (nutrient: string): Row => ({ nutrient, qualifier: 'Exact', value: '', bound: '',
+const row = (nutrient: string): Row => ({ nutrient, qualifier: 'Exact', value: '', bound: '', originalText: null,
   unit: NUTRIENTS.find(item => item.code === nutrient)?.units[0] ?? 'g' });
 const column = (kind: Kind): Col => ({ kind, quantity: '', unit: 'g', label: '', rows: coreCodes.map(row) });
 const decimal = (text: string): number | null => {
@@ -54,6 +58,7 @@ export class Nutrition {
   protected readonly kinds = kindLabels;
   protected readonly unit = unitLabel;
   protected readonly nutrient = nutrientLabel;
+  protected readonly numeric = Number;
   protected readonly warningText = describeWarning;
   protected readonly bundles = bundleStatus;
   protected readonly statusLabel = (status: string) => captureStatus[status] ?? status;
@@ -65,6 +70,11 @@ export class Nutrition {
   protected readonly pickingProduct = signal(false);
   protected readonly results = signal<CommercialProductView[]>([]);
   protected readonly picked = signal<CommercialProductDetailView | null>(null);
+  protected readonly photographing = signal(false);
+  protected readonly photos = signal<Photo[]>([]);
+  protected readonly selectedCapture = signal<NutritionCaptureView | null>(null);
+  protected readonly extracting = computed(() => this.selectedCapture()?.extraction?.status === 'Processing');
+  private uploadIdentity = crypto.randomUUID();
   protected readonly confirmDiscard = signal(false);
   protected readonly dirty = signal(false);
   protected readonly busy = signal(false);
@@ -72,16 +82,24 @@ export class Nutrition {
   protected readonly notice = signal('');
   protected readonly missingBases = computed(() => {
     const present = new Set(this.editor()?.cols.map(col => col.kind));
-    return (['Per100g', 'Per100ml', 'Portion'] as Kind[]).filter(kind => kind === 'Portion' || !present.has(kind));
+    return (Object.keys(kindLabels) as Kind[]).filter(kind => kind === 'Portion' || !present.has(kind));
   });
   protected readonly canSubmit = computed(() => {
     const editor = this.editor();
-    return !!editor?.id && !editor.locked && !this.dirty() && this.authorized() === true;
+    return !!editor?.id && !!(editor.productId || editor.proposalId) && !editor.locked &&
+      !this.extracting() && !this.dirty() && this.authorized() === true;
   });
 
   constructor() {
+    inject(DestroyRef).onDestroy(() => this.clearPhotos());
     effect(() => {
       if (this.session.principal()) untracked(() => void this.load());
+    });
+    effect(onCleanup => {
+      const capture = this.selectedCapture();
+      if (capture?.extraction?.status !== 'Processing') return;
+      const timer = window.setTimeout(() => void this.refreshExtraction(capture.id), 2500);
+      onCleanup(() => window.clearTimeout(timer));
     });
   }
 
@@ -100,7 +118,8 @@ export class Nutrition {
   // ---- List ------------------------------------------------------------------------------------------------------
 
   protected title(capture: NutritionCaptureView): string {
-    return capture.productId ? this.directory.name(capture.productId) : 'Prodotto in proposta';
+    return capture.productId ? this.directory.name(capture.productId)
+      : capture.proposalId ? 'Prodotto in proposta' : 'Etichetta da associare';
   }
 
   protected formatText(capture: NutritionCaptureView): string {
@@ -116,6 +135,73 @@ export class Nutrition {
     this.pickingProduct.set(true);
   }
 
+  protected newPhotoCapture(): void {
+    this.reset();
+    this.photographing.set(true);
+  }
+
+  protected pickPhotos(input: HTMLInputElement): void {
+    const files = Array.from(input.files ?? []);
+    input.value = '';
+    if (this.photos().length + files.length > 3) {
+      this.feedback.set('Puoi aggiungere fino a tre foto della stessa etichetta.');
+      return;
+    }
+    if (files.some(file => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
+      this.feedback.set('Scegli immagini JPEG, PNG o WebP.');
+      return;
+    }
+    const allFiles = [...this.photos().map(photo => photo.file), ...files];
+    if (files.some(file => file.size > 15 * 1024 ** 2) ||
+        allFiles.reduce((total, file) => total + file.size, 0) > 24 * 1024 ** 2) {
+      this.feedback.set('Il limite è di 15 MiB per foto e 24 MiB per tutte le foto.');
+      return;
+    }
+    this.feedback.set('');
+    this.photos.update(photos => [...photos, ...files.map(file => ({ file, url: URL.createObjectURL(file) }))]);
+    this.uploadIdentity = crypto.randomUUID();
+  }
+
+  protected removePhoto(photo: Photo): void {
+    URL.revokeObjectURL(photo.url);
+    this.photos.update(photos => photos.filter(item => item !== photo));
+    this.uploadIdentity = crypto.randomUUID();
+  }
+
+  private clearPhotos(): void {
+    for (const photo of this.photos()) URL.revokeObjectURL(photo.url);
+    this.photos.set([]);
+    this.uploadIdentity = crypto.randomUUID();
+  }
+
+  protected uploadPhotos(): Promise<void> {
+    const files = this.photos().map(photo => photo.file);
+    if (!files.length) return Promise.resolve();
+    return this.run(async () => {
+      const { data } = await this.client.mutate(['nutrition-photo', this.uploadIdentity], undefined,
+        headers => createNutritionPhotoCapture({ ...this.client.options(120_000), headers, body: { file: files } }));
+      this.reset();
+      this.setEditor(data);
+      await this.reloadList();
+    });
+  }
+
+  protected imageUrl(captureId: string, imageId: string): string {
+    return `/api/v1/nutrition/captures/${encodeURIComponent(captureId)}/images/${encodeURIComponent(imageId)}`;
+  }
+
+  protected async refreshExtraction(id: string): Promise<void> {
+    try {
+      const { data } = await this.client.read(getNutritionCapture({ ...this.client.options(), path: { id } }));
+      if (this.selectedCapture()?.id !== id) return;
+      this.feedback.set('');
+      this.setEditor(data);
+      this.captures.update(items => items.map(item => item.id === id ? data : item));
+    } catch (error) {
+      if (this.selectedCapture()?.id === id) this.feedback.set(explainProblem(error));
+    }
+  }
+
   protected open(capture: NutritionCaptureView): void {
     this.reset();
     void this.directory.ensure([capture.productId]).then(() => this.loadFormats(capture.productId));
@@ -124,6 +210,9 @@ export class Nutrition {
 
   private reset(): void {
     this.editor.set(null);
+    this.selectedCapture.set(null);
+    this.photographing.set(false);
+    this.clearPhotos();
     this.warnings.set([]);
     this.picked.set(null);
     this.results.set([]);
@@ -173,6 +262,11 @@ export class Nutrition {
     const product = this.picked();
     if (!product) return;
     this.pickingProduct.set(false);
+    if (this.editor()?.id) {
+      this.edit(editor => ({ ...editor, productId: product.id }));
+      void this.directory.ensure([product.id]);
+      return;
+    }
     this.editor.set({ id: null, version: null, productId: product.id, proposalId: null, formatId: null, validFrom: '',
       cols: [column('Per100g')], locked: false });
     this.dirty.set(true);
@@ -182,6 +276,7 @@ export class Nutrition {
   // ---- Editing ---------------------------------------------------------------------------------------------------
 
   private setEditor(capture: NutritionCaptureView): void {
+    this.selectedCapture.set(capture);
     const reusable = reopenable.has(capture.bundleStatus ?? '');
     this.editor.set({
       id: capture.id, version: capture.version, productId: capture.productId, proposalId: capture.proposalId,
@@ -191,12 +286,25 @@ export class Nutrition {
         kind: basis.kind, quantity: basis.baseQuantity === null ? '' : String(basis.baseQuantity), unit: basis.baseUnit ?? 'g',
         label: basis.label ?? '',
         rows: basis.values.map(value => ({ nutrient: value.nutrient, qualifier: value.qualifier, unit: value.unit,
-          value: value.value === null ? '' : String(value.value), bound: value.bound === null ? '' : String(value.bound) })),
+          value: value.value === null ? '' : String(value.value), bound: value.bound === null ? '' : String(value.bound),
+          originalText: value.originalText })),
       })),
     });
     this.warnings.set(capture.warnings);
     this.sentBases.set(this.editor()?.locked ? capture.draft.bases : []);
     this.dirty.set(false);
+  }
+
+  protected associateProduct(): void {
+    this.results.set([]);
+    this.picked.set(null);
+    this.pickingProduct.set(true);
+  }
+
+  protected cancelAssociation(): void {
+    this.pickingProduct.set(false);
+    this.results.set([]);
+    this.picked.set(null);
   }
 
   private edit(change: (editor: Editor) => Editor): void {
@@ -265,7 +373,7 @@ export class Nutrition {
         values: col.rows.filter(item => item.qualifier !== 'Exact' || item.value.trim() !== '').map(item => ({
           nutrient: item.nutrient, qualifier: item.qualifier, unit: item.unit,
           value: item.qualifier === 'Exact' ? decimal(item.value) : null,
-          bound: item.qualifier === 'LessThan' ? decimal(item.bound) : null, originalText: null,
+          bound: item.qualifier === 'LessThan' ? decimal(item.bound) : null, originalText: item.originalText,
         })),
       })),
     };
@@ -273,13 +381,13 @@ export class Nutrition {
 
   protected save(): Promise<void> {
     const editor = this.editor();
-    if (!editor || editor.locked) return Promise.resolve();
+    if (!editor || editor.locked || this.extracting()) return Promise.resolve();
     const draft = this.draftInput(editor);
     return this.run(async () => {
       const saved = editor.id
-        ? (await this.client.mutate(['nutrition-update', editor.id, editor.version, editor.formatId, draft], undefined,
+        ? (await this.client.mutate(['nutrition-update', editor.id, editor.version, editor.productId, editor.formatId, draft], undefined,
           headers => updateNutritionCapture({ ...this.client.options(), headers, path: { id: editor.id! },
-            body: { expectedVersion: editor.version, formatId: editor.formatId, draft } }))).data
+            body: { expectedVersion: editor.version, productId: editor.productId, formatId: editor.formatId, draft } }))).data
         : (await this.client.mutate(['nutrition-create', editor.productId, editor.formatId, draft], undefined,
           headers => createNutritionCapture({ ...this.client.options(), headers,
             body: { productId: editor.productId, proposalId: editor.proposalId, formatId: editor.formatId, draft } }))).data;
@@ -299,7 +407,7 @@ export class Nutrition {
           body: { expectedVersion: editor.version } }));
       this.setEditor(data);
       await this.reloadList();
-      this.notice.set('Inviata ai curatori. Resta visibile solo a te finché non viene approvata.');
+      this.notice.set('Inviata ai curatori. I valori entreranno nel catalogo dopo l’approvazione.');
     });
   }
 

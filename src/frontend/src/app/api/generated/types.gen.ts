@@ -367,7 +367,7 @@ export type NutritionBasisInput = {
     values: null | Array<NutritionValueInput>;
 };
 
-export type NutritionBasisKind = 'Per100g' | 'Per100ml' | 'Portion';
+export type NutritionBasisKind = 'Per100g' | 'Per100ml' | 'Portion' | 'Per100gDrained';
 
 export type NutritionBasisView = {
     kind: string;
@@ -392,6 +392,7 @@ export type NutritionCaptureUpdateInput = {
     expectedVersion: null | number | string;
     formatId: null | string;
     draft: null | NutritionDraftInput;
+    productId?: null | string;
 };
 
 export type NutritionCaptureView = {
@@ -411,11 +412,59 @@ export type NutritionCaptureView = {
     imageCount: number | string;
     draft: NutritionProfileData;
     warnings: Array<NutritionWarning>;
+    extraction: null | NutritionExtractionView;
+    images: Array<NutritionImageView>;
 };
 
 export type NutritionDraftInput = {
     validFrom: null | string;
     bases: null | Array<NutritionBasisInput>;
+};
+
+export type NutritionEvidenceRef = {
+    basis: number | string;
+    nutrient: string;
+    image: number | string;
+    box: null | Array<number | string>;
+    readStatus: string;
+};
+
+export type NutritionExtractionCoverage = {
+    pages: Array<number | string>;
+    incomplete: boolean;
+};
+
+export type NutritionExtractionNote = {
+    code: string;
+    basis: null | number | string;
+    nutrient: null | string;
+    reason: null | string;
+    printedText: null | string;
+};
+
+export type NutritionExtractionReport = {
+    images: number | string;
+    coverage: NutritionExtractionCoverage;
+    notes: Array<NutritionExtractionNote>;
+    evidence: Array<NutritionEvidenceRef>;
+    weights: Array<NutritionWeightObservation>;
+};
+
+export type NutritionExtractionView = {
+    status: string;
+    error: null | string;
+    callsUsed: number | string;
+    callBudget: number | string;
+    updatedAt: string;
+    report: null | NutritionExtractionReport;
+    draftVersion: null | number | string;
+};
+
+export type NutritionImageView = {
+    id: string;
+    pageIndex: number | string;
+    width: number | string;
+    height: number | string;
 };
 
 export type NutritionProfileData = {
@@ -468,6 +517,14 @@ export type NutritionWarning = {
     code: string;
     basis: string;
     nutrient: string;
+};
+
+export type NutritionWeightObservation = {
+    kind: string;
+    value: number | string;
+    unit: string;
+    printedText: string;
+    image: number | string;
 };
 
 export type ProblemDetails = {
@@ -3935,6 +3992,63 @@ export type CreateNutritionCaptureResponses = {
 
 export type CreateNutritionCaptureResponse = CreateNutritionCaptureResponses[keyof CreateNutritionCaptureResponses];
 
+export type CreateNutritionPhotoCaptureData = {
+    body: {
+        file: Array<Blob | File>;
+        productId?: string;
+        proposalId?: string;
+        formatId?: string;
+    };
+    headers?: {
+        'Idempotency-Key'?: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/api/v1/nutrition/captures/photo';
+};
+
+export type CreateNutritionPhotoCaptureErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Payload Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Unsupported Media Type
+     */
+    415: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type CreateNutritionPhotoCaptureError = CreateNutritionPhotoCaptureErrors[keyof CreateNutritionPhotoCaptureErrors];
+
+export type CreateNutritionPhotoCaptureResponses = {
+    /**
+     * Created
+     */
+    201: NutritionCaptureView;
+};
+
+export type CreateNutritionPhotoCaptureResponse = CreateNutritionPhotoCaptureResponses[keyof CreateNutritionPhotoCaptureResponses];
+
 export type DiscardNutritionCaptureData = {
     body?: never;
     path: {
@@ -4031,6 +4145,38 @@ export type UpdateNutritionCaptureResponses = {
 };
 
 export type UpdateNutritionCaptureResponse = UpdateNutritionCaptureResponses[keyof UpdateNutritionCaptureResponses];
+
+export type GetNutritionCaptureImageData = {
+    body?: never;
+    path: {
+        id: string;
+        imageId: string;
+    };
+    query?: never;
+    url: '/api/v1/nutrition/captures/{id}/images/{imageId}';
+};
+
+export type GetNutritionCaptureImageErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetNutritionCaptureImageError = GetNutritionCaptureImageErrors[keyof GetNutritionCaptureImageErrors];
+
+export type GetNutritionCaptureImageResponses = {
+    /**
+     * OK
+     */
+    200: Blob | File;
+};
+
+export type GetNutritionCaptureImageResponse = GetNutritionCaptureImageResponses[keyof GetNutritionCaptureImageResponses];
 
 export type SubmitNutritionCaptureData = {
     body?: null | NutritionCaptureSubmitInput;

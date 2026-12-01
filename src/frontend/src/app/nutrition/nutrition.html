@@ -4,32 +4,96 @@
   <a class="text-button" routerLink="/impostazioni">Condivisione contributi</a>
 </nav>
 <h1 class="cat-title">Nutrizione</h1>
-<p class="muted">Le tabelle che inserisci restano private e visibili solo a te. Se le invii e un curatore le approva, diventano valori nutrizionali del prodotto per tutti, senza alcun dato personale.</p>
+<p class="muted">Le bozze restano nel tuo spazio. Puoi inviare i valori ai curatori per pubblicarli nel catalogo. Le foto restano private.</p>
 @if (feedback()) { <p role="alert" class="receipt-feedback">{{ feedback() }}</p> }
 @if (notice()) { <p role="status" class="receipt-feedback success">{{ notice() }}</p> }
 @if (busy()) { <p role="status" class="muted">Operazione in corso…</p> }
 
-@if (editor(); as current) {
+@if (pickingProduct() ? null : editor(); as current) {
   <section class="panel" aria-labelledby="edit-heading">
     <button class="text-button" type="button" [disabled]="busy()" (click)="close()">← Le mie tabelle</button>
-    <h2 id="edit-heading">{{ current.productId ? directory.name(current.productId) : 'Prodotto in proposta' }}</h2>
+    <h2 id="edit-heading">{{ current.productId ? directory.name(current.productId) : current.proposalId ? 'Prodotto in proposta' : 'Etichetta da associare' }}</h2>
+    @if (selectedCapture(); as capture) {
+      @if (capture.extraction?.status === 'Processing') {
+        <p role="status">Lettura dell’etichetta in corso. Puoi tornare alle tue tabelle mentre aspetti.</p>
+        @if (feedback()) {
+          <button type="button" class="text-button" (click)="refreshExtraction(capture.id)">Aggiorna stato</button>
+        }
+      } @else if (capture.extraction?.status === 'Failed' || capture.extraction?.status === 'Cancelled') {
+        <p role="status">L’estrazione non si è conclusa. Puoi compilare la tabella consultando le foto.</p>
+      }
+      @if (capture.images.length) {
+        <details class="nutrition-evidence">
+          <summary>Foto private dell’etichetta ({{ capture.images.length }})</summary>
+          <ol class="nutrition-photos">
+            @for (image of capture.images; track image.id) {
+              <li><a [href]="imageUrl(capture.id, image.id)" target="_blank" rel="noopener">
+                <img [src]="imageUrl(capture.id, image.id)" loading="lazy"
+                  [alt]="'Foto ' + (numeric(image.pageIndex) + 1) + ' dell’etichetta'">
+              </a></li>
+            }
+          </ol>
+        </details>
+      }
+      @if (capture.extraction?.report; as report) {
+        @if (report.coverage.incomplete) {
+          <p role="status" class="receipt-feedback">Lettura parziale. Controlla i valori sulle foto.</p>
+        }
+        @if (report.weights.length) {
+          <ul class="nutrition-weights">
+            @for (weight of report.weights; track $index) {
+              <li>{{ weight.kind === 'Drained' ? 'Peso sgocciolato' : 'Quantità netta' }} {{ weight.value }} {{ weight.unit }}
+                <small class="muted"> · Foto {{ numeric(weight.image) + 1 }}</small></li>
+            }
+          </ul>
+        }
+        @if (report.evidence.length || report.notes.length) {
+          <details class="nutrition-evidence">
+            <summary>Evidenze e segnalazioni della lettura</summary>
+            @if (dirty() || capture.extraction?.draftVersion !== capture.version) {
+              <p class="muted">I riferimenti alle colonne seguono la tabella estratta prima delle modifiche.</p>
+            }
+            <ul>
+              @for (source of report.evidence; track $index) {
+                <li>{{ nutrient(source.nutrient) }} · colonna {{ numeric(source.basis) + 1 }}
+                  @if (capture.images[numeric(source.image)]; as image) {
+                    · <a [href]="imageUrl(capture.id, image.id)" target="_blank" rel="noopener">Foto {{ numeric(source.image) + 1 }}</a>
+                  }
+                  @if (source.readStatus === 'Partial') { · lettura parziale }
+                </li>
+              }
+              @for (note of report.notes; track $index) {
+                <li>{{ note.nutrient ? nutrient(note.nutrient) + ' · ' : '' }}{{ note.reason || 'Dato da controllare' }}
+                  @if (note.printedText) { <q>{{ note.printedText }}</q> }
+                </li>
+              }
+            </ul>
+          </details>
+        }
+      }
+    }
     @if (current.locked) {
       <p class="muted" role="status">Questa tabella è stata inviata e non si può più modificare.</p>
       <nutrition-table [bases]="sentBases()" />
     }
 
+    @if (!extracting()) {
     <form class="cat-form" (submit)="$event.preventDefault(); save()">
       <fieldset class="nut-fieldset" [disabled]="busy()" [hidden]="current.locked">
         <legend class="sr-only">Dati della tabella</legend>
         <div class="cat-form">
-          <label>Formato
-            <select (change)="setMeta('formatId', $any($event.target).value)">
-              <option value="" [selected]="!current.formatId">Tutti i formati / non specificato</option>
-              @for (format of formats(); track format.id) {
-                <option [value]="format.id" [selected]="current.formatId === format.id">{{ formatLabel(format) }}</option>
-              }
-            </select>
-          </label>
+          @if (!current.productId && !current.proposalId) {
+            <ion-button fill="outline" type="button" (click)="associateProduct()">Associa a un prodotto</ion-button>
+          } @else {
+            <label>Formato
+              <select (change)="setMeta('formatId', $any($event.target).value)">
+                <option value="" [selected]="!current.formatId">Formato non specificato</option>
+                @for (format of formats(); track format.id) {
+                  <option [value]="format.id" [selected]="current.formatId === format.id">{{ formatLabel(format) }}</option>
+                }
+              </select>
+            </label>
+          }
           <label>Data dell’etichetta
             <input type="date" [value]="current.validFrom" (input)="setMeta('validFrom', $any($event.target).value)">
           </label>
@@ -124,6 +188,7 @@
         }
       </div>
       @if (!current.locked) {
+        @if (!current.productId && !current.proposalId) { <p class="muted">Associa il prodotto prima di inviare la proposta.</p> }
         @if (dirty() && current.id) { <p class="muted" role="status">Salva le modifiche prima di inviare.</p> }
         @if (!current.id) { <p class="muted" role="status">Salva la bozza per poterla inviare.</p> }
         @if (authorized() === false) {
@@ -132,14 +197,46 @@
         }
       }
     </form>
+    }
+  </section>
+} @else if (photographing()) {
+  <section class="panel" aria-labelledby="photo-heading">
+    <button class="text-button" type="button" [disabled]="busy()" (click)="close()">← Le mie tabelle</button>
+    <h2 id="photo-heading">Fotografa l’etichetta</h2>
+    <p class="muted">Aggiungi fino a tre foto della stessa confezione. Inquadra la tabella e la quantità netta.</p>
+    <div class="receipt-actions">
+      <label class="photo-input">Scatta foto
+        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
+          [disabled]="busy()" (change)="pickPhotos($any($event.target))">
+      </label>
+      <label class="photo-input">Scegli foto
+        <input type="file" accept="image/jpeg,image/png,image/webp" multiple
+          [disabled]="busy()" (change)="pickPhotos($any($event.target))">
+      </label>
+    </div>
+    @if (photos().length) {
+      <ol class="nutrition-photos">
+        @for (photo of photos(); track photo; let i = $index) {
+          <li>
+            <img [src]="photo.url" [alt]="'Anteprima foto ' + (i + 1)">
+            <button type="button" class="text-button" [disabled]="busy()" (click)="removePhoto(photo)">Rimuovi foto {{ i + 1 }}</button>
+          </li>
+        }
+      </ol>
+    }
+    <ion-button [disabled]="busy() || !photos().length" (click)="uploadPhotos()">Carica e leggi</ion-button>
   </section>
 } @else if (pickingProduct()) {
   <section class="panel" aria-labelledby="pick-heading">
-    <button class="text-button" type="button" (click)="close()">← Le mie tabelle</button>
+    @if (editor()) {
+      <button class="text-button" type="button" [disabled]="busy()" (click)="cancelAssociation()">← Torna alla bozza</button>
+    } @else {
+      <button class="text-button" type="button" [disabled]="busy()" (click)="close()">← Le mie tabelle</button>
+    }
     <h2 id="pick-heading">Scegli il prodotto</h2>
     @if (picked(); as product) {
       <p><strong>{{ product.canonicalName }}</strong>@if (product.variant) { · {{ product.variant }} }</p>
-      <ion-button [disabled]="busy()" (click)="startEditing()">Compila la tabella</ion-button>
+      <ion-button [disabled]="busy()" (click)="startEditing()">{{ editor() ? 'Associa alla bozza' : 'Compila la tabella' }}</ion-button>
       <button class="text-button" type="button" (click)="picked.set(null)">Cambia prodotto</button>
     } @else {
       <form class="cat-form" (submit)="searchProducts($event)">
@@ -161,7 +258,10 @@
   <section class="panel" aria-labelledby="list-heading">
     <div class="section-head">
       <h2 id="list-heading">Le mie tabelle</h2>
-      <ion-button [disabled]="busy()" (click)="newCapture()">Nuova tabella</ion-button>
+      <div class="receipt-actions">
+        <ion-button [disabled]="busy()" (click)="newPhotoCapture()">Fotografa etichetta</ion-button>
+        <ion-button fill="outline" [disabled]="busy()" (click)="newCapture()">Nuova tabella</ion-button>
+      </div>
     </div>
     @if (authorized() === false) {
       <p class="muted">Per inviare tabelle ai curatori attiva la nutrizione in <a routerLink="/impostazioni">Condivisione contributi</a>.</p>
@@ -174,6 +274,7 @@
             <span><strong>{{ title(capture) }}</strong>
               <small>{{ formatText(capture) }}{{ formatText(capture) ? ' · ' : '' }}{{ summary(capture) }} · {{ capture.updatedAt | date:'d MMM y, HH:mm' }}</small>
               @if (capture.warnings.length) { <small class="attention-text">{{ capture.warnings.length }} da controllare</small> }
+              @if (capture.extraction?.status === 'Processing') { <small>Lettura in corso</small> }
             </span>
             <span class="nut-tags">
               <span class="receipt-tag" [class.attention]="capture.status === 'Draft'">{{ statusLabel(capture.status) }}</span>
