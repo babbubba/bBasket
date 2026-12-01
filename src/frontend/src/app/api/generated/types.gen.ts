@@ -11,6 +11,100 @@ export type AiBoundingBox = {
     height: number | string;
 };
 
+export type AliasCandidateView = {
+    productId: string;
+    formatId: null | string;
+    score: number | string;
+    source: string;
+};
+
+export type AliasInput = {
+    chainId: string;
+    storeId: null | string;
+    printedCode: null | string;
+    rawExample: null | string;
+    productId: string;
+    formatId: null | string;
+    validFrom: null | string;
+    validTo: null | string;
+    status: null | string;
+};
+
+export type AliasOverrideInput = {
+    chainId: string;
+    storeId: null | string;
+    printedCode: null | string;
+    rawText: null | string;
+    productId: string;
+    formatId: null | string;
+    validFrom: null | string;
+    validTo: null | string;
+};
+
+export type AliasOverrideView = {
+    id: string;
+    chainId: string;
+    storeId: null | string;
+    printedCode: null | string;
+    normalizedText: string;
+    normalizerVersion: string;
+    productId: null | string;
+    formatId: null | string;
+    status: string;
+    validFrom: string;
+    validTo: null | string;
+};
+
+export type AliasResolutionView = {
+    index: number | string;
+    kind: string;
+    productId: null | string;
+    formatId: null | string;
+    formatSource: null | string;
+    isClassified: boolean;
+    needsResolver: boolean;
+    needsClassifier: boolean;
+    needsReview: boolean;
+    reasons: Array<string>;
+    candidates: Array<AliasCandidateView>;
+    normalizerVersion: string;
+    normalizedText: string;
+    evidenceId: null | string;
+};
+
+export type AliasResolveInput = {
+    lines: null | Array<AliasResolveLine>;
+};
+
+export type AliasResolveLine = {
+    chainId: null | string;
+    storeId: null | string;
+    localDate: null | string;
+    rawText: null | string;
+    printedCode: null | string;
+    gtin: null | string;
+};
+
+export type AliasResolveView = {
+    lines: Array<AliasResolutionView>;
+};
+
+export type AliasView = {
+    id: string;
+    chainId: string;
+    storeId: null | string;
+    printedCode: null | string;
+    rawExample: null | string;
+    normalizedText: string;
+    normalizerVersion: string;
+    productId: string;
+    formatId: null | string;
+    status: string;
+    validFrom: string;
+    validTo: null | string;
+    version: number | string;
+};
+
 export type BrandInput = {
     name: null | string;
     country: null | string;
@@ -2312,3 +2406,189 @@ export type CreateProductIdentifierResponses = {
 };
 
 export type CreateProductIdentifierResponse = CreateProductIdentifierResponses[keyof CreateProductIdentifierResponses];
+
+export type ListReceiptAliasesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        chainId?: string;
+        storeId?: string;
+        q?: string;
+        includeProposed?: boolean;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/aliases';
+};
+
+export type ListReceiptAliasesErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListReceiptAliasesError = ListReceiptAliasesErrors[keyof ListReceiptAliasesErrors];
+
+export type ListReceiptAliasesResponses = {
+    /**
+     * OK
+     */
+    200: Array<AliasView>;
+};
+
+export type ListReceiptAliasesResponse = ListReceiptAliasesResponses[keyof ListReceiptAliasesResponses];
+
+export type CreateReceiptAliasData = {
+    body: AliasInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/aliases';
+};
+
+export type CreateReceiptAliasErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateReceiptAliasError = CreateReceiptAliasErrors[keyof CreateReceiptAliasErrors];
+
+export type CreateReceiptAliasResponses = {
+    /**
+     * Created
+     */
+    201: AliasView;
+};
+
+export type CreateReceiptAliasResponse = CreateReceiptAliasResponses[keyof CreateReceiptAliasResponses];
+
+export type ResolveReceiptAliasesData = {
+    body: AliasResolveInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/aliases/resolve';
+};
+
+export type ResolveReceiptAliasesErrors = {
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ResolveReceiptAliasesError = ResolveReceiptAliasesErrors[keyof ResolveReceiptAliasesErrors];
+
+export type ResolveReceiptAliasesResponses = {
+    /**
+     * OK
+     */
+    200: AliasResolveView;
+};
+
+export type ResolveReceiptAliasesResponse = ResolveReceiptAliasesResponses[keyof ResolveReceiptAliasesResponses];
+
+export type ListAliasOverridesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        chainId?: string;
+        includeRetired?: boolean;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/aliases/overrides';
+};
+
+export type ListAliasOverridesErrors = {
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListAliasOverridesError = ListAliasOverridesErrors[keyof ListAliasOverridesErrors];
+
+export type ListAliasOverridesResponses = {
+    /**
+     * OK
+     */
+    200: Array<AliasOverrideView>;
+};
+
+export type ListAliasOverridesResponse = ListAliasOverridesResponses[keyof ListAliasOverridesResponses];
+
+export type CreateAliasOverrideData = {
+    body: AliasOverrideInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/aliases/overrides';
+};
+
+export type CreateAliasOverrideErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateAliasOverrideError = CreateAliasOverrideErrors[keyof CreateAliasOverrideErrors];
+
+export type CreateAliasOverrideResponses = {
+    /**
+     * Created
+     */
+    201: AliasOverrideView;
+};
+
+export type CreateAliasOverrideResponse = CreateAliasOverrideResponses[keyof CreateAliasOverrideResponses];
+
+export type RetireAliasOverrideData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/aliases/overrides/{id}/retire';
+};
+
+export type RetireAliasOverrideErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type RetireAliasOverrideError = RetireAliasOverrideErrors[keyof RetireAliasOverrideErrors];
+
+export type RetireAliasOverrideResponses = {
+    /**
+     * OK
+     */
+    200: AliasOverrideView;
+};
+
+export type RetireAliasOverrideResponse = RetireAliasOverrideResponses[keyof RetireAliasOverrideResponses];

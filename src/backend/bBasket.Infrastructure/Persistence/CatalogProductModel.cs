@@ -72,6 +72,8 @@ internal static class CatalogProductModel
             product.HasOne<CommercialProduct>().WithMany().HasForeignKey(row => row.RedirectId)
                 .OnDelete(DeleteBehavior.Restrict);
             product.HasIndex(row => row.NormalizedName);
+            product.HasIndex(row => row.NormalizedName).HasMethod("gin").HasOperators("gin_trgm_ops")
+                .HasDatabaseName("ix_commercial_products_normalized_name_trgm");
             product.HasIndex(row => row.BrandId);
             product.HasIndex(row => row.MerchandiseProductId);
         });

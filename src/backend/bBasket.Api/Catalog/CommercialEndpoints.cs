@@ -105,5 +105,7 @@ internal static class CommercialEndpoints
             .WithName("CreateRetailerProductCode")
             .WithSummary("Map a retailer code to a product and format (curator only); verified mappings cannot overlap.")
             .ProducesProblem(403).ProducesProblem(409).ProducesProblem(422);
+
+        api.MapAliasCatalog();
     }
 }

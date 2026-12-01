@@ -14,10 +14,10 @@ public sealed class RetailerCatalogTests(IdentityDatabase factory)
     {
         using var user = factory.CreateBrowser();
         using var curator = factory.CreateBrowser();
-        using var aiAdmin = factory.CreateBrowser();
+        using var outsider = factory.CreateBrowser();
         await IdentityHttpTests.LoginAsync(user, factory.AccountA);
         await IdentityHttpTests.LoginAsync(curator, factory.AccountB);
-        await IdentityHttpTests.LoginAsync(aiAdmin, factory.GrantOnly);
+        await IdentityHttpTests.LoginAsync(outsider, factory.NoAccess);
         var userToken = await IdentityHttpTests.GetCsrfAsync(user);
         var curatorToken = await IdentityHttpTests.GetCsrfAsync(curator);
 
@@ -35,7 +35,7 @@ public sealed class RetailerCatalogTests(IdentityDatabase factory)
         Assert.Equal("SYNTH MKT", shared.GetProperty("aliases")[0].GetString());
         var byAlias = await ReadAsync(user, "/api/v1/catalog/retail-chains?q=synth%20mkt");
         Assert.Contains(byAlias.EnumerateArray(), row => row.GetProperty("id").GetGuid() == chainId);
-        using var noCatalogAccess = await aiAdmin.GetAsync($"/api/v1/catalog/retail-chains/{chainId}");
+        using var noCatalogAccess = await outsider.GetAsync($"/api/v1/catalog/retail-chains/{chainId}");
         Assert.Equal(HttpStatusCode.Forbidden, noCatalogAccess.StatusCode);
     }
 

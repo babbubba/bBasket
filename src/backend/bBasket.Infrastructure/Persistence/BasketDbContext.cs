@@ -32,6 +32,8 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<MerchandiseProduct> MerchandiseProducts => Set<MerchandiseProduct>();
     public DbSet<ProductIdentifier> ProductIdentifiers => Set<ProductIdentifier>();
     public DbSet<RetailerProductCode> RetailerProductCodes => Set<RetailerProductCode>();
+    public DbSet<GlobalReceiptAlias> GlobalReceiptAliases => Set<GlobalReceiptAlias>();
+    public DbSet<PrivateAliasOverride> PrivateAliasOverrides => Set<PrivateAliasOverride>();
 
     public DbSet<Receipt> Receipts => Set<Receipt>();
     public DbSet<ReceiptDraft> ReceiptDrafts => Set<ReceiptDraft>();
@@ -74,6 +76,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         ReceiptPublicationModel.Configure(model);
         LedgerModel.Configure(model);
         ContributionModel.Configure(model);
+        AliasModel.Configure(model);
         model.ConfigureAiModels();
         StorageModel.Configure(model);
         ProcessingModel.Configure(model);

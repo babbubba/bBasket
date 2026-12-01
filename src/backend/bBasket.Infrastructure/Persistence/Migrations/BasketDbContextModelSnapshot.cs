@@ -502,7 +502,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("MerchandiseProductId");
 
-                    b.HasIndex("NormalizedName");
+                    b.HasIndex("NormalizedName")
+                        .HasDatabaseName("ix_commercial_products_normalized_name_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedName"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedName"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("RedirectId");
 
@@ -631,6 +635,100 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.ToTable("economic_evidence", "personal", t =>
                         {
                             t.HasCheckConstraint("ck_economic_evidence_sequence", "sequence >= 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.GlobalReceiptAlias", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ChainId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chain_id");
+
+                    b.Property<Guid?>("FormatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_id");
+
+                    b.Property<string>("NormalizedText")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("normalized_text");
+
+                    b.Property<string>("NormalizerVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("normalizer_version");
+
+                    b.Property<string>("PrintedCode")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("printed_code");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("RawExample")
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)")
+                        .HasColumnName("raw_example");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("StoreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_id");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedText")
+                        .HasDatabaseName("ix_global_receipt_aliases_text_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedText"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedText"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductId", "FormatId");
+
+                    b.HasIndex("ChainId", "StoreId", "NormalizedText")
+                        .HasDatabaseName("ix_global_receipt_aliases_scope_text");
+
+                    b.HasIndex("ChainId", "PrintedCode", "ValidFrom", "ValidTo")
+                        .HasDatabaseName("ix_global_receipt_aliases_code");
+
+                    b.ToTable("global_receipt_aliases", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_global_receipt_aliases_code", "printed_code IS NULL OR btrim(printed_code) <> ''");
+
+                            t.HasCheckConstraint("ck_global_receipt_aliases_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+
+                            t.HasCheckConstraint("ck_global_receipt_aliases_text", "btrim(normalized_text) <> ''");
+
+                            t.HasCheckConstraint("ck_global_receipt_aliases_validity", "valid_to IS NULL OR valid_from < valid_to");
                         });
                 });
 
@@ -832,6 +930,101 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_price_sources_pending", "status IN ('PendingIdentity', 'PendingAuthorization', 'PendingReview', 'Ineligible', 'Withdrawn')");
 
                             t.HasCheckConstraint("ck_price_sources_rule", "btrim(rule_version) <> ''");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.PrivateAliasOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ChainId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chain_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("FormatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_id");
+
+                    b.Property<string>("NormalizedText")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("normalized_text");
+
+                    b.Property<string>("NormalizerVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("normalizer_version");
+
+                    b.Property<string>("PrintedCode")
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("printed_code");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("StoreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_id");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ChainId", "StoreId");
+
+                    b.HasIndex("ProductId", "FormatId");
+
+                    b.HasIndex("WorkspaceId", "ChainId", "PrintedCode")
+                        .HasDatabaseName("ix_private_alias_overrides_code");
+
+                    b.HasIndex("WorkspaceId", "ChainId", "StoreId", "NormalizedText")
+                        .HasDatabaseName("ix_private_alias_overrides_scope_text");
+
+                    b.ToTable("private_alias_overrides", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_private_alias_overrides_status", "status IN ('Active', 'Retired')");
+
+                            t.HasCheckConstraint("ck_private_alias_overrides_target", "(product_id IS NOT NULL OR proposal_id IS NOT NULL) AND (format_id IS NULL OR product_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_private_alias_overrides_text", "btrim(normalized_text) <> ''");
+
+                            t.HasCheckConstraint("ck_private_alias_overrides_validity", "valid_to IS NULL OR valid_from < valid_to");
                         });
                 });
 
@@ -2747,6 +2940,33 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_economic_evidence_fragment");
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.GlobalReceiptAlias", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.RetailChain", null)
+                        .WithMany()
+                        .HasForeignKey("ChainId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.CommercialProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.Store", null)
+                        .WithMany()
+                        .HasForeignKey("ChainId", "StoreId")
+                        .HasPrincipalKey("ChainId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ProductFormat", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "FormatId")
+                        .HasPrincipalKey("ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.MerchandiseCategory", b =>
                 {
                     b.HasOne("bBasket.Infrastructure.Persistence.MerchandiseCategory", null)
@@ -2780,6 +3000,38 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_price_sources_line_revision");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.PrivateAliasOverride", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.RetailChain", null)
+                        .WithMany()
+                        .HasForeignKey("ChainId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.CommercialProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.Store", null)
+                        .WithMany()
+                        .HasForeignKey("ChainId", "StoreId")
+                        .HasPrincipalKey("ChainId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ProductFormat", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "FormatId")
+                        .HasPrincipalKey("ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ProductFormat", b =>
