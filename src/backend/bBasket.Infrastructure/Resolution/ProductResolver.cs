@@ -8,6 +8,7 @@ using bBasket.Infrastructure.Classification;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace bBasket.Infrastructure.Resolution;
@@ -63,10 +64,14 @@ internal sealed class HarnessProductRunner(AiHarness harness) : IProductModelRun
 /// candidates + bounded pg_trgm product search, Verified only) is the only identity whitelist: every returned product and
 /// format ID is re-checked against that line's list, and a format must belong to its product.
 /// </summary>
-internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner runner, ILogger<ProductResolver> logger)
-    : IProductResolver
+internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner runner, ILogger<ProductResolver> logger,
+    IConfiguration? configuration = null) : IProductResolver
 {
-    internal const int MaxBatch = 20;
+    /// <summary>Hard ceiling of lines per call (the harness accepts 20 subjects); the working size is <see cref="ProductResolverOptions.BatchSize"/>.</summary>
+    internal const int MaxBatch = ProductResolverOptions.MaxBatchSize;
+    /// <summary>The harness refuses a request that offers more than this many candidate IDs.</summary>
+    private const int MaxCandidateRefs = 200;
+    private readonly ProductResolverOptions options = ProductResolverOptions.From(configuration);
     internal const int ShortlistSize = 10;
     internal const int MaxFormatsPerProduct = 6;
     internal static readonly string[] EvidenceVocabulary = ["text", "brand", "format", "candidate"];
@@ -93,7 +98,7 @@ internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner ru
             else pending.Add((index, line, text));
         }
 
-        foreach (var chunk in pending.Chunk(MaxBatch))
+        foreach (var chunk in pending.Chunk(options.BatchSize))
         {
             var result = await ResolveChunkAsync(execution, chunk, cancellationToken);
             foreach (var (index, outcome) in result) outcomes[index] = outcome;
@@ -123,18 +128,18 @@ internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner ru
         var perLine = ShortlistSize;
         LineShortlist[] lists;
         string prompt;
+        BatchRefs refs;
         while (true)
         {
             lists = loaded.Select(list => list.Take(perLine)).ToArray();
-            prompt = BuildPrompt(batch, lists);
-            if (Encoding.UTF8.GetByteCount(prompt) <= MaxPromptBytes || perLine <= 1) break;
+            (prompt, refs) = BuildPrompt(batch, lists);
+            if ((Encoding.UTF8.GetByteCount(prompt) <= MaxPromptBytes && refs.Products.Count + refs.Formats.Count <= MaxCandidateRefs) || perLine <= 1) break;
             perLine--;
         }
 
-        var allowedSubjects = batch.Select(row => row.Line.LineId.ToString()).ToHashSet(StringComparer.Ordinal);
-        var allowedCandidates = lists.SelectMany(list => list.Products)
-            .SelectMany(product => product.Formats.Select(format => format.FormatId).Prepend(product.ProductId))
-            .Select(id => id.ToString()).ToHashSet(StringComparer.Ordinal);
+        // The model only ever sees and returns short local references; the server maps them back to the real IDs.
+        var allowedSubjects = Enumerable.Range(1, batch.Length).Select(LineRef).ToHashSet(StringComparer.Ordinal);
+        var allowedCandidates = refs.Products.Keys.Concat(refs.Formats.Keys).ToHashSet(StringComparer.Ordinal);
         AiResult<AiProductResolution> response;
         try
         {
@@ -153,16 +158,17 @@ internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner ru
         if (response.Value is null)
             return Failed(batch, response.Failure?.Code ?? AiFailureCode.ProviderFailure);
 
-        var byId = response.Value.Decisions.GroupBy(row => row.LineId, StringComparer.OrdinalIgnoreCase)
+        var byId = response.Value.Decisions.GroupBy(row => row.LineId.Trim(), StringComparer.OrdinalIgnoreCase)
             .ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.OrdinalIgnoreCase);
         var result = new Dictionary<int, ProductResolutionOutcome>();
         var rejected = 0;
         for (var i = 0; i < batch.Length; i++)
         {
             var (index, line, _) = batch[i];
-            var outcome = !byId.TryGetValue(line.LineId.ToString(), out var decisions) ? Unknown(line.LineId, "MissingDecision")
+            // A reference the model made up (or took from another line) maps to nothing and rejects only this item.
+            var outcome = !byId.TryGetValue(LineRef(i + 1), out var decisions) ? Unknown(line.LineId, "MissingDecision")
                 : decisions.Length > 1 ? Unknown(line.LineId, "DuplicateDecision")
-                : Validate(line, decisions[0], lists[i]);
+                : Validate(line, refs.Resolve(decisions[0]), lists[i]);
             if (outcome.Reason is "InvalidCandidate" or "MissingDecision" or "DuplicateDecision" or "ProposalWithoutName") rejected++;
             result[index] = outcome;
         }
@@ -243,19 +249,58 @@ internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner ru
     private static string[] Evidence(IReadOnlyList<string> refs)
         => refs.Select(value => value.Trim().ToLowerInvariant()).Where(value => EvidenceVocabulary.Contains(value)).Distinct().ToArray();
 
-    private static string BuildPrompt(IReadOnlyList<(int Index, UnresolvedLine Line, string Text)> batch, IReadOnlyList<LineShortlist> lists)
+    private static string LineRef(int number) => $"R{number}";
+
+    /// <summary>Local references of one request: R1.. lines, P1.. products, F1.. formats, each unique inside the request.</summary>
+    private sealed class BatchRefs
     {
-        var lines = batch.Select((row, i) => new
+        public Dictionary<string, Guid> Products { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, Guid> Formats { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Candidate references replaced by the real IDs; an unknown reference becomes text that is not an ID, so Validate rejects it.</summary>
+        public AiProductDecision Resolve(AiProductDecision decision) => decision with
         {
-            lineId = row.Line.LineId.ToString(),
-            text = row.Text,
-            brand = MerchandiseClassifier.Clean(row.Line.PrintedBrand, 80),
-            format = MerchandiseClassifier.Clean(row.Line.PrintedFormat, 40),
-            products = lists[i].Products.Select(c => $"P|{c.ProductId}|{c.Label}").ToArray(),
-            formats = lists[i].Products.SelectMany(c => c.Formats.Select(x => $"F|{x.FormatId}|{c.ProductId}|{x.Label}")).ToArray()
-        });
+            CandidateProductId = Real(decision.CandidateProductId, Products),
+            CandidateFormatId = Real(decision.CandidateFormatId, Formats)
+        };
+
+        private static string? Real(string? reference, Dictionary<string, Guid> known)
+            => reference is null ? null : known.TryGetValue(reference.Trim(), out var id) ? id.ToString() : "unknown-reference";
+    }
+
+    private static (string Prompt, BatchRefs Refs) BuildPrompt(IReadOnlyList<(int Index, UnresolvedLine Line, string Text)> batch,
+        IReadOnlyList<LineShortlist> lists)
+    {
+        var refs = new BatchRefs();
+        var lines = new List<object>();
+        for (var i = 0; i < batch.Count; i++)
+        {
+            var products = new List<string>();
+            var formats = new List<string>();
+            foreach (var candidate in lists[i].Products)
+            {
+                var productRef = $"P{refs.Products.Count + 1}";
+                refs.Products[productRef] = candidate.ProductId;
+                products.Add($"P|{productRef}|{candidate.Label}");
+                foreach (var format in candidate.Formats)
+                {
+                    var formatRef = $"F{refs.Formats.Count + 1}";
+                    refs.Formats[formatRef] = format.FormatId;
+                    formats.Add($"F|{formatRef}|{productRef}|{format.Label}");
+                }
+            }
+            lines.Add(new
+            {
+                lineId = LineRef(i + 1),
+                text = batch[i].Text,
+                brand = MerchandiseClassifier.Clean(batch[i].Line.PrintedBrand, 80),
+                format = MerchandiseClassifier.Clean(batch[i].Line.PrintedFormat, 40),
+                products,
+                formats
+            });
+        }
         // Untrusted text travels only as JSON string values so it cannot be mistaken for instructions.
-        return JsonSerializer.Serialize(new { promptVersion = "product-resolve-it-1", lines }, JsonSerializerOptions.Web);
+        return (JsonSerializer.Serialize(new { promptVersion = "product-resolve-it-2", lines }, JsonSerializerOptions.Web), refs);
     }
 
     private async Task<LineShortlist[]> LoadShortlistsAsync((int Index, UnresolvedLine Line, string Text)[] batch, CancellationToken ct)
@@ -324,6 +369,12 @@ internal sealed class ProductResolver(BasketDbContext db, IProductModelRunner ru
 
     private static Dictionary<int, ProductResolutionOutcome> Failed((int Index, UnresolvedLine Line, string Text)[] batch, AiFailureCode code)
         => batch.ToDictionary(row => row.Index, row => Failed(row.Line.LineId, code));
+
+    /// <summary>Stable rejection codes (not model text) that the routing step may persist next to the Unknown state.</summary>
+    internal static readonly IReadOnlySet<string> RejectionCodes = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "InvalidItem", "NotUnresolved", "EmptyText", "MissingDecision", "DuplicateDecision", "InvalidCandidate", "ProposalWithoutName"
+    };
 
     private static ProductResolutionOutcome Unknown(Guid id, string reason)
         => new(id, ProductDecisionKind.Unknown, null, null, ProductProvenance.None, true, null, [], reason, null, []);

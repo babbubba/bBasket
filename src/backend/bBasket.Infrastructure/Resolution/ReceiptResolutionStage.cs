@@ -6,6 +6,7 @@ using bBasket.Infrastructure.Extraction;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 
 namespace bBasket.Infrastructure.Resolution;
@@ -41,10 +42,12 @@ internal sealed class ReceiptPipelineStage(BasketDbContext db, WorkspaceScope sc
 /// </summary>
 internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope scope, StoreResolver stores, AliasResolver aliases,
     IProductResolver products, IMerchandiseClassifier classifier, ProcessingJobStore jobs, TimeProvider clock,
-    ILogger<ReceiptResolutionStage> logger) : IReceiptProcessingStage
+    ILogger<ReceiptResolutionStage> logger, IConfiguration? configuration = null) : IReceiptProcessingStage
 {
-    /// <summary>Lines per specialist call: equal to ProductResolver.MaxBatch and MerchandiseClassifier.MaxBatch.</summary>
-    internal const int BatchSize = ProductResolver.MaxBatch;
+    /// <summary>Lines per ProductResolver call (<see cref="ProductResolverOptions.BatchSize"/>, default 10): the same size the resolver chunks by.</summary>
+    private readonly int resolverBatchSize = ProductResolverOptions.From(configuration).BatchSize;
+    /// <summary>Items per MerchandiseClassifier call.</summary>
+    internal const int BatchSize = MerchandiseClassifier.MaxBatch;
 
     public async Task<ProcessingResult> ExecuteAsync(ProcessingExecution execution, CancellationToken ct)
     {
@@ -137,7 +140,7 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
             Stop(open, "Timeout", ResolutionReasons.Timeout, reasons);
             return;
         }
-        var allowed = Math.Max(0, (await ReadBudgetAsync(execution, ct)).Remaining - reservedForClassifier) * BatchSize;
+        var allowed = Math.Max(0, (await ReadBudgetAsync(execution, ct)).Remaining - reservedForClassifier) * resolverBatchSize;
         var sent = groups.Take(allowed).ToList();
         foreach (var group in groups.Skip(allowed)) Stop(group, "BudgetExhausted", ResolutionReasons.BudgetExhausted, reasons);
         if (sent.Count == 0) return;
@@ -316,7 +319,9 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
                 ResolverFailed(failure.ToString(), shared);
                 return;
             }
-            ResolverState = outcome.Decision.ToString();
+            // An Unknown that the resolver itself rejected keeps its stable code (Unknown:InvalidCandidate, Unknown:MissingDecision, ...).
+            ResolverState = outcome.Decision == ProductDecisionKind.Unknown && ProductResolver.RejectionCodes.Contains(outcome.Reason)
+                ? $"Unknown:{outcome.Reason}" : outcome.Decision.ToString();
             var reason = outcome.Reason;
             switch (outcome.Decision)
             {

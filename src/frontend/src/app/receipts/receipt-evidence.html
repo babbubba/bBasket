@@ -7,7 +7,9 @@
       <button class="text-button" type="button" aria-label="Ingrandisci immagine" [disabled]="zoom() >= 300" (click)="switchZoom(25)">+</button>
     </div>
   </div>
-  @if (extraction()) { <p class="muted">I riquadri mostrano posizioni stimate sulla foto.</p> }
+  @if (extraction()) {
+    <p class="muted">Riquadro pieno: posizione rilevata sulla foto. Riquadro tratteggiato: posizione stimata, da verificare a occhio.</p>
+  }
   @if (images().length > 1) {
     <label class="field">Pagina
       <select [value]="page()" (change)="setPage(+pageChoice.value)" #pageChoice>
@@ -25,7 +27,7 @@
           <button type="button" class="image-mark" [class.selected-mark]="selected" [class.uncertain-mark]="!mark.exact"
             [style.left.%]="mark.box.x * 100" [style.top.%]="mark.box.y * 100"
             [style.width.%]="mark.box.width * 100" [style.height.%]="mark.box.height * 100"
-            [attr.aria-label]="mark.fragment.rawText + ' (posizione stimata)'" (click)="focusMark(mark)"></button>
+            [attr.aria-label]="mark.fragment.rawText + (mark.exact ? ' (posizione precisa)' : ' (posizione stimata)')" (click)="focusMark(mark)"></button>
         }
       </div>
     }
@@ -42,9 +44,7 @@
             @if (fragment.pageIndex !== null) {
               <button type="button" class="text-button" (click)="setPage(+fragment.pageIndex)">Pagina {{ +fragment.pageIndex + 1 }}</button>
             }
-            @if (marks[0]?.segmentOnly) { <small>Localizzabile solo per sezione</small> }
-            @else if (marks.length) { <small>Posizione stimata</small> }
-            @else if (!marks.length) { <small>Posizione sconosciuta</small> }
+            <small>{{ positionLabel(marks) }}</small>
           </li>
         }
       </ul>

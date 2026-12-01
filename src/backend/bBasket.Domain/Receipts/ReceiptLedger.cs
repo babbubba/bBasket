@@ -291,7 +291,10 @@ public static class ReceiptLedger
         var total = payments.Sum(payment => payment.AppliedAmount!.Value);
         if (!ValidateDecimal(total, MaxFiscalAmount, 2, null, issues))
             return null;
-        if (complete && due is { } expected && total != expected)
+        // A shortfall is only a mismatch once every payment is known; an excess never is "incomplete": the applied payments already
+        // exceed what is due (typically the payment detail of a footer counted again), so it is reported even while payments
+        // are still being collected.
+        if (due is { } expected && total != expected && (complete || total > expected))
             issues.Add(new(PaymentMismatch, Review, ExpectedAmount: expected, ActualAmount: total));
         return total;
     }

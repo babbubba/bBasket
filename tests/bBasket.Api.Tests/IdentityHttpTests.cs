@@ -365,6 +365,9 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
             ["Auth:DataProtection:CertificatePassword"] = CertificatePassword,
             ["ConnectionStrings:Basket"] = Connection,
             ["Processing:Enabled"] = "true",
+            // The synthetic receipt images of these tests are narrow slivers (about 220 px wide, up to 1024 px tall) that stand for
+            // segments, not photos: tile only what is taller than 5x its width, so budgets are computed from the segment count alone.
+            ["Extraction:Transcription:MaxAspect"] = "5",
             ["Storage:RootPath"] = StorageRoot
         }));
         return base.CreateHost(builder);

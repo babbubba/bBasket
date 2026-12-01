@@ -55,7 +55,7 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
             calls.GetProperty("classifierItems").GetInt32(), calls.GetProperty("classifierCalls").GetInt32()));
         // Only the two extraction calls were charged, against a budget that already holds the resolution reserve (2 + 2 + 4).
         var job = await world.JobAsync(run);
-        Assert.Equal((8, 2, ProcessingJobStatus.Succeeded), (job.CallBudget, job.CallsUsed, job.Status));
+        Assert.Equal((10, 2, ProcessingJobStatus.Succeeded), (job.CallBudget, job.CallsUsed, job.Status));
         Assert.Equal(ReceiptDraftStatus.NeedsReview, (await world.DraftAsync(run)).Status);
     }
 
@@ -179,6 +179,22 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
     }
 
     [PostgresFact]
+    public async Task A_rejected_model_item_keeps_its_reason_code_in_the_persisted_resolver_state()
+    {
+        await using var world = await World.CreateAsync(factory);
+        // The model names a product reference the request never offered: the line stays unresolved and says why.
+        world.Script.Product = (input, _) => Task.FromResult(AiResult<AiProductResolution>.Success(new(input.AllowedSubjectIds!.Select(id =>
+            new AiProductDecision(id, "Candidate", "P99", null, null, null, null, ["text"], "inventato", null)).ToArray())));
+        var run = await world.RunAsync(Layout(world.ChainName, new Item($"IGNOTO REJ {world.Tag} 1,00", "1.00")));
+
+        var entry = Assert.Single((await world.ResolutionAsync(run)).GetProperty("lines").EnumerateArray());
+        Assert.Equal("Unknown:InvalidCandidate", entry.GetProperty("resolverState").GetString());
+        Assert.Equal(JsonValueKind.Null, entry.GetProperty("suggestion").ValueKind);
+        Assert.True(entry.GetProperty("needsReview").GetBoolean());
+        Assert.Null(Assert.Single(await world.LinesAsync(run)).ProductId);
+    }
+
+    [PostgresFact]
     public async Task Provider_errors_leave_lines_unresolved_for_review_and_never_fail_the_job()
     {
         await using var world = await World.CreateAsync(factory);
@@ -212,13 +228,13 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
         var product = await world.ProductAsync("Pelati sintetici", classified: true);
         await world.AliasAsync($"PELATI SINT {world.Tag}", product);
 
-        // The extraction spends the whole fixed budget (8): nothing is left for the specialists.
-        world.Charges = 8;
+        // The extraction spends the whole fixed budget (10): nothing is left for the specialists.
+        world.Charges = 10;
         var run = await world.RunAsync(Layout(world.ChainName,
             new Item($"PELATI SINT {world.Tag} 1,29", "1.29"), new Item($"QQVV IGNOTO {world.Tag} 1,00", "1.00")));
 
         var job = await world.JobAsync(run);
-        Assert.Equal((8, 8, ProcessingJobStatus.Succeeded, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.Status, job.LastError));
+        Assert.Equal((10, 10, ProcessingJobStatus.Succeeded, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.Status, job.LastError));
         Assert.Equal(0, world.Script.ProductCalls);
         var lines = await world.LinesAsync(run);
         // The deterministic lookup needs no call and still applies; the untouched line stays unresolved.
@@ -239,20 +255,21 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
     public async Task A_partially_affordable_batch_sends_what_the_budget_pays_for_and_flags_the_rest()
     {
         await using var world = await World.CreateAsync(factory);
-        // One resolver call is left (8 - 7): the first 20 distinct texts are sent, the 21st is flagged.
-        world.Charges = 7;
+        // One resolver call is left (10 - 9): it carries one batch (10 lines by default), the other 11 distinct texts are flagged.
+        world.Charges = 9;
         var items = Enumerable.Range(0, 21).Select(index => new Item($"ART{index:00} IGNOTO {world.Tag} 1,00", "1.00")).ToArray();
         var run = await world.RunAsync(Layout(world.ChainName, items));
 
-        Assert.Equal([20], world.Script.ProductBatches.ToArray());
+        Assert.Equal([ProductResolverOptions.DefaultBatchSize], world.Script.ProductBatches.ToArray());
         var job = await world.JobAsync(run);
-        Assert.Equal((8, 8, ProcessingJobStatus.Succeeded), (job.CallBudget, job.CallsUsed, job.Status));
+        Assert.Equal((10, 10, ProcessingJobStatus.Succeeded), (job.CallBudget, job.CallsUsed, job.Status));
         var resolution = await world.ResolutionAsync(run);
         Assert.Equal("Partial", resolution.GetProperty("status").GetString());
         var entries = resolution.GetProperty("lines").EnumerateArray().ToArray();
-        Assert.Equal(20, entries.Count(entry => entry.GetProperty("resolverState").GetString() == "Unknown"));
+        Assert.Equal(10, entries.Count(entry => entry.GetProperty("resolverState").GetString() == "Unknown"));
+        Assert.Equal(11, entries.Count(entry => entry.GetProperty("resolverState").GetString() == "BudgetExhausted"));
         Assert.Equal("BudgetExhausted", entries[20].GetProperty("resolverState").GetString());
-        Assert.Equal((20, 1), (resolution.GetProperty("calls").GetProperty("resolverLines").GetInt32(),
+        Assert.Equal((10, 1), (resolution.GetProperty("calls").GetProperty("resolverLines").GetInt32(),
             resolution.GetProperty("calls").GetProperty("resolverCalls").GetInt32()));
     }
 

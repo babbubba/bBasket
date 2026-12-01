@@ -16,8 +16,9 @@ namespace bBasket.Api.Tests;
 public sealed class AiHarnessTests
 {
     private const string Receipt = """
-        {"facts":[{"kind":"Total","refs":["L001"],"token":"N001"}],
-         "events":[{"kind":"Item","refs":["L001"],"amount":"N001","quantity":null,"unitPrice":null,"vatRate":null,"method":null}]}
+        {"facts":{"merchant":null,"legalName":null,"vatNumber":null,"address":null,"date":null,"time":null,"number":null,
+                  "currency":null,"total":{"refs":["L001"],"token":"N001"}},
+         "events":[{"kind":"Item","refs":["L001"],"amount":"N001","quantity":null,"unitPrice":null,"vatRate":null,"method":null,"parent":null}]}
         """;
     private const string Layout = "image_index=0 text [100, 200, 600, 300]\nLAT. INT. 8,00";
     private static readonly AiModelPin Pin = new(AiSpecialist.ReceiptExtractor, AiProviderKind.Sparky,
@@ -28,21 +29,33 @@ public sealed class AiHarnessTests
     private static readonly AiInput Image = new("", [new(new byte[] { 7, 3, 2 }, "image/png")]);
 
     [Fact]
-    public void Receipt_interpreter_v4_keeps_the_v3_schema_and_the_amount_token_rule_found_by_live_replay()
+    public void Receipt_interpreter_v5_answers_facts_as_an_object_and_keeps_the_amount_token_and_info_rules_of_v4()
     {
-        Assert.Equal("receipt-interpret-v4", AiContracts.Receipt.Version);
+        Assert.Equal("receipt-interpret-v5", AiContracts.Receipt.Version);
+        var schema = AiContracts.Receipt.Schema.GetRawText();
+        foreach (var expected in new[] { "\"Note\"", "\"parent\"", "\"legalName\"", "\"vatNumber\"", "\"Info\"", "\"Voucher\"" })
+            Assert.Contains(expected, schema, StringComparison.Ordinal);
+        var instructions = string.Join(' ', AiContracts.Receipt.Instructions.Split('\n', StringSplitOptions.TrimEntries));
+        // Without this sentence the v3 wording made the interpreter name amount tokens of later rows (live R3 replay).
+        Assert.Contains("its amount token is listed in one of those two fragments", instructions, StringComparison.Ordinal);
+        Assert.Contains("as an Info event with refs only", instructions, StringComparison.Ordinal);
+        // v5: one event per printed row, an unreadable amount is an Item with a null amount, cash is never an applied payment.
+        Assert.Contains("Never merge rows in one event", instructions, StringComparison.Ordinal);
+        Assert.Contains("then give the Item with amount null", instructions, StringComparison.Ordinal);
+        Assert.Contains("Cash is never an AppliedPayment", instructions, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Earlier_interpreter_schemas_stay_available_and_unchanged()
+    {
         string Resource(string version)
         {
             using var stream = typeof(AiContracts).Assembly.GetManifestResourceStream($"bBasket.Infrastructure.Ai.Schemas.{version}.json")!;
             return JsonDocument.Parse(stream).RootElement.GetRawText();
         }
-        // Same contract shape as v3 (Info events included); only the instructions changed.
-        Assert.Equal(Resource("receipt-interpret-v3"), AiContracts.Receipt.Schema.GetRawText());
-        Assert.Contains("Info", AiContracts.Receipt.Schema.GetRawText(), StringComparison.Ordinal);
-        // Without this sentence the v3 wording made the interpreter name amount tokens of later rows (live R3 replay).
-        var instructions = string.Join(' ', AiContracts.Receipt.Instructions.Split('\n', StringSplitOptions.TrimEntries));
-        Assert.Contains("its amount token is listed in one of those two fragments", instructions, StringComparison.Ordinal);
-        Assert.Contains("as an Info event with refs only", instructions, StringComparison.Ordinal);
+        Assert.Equal(Resource("receipt-interpret-v3"), Resource("receipt-interpret-v4"));
+        Assert.DoesNotContain("\"Note\"", Resource("receipt-interpret-v4"), StringComparison.Ordinal);
+        Assert.NotEqual(Resource("receipt-interpret-v4"), AiContracts.Receipt.Schema.GetRawText());
     }
 
     [Fact]

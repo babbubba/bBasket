@@ -167,6 +167,87 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
     }
 
     [PostgresFact]
+    public async Task Banner_legal_name_annotations_payments_and_box_quality_reach_the_owner_views()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+
+        // Invented receipt: a banner, the legal name with the VAT number, a two-row address, a table with one annotation row,
+        // a total, two payments and a repeated payment detail.
+        AiLayoutLine Text(string text, decimal y) => new(text, new AiBoundingBox(.1m, y, .6m, .04m));
+        AiLayoutLine Row(decimal y, params string[] cells) => new(string.Join(' ', cells.Where(cell => cell.Length > 0)),
+            new AiBoundingBox(.1m, y, .8m, .04m), AiBoxQuality.Estimated, AiLayoutRole.TableRow, cells);
+        var layout = new AiReceiptLayout([
+            Text("BANCO SINTETICO", .02m), Text("BANCO SINTETICO SRL P.I. 01234567890", .06m), Text("VIA SINTETICA 1", .10m),
+            Text("10100 CITTA (TO)", .14m), new("DESCRIZIONE IVA PREZZO", new AiBoundingBox(.1m, .2m, .8m, .04m), AiBoxQuality.Estimated,
+                AiLayoutRole.TableHeader, ["DESCRIZIONE", "IVA", "PREZZO"]),
+            Row(.25m, "ARTICOLO UNO", "10,0%", "1,50"), Row(.30m, "Offerte Articolo generica", "", ""), Row(.35m, "ARTICOLO DUE", "22,0%", "2,50"),
+            Text("TOTALE COMPLESSIVO EUR 4,00", .45m), Text("Ticket 3,00", .50m), Text("Satispay 1,00", .55m),
+            Text("DETTAGLIO FORME DI PAGAMENTO", .60m), Text("Ticket 3,00", .65m), Text("Satispay 1,00", .70m),
+            Text("03/12/2026 19:23", .80m), Text("DOC. 0001-0002", .85m)], false);
+        var evidence = ReceiptReferenceAssembler.Prepare(layout)!;
+        string F(int index) => $"L{index + 1}";
+        string Tok(int fragment, string printed) => evidence.Tokens.Values.Single(item => item.FragmentId == F(fragment) && item.Printed == printed).Id;
+        AiReceiptEventRef Event(string kind, string[] refs, string? amount, string? method = null, string? parent = null)
+            => new(kind, refs, amount, null, null, null, method, parent);
+        var answer = new AiReceiptReferences([new("Merchant", [F(0)], null), new("LegalName", [F(1)], null),
+            new("VatNumber", [F(1)], Tok(1, "01234567890")), new("Address", [F(2), F(3)], null),
+            new("Total", [F(8)], Tok(8, "4,00")), new("Date", [F(14)], Tok(14, "03/12/2026")), new("Time", [F(14)], Tok(14, "19:23")),
+            new("Number", [F(15)], Tok(15, "0001-0002")), new("Currency", [F(8)], Tok(8, "EUR"))],
+            [Event("Item", [F(5)], Tok(5, "1,50")), Event("Note", [F(6)], null, parent: F(5)), Event("Item", [F(7)], Tok(7, "2,50")),
+             Event("AppliedPayment", [F(9)], Tok(9, "3,00"), "Voucher"), Event("AppliedPayment", [F(10)], Tok(10, "1,00"), "Card"),
+             Event("Info", [F(12)], null), Event("Info", [F(13)], null)]);
+        var assembled = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 170, 0, 170, 1));
+        Assert.Empty(assembled.Anomalies!);
+        fixtures.Set(workspace, (_, _) => Task.FromResult(new AiProviderResult(JsonSerializer.Serialize(assembled, WireJson), null)));
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(220, 170));
+            await WaitAsync(owner, run, "Succeeded");
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var draft = await db.ReceiptDrafts.AsNoTracking().SingleAsync(row => row.Id == run.DraftId);
+            // The shop name is the banner; the VAT number keeps its leading zero; the address joins both printed rows.
+            Assert.Equal(("BANCO SINTETICO", "01234567890", "VIA SINTETICA 1 10100 CITTA (TO)", 4.00m),
+                (draft.MerchantName, draft.MerchantVatNumber, draft.MerchantAddress, draft.DeclaredTotal));
+            Assert.Equal((new DateOnly(2026, 12, 3), new TimeOnly(19, 23), "0001-0002"), (draft.PurchaseDate, draft.PurchaseTime, draft.ReceiptNumber));
+
+            var view = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run));
+            var payments = view.GetProperty("payments").EnumerateArray().Select(item =>
+                (item.GetProperty("kind").GetString(), item.GetProperty("appliedAmount").GetString())).ToArray();
+            Assert.Equal([("Card", "1.00"), ("Voucher", "3.00")], payments.Order());
+            var review = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run) + "/review");
+            Assert.Equal("4.00", review.GetProperty("appliedPaymentTotal").GetString());
+            Assert.DoesNotContain(review.GetProperty("issues").EnumerateArray(), issue => issue.GetProperty("code").GetString() == "PaymentMismatch");
+
+            var details = (await ReadReviewAsync(client, run)).GetProperty("review");
+            Assert.Equal("BANCO SINTETICO SRL P.I. 01234567890", details.GetProperty("merchantLegalName").GetString());
+            var firstLine = view.GetProperty("lines").EnumerateArray().First(line => line.GetProperty("lineAmount").GetString() == "1.50");
+            var annotation = Assert.Single(details.GetProperty("lineAnnotations").EnumerateArray());
+            Assert.Equal(firstLine.GetProperty("lineIdentityId").GetGuid(), annotation.GetProperty("lineIdentityId").GetGuid());
+            var noteFragment = Assert.Single(annotation.GetProperty("fragmentIds").EnumerateArray()).GetGuid();
+            var extraction = await client.GetFromJsonAsync<JsonElement>(ReviewUrl(run));
+            Assert.Equal("Offerte Articolo generica", extraction.GetProperty("fragments").EnumerateArray()
+                .Single(fragment => fragment.GetProperty("id").GetGuid() == noteFragment).GetProperty("rawText").GetString());
+            // The box of a table row is an estimate, and says so; a banner line is a detected box.
+            var qualities = details.GetProperty("evidence").EnumerateArray().Where(item => item.GetProperty("fieldPath").GetString() == "rawText")
+                .Select(item => (item.GetProperty("printedText").GetString(), item.GetProperty("boxQuality").GetString())).ToArray();
+            Assert.Contains(("ARTICOLO UNO 10,0% 1,50", "Estimated"), qualities);
+            Assert.Contains(("BANCO SINTETICO", "Detected"), qualities);
+            Assert.Contains(details.GetProperty("evidence").EnumerateArray(), item => item.GetProperty("fieldPath").GetString() == "document.localDate" &&
+                item.GetProperty("boxQuality").GetString() == "Detected");
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
     public async Task Lines_of_multi_fragment_items_round_trip_through_a_review_edit()
     {
         var owner = await CreateOwnerAsync();
@@ -459,7 +540,7 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
             // Six segments at two calls each, plus the repair and resolution reserves: more than the old fixed 8; the routing
             // step made no provider call here (no AI configuration pinned), so only the segments were charged.
-            Assert.Equal((18, 12, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
+            Assert.Equal((20, 12, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
             Assert.Equal(6, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
             var view = await ReadReviewAsync(client, run);
             Assert.True(view.GetProperty("coverageComplete").GetBoolean());
@@ -485,13 +566,13 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
         try
         {
-            // Ten pages of two segments: 20 segments, 46 calls proportionally, capped at 28 (11 segments plus both reserves).
+            // Ten pages of two segments: 20 segments, 48 calls proportionally, capped at 30 (11 segments plus both reserves).
             var run = await StartPagesAsync(client, token, 10);
             await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(60));
             await using var scope = Scoped(owner);
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
-            Assert.Equal((28, 22), (job.CallBudget, job.CallsUsed));
+            Assert.Equal((30, 22), (job.CallBudget, job.CallsUsed));
             Assert.Equal(11, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
             Assert.Equal(ReceiptDraftStatus.NeedsReview, await db.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
             Assert.Equal(11, await db.ReceiptLineVersions.CountAsync(row => row.DraftId == run.DraftId));
@@ -532,9 +613,75 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
             // The failed segment spent its two calls; the retry reuses the four checkpoints and the reserve, never a larger budget.
-            Assert.Equal((2, 18, 14), (job.Attempt, job.CallBudget, job.CallsUsed));
+            Assert.Equal((2, 20, 14), (job.Attempt, job.CallBudget, job.CallsUsed));
             Assert.Equal(6, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
             Assert.Empty((await ReadReviewAsync(client, run)).GetProperty("review").GetProperty("anomalies").EnumerateArray());
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Tall_segments_cost_one_call_per_transcription_tile_plus_the_interpretation()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        // 100 px wide, 700 px tall: one segment taller than five times its width, so two transcription tiles plus one interpretation.
+        fixtures.Charges[workspace] = 3;
+        fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
+        try
+        {
+            var run = await StartPagesAsync(client, token, 3, width: 100, height: 700);
+            await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(30));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            // Three segments at three calls each, plus the repair and resolution reserves.
+            Assert.Equal((17, 9, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
+            Assert.Equal(3, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
+            var view = await ReadReviewAsync(client, run);
+            Assert.True(view.GetProperty("coverageComplete").GetBoolean());
+            Assert.DoesNotContain(view.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == "BudgetExceeded");
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Tall_segments_beyond_the_cap_stay_unprocessed_and_become_anomalies()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        fixtures.Charges[workspace] = 3;
+        fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
+        try
+        {
+            // Nine one-segment pages of three calls each: 27 plus both reserves exceeds the cap of 30, which leaves room for seven.
+            var run = await StartPagesAsync(client, token, 9, width: 100, height: 700);
+            await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(60));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            Assert.Equal((30, 21), (job.CallBudget, job.CallsUsed));
+            Assert.Equal(7, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
+            var view = await ReadReviewAsync(client, run);
+            Assert.False(view.GetProperty("coverageComplete").GetBoolean());
+            var anomalies = view.GetProperty("review").GetProperty("anomalies").EnumerateArray().ToArray();
+            Assert.All(anomalies, item => Assert.Equal("BudgetExhaustedSegment", item.GetProperty("code").GetString()));
+            Assert.Equal(["7.0", "8.0"],
+                anomalies.Select(item => $"{item.GetProperty("pageIndex").GetInt32()}.{item.GetProperty("segmentIndex").GetInt32()}"));
         }
         finally
         {
@@ -598,10 +745,10 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
             body.RootElement.GetProperty("jobId").GetGuid());
     }
 
-    /// <summary>Uploads pages of two segments each (1100 px tall) and starts AI extraction.</summary>
-    private static async Task<Started> StartPagesAsync(HttpClient client, string token, int pages)
+    /// <summary>Uploads pages (by default two segments each, 1100 px tall) and starts AI extraction.</summary>
+    private static async Task<Started> StartPagesAsync(HttpClient client, string token, int pages, int width = 220, int height = 1100)
     {
-        var images = Enumerable.Range(0, pages).Select(index => Jpeg(220 + index, 1100)).ToArray();
+        var images = Enumerable.Range(0, pages).Select(index => Jpeg(width + index, height)).ToArray();
         using var create = await ReceiptStorageTests.CreateAsync(client, token, Guid.NewGuid().ToString("N"));
         var location = create.Headers.Location!.OriginalString;
         for (var index = 0; index < pages; index++)

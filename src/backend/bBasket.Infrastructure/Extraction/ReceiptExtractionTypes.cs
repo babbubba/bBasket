@@ -13,11 +13,12 @@ public sealed record ReceiptSegmentObservation(ReceiptSegmentGeometry Geometry, 
 public sealed record ReceiptExtractionOutput(IReadOnlyList<ReceiptSegmentObservation> Segments, bool Complete);
 public sealed record ReceiptSegmentReview(ReceiptSegmentGeometry Geometry, bool Complete, string? Error);
 public sealed record ReceiptFieldEvidence(string FieldPath, Guid? FragmentId, int PageIndex, int SegmentIndex,
-    string? PrintedText, AiBoundingBox? OriginalBox, string ReadStatus);
+    string? PrintedText, AiBoundingBox? OriginalBox, string ReadStatus, string? BoxQuality = null);
 public sealed record ReceiptReviewDetails(IReadOnlyList<string> Warnings, IReadOnlyList<ReceiptSegmentReview> Segments,
     IReadOnlyList<ReceiptFieldEvidence> Evidence, IReadOnlyList<ReceiptExtractionLineSource>? LineSources = null,
     IReadOnlyList<ReceiptAnomaly>? Anomalies = null, string? MerchantStoreCode = null,
-    bBasket.Infrastructure.Resolution.ReceiptResolutionReview? Resolution = null);
+    bBasket.Infrastructure.Resolution.ReceiptResolutionReview? Resolution = null, string? MerchantLegalName = null,
+    IReadOnlyList<ReceiptExtractionLineSource>? LineAnnotations = null);
 public sealed record ReceiptExtractionLineSource(Guid LineIdentityId, Guid LineVersionId, IReadOnlyList<Guid> FragmentIds);
 
 public sealed class ReceiptExtractionSegment : IWorkspaceOwned

@@ -87,7 +87,7 @@ public sealed class ReceiptReferenceAssemblerTests
 
     [Theory]
     [InlineData("image_index=0 text [600, 300, 100, 200]\nX", true, false)]
-    [InlineData("image_index=0 text [0, 0, 1001, 10]\nX", true, false)]
+    [InlineData("image_index=0 text [0, 0, 1006, 10]\nX", true, false)]
     [InlineData("image_index=0 text [0, 0, 1000, 1000]\nX", false, true)]
     public void Layout_reader_keeps_text_with_unknown_position_when_the_box_is_invalid(string text, bool incomplete, bool boxed)
     {
@@ -208,8 +208,11 @@ public sealed class ReceiptReferenceAssemblerTests
         var answer = new AiReceiptReferences([new("Total", ["L3"], total)],
             [new("Item", ["L1"], latte, null, null, null, null), new("Item", ["L2"], latte, null, null, null, null)]);
         var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
-        Assert.Single(Assert.Single(value.Lines).FragmentIds);
-        Assert.Equal("TokenOutsideCitedFragments", Assert.Single(value.Anomalies!).Reason);
+        // The first item names a token printed in a row another event cites: it keeps its own row, without an amount, to review.
+        Assert.Equal([null, "1.20"], value.Lines.Select(line => line.LineAmount));
+        Assert.All(value.Lines, line => Assert.Single(line.FragmentIds));
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.UnreadAmount, "TokenOutsideCitedFragments"), (anomaly.Code, anomaly.Reason));
     }
 
     // Supermarket-style rows read by column: article code, description and price are separate printed fragments, the price on
@@ -264,7 +267,10 @@ public sealed class ReceiptReferenceAssemblerTests
             [new("Item", [fragment("LATTE")], token("1,66"), null, null, null, null),
              new("Item", [fragment("PANE"), fragment("1,66")], token("1,66"), null, null, null, null)]);
         var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
-        Assert.Contains(value.Anomalies!, anomaly => anomaly.Code == ReceiptAnomalyCodes.DroppedEvent && anomaly.Reason is "TokenOutsideCitedFragments" or "TokenAlreadyUsed");
+        // The first item keeps its row with no amount (the model named a token of another row); the printed price row stays visible.
+        Assert.Equal([null, "1.66"], value.Lines.Select(line => line.LineAmount));
+        Assert.Contains(value.Anomalies!, anomaly => anomaly.Code == ReceiptAnomalyCodes.UnreadAmount && anomaly.Reason == "TokenOutsideCitedFragments");
+        Assert.Contains(value.Anomalies!, anomaly => anomaly.Code == ReceiptAnomalyCodes.UncoveredAmount && anomaly.RawText == "0.99 A");
         Assert.True(value.Coverage.Incomplete);
     }
 

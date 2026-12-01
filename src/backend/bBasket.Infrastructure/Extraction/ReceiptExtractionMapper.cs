@@ -26,6 +26,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     private int lineSequence;
     private bool ambiguousCoverage;
     private string? storeCode;
+    private string? legalName;
+    private readonly Dictionary<Guid, (Guid LineVersionId, HashSet<Guid> Fragments)> annotations = [];
 
     public static void Apply(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput output, DateTimeOffset now)
         => new ReceiptExtractionMapper(db, draft, now).Apply(job, output);
@@ -61,7 +63,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         if (!complete) warnings.Add("IncompleteCoverage");
         var review = new ReceiptReviewDetails(warnings.ToArray(), ordered.Select(item =>
             new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray(), ReadLineSources(),
-            anomalies.ToArray(), storeCode);
+            anomalies.ToArray(), storeCode, null, legalName, ReadLineAnnotations());
         db.ReceiptDraftExtractions.Add(new ReceiptDraftExtraction
         {
             WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id, JobId = job.Id,
@@ -69,6 +71,11 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             ReviewJson = JsonSerializer.Serialize(review, JsonSerializerOptions.Web)
         });
     }
+
+    // Annotation rows (promotion labels, offer text) by line, additive to the evidence of the line itself.
+    private ReceiptExtractionLineSource[]? ReadLineAnnotations()
+        => annotations.Count == 0 ? null : annotations.Select(row =>
+            new ReceiptExtractionLineSource(row.Key, row.Value.LineVersionId, row.Value.Fragments.ToArray())).ToArray();
 
     private ReceiptExtractionLineSource[] ReadLineSources()
     {
@@ -115,7 +122,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             // The box is the model's estimate of the printed line position; no box means position unknown, never invented.
             if (fragment.Bbox is not null)
                 AddEvidence([new AiEvidence("rawText", geometry.PageIndex, fragment.RawText, fragment.Bbox,
-                    box is null ? "Unknown" : "Exact")], geometry, row.Id);
+                    box is null ? "Unknown" : "Exact")], geometry, row.Id, boxQuality: fragment.BoxQuality);
         }
         return mapped;
     }
@@ -135,8 +142,10 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             var identity = string.Join(',', refs.Select(row => row.Id).Order());
             var amount = SupportedNumber(claim.LineAmount, refs.Where(row => row.Kind is not
                 (FragmentKind.Payment or FragmentKind.Discount or FragmentKind.Rounding)));
+            var annotationIds = (claim.AnnotationFragmentIds ?? []).Where(sources.ContainsKey).Select(id => sources[id].Id).ToArray();
             if (knownLines.TryGetValue(identity, out var prior))
             {
+                AddAnnotations(prior.Line, annotationIds);
                 if (prior.Line.PrintedAmount != amount || prior.Line.Kind.ToString() != claim.Kind) MarkIncomplete("ConflictingOverlapClaims");
                 if (!ambiguousParents.Contains(claim.Sequence)) parents.TryAdd(claim.Sequence, prior);
                 continue;
@@ -167,6 +176,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             var component = AddComponent(refs, primary, economicKind, amount, primary is null ? EconomicInclusion.Unknown : EconomicInclusion.Counted,
                 line, null, DiscountAttribution.Unknown);
             var mapped = (line, component);
+            AddAnnotations(line, annotationIds);
             knownLines.Add(identity, mapped);
             if (!ambiguousParents.Contains(claim.Sequence)) parents.TryAdd(claim.Sequence, mapped);
         }
@@ -231,6 +241,13 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         }
     }
 
+    private void AddAnnotations(ReceiptLineVersion line, Guid[] fragmentIds)
+    {
+        if (fragmentIds.Length == 0) return;
+        if (!annotations.TryGetValue(line.LineIdentityId, out var known)) annotations[line.LineIdentityId] = known = (line.Id, []);
+        known.Fragments.UnionWith(fragmentIds);
+    }
+
     private ReceiptEconomicComponent? AddComponent(RawPrintedFragment[] refs, RawPrintedFragment? primary,
         EconomicComponentKind kind, decimal? amount, EconomicInclusion inclusion, ReceiptLineVersion? line,
         ReceiptEconomicComponent? parent, DiscountAttribution attribution)
@@ -286,7 +303,9 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         return ids.Select(id => local[id]).DistinctBy(row => row.Id).OrderBy(row => row.Sequence).ToArray();
     }
 
-    private void AddEvidence(IReadOnlyList<AiEvidence> items, ReceiptSegmentGeometry geometry, Guid? fragmentId = null)
+    // boxQuality: how the box was obtained (a fragment's own, or looked up among the fragments the evidence is printed in).
+    private void AddEvidence(IReadOnlyList<AiEvidence> items, ReceiptSegmentGeometry geometry, Guid? fragmentId = null,
+        IReadOnlyList<AiReceiptFragment>? printed = null, string? boxQuality = null)
     {
         foreach (var item in items)
         {
@@ -297,25 +316,33 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             }
             var original = ReceiptExtractionTiles.ToOriginal(item.Bbox, geometry);
             if (item.Bbox is not null && original is null) warnings.Add("InvalidBoundingBox");
+            var quality = boxQuality ?? (item.Bbox is null ? null : printed?.FirstOrDefault(row =>
+                row.Bbox == item.Bbox && row.RawText == item.PrintedText)?.BoxQuality);
             evidence.Add(new ReceiptFieldEvidence(item.FieldPath, fragmentId, geometry.PageIndex, geometry.SegmentIndex,
-                item.PrintedText, original, item.ReadStatus));
+                item.PrintedText, original, item.ReadStatus, quality));
         }
     }
 
     private HeaderClaims ReadHeader(ReceiptSegmentGeometry geometry, AiReceiptExtraction value,
         Dictionary<string, RawPrintedFragment> sources)
     {
-        AddEvidence(value.Merchant.Evidence, geometry);
-        AddEvidence(value.Document.Evidence, geometry);
+        AddEvidence(value.Merchant.Evidence, geometry, printed: value.Fragments);
+        AddEvidence(value.Document.Evidence, geometry, printed: value.Fragments);
         var raw = sources.Values.ToArray();
-        bool Supports(string field, IReadOnlyList<AiEvidence> fields, Func<string, bool> predicate) => fields.Any(item =>
+        bool Backs(AiEvidence item, string field) =>
             item.PageIndex == geometry.PageIndex && item.ReadStatus == "Exact" && item.PrintedText is { } printed &&
             (item.FieldPath == field || item.FieldPath.EndsWith($".{field}", StringComparison.Ordinal) ||
-             item.FieldPath.EndsWith($"/{field}", StringComparison.Ordinal)) && predicate(printed) &&
-            raw.Any(source => source.RawText?.Contains(printed, StringComparison.Ordinal) == true));
+             item.FieldPath.EndsWith($"/{field}", StringComparison.Ordinal)) &&
+            raw.Any(source => source.RawText?.Contains(printed, StringComparison.Ordinal) == true);
 
-        string? Text(string field, string? claim, IReadOnlyList<AiEvidence> fields) => claim is not null &&
-            Supports(field, fields, text => text.Contains(claim, StringComparison.Ordinal)) ? claim : null;
+        bool Supports(string field, IReadOnlyList<AiEvidence> fields, Func<string, bool> predicate) => fields.Any(item =>
+            Backs(item, field) && predicate(item.PrintedText!));
+
+        // A claim is backed by one printed fragment, or by several joined by one space in print order (an address on two rows).
+        string? Text(string field, string? claim, IReadOnlyList<AiEvidence> fields) => claim is null ? null
+            : Supports(field, fields, text => text.Contains(claim, StringComparison.Ordinal)) ||
+              fields.Where(item => Backs(item, field)).Select(item => item.PrintedText!).ToArray() is { Length: > 1 } parts &&
+              string.Join(' ', parts) == claim ? claim : null;
 
         var merchant = value.Merchant;
         var doc = value.Document;
@@ -329,9 +356,12 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             Supports("total", doc.Evidence, text => ContainsNumber(text, parsedTotal)) ? doc.Total : null;
         if ((doc.Total is not null && total is null) || (doc.LocalDate is not null && date is null))
             warnings.Add("UnverifiedFiscalHeader");
-        return new HeaderClaims(Text("legalName", merchant.LegalName, merchant.Evidence) ?? Text("chainName", merchant.ChainName, merchant.Evidence),
+        // The shop name is the banner (trade name); the company legal name is a separate fact. A receipt that prints only the legal
+        // name still gets a shop name, so the store can be matched and the owner sees who issued it.
+        var legal = Text("legalName", merchant.LegalName, merchant.Evidence);
+        return new HeaderClaims(Text("chainName", merchant.ChainName, merchant.Evidence) ?? legal,
             Text("storeAddress", merchant.StoreAddress, merchant.Evidence), Text("vatNumber", merchant.VatNumber, merchant.Evidence),
-            Text("number", doc.Number, doc.Evidence), date, time, currency, total, Text("storeCode", merchant.StoreCode, merchant.Evidence));
+            Text("number", doc.Number, doc.Evidence), date, time, currency, total, Text("storeCode", merchant.StoreCode, merchant.Evidence), legal);
     }
 
     private void ApplyHeader(List<HeaderClaims> claims)
@@ -351,6 +381,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         // The printed store code is not a draft header field: the routing step reads it from the review.
         var codes = claims.Select(item => item.StoreCode).Where(value => value is not null).Distinct(StringComparer.Ordinal).ToArray();
         storeCode = codes.Length == 1 ? codes[0] : null;
+        legalName = Agree(item => item.LegalName);
 
         string? Agree(Func<HeaderClaims, string?> field)
         {
@@ -403,5 +434,5 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
 
     private sealed record PrintedSource(RawPrintedFragment Fragment, ReceiptSegmentGeometry Geometry, AiBoundingBox? Box);
     private sealed record HeaderClaims(string? Name, string? Address, string? Vat, string? Number, string? Date,
-        string? Time, string? Currency, string? Total, string? StoreCode = null);
+        string? Time, string? Currency, string? Total, string? StoreCode = null, string? LegalName = null);
 }
