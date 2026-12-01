@@ -540,7 +540,7 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
             // Six segments at two calls each, plus the repair and resolution reserves: more than the old fixed 8; the routing
             // step made no provider call here (no AI configuration pinned), so only the segments were charged.
-            Assert.Equal((18, 12, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
+            Assert.Equal((20, 12, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
             Assert.Equal(6, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
             var view = await ReadReviewAsync(client, run);
             Assert.True(view.GetProperty("coverageComplete").GetBoolean());
@@ -566,13 +566,13 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
         try
         {
-            // Ten pages of two segments: 20 segments, 46 calls proportionally, capped at 28 (11 segments plus both reserves).
+            // Ten pages of two segments: 20 segments, 48 calls proportionally, capped at 30 (11 segments plus both reserves).
             var run = await StartPagesAsync(client, token, 10);
             await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(60));
             await using var scope = Scoped(owner);
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
-            Assert.Equal((28, 22), (job.CallBudget, job.CallsUsed));
+            Assert.Equal((30, 22), (job.CallBudget, job.CallsUsed));
             Assert.Equal(11, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
             Assert.Equal(ReceiptDraftStatus.NeedsReview, await db.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
             Assert.Equal(11, await db.ReceiptLineVersions.CountAsync(row => row.DraftId == run.DraftId));
@@ -613,7 +613,7 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
             // The failed segment spent its two calls; the retry reuses the four checkpoints and the reserve, never a larger budget.
-            Assert.Equal((2, 18, 14), (job.Attempt, job.CallBudget, job.CallsUsed));
+            Assert.Equal((2, 20, 14), (job.Attempt, job.CallBudget, job.CallsUsed));
             Assert.Equal(6, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
             Assert.Empty((await ReadReviewAsync(client, run)).GetProperty("review").GetProperty("anomalies").EnumerateArray());
         }
@@ -643,7 +643,7 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
             // Three segments at three calls each, plus the repair and resolution reserves.
-            Assert.Equal((15, 9, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
+            Assert.Equal((17, 9, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
             Assert.Equal(3, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
             var view = await ReadReviewAsync(client, run);
             Assert.True(view.GetProperty("coverageComplete").GetBoolean());
@@ -668,13 +668,13 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
         try
         {
-            // Nine one-segment pages of three calls each: 27 plus both reserves exceeds the cap of 28, which leaves room for seven.
+            // Nine one-segment pages of three calls each: 27 plus both reserves exceeds the cap of 30, which leaves room for seven.
             var run = await StartPagesAsync(client, token, 9, width: 100, height: 700);
             await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(60));
             await using var scope = Scoped(owner);
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
-            Assert.Equal((28, 21), (job.CallBudget, job.CallsUsed));
+            Assert.Equal((30, 21), (job.CallBudget, job.CallsUsed));
             Assert.Equal(7, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
             var view = await ReadReviewAsync(client, run);
             Assert.False(view.GetProperty("coverageComplete").GetBoolean());

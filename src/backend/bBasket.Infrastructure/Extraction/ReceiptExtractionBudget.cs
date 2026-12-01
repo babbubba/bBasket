@@ -62,13 +62,13 @@ public readonly record struct TranscriptionBand(int Top, int Height);
 /// Provider-call budget of one receipt job, proportional to the number of calls its segments need and always bounded.
 /// Configuration section <c>Extraction:Budget</c>: <c>CallsPerSegment</c> (default 2: layout + interpretation of a segment read in
 /// one tile; a segment read in several tiles needs one more call per extra tile, see <see cref="CallsFor"/>),
-/// <c>RepairReserve</c> (default 2: transient retries and targeted crops), <c>ResolutionCalls</c> (default 4: ProductResolver and
-/// MerchandiseClassifier batches of the routing step, kept apart from extraction), <c>MaxCallsPerJob</c> (default 28: 11 segments plus repair and resolution reserves).
+/// <c>RepairReserve</c> (default 2: transient retries and targeted crops), <c>ResolutionCalls</c> (default 6: ProductResolver and
+/// MerchandiseClassifier batches of the routing step, kept apart from extraction; resolver batches of 10 lines), <c>MaxCallsPerJob</c> (default 30: 11 single-tile segments plus repair and resolution reserves).
 /// The tile plan is <c>Extraction:Transcription</c> (see <see cref="ReceiptTranscriptionOptions"/>).
 /// The budget is computed once from the segmentation (see ProcessingJobStore.FixCallBudgetAsync) and persisted on the job.
 /// </summary>
-public sealed record ReceiptExtractionBudget(int CallsPerSegment = 2, int RepairReserve = 2, int MaxCallsPerJob = 28,
-    int ResolutionCalls = 4)
+public sealed record ReceiptExtractionBudget(int CallsPerSegment = 2, int RepairReserve = 2, int MaxCallsPerJob = 30,
+    int ResolutionCalls = 6)
 {
     public const string SectionName = "Extraction:Budget";
     /// <summary>Upper bound enforced by the job table, whatever the configuration says.</summary>
@@ -82,7 +82,7 @@ public sealed record ReceiptExtractionBudget(int CallsPerSegment = 2, int Repair
     {
         var section = configuration.GetSection(SectionName);
         var budget = new ReceiptExtractionBudget(Read(section, nameof(CallsPerSegment), 2), Read(section, nameof(RepairReserve), 2),
-            Read(section, nameof(MaxCallsPerJob), 28), Read(section, nameof(ResolutionCalls), 4))
+            Read(section, nameof(MaxCallsPerJob), 30), Read(section, nameof(ResolutionCalls), 6))
         {
             Transcription = ReceiptTranscriptionOptions.From(configuration)
         };

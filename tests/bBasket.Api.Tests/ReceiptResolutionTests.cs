@@ -55,7 +55,7 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
             calls.GetProperty("classifierItems").GetInt32(), calls.GetProperty("classifierCalls").GetInt32()));
         // Only the two extraction calls were charged, against a budget that already holds the resolution reserve (2 + 2 + 4).
         var job = await world.JobAsync(run);
-        Assert.Equal((8, 2, ProcessingJobStatus.Succeeded), (job.CallBudget, job.CallsUsed, job.Status));
+        Assert.Equal((10, 2, ProcessingJobStatus.Succeeded), (job.CallBudget, job.CallsUsed, job.Status));
         Assert.Equal(ReceiptDraftStatus.NeedsReview, (await world.DraftAsync(run)).Status);
     }
 
@@ -228,13 +228,13 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
         var product = await world.ProductAsync("Pelati sintetici", classified: true);
         await world.AliasAsync($"PELATI SINT {world.Tag}", product);
 
-        // The extraction spends the whole fixed budget (8): nothing is left for the specialists.
-        world.Charges = 8;
+        // The extraction spends the whole fixed budget (10): nothing is left for the specialists.
+        world.Charges = 10;
         var run = await world.RunAsync(Layout(world.ChainName,
             new Item($"PELATI SINT {world.Tag} 1,29", "1.29"), new Item($"QQVV IGNOTO {world.Tag} 1,00", "1.00")));
 
         var job = await world.JobAsync(run);
-        Assert.Equal((8, 8, ProcessingJobStatus.Succeeded, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.Status, job.LastError));
+        Assert.Equal((10, 10, ProcessingJobStatus.Succeeded, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.Status, job.LastError));
         Assert.Equal(0, world.Script.ProductCalls);
         var lines = await world.LinesAsync(run);
         // The deterministic lookup needs no call and still applies; the untouched line stays unresolved.
@@ -255,14 +255,14 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
     public async Task A_partially_affordable_batch_sends_what_the_budget_pays_for_and_flags_the_rest()
     {
         await using var world = await World.CreateAsync(factory);
-        // One resolver call is left (8 - 7): it carries one batch (10 lines by default), the other 11 distinct texts are flagged.
-        world.Charges = 7;
+        // One resolver call is left (10 - 9): it carries one batch (10 lines by default), the other 11 distinct texts are flagged.
+        world.Charges = 9;
         var items = Enumerable.Range(0, 21).Select(index => new Item($"ART{index:00} IGNOTO {world.Tag} 1,00", "1.00")).ToArray();
         var run = await world.RunAsync(Layout(world.ChainName, items));
 
         Assert.Equal([ProductResolverOptions.DefaultBatchSize], world.Script.ProductBatches.ToArray());
         var job = await world.JobAsync(run);
-        Assert.Equal((8, 8, ProcessingJobStatus.Succeeded), (job.CallBudget, job.CallsUsed, job.Status));
+        Assert.Equal((10, 10, ProcessingJobStatus.Succeeded), (job.CallBudget, job.CallsUsed, job.Status));
         var resolution = await world.ResolutionAsync(run);
         Assert.Equal("Partial", resolution.GetProperty("status").GetString());
         var entries = resolution.GetProperty("lines").EnumerateArray().ToArray();

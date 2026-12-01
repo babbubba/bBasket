@@ -14,24 +14,24 @@ namespace bBasket.Api.Tests;
 public sealed class ReceiptExtractionBudgetUnitTests
 {
     [Theory]
-    [InlineData(1, 8)]
-    [InlineData(4, 14)]
-    [InlineData(6, 18)]
-    [InlineData(9, 24)]
-    [InlineData(11, 28)]
-    [InlineData(12, 28)]
-    [InlineData(1000, 28)]
+    [InlineData(1, 10)]
+    [InlineData(4, 16)]
+    [InlineData(6, 20)]
+    [InlineData(9, 26)]
+    [InlineData(11, 30)]
+    [InlineData(12, 30)]
+    [InlineData(1000, 30)]
     public void Budget_is_proportional_to_segments_and_capped(int segments, int expected)
         => Assert.Equal(expected, ReceiptExtractionBudget.Default.BudgetFor(segments));
 
     [Theory]
-    [InlineData(6, 18, 6)]
-    [InlineData(9, 24, 9)]
-    [InlineData(20, 28, 11)]
-    [InlineData(20, 24, 10)]
-    [InlineData(4, 14, 4)]
-    [InlineData(4, 8, 2)]
-    [InlineData(6, 8, 2)]
+    [InlineData(6, 20, 6)]
+    [InlineData(9, 26, 9)]
+    [InlineData(20, 30, 11)]
+    [InlineData(20, 26, 10)]
+    [InlineData(4, 16, 4)]
+    [InlineData(4, 10, 2)]
+    [InlineData(6, 10, 2)]
     public void Only_segments_the_persisted_budget_pays_for_may_start(int segments, int persisted, int expected)
         => Assert.Equal(expected, ReceiptExtractionBudget.Default.AffordableSegments(segments, persisted));
 
@@ -43,23 +43,23 @@ public sealed class ReceiptExtractionBudgetUnitTests
         Assert.Equal(3, new ReceiptExtractionBudget(CallsPerSegment: 3).CallsFor(1));
         Assert.Equal(5, new ReceiptExtractionBudget(CallsPerSegment: 3).CallsFor(3));
         // 1 + 2 + 1 tiles: 2 + 3 + 2 calls, plus both reserves.
-        Assert.Equal(13, budget.BudgetFor([1, 2, 1]));
+        Assert.Equal(15, budget.BudgetFor([1, 2, 1]));
         // The same count of single-tile segments agrees with the plain overload.
         Assert.Equal(budget.BudgetFor(4), budget.BudgetFor([1, 1, 1, 1]));
-        Assert.Equal(9, budget.BudgetFor([2]));
-        Assert.Equal(28, budget.BudgetFor(Enumerable.Repeat(3, 10).ToArray()));
+        Assert.Equal(11, budget.BudgetFor([2]));
+        Assert.Equal(30, budget.BudgetFor(Enumerable.Repeat(3, 10).ToArray()));
     }
 
     [Theory]
-    [InlineData(new[] { 2, 2, 2 }, 15, 3)]
-    // Nine two-tile segments: 27 calls plus the reserves exceed the cap of 28, which leaves room for seven (21 calls).
-    [InlineData(new[] { 2, 2, 2, 2, 2, 2, 2, 2, 2 }, 28, 7)]
-    // The persisted budget has the last word: 9 minus the resolution reserve pays for one two-tile segment (3 calls) and a single-tile one.
-    [InlineData(new[] { 2, 1, 2 }, 9, 2)]
+    [InlineData(new[] { 2, 2, 2 }, 17, 3)]
+    // Nine two-tile segments: 27 calls plus the reserves exceed the cap of 30, which leaves room for seven (21 of 22 calls).
+    [InlineData(new[] { 2, 2, 2, 2, 2, 2, 2, 2, 2 }, 30, 7)]
+    // The persisted budget has the last word: 11 minus the resolution reserve pays for one two-tile segment (3 calls) and a single-tile one.
+    [InlineData(new[] { 2, 1, 2 }, 11, 2)]
     // A segment that does not fit stops the run: the single-tile segment after it is not started either.
-    [InlineData(new[] { 1, 3, 1 }, 9, 1)]
-    [InlineData(new[] { 4 }, 8, 0)]
-    [InlineData(new[] { 1, 2 }, 11, 2)]
+    [InlineData(new[] { 1, 3, 1 }, 11, 1)]
+    [InlineData(new[] { 4 }, 10, 0)]
+    [InlineData(new[] { 1, 2 }, 13, 2)]
     public void Only_segments_the_persisted_budget_pays_for_start_whatever_their_tile_count(int[] tiles, int persisted, int expected)
         => Assert.Equal(expected, ReceiptExtractionBudget.Default.AffordableSegments(tiles, persisted));
 
@@ -127,7 +127,7 @@ public sealed class ReceiptExtractionBudgetUnitTests
         // The cap must leave room for one segment, the repair reserve and the resolution reserve.
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("MaxCallsPerJob", "7"))));
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("ResolutionCalls", "17"))));
-        Assert.Equal(new ReceiptExtractionBudget(2, 2, 28, 6), ReceiptExtractionBudget.From(Config(("ResolutionCalls", "6"))));
+        Assert.Equal(new ReceiptExtractionBudget(2, 2, 30, 4), ReceiptExtractionBudget.From(Config(("ResolutionCalls", "4"))));
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("RepairReserve", "-1"))));
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("RepairReserve", "many"))));
     }
