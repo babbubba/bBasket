@@ -8,3 +8,4 @@ Gate evidence G0a/G0b…G6: collegare tutti task e test pertinenti, decisioni AD
 - [T02 — vision](T02-vision.md) e [T03 — Android](T03-android.md).
 - [Contratti T04](T04-M0-contracts.md) e [decisione G0a/G0b](../handoffs/20261129-1743Z-M0-coordinator.md).
 - [T34 — sicurezza e restore effettivo](20261201-T34-security-restore.md) e [runbook operativo](../runbooks/operations.md).
+- [T33 — pilota specialisti AI su stack privato reale](20261201-T33-specialists.md) e [handoff](../handoffs/20261201-T33-specialists.md).
