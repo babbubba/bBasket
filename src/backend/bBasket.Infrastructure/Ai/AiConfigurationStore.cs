@@ -65,7 +65,10 @@ public sealed class AiConfigurationStore
         if (!snapshot.StartsWith("ai-", StringComparison.Ordinal) || !Guid.TryParseExact(snapshot.AsSpan(3), "N", out var id))
             return null;
         var revision = await db.Set<AiConfigurationRevision>().AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
-        return revision is null ? null : Profiles(revision).SingleOrDefault(row => row.Specialist == specialist);
+        // A revision stores the model choice; the contract version is code. A revision saved before a contract bump
+        // (v3 to v4) would otherwise fail every call as invalid input until an administrator saved it again.
+        return revision is null ? null : Profiles(revision).SingleOrDefault(row => row.Specialist == specialist) is { } pin
+            ? pin with { Version = AiContracts.VersionFor(specialist) } : null;
     }
 
     public async Task<AiConfigurationView> GetAsync(CancellationToken cancellationToken)

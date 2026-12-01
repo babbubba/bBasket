@@ -214,6 +214,52 @@ public sealed class ReceiptReferenceAssemblerTests
         Assert.Equal("TokenOutsideCitedFragments", Assert.Single(value.Anomalies!).Reason);
     }
 
+    // Supermarket-style rows read by column: article code, description and price are separate printed fragments, the price on
+    // the visual row of its description. Synthetic text, no real receipt content.
+    private static (ReceiptReferenceAssembler.Evidence Evidence, Func<string, string> Token, Func<string, string> Fragment) CodeRows()
+    {
+        var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(
+            "image_index=0 text [100, 100, 300, 110]\n1111111111111\n\n" +
+            "image_index=0 text [100, 112, 300, 122]\nLATTE INTERO !\n\n" +
+            "image_index=0 text [600, 110, 700, 120]\n0.99 A\n\n" +
+            "image_index=0 text [100, 124, 300, 134]\n2222222222222\n\n" +
+            "image_index=0 text [100, 136, 300, 146]\nPANE CASERECCIO !\n\n" +
+            "image_index=0 text [600, 134, 700, 144]\n1,66 A\n\n" +
+            "image_index=0 text [100, 160, 300, 170]\nTOTALE EURO\n\n" +
+            "image_index=0 text [600, 160, 700, 170]\n2,65").Value!)!;
+        return (evidence, printed => evidence.Tokens.Values.Single(token => token.Printed == printed).Id,
+            text => evidence.Fragments.Values.Single(fragment => fragment.Text.StartsWith(text, StringComparison.Ordinal)).Id);
+    }
+
+    [Fact]
+    public void Items_between_article_code_rows_are_accepted_when_each_names_its_own_price_token()
+    {
+        var (evidence, token, fragment) = CodeRows();
+        var answer = new AiReceiptReferences([new("Total", [fragment("TOTALE"), fragment("2,65")], token("2,65"))],
+            [new("Item", [fragment("LATTE"), fragment("0.99")], token("0.99"), null, null, null, null),
+             new("Item", [fragment("PANE"), fragment("1,66")], token("1,66"), null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Equal(["0.99", "1.66"], value.Lines.Select(line => line.LineAmount));
+        Assert.Empty(value.Anomalies!);
+    }
+
+    [Fact]
+    public void An_item_whose_amount_token_belongs_to_a_later_row_is_dropped_with_an_anomaly_and_never_repaired()
+    {
+        // The interpreter cites the right rows but names the next item's price token: that token is not borrowed (it is cited by
+        // the next item), the first item is reported with its printed rows, and the second item keeps its own amount.
+        var (evidence, token, fragment) = CodeRows();
+        var answer = new AiReceiptReferences([new("Total", [fragment("TOTALE"), fragment("2,65")], token("2,65"))],
+            [new("Item", [fragment("LATTE"), fragment("0.99")], token("1,66"), null, null, null, null),
+             new("Item", [fragment("PANE"), fragment("1,66")], token("1,66"), null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Equal("1.66", Assert.Single(value.Lines).LineAmount);
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.DroppedEvent, "Item", "TokenOutsideCitedFragments"), (anomaly.Code, anomaly.EventKind, anomaly.Reason));
+        Assert.Equal([fragment("LATTE"), fragment("0.99")], anomaly.FragmentIds);
+        Assert.True(value.Coverage.Incomplete);
+    }
+
     // Three printed lines: an item, an extra amount line and the total.
     private static (ReceiptReferenceAssembler.Evidence Evidence, Func<string, string> Token) Basket(string middle)
     {
