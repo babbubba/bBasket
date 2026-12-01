@@ -1,14 +1,19 @@
-# Override dedicato allo stack UI: immagini con nomi unici, nessun riuso dei tag altrui.
 services:
+  postgres:
+    pull_policy: never
   migrate:
-    image: bbasket-ui-api:base
+    image: bbasket-ui-api:${BBASKET_UI_PROJECT:?Provide the isolated UI project}
     pull_policy: never
   api:
-    image: bbasket-ui-api:base
+    image: bbasket-ui-api:${BBASKET_UI_PROJECT:?Provide the isolated UI project}
     pull_policy: never
+    environment:
+      Ai__Mode: Fake
+      Auth__PublicOrigin: https://localhost:${BBASKET_HTTPS_PORT:?Provide the UI port}
   web:
     build:
-      context: ${BBASKET_FRONTEND_ROOT:-../../..}
-      dockerfile: deploy/local/Web.Dockerfile
-    image: bbasket-ui-web:${BBASKET_UI_WEB_TAG:-local}
+      context: ${BBASKET_FRONTEND_ROOT:?Provide the bBasket frontend worktree}
+    image: bbasket-ui-web:${BBASKET_UI_PROJECT:?Provide the isolated UI project}
     pull_policy: never
+    ports: !override
+      - '127.0.0.1:${BBASKET_HTTPS_PORT:?Provide the UI port}:8443'
