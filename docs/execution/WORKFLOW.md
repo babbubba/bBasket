@@ -29,6 +29,20 @@ main stabile, dev integrazione, feature/<task>-<slug> da dev per lavoro parallel
 
 ## Routing e costo
 Matrice T01–T36 e profili in [AGENT-ROUTING](AGENT-ROUTING.md); regole CLI/config/hooks in [TOKEN-OPTIMIZATION](TOKEN-OPTIMIZATION.md). Coordinatore unico writer e responsabile acceptance: delega obbligatoria se disponibile e conveniente, eccezioni registrate. Subtask Txx.n solo quando necessari, tracciati nel task packet/handoff senza cambiare ID/dipendenze/gate canonici. Ogni esecuzione registra modello/versione/effort effettivi, non solo richiesti, o Unknown se non esposti. Nessuna escalation ripetitiva su errori ambientali. Max 3 subagenti iniziali, nessun nesting; ridurre parallelismo se lock/hardware o overhead. Review critica sui diff e invarianti, non reimplementazione. T01 bootstrap config e probe delega, script minimi solo a bisogno. Non attribuire risparmi o token senza misura.
-## Integrazione e pulizia Git
+## Integrazione e pulizia Git (vincolante, 2026-12-01)
 
-Dopo ogni attività verificata integrare su dev, fare push ordinario e confrontare HEAD con origin/dev. Usare il minimo numero di branch e worktree. Rimuovere riferimenti temporanei locali e remoti a integrazione verificata e worktree pulito, con i controlli normali di Git. Preservare modifiche locali, lavoro non integrato e storico necessario. Prima di ogni pausa aggiornare board e LATEST e registrare i riferimenti ancora attivi. Main e i riferimenti storici di baseline restano fuori dalla pulizia operativa.
+Obiettivo: nessuna implementazione vive solo in un worktree locale; dopo un'interruzione improvvisa (quota, crash) un altro agente riprende da `origin` e dagli handoff senza ricostruire lavoro.
+
+**Linee.** `main`: solo versioni stabili approvate per il rilascio. `dev`: unica linea di integrazione. `feature/<task>-<slug>`: temporanei per task assegnati a subagenti. `fix/<slug>`: temporanei per correzioni circoscritte. Niente branch permanenti per agente o sessione (`codex/*`, `claude/*` ecc. vanno integrati e rimossi).
+
+**Partenza.** Ogni subagente parte da una revisione nota di `dev` (SHA nel task packet); il coordinatore integra il contributo appena verificato, senza attendere la chiusura della milestone.
+
+**Frequenza.** Commit incrementali per unità funzionale coerente e verificabile; push di `dev` dopo ogni integrazione verificata anche se il gate della milestone è ancora in verifica. Lavoro non ancora integrabile: commit di checkpoint sul branch temporaneo e push del branch, previa verifica di sicurezza. Mai ore di sviluppo solo locali.
+
+**Stato in taskboard.** Distinguere *integrato* (codice su `origin/dev`, test di integrazione verdi), *in verifica* (REVIEW: smoke/gate in corso) e *DONE* (criteri ed evidenze accettati). Un gate in verifica resta PENDING, mai PASS.
+
+**Sicurezza prima di ogni push.** Staging esplicito per path (niente `git add -A`/`git add .` alla cieca). Il diff verso il remoto non deve contenere foto reali, trascrizioni di scontrini, output AI con dati personali, credenziali o configurazioni private (endpoint, chiavi, `.env`, certificati), dump di database, file temporanei o risultati di smoke privati. Controllo minimo: `git diff --name-only origin/dev..dev` e scansione delle righe aggiunte per segreti, indirizzi privati e dati personali.
+
+**Dopo ogni integrazione.** 1) commit pertinenti raggiungibili da `dev` (`git merge-base --is-ancestor`); 2) nessuna modifica locale non recuperata nei worktree coinvolti; 3) `dev` uguale a `origin/dev` dopo il push; 4) taskboard e handoff aggiornati; 5) lock dei task terminati rilasciati; 6) rimozione di worktree e branch temporanei (locali e remoti) solo se certamente integrati, puliti e inutilizzati.
+
+**Mai eliminare** branch con commit unici non integrati, né i checkpoint di recupero (`refs/checkpoints/*`) prima di aver verificato che il lavoro pertinente sia preservato su `dev`. Nessun reset --hard, clean o force push. Il worktree `main` dell'utente, le sue modifiche locali e `.codex/` non si toccano. Main e i riferimenti storici di baseline restano fuori dalla pulizia operativa.
