@@ -99,9 +99,14 @@ public static partial class ReceiptLineText
     /// </summary>
     public static bool Matches(ReceiptLineResolution entry, ReceiptLineVersion line)
     {
-        var current = IdentityHash(line);
-        if (entry.IdentityHash is { } stored) return string.Equals(stored, current, StringComparison.Ordinal);
+        // The exact text the entry was computed for is always valid, whatever the cleaning version (line-text-v2 or later)
+        // computed its identity hash from: only an edit of the description can make a suggestion stale.
         if (string.Equals(entry.TextHash, Hash(line), StringComparison.Ordinal)) return true;
+        var current = IdentityHash(line);
+        // Adopting the commercial name the resolver drafted for this very line is a rename, not another product.
+        if (IsEdited(line) && entry.Proposal?.Name is { Length: > 0 } drafted && IdentityText(line) is { } text &&
+            string.Equals(AliasNormalizer.Normalize(text), AliasNormalizer.Normalize(drafted), StringComparison.Ordinal)) return true;
+        if (entry.IdentityHash is { } stored) return string.Equals(stored, current, StringComparison.Ordinal);
         var printed = PrintedJoined(line);
         return printed is not null && string.Equals(entry.TextHash, Sha(printed), StringComparison.Ordinal) &&
                string.Equals(IdentityHashOf(PrintedDescription(line), line.PrintedCode), current, StringComparison.Ordinal);
@@ -244,7 +249,8 @@ public static partial class ReceiptLineText
     [GeneratedRegex(@"^\d+[.,]\d+$")]
     private static partial Regex Decimals();
 
-    [GeneratedRegex(@"^[*?#]+[.,][*?#]+$")]
+    // Unreadable or truncated amounts: masked digits (*,** / 0,*) or a cut decimal part (0, / ,99). A complete number such as 1,5 is not.
+    [GeneratedRegex(@"^(?=.*[*?#]|.*[.,]$|[.,])[\d*?#]*[.,][\d*?#]*$")]
     private static partial Regex Unreadable();
 
     [GeneratedRegex(@"^(\d+(?:[.,]\d+)?)%$")]

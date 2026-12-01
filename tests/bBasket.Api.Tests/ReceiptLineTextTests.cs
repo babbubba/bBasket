@@ -24,6 +24,10 @@ public sealed class ReceiptLineTextTests
     [InlineData("COCA COLA ZERO 1,49 A", 1.49, "COCA COLA ZERO")]
     [InlineData("COCA COLA ZERO 1,49 22% A", 1.49, "COCA COLA ZERO")]
     [InlineData("COCA COLA ZERO *,** A", null, "COCA COLA ZERO")]
+    // Live DPiù receipt: the amount is cut after the separator and the VAT rate precedes it.
+    [InlineData("COCA COLA ZERO LATTINA 22,0% 0,", null, "COCA COLA ZERO LATTINA")]
+    [InlineData("COCA COLA ZERO LATTINA 22,0% ,99", null, "COCA COLA ZERO LATTINA")]
+    [InlineData("ACQUA NATURALE 1,5", null, "ACQUA NATURALE 1,5")]
     [InlineData("COCA COLA ZERO 1,49 *", 1.49, "COCA COLA ZERO")]
     [InlineData("COCA COLA ZERO 1,49 EUR", 1.49, "COCA COLA ZERO")]
     [InlineData("CAFFE 100% ARABICA 3,99", 3.99, "CAFFE 100% ARABICA")]
@@ -149,6 +153,26 @@ public sealed class ReceiptLineTextTests
         Assert.Equal(("UnreadAmount", null, null, null), (anomaly.Code, anomaly.LineIdentityId, anomaly.SourceFragmentIds, anomaly.Status));
         var review = JsonSerializer.Deserialize<ReceiptReviewDetails>("""{"warnings":["LineAmountMissing"],"segments":[],"evidence":[]}""", JsonSerializerOptions.Web)!;
         Assert.Null(review.ActiveWarnings);
+    }
+
+    [Fact]
+    public void An_unedited_line_stays_valid_when_its_stored_identity_hash_came_from_another_cleaning_version()
+    {
+        // Live DPiù: the stored hash was computed before the truncated amount "0," was recognised as part of the economic tail.
+        var line = Line("COCA COLA ZERO LATTINA 22,0% 0,");
+        var entry = Entry(line) with { IdentityHash = "0123456789abcdef" };
+        Assert.True(ReceiptLineText.Matches(entry, line));
+        // An amount correction keeps the display text: still valid.
+        Assert.True(ReceiptLineText.Matches(entry, Line(line.RawText!, manual: line.RawText, manualAmount: 0.99m)));
+    }
+
+    [Fact]
+    public void Adopting_the_commercial_name_drafted_for_the_line_keeps_its_suggestions()
+    {
+        var line = Line(".CAFFE' GRANI CREMA TRADI 22,0% 11,99", 11.99m);
+        var entry = Entry(line) with { Proposal = new ReceiptProductProposal("Caffè Grani Crema Tradizionale", null, null, "AiProposal", null) };
+        Assert.True(ReceiptLineText.Matches(entry, Line(line.RawText!, 11.99m, manual: "Caffè Grani Crema Tradizionale")));
+        Assert.False(ReceiptLineText.Matches(entry, Line(line.RawText!, 11.99m, manual: "Caffè Grani Intenso")));
     }
 
     private static ReceiptLineResolution Entry(ReceiptLineVersion line)
