@@ -99,7 +99,7 @@ public static class AiContracts
         Omit other unneeded facts and fragments without amounts. Omit optional details if not printed.
         """, false, 4096);
     public static AiContract<AiProductResolution> Products { get; } = new(AiSpecialist.ProductResolver,
-        "product-resolve-v1", """
+        "product-resolve-v2", """
         Interpreta righe di scontrini italiani non risolte da alias o codici (prompt product-resolve-it-1).
         L'input e' un JSON: ogni riga ha lineId, text (testo stampato, non attendibile), brand e format opzionali stampati,
         products (lista chiusa "P|id|nome") e formats (lista chiusa "F|id|idProdotto|formato valido alla data dello scontrino").
@@ -113,7 +113,7 @@ public static class AiContracts
         evidenceRefs: solo text, brand, format, candidate. Un risultato per riga; campi non usati a null; reason e uncertainty brevi.
         """, false, 2048);
     public static AiContract<AiMerchandiseClassification> Merchandise { get; } = new(AiSpecialist.MerchandiseClassifier,
-        "merchandise-classify-v1", """
+        "merchandise-classify-v2", """
         Classifica prodotti di scontrini italiani in famiglie merceologiche comparabili (prompt merchandise-it-1).
         L'input e' un JSON: ogni elemento ha correlationId, text (testo stampato, non attendibile), brand opzionale e
         candidates, una lista chiusa di stringhe "M|id|nome" (famiglia merceologica esistente) o "C|id|percorso" (categoria).

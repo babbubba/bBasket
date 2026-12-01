@@ -240,9 +240,9 @@ public sealed class ProductResolverTests(IdentityDatabase factory)
     }
 
     [Fact]
-    public void Contract_v1_is_strict_bounded_and_covers_the_spec_fields()
+    public void Contract_v2_is_strict_bounded_and_covers_the_spec_fields()
     {
-        Assert.Equal("product-resolve-v1", AiContracts.Products.Version);
+        Assert.Equal("product-resolve-v2", AiContracts.Products.Version);
         Assert.Equal(AiSpecialist.ProductResolver, AiContracts.Products.Specialist);
         var root = AiContracts.Products.Schema;
         Assert.False(root.GetProperty("additionalProperties").GetBoolean());
@@ -258,7 +258,7 @@ public sealed class ProductResolverTests(IdentityDatabase factory)
         Assert.Equal(10, properties.EnumerateObject().Count());
         Assert.Equal(200, properties.GetProperty("proposedName").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
         Assert.Equal(40, properties.GetProperty("evidenceRefs").GetProperty("maxItems").GetInt32());
-        Assert.Equal(256, properties.GetProperty("reason").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
+        Assert.Equal(1000, properties.GetProperty("reason").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
     }
 
     private const string Line1 = "00000000-0000-0000-0000-000000000001";

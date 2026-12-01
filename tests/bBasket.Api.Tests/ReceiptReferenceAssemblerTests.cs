@@ -163,6 +163,36 @@ public sealed class ReceiptReferenceAssemblerTests
             (anomaly.Code, anomaly.RawText, anomaly.AmountText, anomaly.Reason));
     }
 
+    [Fact]
+    public void A_multi_row_item_cited_by_its_description_takes_the_adjacent_uncited_amount_row()
+    {
+        var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(
+            "image_index=0 text [0, 0, 1000, 100]\nBISCOTTI FROLLINI\n2,50\nTOTALE 2,50").Value!)!;
+        var amount = evidence.Tokens.Values.First(token => token.Printed == "2,50").Id;
+        var total = evidence.Tokens.Values.Last(token => token.Printed == "2,50").Id;
+        var answer = new AiReceiptReferences([new("Total", ["L3"], total)], [new("Item", ["L1"], amount, null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        var line = Assert.Single(value.Lines);
+        Assert.Equal(2, line.FragmentIds.Count);
+        Assert.Equal("2.50", line.LineAmount);
+        Assert.Empty(value.Anomalies!);
+        Assert.Contains("WidenedReference", value.Warnings);
+    }
+
+    [Fact]
+    public void Widening_never_takes_a_row_another_event_cites()
+    {
+        var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(
+            "image_index=0 text [0, 0, 1000, 100]\nBISCOTTI FROLLINI\nLATTE 1,20\nTOTALE 1,20").Value!)!;
+        var latte = evidence.Tokens.Values.First(token => token.Printed == "1,20").Id;
+        var total = evidence.Tokens.Values.Last(token => token.Printed == "1,20").Id;
+        var answer = new AiReceiptReferences([new("Total", ["L3"], total)],
+            [new("Item", ["L1"], latte, null, null, null, null), new("Item", ["L2"], latte, null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Single(Assert.Single(value.Lines).FragmentIds);
+        Assert.Equal("TokenOutsideCitedFragments", Assert.Single(value.Anomalies!).Reason);
+    }
+
     // Three printed lines: an item, an extra amount line and the total.
     private static (ReceiptReferenceAssembler.Evidence Evidence, Func<string, string> Token) Basket(string middle)
     {

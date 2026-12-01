@@ -207,9 +207,9 @@ public sealed class MerchandiseClassifierTests(IdentityDatabase factory)
     }
 
     [Fact]
-    public void Contract_v1_is_frozen_strict_and_independent_from_ProductResolver()
+    public void Contract_v2_is_frozen_strict_and_independent_from_ProductResolver()
     {
-        Assert.Equal("merchandise-classify-v1", AiContracts.Merchandise.Version);
+        Assert.Equal("merchandise-classify-v2", AiContracts.Merchandise.Version);
         Assert.Equal(AiSpecialist.MerchandiseClassifier, AiContracts.Merchandise.Specialist);
         Assert.NotEqual(AiContracts.Products.Version, AiContracts.Merchandise.Version);
         var root = AiContracts.Merchandise.Schema;
@@ -224,7 +224,7 @@ public sealed class MerchandiseClassifierTests(IdentityDatabase factory)
             item.GetProperty("properties").GetProperty("decision").GetProperty("enum").EnumerateArray().Select(row => row.GetString()!).ToArray());
         var properties = item.GetProperty("properties");
         Assert.Equal(200, properties.GetProperty("proposedCanonicalName").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
-        Assert.Equal(256, properties.GetProperty("reason").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
+        Assert.Equal(1000, properties.GetProperty("reason").GetProperty("anyOf")[0].GetProperty("maxLength").GetInt32());
         Assert.Equal(6, properties.EnumerateObject().Count());
     }
 

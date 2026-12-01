@@ -69,6 +69,9 @@ internal static class ReceiptReferenceAssembler
         var covered = new HashSet<string>(StringComparer.Ordinal);
         var failure = "";
         var incomplete = evidence.LayoutIncomplete;
+        // Fragments any fact or event of the answer cites explicitly: never borrowed by another event's widening.
+        var citedByAnswer = answer.Facts.SelectMany(fact => fact.Refs).Concat(answer.Events.SelectMany(item => item.Refs))
+            .Select(Canonical).ToHashSet(StringComparer.Ordinal);
         var facts = new Dictionary<string, (string[] Refs, Token? Token)>(StringComparer.Ordinal);
         foreach (var fact in answer.Facts)
         {
@@ -95,7 +98,7 @@ internal static class ReceiptReferenceAssembler
         (string[] Refs, decimal Amount)? tendered = null, change = null;
         foreach (var item in answer.Events)
         {
-            var refs = Refs(item.Refs);
+            var refs = item.Kind == "Info" ? Refs(item.Refs) : Widen(Refs(item.Refs), item.Amount, item.Quantity, item.UnitPrice, item.VatRate);
             // An informational amount line (subtotal, VAT breakdown, points) is acknowledged by reference only.
             if (item.Kind == "Info")
             {
@@ -244,6 +247,24 @@ internal static class ReceiptReferenceAssembler
             var ids = cited.Select(Canonical).ToArray();
             return ids.Length > 0 && ids.All(evidence.Fragments.ContainsKey) && ids.Distinct(StringComparer.Ordinal).Count() == ids.Length
                 ? ids.OrderBy(id => evidence.Fragments[id].Order).ToArray() : null;
+        }
+
+        // A multi-row event (description on one printed row, amount on the next) is often cited by its description only. A known
+        // printed token names its own fragment; that fragment joins the evidence (print order) only when it is adjacent to the
+        // cited rows and no other fact or event of the answer cites it, so an event can never take another row's amount.
+        // Header facts are never widened. Form and single-use checks still apply afterwards.
+        string[]? Widen(string[]? refs, params string?[] tokenIds)
+        {
+            if (refs is null) return null;
+            var first = refs.Min(id => evidence.Fragments[id].Order);
+            var last = refs.Max(id => evidence.Fragments[id].Order);
+            var extra = tokenIds.Select(id => id is null ? null : evidence.Tokens.GetValueOrDefault(Canonical(id))?.FragmentId)
+                .OfType<string>().Where(id => evidence.Fragments.ContainsKey(id) && !refs.Contains(id) && !citedByAnswer.Contains(id) &&
+                    evidence.Fragments[id].Order is var order && (order == first - 1 || order == last + 1))
+                .Distinct(StringComparer.Ordinal).ToArray();
+            if (extra.Length == 0) return refs;
+            warnings.Add("WidenedReference");
+            return refs.Concat(extra).OrderBy(id => evidence.Fragments[id].Order).ToArray();
         }
 
         // A token must be listed, printed inside one of the cited fragments, of an allowed form and not already used.
