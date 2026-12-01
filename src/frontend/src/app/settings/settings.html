@@ -1,68 +1,90 @@
-<nav class="receipt-nav" aria-label="Impostazioni">
-  <a class="text-button" routerLink="/">← Scontrini</a>
-  <span>Impostazioni</span>
-</nav>
-<h1 class="cat-title">Condivisione contributi</h1>
-<p class="muted">Gli scontrini, le foto e i tuoi acquisti sono privati. Da qui puoi autorizzare la pubblicazione dei prezzi idonei e l’invio di proposte ai curatori.</p>
-@if (feedback()) { <p role="alert">{{ feedback() }} <button class="text-button" type="button" (click)="load()">Riprova</button></p> }
-@if (notice()) { <p role="status" class="receipt-feedback success">{{ notice() }}</p> }
-@if (busy() && !rows().length) { <p role="status" class="muted">Caricamento…</p> }
+<bb-page-header heading="Condivisione contributi"
+  description="Gli scontrini, le foto e i tuoi acquisti sono privati. Scegli quali contributi puoi condividere." />
+@if (!hasWorkspace()) {
+  <bb-empty-state heading="Condivisione riservata allo spazio personale"
+    description="Le autorizzazioni sono disponibili per gli account associati a uno spazio personale." />
+}
+@if (feedback()) {
+  <bb-empty-state kind="error" heading="Operazione non riuscita" [description]="feedback()">
+    <button stateActions class="btn btn-secondary" type="button" (click)="load()">Riprova</button>
+  </bb-empty-state>
+}
+@if (notice()) { <p role="status" class="feature-feedback success">{{ notice() }}</p> }
+@if (busy() && !rows().length) { <bb-empty-state kind="loading" heading="Caricamento autorizzazioni…" /> }
 
-@for (item of settings; track item.type) {
-  @let current = state(item.type);
-  <section class="panel" [attr.aria-labelledby]="'s-' + item.type">
-    <div class="section-head">
-      <h2 [id]="'s-' + item.type">{{ item.title }}</h2>
-      <span class="receipt-tag" [class.attention]="!current?.isAuthorized">{{ current?.isAuthorized ? 'Autorizzata' : 'Non autorizzata' }}</span>
-    </div>
-    <p>{{ current?.isAuthorized ? item.on : item.off }}</p>
-    <p class="muted">
-      @if (current && number(current.version) > 0) {
-        Versione {{ current.version }}@if (current.decidedAt) { · aggiornata il {{ current.decidedAt | date:'d MMM y, HH:mm' }} }
-      } @else { Mai modificata. }
-    </p>
-    @if (current?.isAuthorized) {
-      @if (confirming() === item.type) {
-        <p role="alert"><strong>Revocare l’autorizzazione?</strong>
-          @if (item.type === 'Price') { Le osservazioni pubblicate dai tuoi acquisti vengono ritirate dal mercato. }
-          @else { I contributi già approvati e senza altre fonti indipendenti vengono sospesi. Le proposte in revisione tornano in bozza. }
-        </p>
-        <div class="receipt-actions">
-          <ion-button [disabled]="busy()" (click)="decide(item.type, false)">Conferma revoca</ion-button>
-          <button class="text-button" type="button" [disabled]="busy()" (click)="confirming.set(null)">Annulla</button>
-        </div>
-      } @else {
-        <button class="text-button" type="button" [disabled]="busy()" (click)="confirming.set(item.type)">Revoca autorizzazione</button>
-      }
-    } @else {
-      <ion-button [disabled]="busy() || !current" (click)="decide(item.type, true)">Autorizza</ion-button>
-    }
-    @if (item.type === 'Price') {
-      @if (priceSourcesOpen()) {
-        <button class="text-button" type="button" (click)="priceSourcesOpen.set(false)">Nascondi stato dei prezzi</button>
-        @if (priceSourcesBusy()) { <p role="status">Caricamento stato dei prezzi…</p> }
-        @if (priceSourcesFeedback()) {
-          <p role="alert">{{ priceSourcesFeedback() }}
-            <button type="button" class="text-button" (click)="loadPriceSources()">Riprova</button>
-          </p>
-        }
-        @if (!priceSourcesBusy() && !priceSourcesFeedback() && !priceSources().length) {
-          <p class="muted">Nessun prezzo registrato per la condivisione.</p>
-        }
-        <ul class="receipt-list">
-          @for (source of priceSources(); track source.id) {
-            <li><a routerLink="/" [queryParams]="{ scontrino: source.receiptId }">
-              <span>{{ sourceStatuses[source.status] ?? source.status }}</span>
-              <span>Apri scontrino</span>
-            </a></li>
+@if (hasWorkspace()) {
+  <div class="consent-grid">
+    @for (item of settings; track item.type) {
+      @let current = state(item.type);
+      <section class="card feature-card consent-card" [attr.aria-labelledby]="'s-' + item.type">
+        <div class="section-head">
+          <h2 [id]="'s-' + item.type">{{ item.title }}</h2>
+          @if (current) {
+            <bb-status-badge [label]="current.isAuthorized ? 'Autorizzata' : 'Non autorizzata'"
+              [tone]="current.isAuthorized ? 'success' : 'neutral'" />
           }
-        </ul>
-        @if (priceSourcesNext()) {
-          <button type="button" class="text-button" [disabled]="priceSourcesBusy()" (click)="loadPriceSources(true)">Carica altri</button>
+        </div>
+        @if (current) {
+          <p>{{ current.isAuthorized ? item.on : item.off }}</p>
+          <p class="muted consent-version">
+            @if (number(current.version) > 0) {
+              Versione {{ current.version }}@if (current.decidedAt) { · aggiornata il {{ current.decidedAt | date:'d MMM y, HH:mm' }} }
+            } @else { Mai modificata. }
+          </p>
+          @if (confirming() === item.type && current.isAuthorized) {
+            <p class="feature-feedback" [id]="'revoke-' + item.type" role="alert"><strong>Revocare l’autorizzazione?</strong>
+              @if (item.type === 'Price') { Le osservazioni pubblicate dai tuoi acquisti vengono ritirate dal mercato. }
+              @else { I contributi già approvati e senza altre fonti indipendenti vengono sospesi. Le proposte in revisione tornano in bozza. }
+            </p>
+          }
+          <div class="toolbar consent-actions">
+            @if (current.isAuthorized) {
+              @if (confirming() === item.type) {
+                <button class="btn btn-danger" type="button" [disabled]="busy()" [attr.aria-describedby]="'revoke-' + item.type"
+                  (click)="decide(item.type, false)">Conferma revoca</button>
+                <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="confirming.set(null)">Annulla</button>
+              } @else {
+                <button class="btn btn-secondary" type="button" [disabled]="busy()"
+                  (click)="confirming.set(item.type)">Revoca autorizzazione</button>
+              }
+            } @else {
+              <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="decide(item.type, true)">Autorizza</button>
+            }
+            @if (item.type === 'Price') {
+              <button class="btn btn-tertiary" type="button" aria-controls="price-sources" [attr.aria-expanded]="priceSourcesOpen()"
+                [disabled]="priceSourcesBusy() && !priceSourcesOpen()"
+                (click)="priceSourcesOpen() ? priceSourcesOpen.set(false) : loadPriceSources()">
+                {{ priceSourcesOpen() ? 'Nascondi stato dei prezzi' : 'Mostra stato dei prezzi' }}
+              </button>
+            }
+          </div>
+          @if (item.type === 'Price') {
+            <div class="source-details" id="price-sources" [hidden]="!priceSourcesOpen()">
+              @if (priceSourcesBusy()) { <p role="status">Caricamento stato dei prezzi…</p> }
+              @if (priceSourcesFeedback()) {
+                <p class="feature-feedback" role="alert">{{ priceSourcesFeedback() }}
+                  <button type="button" class="btn btn-tertiary" (click)="loadPriceSources()">Riprova</button>
+                </p>
+              }
+              @if (!priceSourcesBusy() && !priceSourcesFeedback() && !priceSources().length) {
+                <p class="muted">Nessun prezzo registrato per la condivisione.</p>
+              }
+              <ul class="cat-list">
+                @for (source of priceSources(); track source.id) {
+                  <li><a class="btn btn-tertiary cat-row" routerLink="/" [queryParams]="{ scontrino: source.receiptId }">
+                    <span>{{ sourceStatuses[source.status] ?? source.status }}</span>
+                    <span>Apri scontrino</span>
+                  </a></li>
+                }
+              </ul>
+              @if (priceSourcesNext()) {
+                <button type="button" class="btn btn-tertiary" [disabled]="priceSourcesBusy()"
+                  (click)="loadPriceSources(true)">Carica altri</button>
+              }
+            </div>
+          }
         }
-      } @else {
-        <button type="button" class="text-button" [disabled]="priceSourcesBusy()" (click)="loadPriceSources()">Mostra stato dei prezzi</button>
-      }
+      </section>
     }
-  </section>
+  </div>
 }

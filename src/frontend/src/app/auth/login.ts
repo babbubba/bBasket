@@ -1,9 +1,12 @@
 import { Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { PageHeader } from '../shared/ui/page-header';
 import { Session } from './session';
 
 @Component({
+  imports: [PageHeader],
   templateUrl: './login.html',
+  styleUrl: './login.css',
 })
 export class Login {
   protected readonly session = inject(Session);

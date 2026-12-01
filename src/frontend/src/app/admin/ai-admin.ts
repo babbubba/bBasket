@@ -1,9 +1,9 @@
 import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { IonButton } from '@ionic/angular';
 import { getApiV1AdminAiModels, getApiV1AdminAiSpecialists, putApiV1AdminAiSpecialistsBySpecialist } from '../api/generated/sdk.gen';
 import type { ConfigurationDto, ModelDto, SelectionDto } from '../api/generated/types.gen';
 import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
+import { EmptyState } from '../shared/ui/empty-state';
+import { PageHeader } from '../shared/ui/page-header';
 
 function explainAdmin(error: unknown): string {
   if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
@@ -18,10 +18,10 @@ function explainAdmin(error: unknown): string {
 
 @Component({
   selector: 'basket-ai-admin',
-  imports: [IonButton, RouterLink],
+  imports: [EmptyState, PageHeader],
   providers: [ReceiptClient],
   templateUrl: './ai-admin.html',
-  styleUrls: ['../receipts/receipts.css', '../catalog/catalog.css'],
+  styleUrls: ['../catalog/catalog-ui.css', './ai-admin.css'],
 })
 export class AiAdmin {
   private readonly client = inject(ReceiptClient);
@@ -31,6 +31,7 @@ export class AiAdmin {
   protected readonly selections = computed<SelectionDto[]>(() => this.config()?.selections ?? []);
   protected readonly draft = signal<Record<string, string>>({});
   protected readonly busy = signal(false);
+  protected readonly saving = signal<string | null>(null);
   protected readonly feedback = signal('');
   protected readonly notice = signal('');
 
@@ -48,8 +49,9 @@ export class AiAdmin {
     this.draft.update(current => ({ ...current, [specialist]: value }));
   }
 
-  protected async load(): Promise<void> {
+  protected async load(preserveConflict = false): Promise<void> {
     if (this.busy()) return;
+    if (!preserveConflict) this.feedback.set('');
     this.busy.set(true);
     try {
       const [models, config] = await Promise.all([
@@ -70,6 +72,7 @@ export class AiAdmin {
   protected async save(selection: SelectionDto): Promise<void> {
     const model = this.chosen(selection);
     if (this.busy() || !model) return;
+    this.saving.set(selection.specialist);
     this.busy.set(true);
     this.feedback.set('');
     this.notice.set('');
@@ -85,9 +88,11 @@ export class AiAdmin {
       this.feedback.set(explainAdmin(error));
       if (error instanceof RequestFailed && error.status === 412) {
         this.busy.set(false);
-        await this.load();
+        this.saving.set(null);
+        await this.load(true);
       }
     } finally {
+      this.saving.set(null);
       this.busy.set(false);
     }
   }

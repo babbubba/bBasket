@@ -1,39 +1,47 @@
-<nav class="receipt-nav" aria-label="Amministrazione">
-  <a class="text-button" routerLink="/">← Area personale</a>
-  <span>Amministrazione AI</span>
-</nav>
-<h1 class="cat-title">Modelli AI per specialista</h1>
-<p class="muted">Ogni specialista usa un modello scelto dall’elenco consentito dal server. La modifica vale per i nuovi job; quelli già in coda mantengono il modello assegnato.</p>
-@if (feedback()) { <p role="alert">{{ feedback() }}</p> }
-@if (notice()) { <p role="status" class="muted">{{ notice() }}</p> }
-@if (busy()) { <p role="status" class="muted">Caricamento…</p> }
-<section class="panel">
-  <ul class="cat-list">
-    @for (selection of selections(); track selection.specialist) {
-      <li>
-        <div class="cat-form ai-row">
-          <div>
-            <strong>{{ selection.specialist }}</strong>
-            <small>
-              Attuale: {{ selection.model ?? 'non configurato' }}{{ selection.provider ? ' (' + selection.provider + ')' : '' }}
-              @if (selection.contractVersion) { · contratto {{ selection.contractVersion }} }
-            </small>
+<bb-page-header heading="Modelli AI per specialista"
+  description="Le modifiche valgono per i nuovi job. I job già in coda mantengono il modello assegnato.">
+  <button pageActions class="btn btn-secondary" type="button" [disabled]="busy()" (click)="load()">Ricarica</button>
+</bb-page-header>
+
+@if (feedback()) { <p class="feature-feedback" role="alert">{{ feedback() }}</p> }
+@if (notice()) { <p class="feature-feedback success" role="status">{{ notice() }}</p> }
+@if (busy() && !saving()) {
+  <bb-empty-state kind="loading" heading="Caricamento configurazione AI…" />
+}
+@if (selections().length) {
+  <section class="card feature-card" aria-labelledby="ai-specialists">
+    <h2 id="ai-specialists">Specialisti</h2>
+    <ul class="specialists">
+      @for (selection of selections(); track selection.specialist) {
+        @let models = compatible(selection.specialist);
+        <li class="specialist" [attr.aria-busy]="saving() === selection.specialist">
+          <div class="specialist-info">
+            <h3 [id]="'specialist-' + selection.specialist">{{ selection.specialist }}</h3>
+            <p class="muted">
+              Modello attuale: {{ selection.model ?? 'Non configurato' }}
+              @if (selection.provider) { · {{ selection.provider }} }
+              @if (selection.contractVersion) { · Contratto {{ selection.contractVersion }} }
+            </p>
           </div>
-          <label>Modello
-            <select [value]="chosen(selection)" [disabled]="busy()" #choice (change)="pick(selection.specialist, choice.value)">
-              @if (!selection.model) { <option value="">Scegli…</option> }
-              @for (model of compatible(selection.specialist); track model.model) {
+          <div class="field model-field">
+            <label [id]="'model-label-' + selection.specialist" [attr.for]="'model-' + selection.specialist">Modello consentito</label>
+            <select [id]="'model-' + selection.specialist" [value]="chosen(selection)" [disabled]="busy() || !models.length"
+              [attr.aria-labelledby]="'model-label-' + selection.specialist + ' specialist-' + selection.specialist"
+              #choice (change)="pick(selection.specialist, choice.value)">
+              @if (!selection.model) { <option value="">{{ models.length ? 'Scegli un modello' : 'Nessun modello compatibile' }}</option> }
+              @for (model of models; track model.model) {
                 <option [value]="model.model" [selected]="model.model === chosen(selection)">
                   {{ model.model }} · {{ model.provider }}{{ model.visionVerified ? ' · visione' : '' }}
                 </option>
               }
             </select>
-          </label>
-          <ion-button [disabled]="busy() || !chosen(selection) || chosen(selection) === selection.model"
-            (click)="save(selection)">Salva</ion-button>
-        </div>
-      </li>
-    } @empty { @if (!busy()) { <li class="muted">Nessuno specialista configurabile.</li> } }
-  </ul>
-  <button class="text-button" type="button" [disabled]="busy()" (click)="load()">Ricarica</button>
-</section>
+          </div>
+          <button class="btn btn-primary" type="button" [disabled]="busy() || !chosen(selection) || chosen(selection) === selection.model"
+            (click)="save(selection)">{{ saving() === selection.specialist ? 'Salvataggio…' : 'Salva' }}</button>
+        </li>
+      }
+    </ul>
+  </section>
+} @else if (!busy() && !feedback()) {
+  <bb-empty-state heading="Nessuno specialista configurabile" />
+}
