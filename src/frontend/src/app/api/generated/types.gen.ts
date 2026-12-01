@@ -11,9 +11,69 @@ export type AiBoundingBox = {
     height: number | string;
 };
 
-export type CatalogProductResponse = {
+export type BrandInput = {
+    name: null | string;
+    country: null | string;
+    aliases: null | Array<string>;
+    status: null | string;
+};
+
+export type BrandView = {
+    id: string;
+    name: string;
+    country: null | string;
+    aliases: Array<string>;
+    status: string;
+};
+
+export type CategoryInput = {
+    parentId: null | string;
+    name: null | string;
+    slug: null | string;
+    synonyms: null | Array<string>;
+    status: null | string;
+};
+
+export type CategoryMoveInput = {
+    parentId: null | string;
+};
+
+export type CategoryNodeView = {
+    id: string;
+    parentId: null | string;
+    name: string;
+    slug: string;
+    synonyms: Array<string>;
+    status: string;
+    children: Array<CategoryNodeView>;
+};
+
+export type CommercialProductDetailView = {
     id: string;
     canonicalName: string;
+    merchandiseProductId: null | string;
+    brandId: null | string;
+    variant: null | string;
+    status: string;
+    formats: Array<ProductFormatView>;
+    identifiers: Array<ProductIdentifierView>;
+};
+
+export type CommercialProductInput = {
+    canonicalName: null | string;
+    merchandiseProductId: null | string;
+    brandId: null | string;
+    variant: null | string;
+    status: null | string;
+};
+
+export type CommercialProductView = {
+    id: string;
+    canonicalName: string;
+    merchandiseProductId: null | string;
+    brandId: null | string;
+    variant: null | string;
+    status: string;
 };
 
 export type CompleteReceiptUploadInput = {
@@ -62,6 +122,23 @@ export type LoginRequest = {
     password: null | string;
 };
 
+export type MerchandiseProductInput = {
+    categoryId: string;
+    canonicalName: null | string;
+    synonyms: null | Array<string>;
+    preferredComparisonBasis: null | string;
+    status: null | string;
+};
+
+export type MerchandiseProductView = {
+    id: string;
+    categoryId: string;
+    canonicalName: string;
+    synonyms: Array<string>;
+    preferredComparisonBasis: string;
+    status: string;
+};
+
 export type ModelDto = {
     model: string;
     provider: string;
@@ -76,6 +153,53 @@ export type ProblemDetails = {
     status?: null | number | string;
     detail?: null | string;
     instance?: null | string;
+};
+
+export type ProductFormatInput = {
+    netQuantity: null | number | string;
+    netUnit: null | string;
+    drainedQuantity: null | number | string;
+    drainedUnit: null | string;
+    packCount: null | number | string;
+    quantityPerPiece: null | number | string;
+    saleUnit: null | string;
+    validFrom: null | string;
+    supersedesFormatId: null | string;
+    status: null | string;
+};
+
+export type ProductFormatView = {
+    id: string;
+    productId: string;
+    version: number | string;
+    netQuantity: null | number | string;
+    netUnit: null | string;
+    drainedQuantity: null | number | string;
+    drainedUnit: null | string;
+    packCount: null | number | string;
+    quantityPerPiece: null | number | string;
+    saleUnit: string;
+    validFrom: string;
+    validTo: null | string;
+    status: string;
+};
+
+export type ProductIdentifierInput = {
+    formatId: null | string;
+    gtin: null | string;
+    validFrom: null | string;
+    validTo: null | string;
+    status: null | string;
+};
+
+export type ProductIdentifierView = {
+    id: string;
+    productId: string;
+    formatId: null | string;
+    gtin: string;
+    status: string;
+    validFrom: string;
+    validTo: null | string;
 };
 
 export type ReceiptCollectionResponse = {
@@ -372,6 +496,29 @@ export type RetailerLegalEntityView = {
     vatNumber: null | string;
 };
 
+export type RetailerProductCodeInput = {
+    chainId: string;
+    storeId: null | string;
+    printedCode: null | string;
+    productId: string;
+    formatId: null | string;
+    validFrom: null | string;
+    validTo: null | string;
+    status: null | string;
+};
+
+export type RetailerProductCodeView = {
+    id: string;
+    chainId: string;
+    storeId: null | string;
+    printedCode: string;
+    productId: string;
+    formatId: null | string;
+    status: string;
+    validFrom: string;
+    validTo: null | string;
+};
+
 export type SaveSelection = {
     model: null | string;
 };
@@ -635,41 +782,6 @@ export type GetApiV1ReceiptsByIdResponses = {
 };
 
 export type GetApiV1ReceiptsByIdResponse = GetApiV1ReceiptsByIdResponses[keyof GetApiV1ReceiptsByIdResponses];
-
-export type GetApiV1CatalogProductsByIdData = {
-    body?: never;
-    path: {
-        id: string;
-    };
-    query?: never;
-    url: '/api/v1/catalog/products/{id}';
-};
-
-export type GetApiV1CatalogProductsByIdErrors = {
-    /**
-     * Unauthorized
-     */
-    401: ProblemDetails;
-    /**
-     * Forbidden
-     */
-    403: ProblemDetails;
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-};
-
-export type GetApiV1CatalogProductsByIdError = GetApiV1CatalogProductsByIdErrors[keyof GetApiV1CatalogProductsByIdErrors];
-
-export type GetApiV1CatalogProductsByIdResponses = {
-    /**
-     * OK
-     */
-    200: CatalogProductResponse;
-};
-
-export type GetApiV1CatalogProductsByIdResponse = GetApiV1CatalogProductsByIdResponses[keyof GetApiV1CatalogProductsByIdResponses];
 
 export type ReadReceiptExtractionData = {
     body?: never;
@@ -1692,3 +1804,511 @@ export type FindStoreCandidatesResponses = {
 };
 
 export type FindStoreCandidatesResponse = FindStoreCandidatesResponses[keyof FindStoreCandidatesResponses];
+
+export type ListBrandsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        q?: string;
+        includeProposed?: boolean;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/brands';
+};
+
+export type ListBrandsErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListBrandsError = ListBrandsErrors[keyof ListBrandsErrors];
+
+export type ListBrandsResponses = {
+    /**
+     * OK
+     */
+    200: Array<BrandView>;
+};
+
+export type ListBrandsResponse = ListBrandsResponses[keyof ListBrandsResponses];
+
+export type CreateBrandData = {
+    body: BrandInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/brands';
+};
+
+export type CreateBrandErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateBrandError = CreateBrandErrors[keyof CreateBrandErrors];
+
+export type CreateBrandResponses = {
+    /**
+     * Created
+     */
+    201: BrandView;
+};
+
+export type CreateBrandResponse = CreateBrandResponses[keyof CreateBrandResponses];
+
+export type ListMerchandiseCategoriesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        includeProposed?: boolean;
+    };
+    url: '/api/v1/catalog/merchandise-categories';
+};
+
+export type ListMerchandiseCategoriesErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type ListMerchandiseCategoriesError = ListMerchandiseCategoriesErrors[keyof ListMerchandiseCategoriesErrors];
+
+export type ListMerchandiseCategoriesResponses = {
+    /**
+     * OK
+     */
+    200: Array<CategoryNodeView>;
+};
+
+export type ListMerchandiseCategoriesResponse = ListMerchandiseCategoriesResponses[keyof ListMerchandiseCategoriesResponses];
+
+export type CreateMerchandiseCategoryData = {
+    body: CategoryInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/merchandise-categories';
+};
+
+export type CreateMerchandiseCategoryErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateMerchandiseCategoryError = CreateMerchandiseCategoryErrors[keyof CreateMerchandiseCategoryErrors];
+
+export type CreateMerchandiseCategoryResponses = {
+    /**
+     * Created
+     */
+    201: CategoryNodeView;
+};
+
+export type CreateMerchandiseCategoryResponse = CreateMerchandiseCategoryResponses[keyof CreateMerchandiseCategoryResponses];
+
+export type ListMerchandiseProductsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        q?: string;
+        categoryId?: string;
+        includeProposed?: boolean;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/merchandise-products';
+};
+
+export type ListMerchandiseProductsErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListMerchandiseProductsError = ListMerchandiseProductsErrors[keyof ListMerchandiseProductsErrors];
+
+export type ListMerchandiseProductsResponses = {
+    /**
+     * OK
+     */
+    200: Array<MerchandiseProductView>;
+};
+
+export type ListMerchandiseProductsResponse = ListMerchandiseProductsResponses[keyof ListMerchandiseProductsResponses];
+
+export type CreateMerchandiseProductData = {
+    body: MerchandiseProductInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/merchandise-products';
+};
+
+export type CreateMerchandiseProductErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateMerchandiseProductError = CreateMerchandiseProductErrors[keyof CreateMerchandiseProductErrors];
+
+export type CreateMerchandiseProductResponses = {
+    /**
+     * Created
+     */
+    201: MerchandiseProductView;
+};
+
+export type CreateMerchandiseProductResponse = CreateMerchandiseProductResponses[keyof CreateMerchandiseProductResponses];
+
+export type SearchCommercialProductsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        q?: string;
+        brandId?: string;
+        merchandiseProductId?: string;
+        gtin?: string;
+        includeProposed?: boolean;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/products';
+};
+
+export type SearchCommercialProductsErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type SearchCommercialProductsError = SearchCommercialProductsErrors[keyof SearchCommercialProductsErrors];
+
+export type SearchCommercialProductsResponses = {
+    /**
+     * OK
+     */
+    200: Array<CommercialProductView>;
+};
+
+export type SearchCommercialProductsResponse = SearchCommercialProductsResponses[keyof SearchCommercialProductsResponses];
+
+export type CreateCommercialProductData = {
+    body: CommercialProductInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/products';
+};
+
+export type CreateCommercialProductErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateCommercialProductError = CreateCommercialProductErrors[keyof CreateCommercialProductErrors];
+
+export type CreateCommercialProductResponses = {
+    /**
+     * Created
+     */
+    201: CommercialProductView;
+};
+
+export type CreateCommercialProductResponse = CreateCommercialProductResponses[keyof CreateCommercialProductResponses];
+
+export type GetCommercialProductData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        includeProposed?: boolean;
+    };
+    url: '/api/v1/catalog/products/{id}';
+};
+
+export type GetCommercialProductErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetCommercialProductError = GetCommercialProductErrors[keyof GetCommercialProductErrors];
+
+export type GetCommercialProductResponses = {
+    /**
+     * OK
+     */
+    200: CommercialProductDetailView;
+};
+
+export type GetCommercialProductResponse = GetCommercialProductResponses[keyof GetCommercialProductResponses];
+
+export type FindProductIdentifiersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        gtin?: string;
+        includeProposed?: boolean;
+    };
+    url: '/api/v1/catalog/identifiers';
+};
+
+export type FindProductIdentifiersErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type FindProductIdentifiersError = FindProductIdentifiersErrors[keyof FindProductIdentifiersErrors];
+
+export type FindProductIdentifiersResponses = {
+    /**
+     * OK
+     */
+    200: Array<ProductIdentifierView>;
+};
+
+export type FindProductIdentifiersResponse = FindProductIdentifiersResponses[keyof FindProductIdentifiersResponses];
+
+export type ListRetailerProductCodesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        chainId?: string;
+        storeId?: string;
+        code?: string;
+        includeProposed?: boolean;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/retailer-product-codes';
+};
+
+export type ListRetailerProductCodesErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListRetailerProductCodesError = ListRetailerProductCodesErrors[keyof ListRetailerProductCodesErrors];
+
+export type ListRetailerProductCodesResponses = {
+    /**
+     * OK
+     */
+    200: Array<RetailerProductCodeView>;
+};
+
+export type ListRetailerProductCodesResponse = ListRetailerProductCodesResponses[keyof ListRetailerProductCodesResponses];
+
+export type CreateRetailerProductCodeData = {
+    body: RetailerProductCodeInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/retailer-product-codes';
+};
+
+export type CreateRetailerProductCodeErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateRetailerProductCodeError = CreateRetailerProductCodeErrors[keyof CreateRetailerProductCodeErrors];
+
+export type CreateRetailerProductCodeResponses = {
+    /**
+     * Created
+     */
+    201: RetailerProductCodeView;
+};
+
+export type CreateRetailerProductCodeResponse = CreateRetailerProductCodeResponses[keyof CreateRetailerProductCodeResponses];
+
+export type MoveMerchandiseCategoryData = {
+    body: CategoryMoveInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/merchandise-categories/{id}/move';
+};
+
+export type MoveMerchandiseCategoryErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type MoveMerchandiseCategoryError = MoveMerchandiseCategoryErrors[keyof MoveMerchandiseCategoryErrors];
+
+export type MoveMerchandiseCategoryResponses = {
+    /**
+     * OK
+     */
+    200: CategoryNodeView;
+};
+
+export type MoveMerchandiseCategoryResponse = MoveMerchandiseCategoryResponses[keyof MoveMerchandiseCategoryResponses];
+
+export type CreateProductFormatData = {
+    body: ProductFormatInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/products/{id}/formats';
+};
+
+export type CreateProductFormatErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateProductFormatError = CreateProductFormatErrors[keyof CreateProductFormatErrors];
+
+export type CreateProductFormatResponses = {
+    /**
+     * Created
+     */
+    201: ProductFormatView;
+};
+
+export type CreateProductFormatResponse = CreateProductFormatResponses[keyof CreateProductFormatResponses];
+
+export type CreateProductIdentifierData = {
+    body: ProductIdentifierInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/products/{id}/identifiers';
+};
+
+export type CreateProductIdentifierErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateProductIdentifierError = CreateProductIdentifierErrors[keyof CreateProductIdentifierErrors];
+
+export type CreateProductIdentifierResponses = {
+    /**
+     * Created
+     */
+    201: ProductIdentifierView;
+};
+
+export type CreateProductIdentifierResponse = CreateProductIdentifierResponses[keyof CreateProductIdentifierResponses];

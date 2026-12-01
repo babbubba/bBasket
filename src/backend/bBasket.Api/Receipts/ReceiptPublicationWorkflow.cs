@@ -294,7 +294,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
     private async Task RecordSourcesAsync(ReceiptRevision revision, ReceiptLineVersion[] lines, DateTimeOffset now, CancellationToken ct)
     {
         var ids = lines.Where(row => row.ProductId.HasValue).Select(row => row.ProductId!.Value).Distinct().ToArray();
-        var products = await db.CommercialProducts.Where(row => ids.Contains(row.Id) && row.IsVerified)
+        var products = await db.CommercialProducts.Where(row => ids.Contains(row.Id) && row.Status == CatalogStatus.Verified)
             .Select(row => row.Id).ToArrayAsync(ct);
         var verifiedProducts = products.ToHashSet();
         var verifiedStore = revision.StoreId is { } store && await db.Stores.AnyAsync(row => row.Id == store && row.IsVerified, ct);

@@ -27,6 +27,11 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<Store> Stores => Set<Store>();
     public DbSet<CommercialProduct> CommercialProducts => Set<CommercialProduct>();
     public DbSet<ProductFormat> ProductFormats => Set<ProductFormat>();
+    public DbSet<Brand> Brands => Set<Brand>();
+    public DbSet<MerchandiseCategory> MerchandiseCategories => Set<MerchandiseCategory>();
+    public DbSet<MerchandiseProduct> MerchandiseProducts => Set<MerchandiseProduct>();
+    public DbSet<ProductIdentifier> ProductIdentifiers => Set<ProductIdentifier>();
+    public DbSet<RetailerProductCode> RetailerProductCodes => Set<RetailerProductCode>();
 
     public DbSet<Receipt> Receipts => Set<Receipt>();
     public DbSet<ReceiptDraft> ReceiptDrafts => Set<ReceiptDraft>();

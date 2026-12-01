@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { CancelReceiptDraftData, CancelReceiptDraftErrors, CancelReceiptDraftResponses, CompleteReceiptUploadData, CompleteReceiptUploadErrors, CompleteReceiptUploadResponses, ConfirmReceiptDraftData, ConfirmReceiptDraftErrors, ConfirmReceiptDraftResponses, CreateManualReceiptData, CreateManualReceiptErrors, CreateManualReceiptResponses, CreateRetailChainData, CreateRetailChainErrors, CreateRetailChainResponses, CreateRetailerLegalEntityData, CreateRetailerLegalEntityErrors, CreateRetailerLegalEntityResponses, CreateStoreData, CreateStoreErrors, CreateStoreResponses, CreateWebSessionData, CreateWebSessionErrors, CreateWebSessionResponses, DecideReceiptDuplicateData, DecideReceiptDuplicateErrors, DecideReceiptDuplicateResponses, DeleteApiV1ReceiptUploadsByIdData, DeleteApiV1ReceiptUploadsByIdResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, EditReceiptDraftData, EditReceiptDraftErrors, EditReceiptDraftResponses, FindStoreCandidatesData, FindStoreCandidatesErrors, FindStoreCandidatesResponses, GetApiV1AdminAiModelsData, GetApiV1AdminAiModelsResponses, GetApiV1AdminAiSpecialistsData, GetApiV1AdminAiSpecialistsResponses, GetApiV1CatalogProductsByIdData, GetApiV1CatalogProductsByIdErrors, GetApiV1CatalogProductsByIdResponses, GetApiV1HealthData, GetApiV1HealthResponses, GetApiV1ReadyData, GetApiV1ReadyResponses, GetApiV1ReceiptImagesByIdData, GetApiV1ReceiptImagesByIdResponses, GetApiV1ReceiptsByIdData, GetApiV1ReceiptsByIdErrors, GetApiV1ReceiptsByIdResponses, GetApiV1ReceiptUploadsByIdData, GetApiV1ReceiptUploadsByIdPagesByPageIndexData, GetApiV1ReceiptUploadsByIdPagesByPageIndexResponses, GetApiV1ReceiptUploadsByIdResponses, GetCsrfData, GetCsrfErrors, GetCsrfResponses, GetRetailChainData, GetRetailChainErrors, GetRetailChainResponses, GetRetailerLegalEntityData, GetRetailerLegalEntityErrors, GetRetailerLegalEntityResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetStoreData, GetStoreErrors, GetStoreResponses, ListReceiptRevisionsData, ListReceiptRevisionsErrors, ListReceiptRevisionsResponses, ListReceiptsData, ListReceiptsResponses, ListRetailChainsData, ListRetailChainsResponses, ListRetailerLegalEntitiesData, ListRetailerLegalEntitiesResponses, ListStoresData, ListStoresResponses, PostApiV1ReceiptUploadsData, PostApiV1ReceiptUploadsResponses, PutApiV1AdminAiSpecialistsBySpecialistData, PutApiV1AdminAiSpecialistsBySpecialistResponses, PutApiV1ReceiptUploadsByIdPagesByPageIndexData, PutApiV1ReceiptUploadsByIdPagesByPageIndexResponses, ReadReceiptDraftData, ReadReceiptDraftErrors, ReadReceiptDraftResponses, ReadReceiptExtractionData, ReadReceiptExtractionErrors, ReadReceiptExtractionResponses, ReadReceiptJobData, ReadReceiptJobErrors, ReadReceiptJobResponses, ReadReceiptRevisionData, ReadReceiptRevisionErrors, ReadReceiptRevisionResponses, ReprocessReceiptData, ReprocessReceiptErrors, ReprocessReceiptResponses, ReviewReceiptDraftData, ReviewReceiptDraftErrors, ReviewReceiptDraftResponses, ReviseReceiptData, ReviseReceiptErrors, ReviseReceiptResponses, VoidReceiptData, VoidReceiptErrors, VoidReceiptResponses } from './types.gen';
+import type { CancelReceiptDraftData, CancelReceiptDraftErrors, CancelReceiptDraftResponses, CompleteReceiptUploadData, CompleteReceiptUploadErrors, CompleteReceiptUploadResponses, ConfirmReceiptDraftData, ConfirmReceiptDraftErrors, ConfirmReceiptDraftResponses, CreateBrandData, CreateBrandErrors, CreateBrandResponses, CreateCommercialProductData, CreateCommercialProductErrors, CreateCommercialProductResponses, CreateManualReceiptData, CreateManualReceiptErrors, CreateManualReceiptResponses, CreateMerchandiseCategoryData, CreateMerchandiseCategoryErrors, CreateMerchandiseCategoryResponses, CreateMerchandiseProductData, CreateMerchandiseProductErrors, CreateMerchandiseProductResponses, CreateProductFormatData, CreateProductFormatErrors, CreateProductFormatResponses, CreateProductIdentifierData, CreateProductIdentifierErrors, CreateProductIdentifierResponses, CreateRetailChainData, CreateRetailChainErrors, CreateRetailChainResponses, CreateRetailerLegalEntityData, CreateRetailerLegalEntityErrors, CreateRetailerLegalEntityResponses, CreateRetailerProductCodeData, CreateRetailerProductCodeErrors, CreateRetailerProductCodeResponses, CreateStoreData, CreateStoreErrors, CreateStoreResponses, CreateWebSessionData, CreateWebSessionErrors, CreateWebSessionResponses, DecideReceiptDuplicateData, DecideReceiptDuplicateErrors, DecideReceiptDuplicateResponses, DeleteApiV1ReceiptUploadsByIdData, DeleteApiV1ReceiptUploadsByIdResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, EditReceiptDraftData, EditReceiptDraftErrors, EditReceiptDraftResponses, FindProductIdentifiersData, FindProductIdentifiersErrors, FindProductIdentifiersResponses, FindStoreCandidatesData, FindStoreCandidatesErrors, FindStoreCandidatesResponses, GetApiV1AdminAiModelsData, GetApiV1AdminAiModelsResponses, GetApiV1AdminAiSpecialistsData, GetApiV1AdminAiSpecialistsResponses, GetApiV1HealthData, GetApiV1HealthResponses, GetApiV1ReadyData, GetApiV1ReadyResponses, GetApiV1ReceiptImagesByIdData, GetApiV1ReceiptImagesByIdResponses, GetApiV1ReceiptsByIdData, GetApiV1ReceiptsByIdErrors, GetApiV1ReceiptsByIdResponses, GetApiV1ReceiptUploadsByIdData, GetApiV1ReceiptUploadsByIdPagesByPageIndexData, GetApiV1ReceiptUploadsByIdPagesByPageIndexResponses, GetApiV1ReceiptUploadsByIdResponses, GetCommercialProductData, GetCommercialProductErrors, GetCommercialProductResponses, GetCsrfData, GetCsrfErrors, GetCsrfResponses, GetRetailChainData, GetRetailChainErrors, GetRetailChainResponses, GetRetailerLegalEntityData, GetRetailerLegalEntityErrors, GetRetailerLegalEntityResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetStoreData, GetStoreErrors, GetStoreResponses, ListBrandsData, ListBrandsErrors, ListBrandsResponses, ListMerchandiseCategoriesData, ListMerchandiseCategoriesErrors, ListMerchandiseCategoriesResponses, ListMerchandiseProductsData, ListMerchandiseProductsErrors, ListMerchandiseProductsResponses, ListReceiptRevisionsData, ListReceiptRevisionsErrors, ListReceiptRevisionsResponses, ListReceiptsData, ListReceiptsResponses, ListRetailChainsData, ListRetailChainsResponses, ListRetailerLegalEntitiesData, ListRetailerLegalEntitiesResponses, ListRetailerProductCodesData, ListRetailerProductCodesErrors, ListRetailerProductCodesResponses, ListStoresData, ListStoresResponses, MoveMerchandiseCategoryData, MoveMerchandiseCategoryErrors, MoveMerchandiseCategoryResponses, PostApiV1ReceiptUploadsData, PostApiV1ReceiptUploadsResponses, PutApiV1AdminAiSpecialistsBySpecialistData, PutApiV1AdminAiSpecialistsBySpecialistResponses, PutApiV1ReceiptUploadsByIdPagesByPageIndexData, PutApiV1ReceiptUploadsByIdPagesByPageIndexResponses, ReadReceiptDraftData, ReadReceiptDraftErrors, ReadReceiptDraftResponses, ReadReceiptExtractionData, ReadReceiptExtractionErrors, ReadReceiptExtractionResponses, ReadReceiptJobData, ReadReceiptJobErrors, ReadReceiptJobResponses, ReadReceiptRevisionData, ReadReceiptRevisionErrors, ReadReceiptRevisionResponses, ReprocessReceiptData, ReprocessReceiptErrors, ReprocessReceiptResponses, ReviewReceiptDraftData, ReviewReceiptDraftErrors, ReviewReceiptDraftResponses, ReviseReceiptData, ReviseReceiptErrors, ReviseReceiptResponses, SearchCommercialProductsData, SearchCommercialProductsErrors, SearchCommercialProductsResponses, VoidReceiptData, VoidReceiptErrors, VoidReceiptResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -49,11 +49,6 @@ export const getSession = <ThrowOnError extends boolean = false>(options?: Optio
  * Get the status of a receipt in the current workspace.
  */
 export const getApiV1ReceiptsById = <ThrowOnError extends boolean = false>(options: Options<GetApiV1ReceiptsByIdData, ThrowOnError>): RequestResult<GetApiV1ReceiptsByIdResponses, GetApiV1ReceiptsByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiV1ReceiptsByIdResponses, GetApiV1ReceiptsByIdErrors, ThrowOnError>({ url: '/api/v1/receipts/{id}', ...options });
-
-/**
- * Get a verified product from the global catalog.
- */
-export const getApiV1CatalogProductsById = <ThrowOnError extends boolean = false>(options: Options<GetApiV1CatalogProductsByIdData, ThrowOnError>): RequestResult<GetApiV1CatalogProductsByIdResponses, GetApiV1CatalogProductsByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiV1CatalogProductsByIdResponses, GetApiV1CatalogProductsByIdErrors, ThrowOnError>({ url: '/api/v1/catalog/products/{id}', ...options });
 
 /**
  * Read the draft's extracted fragments, evidence and coverage status.
@@ -292,6 +287,134 @@ export const getStore = <ThrowOnError extends boolean = false>(options: Options<
  */
 export const findStoreCandidates = <ThrowOnError extends boolean = false>(options: Options<FindStoreCandidatesData, ThrowOnError>): RequestResult<FindStoreCandidatesResponses, FindStoreCandidatesErrors, ThrowOnError> => (options.client ?? client).post<FindStoreCandidatesResponses, FindStoreCandidatesErrors, ThrowOnError>({
     url: '/api/v1/catalog/stores/candidates',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Search global brands (curators may include proposed ones).
+ */
+export const listBrands = <ThrowOnError extends boolean = false>(options?: Options<ListBrandsData, ThrowOnError>): RequestResult<ListBrandsResponses, ListBrandsErrors, ThrowOnError> => (options?.client ?? client).get<ListBrandsResponses, ListBrandsErrors, ThrowOnError>({ url: '/api/v1/catalog/brands', ...options });
+
+/**
+ * Create a brand (curator only). A brand is never inferred from the chain.
+ */
+export const createBrand = <ThrowOnError extends boolean = false>(options: Options<CreateBrandData, ThrowOnError>): RequestResult<CreateBrandResponses, CreateBrandErrors, ThrowOnError> => (options.client ?? client).post<CreateBrandResponses, CreateBrandErrors, ThrowOnError>({
+    url: '/api/v1/catalog/brands',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * The merchandise taxonomy as a tree.
+ */
+export const listMerchandiseCategories = <ThrowOnError extends boolean = false>(options?: Options<ListMerchandiseCategoriesData, ThrowOnError>): RequestResult<ListMerchandiseCategoriesResponses, ListMerchandiseCategoriesErrors, ThrowOnError> => (options?.client ?? client).get<ListMerchandiseCategoriesResponses, ListMerchandiseCategoriesErrors, ThrowOnError>({ url: '/api/v1/catalog/merchandise-categories', ...options });
+
+/**
+ * Create a category (curator only); sibling names are unique.
+ */
+export const createMerchandiseCategory = <ThrowOnError extends boolean = false>(options: Options<CreateMerchandiseCategoryData, ThrowOnError>): RequestResult<CreateMerchandiseCategoryResponses, CreateMerchandiseCategoryErrors, ThrowOnError> => (options.client ?? client).post<CreateMerchandiseCategoryResponses, CreateMerchandiseCategoryErrors, ThrowOnError>({
+    url: '/api/v1/catalog/merchandise-categories',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Comparable merchandise such as 'Pomodori pelati'.
+ */
+export const listMerchandiseProducts = <ThrowOnError extends boolean = false>(options?: Options<ListMerchandiseProductsData, ThrowOnError>): RequestResult<ListMerchandiseProductsResponses, ListMerchandiseProductsErrors, ThrowOnError> => (options?.client ?? client).get<ListMerchandiseProductsResponses, ListMerchandiseProductsErrors, ThrowOnError>({ url: '/api/v1/catalog/merchandise-products', ...options });
+
+/**
+ * Create merchandise in a category (curator only).
+ */
+export const createMerchandiseProduct = <ThrowOnError extends boolean = false>(options: Options<CreateMerchandiseProductData, ThrowOnError>): RequestResult<CreateMerchandiseProductResponses, CreateMerchandiseProductErrors, ThrowOnError> => (options.client ?? client).post<CreateMerchandiseProductResponses, CreateMerchandiseProductErrors, ThrowOnError>({
+    url: '/api/v1/catalog/merchandise-products',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Search commercial products by normalized name, brand, merchandise or GTIN.
+ */
+export const searchCommercialProducts = <ThrowOnError extends boolean = false>(options?: Options<SearchCommercialProductsData, ThrowOnError>): RequestResult<SearchCommercialProductsResponses, SearchCommercialProductsErrors, ThrowOnError> => (options?.client ?? client).get<SearchCommercialProductsResponses, SearchCommercialProductsErrors, ThrowOnError>({ url: '/api/v1/catalog/products', ...options });
+
+/**
+ * Create a commercial product (curator only).
+ */
+export const createCommercialProduct = <ThrowOnError extends boolean = false>(options: Options<CreateCommercialProductData, ThrowOnError>): RequestResult<CreateCommercialProductResponses, CreateCommercialProductErrors, ThrowOnError> => (options.client ?? client).post<CreateCommercialProductResponses, CreateCommercialProductErrors, ThrowOnError>({
+    url: '/api/v1/catalog/products',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const getCommercialProduct = <ThrowOnError extends boolean = false>(options: Options<GetCommercialProductData, ThrowOnError>): RequestResult<GetCommercialProductResponses, GetCommercialProductErrors, ThrowOnError> => (options.client ?? client).get<GetCommercialProductResponses, GetCommercialProductErrors, ThrowOnError>({ url: '/api/v1/catalog/products/{id}', ...options });
+
+/**
+ * Exact GTIN lookup.
+ */
+export const findProductIdentifiers = <ThrowOnError extends boolean = false>(options?: Options<FindProductIdentifiersData, ThrowOnError>): RequestResult<FindProductIdentifiersResponses, FindProductIdentifiersErrors, ThrowOnError> => (options?.client ?? client).get<FindProductIdentifiersResponses, FindProductIdentifiersErrors, ThrowOnError>({ url: '/api/v1/catalog/identifiers', ...options });
+
+/**
+ * Codes printed by a retailer, scoped to a chain (and optionally a store); never GTINs.
+ */
+export const listRetailerProductCodes = <ThrowOnError extends boolean = false>(options?: Options<ListRetailerProductCodesData, ThrowOnError>): RequestResult<ListRetailerProductCodesResponses, ListRetailerProductCodesErrors, ThrowOnError> => (options?.client ?? client).get<ListRetailerProductCodesResponses, ListRetailerProductCodesErrors, ThrowOnError>({ url: '/api/v1/catalog/retailer-product-codes', ...options });
+
+/**
+ * Map a retailer code to a product and format (curator only); verified mappings cannot overlap.
+ */
+export const createRetailerProductCode = <ThrowOnError extends boolean = false>(options: Options<CreateRetailerProductCodeData, ThrowOnError>): RequestResult<CreateRetailerProductCodeResponses, CreateRetailerProductCodeErrors, ThrowOnError> => (options.client ?? client).post<CreateRetailerProductCodeResponses, CreateRetailerProductCodeErrors, ThrowOnError>({
+    url: '/api/v1/catalog/retailer-product-codes',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Re-parent a category; cycles are rejected (curator only).
+ */
+export const moveMerchandiseCategory = <ThrowOnError extends boolean = false>(options: Options<MoveMerchandiseCategoryData, ThrowOnError>): RequestResult<MoveMerchandiseCategoryResponses, MoveMerchandiseCategoryErrors, ThrowOnError> => (options.client ?? client).post<MoveMerchandiseCategoryResponses, MoveMerchandiseCategoryErrors, ThrowOnError>({
+    url: '/api/v1/catalog/merchandise-categories/{id}/move',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Add an immutable format version; supersedesFormatId closes the previous one (curator only).
+ */
+export const createProductFormat = <ThrowOnError extends boolean = false>(options: Options<CreateProductFormatData, ThrowOnError>): RequestResult<CreateProductFormatResponses, CreateProductFormatErrors, ThrowOnError> => (options.client ?? client).post<CreateProductFormatResponses, CreateProductFormatErrors, ThrowOnError>({
+    url: '/api/v1/catalog/products/{id}/formats',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Attach a GTIN (check digit validated) to a product or one of its formats (curator only).
+ */
+export const createProductIdentifier = <ThrowOnError extends boolean = false>(options: Options<CreateProductIdentifierData, ThrowOnError>): RequestResult<CreateProductIdentifierResponses, CreateProductIdentifierErrors, ThrowOnError> => (options.client ?? client).post<CreateProductIdentifierResponses, CreateProductIdentifierErrors, ThrowOnError>({
+    url: '/api/v1/catalog/products/{id}/identifiers',
     ...options,
     headers: {
         'Content-Type': 'application/json',

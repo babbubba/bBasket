@@ -96,6 +96,7 @@ api.MapReceiptIntake();
 api.MapAiConfiguration();
 api.MapReceiptExtraction();
 api.MapRetailerCatalog();
+api.MapCommercialCatalog();
 api.MapGet("/health", () => Results.Ok(new { status = "ok" }))
     .AllowAnonymous()
     .WithTags("Operations")

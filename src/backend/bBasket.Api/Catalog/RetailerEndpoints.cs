@@ -4,7 +4,12 @@ namespace bBasket.Api.Catalog;
 
 internal static class RetailerEndpoints
 {
-    public static void AddRetailerCatalog(this IServiceCollection services) => services.AddScoped<RetailerCatalog>();
+    public static void AddRetailerCatalog(this IServiceCollection services)
+    {
+        services.AddScoped<CatalogWriter>();
+        services.AddScoped<RetailerCatalog>();
+        services.AddScoped<CommercialCatalog>();
+    }
 
     public static void MapRetailerCatalog(this RouteGroupBuilder api)
     {
@@ -62,7 +67,7 @@ internal static class RetailerEndpoints
             .ProducesProblem(422);
     }
 
-    private static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    internal static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         try { return await next(context); }
         catch (CatalogApiException exception)
