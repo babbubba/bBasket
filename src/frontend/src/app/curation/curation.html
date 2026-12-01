@@ -20,8 +20,19 @@
         @for (item of detail.items; track item.key) {
           <li>
             <span>
-              <strong>{{ types[item.type] ?? item.type }}</strong> {{ item.description }}
-              @for (field of fields(item); track field.label) { <small>{{ field.label }}: {{ field.value }}</small> }
+              <strong>{{ types[item.type] ?? item.type }}</strong>
+              @if (item.type === 'NutritionProfile') {
+                @if (nutrition(item); as table) {
+                  {{ directory.name(table.productId) }}
+                  @if (table.formatId) { <small>{{ directory.format(table.productId, table.formatId) || 'Formato indicato' }}</small> }
+                  @if (table.validFrom) { <small>Etichetta del {{ table.validFrom }}</small> }
+                  <small>Nuova versione dei valori nutrizionali del prodotto: la precedente resta nello storico.</small>
+                  <nutrition-table [bases]="table.bases" />
+                }
+              } @else {
+                {{ item.description }}
+                @for (field of fields(item); track field.label) { <small>{{ field.label }}: {{ field.value }}</small> }
+              }
               @if (item.targetCanonicalId) { <small>Il proponente indica un record esistente da aggiornare.</small> }
               @if (reuse().get(item.key); as chosen) {
                 <small>Riusa: <strong>{{ chosen.name }}</strong>
