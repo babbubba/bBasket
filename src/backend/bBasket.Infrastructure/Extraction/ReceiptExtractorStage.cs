@@ -15,22 +15,31 @@ namespace bBasket.Infrastructure.Extraction;
 
 public interface IReceiptExtractor
 {
-    /// <summary>Model calls the pipeline makes per segment (layout + interpretation); the budget option may allow more, never less.</summary>
+    /// <summary>
+    /// Model calls the pipeline makes for a segment read in one tile (layout + interpretation); the budget option may allow more,
+    /// never less. A tall segment is read in several tiles and needs one more call per extra tile.
+    /// </summary>
     const int CallsPerSegment = 2;
     Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry, AiInput input,
         CancellationToken ct);
 }
 
 /// <summary>
-/// Two calls per segment: the transcriber reads printed lines with positions, the interpreter assigns roles to printed
-/// fragments and tokens by ID. Values, reconstruction and validation are deterministic in ReceiptReferenceAssembler.
+/// Per segment: the transcriber reads printed lines with positions (one call, or one per tile when the segment is much taller
+/// than wide, merged deterministically), then one interpreter call assigns roles to printed fragments and tokens by ID.
+/// Values, reconstruction and validation are deterministic in ReceiptReferenceAssembler.
 /// </summary>
-internal sealed class HarnessReceiptExtractor(AiHarness harness) : IReceiptExtractor
+internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtractionBudget? budget = null) : IReceiptExtractor
 {
+    private readonly ReceiptTranscriptionOptions transcription = (budget ?? ReceiptExtractionBudget.Default).Transcription;
+
     public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
         AiInput input, CancellationToken ct)
     {
-        var layout = await harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, new AiInput("", input.Images), ct);
+        var layout = input.Images.Count == 1
+            ? await ReceiptTranscription.ReadAsync(input.Images[0], transcription,
+                (image, token) => harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, new AiInput("", [image]), token), ct)
+            : await harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, new AiInput("", input.Images), ct);
         if (layout.Value is null) return AiResult<AiReceiptExtraction>.Fail(layout.Failure!);
         if (ReceiptReferenceAssembler.Prepare(layout.Value) is not { } evidence)
             return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.ContextLimit));
@@ -56,10 +65,12 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         var observed = new List<ReceiptSegmentObservation>();
 
         // The segmentation is known only here: fix the job budget once (never raised afterwards), then spend within it.
-        var planned = images.SelectMany(ReceiptExtractionTiles.Plan).ToArray();
-        if (await jobs.FixCallBudgetAsync(execution, budget.BudgetFor(planned.Length), ct) is not { } callBudget)
+        // A tall segment is transcribed in several tiles, so segments differ in cost.
+        var tiles = images.SelectMany(image => ReceiptExtractionTiles.Plan(image)
+            .Select(segment => budget.TilesFor(image.Data.DerivedWidth, segment.Height))).ToArray();
+        if (await jobs.FixCallBudgetAsync(execution, budget.BudgetFor(tiles), ct) is not { } callBudget)
             return new ProcessingResult(ProcessingOutcome.Failed);
-        var affordable = budget.AffordableSegments(planned.Length, callBudget);
+        var affordable = budget.AffordableSegments(tiles, callBudget);
         // The resolution reserve belongs to the routing step: extraction retries never spend it.
         var remaining = callBudget - budget.ResolutionCalls - execution.CallsUsed;
         var ordinal = 0;
@@ -77,7 +88,8 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     continue;
                 }
                 // Segments beyond the cap, or left without budget, are kept as an observation the review turns into an anomaly.
-                if (!withinCap || remaining < budget.CallsPerSegment)
+                var calls = budget.CallsFor(budget.TilesFor(image.Data.DerivedWidth, geometry.Height));
+                if (!withinCap || remaining < calls)
                 {
                     observed.Add(new ReceiptSegmentObservation(geometry, null, "BudgetExceeded"));
                     continue;
@@ -94,7 +106,7 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     var bytes = ReceiptExtractionTiles.Crop(derived, image.Data, geometry);
                     var prompt = string.Create(CultureInfo.InvariantCulture, $"Current pageIndex={geometry.PageIndex}; segmentId={geometry.Id}. ") +
                         "Use this pageIndex and segmentId for all fragments. Include this page in coverage if readable.";
-                    remaining -= budget.CallsPerSegment;
+                    remaining -= calls;
                     var result = await extractor.ExtractAsync(execution, geometry, new AiInput(prompt, [new AiImage(bytes, "image/jpeg")]), ct);
                     ct.ThrowIfCancellationRequested();
                     if (result.Failure is { Transient: true } error)
