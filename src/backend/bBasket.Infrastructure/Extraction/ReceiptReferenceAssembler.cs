@@ -104,7 +104,8 @@ internal static class ReceiptReferenceAssembler
             else
             {
                 warnings.Add("DroppedReference");
-                Anomaly(ReceiptAnomalyCodes.DroppedField, fact.Kind, fact.Refs, [fact.Token], reason, fact.Kind == "Total");
+                // A total named without any token must not borrow another printed amount of its rows (a VAT line) as "the amount".
+                Anomaly(ReceiptAnomalyCodes.DroppedField, fact.Kind, fact.Refs, [fact.Token], reason, fact.Kind == "Total" && fact.Token is not null);
             }
         }
 
