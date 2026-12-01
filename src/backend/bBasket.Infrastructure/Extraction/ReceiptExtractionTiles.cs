@@ -156,7 +156,7 @@ internal static class ReceiptTranscription
 
     private sealed class Entry(AiLayoutLine line, decimal? center, decimal height)
     {
-        public AiLayoutLine Line { get; } = line;
+        public AiLayoutLine Line { get; set; } = line;
         public decimal? Center { get; } = center;
         public decimal Height { get; } = height;
         public bool Keep { get; set; } = true;
@@ -167,6 +167,9 @@ internal static class ReceiptTranscription
     /// In an overlap the upper tile keeps the rows whose box center is above the middle of the band and the lower tile those
     /// below it. Rows are never merged because their text is equal: only a row read by both tiles at the cut, same normalized
     /// text and centers closer than half a row height, is one row; a row the cut would drop from both tiles is kept once.
+    /// When the two reads of that same physical row differ only because one of them misses cells or words the other read (a
+    /// price omitted at the top edge of the lower tile), the fuller read survives in the slot the cut assigned: evidence is
+    /// fused, never invented; two reads that disagree on any text are left to the cut, unchanged.
     /// A row without a box that may lie in an overlap is kept and the layout is marked incomplete.
     /// </summary>
     public static AiReceiptLayout Merge(IReadOnlyList<TileLayout> tiles, int segmentHeight)
@@ -199,17 +202,27 @@ internal static class ReceiptTranscription
             if (cuts[cut].Bottom <= cuts[cut].Top) continue;
             var upper = InBand(entries[cut], cuts[cut].Top, cuts[cut].Bottom);
             var lower = InBand(entries[cut + 1], cuts[cut].Top, cuts[cut].Bottom);
-            var pairs = from a in upper
+            var pairs = (from a in upper
                 from b in lower
-                where SameRow(a, b)
+                let fuller = Fuller(a, b)
+                where SamePlace(a, b) && (SameText(a, b) || fuller is not null)
                 orderby Math.Abs(a.Center!.Value - b.Center!.Value)
-                select (A: a, B: b);
+                select (A: a, B: b, Fuller: fuller)).ToList();
             var used = new HashSet<Entry>();
-            foreach (var (a, b) in pairs)
+            foreach (var (a, b, fuller) in pairs)
             {
                 if (used.Contains(a) || used.Contains(b)) continue;
                 used.Add(a);
                 used.Add(b);
+                if (fuller is not null)
+                {
+                    // Same physical row, one read a strict subset of the other: one row survives, carrying the fuller read.
+                    // The slot is the one the cut kept (the upper tile's when both or neither were kept), so order is unchanged.
+                    var slot = a.Keep || !b.Keep ? a : b;
+                    slot.Line = fuller.Line;
+                    (a.Keep, b.Keep) = (slot == a, slot == b);
+                    continue;
+                }
                 // Read by both tiles and kept by both, or dropped by both: exactly one read survives (the taller box, the
                 // upper tile's on a tie). Kept by one only is the normal case of the cut.
                 if (a.Keep != b.Keep) continue;
@@ -224,8 +237,50 @@ internal static class ReceiptTranscription
     private static Entry[] InBand(List<Entry> entries, decimal top, decimal bottom)
         => [.. entries.Where(entry => entry.Center is { } center && center >= top && center <= bottom)];
 
-    private static bool SameRow(Entry a, Entry b)
-        => Normalize(a.Line.Text) == Normalize(b.Line.Text) && Math.Abs(a.Center!.Value - b.Center!.Value) < Math.Min(a.Height, b.Height) / 2;
+    private static bool SamePlace(Entry a, Entry b)
+        => a.Line.Role == b.Line.Role && Math.Abs(a.Center!.Value - b.Center!.Value) < Math.Min(a.Height, b.Height) / 2;
+
+    private static bool SameText(Entry a, Entry b) => Normalize(a.Line.Text) == Normalize(b.Line.Text);
+
+    /// <summary>
+    /// The read that strictly contains the other, or null. Table rows with the same columns: every cell equal or empty in one of
+    /// them, and one has more filled cells. Otherwise: the words of one are an ordered, non-empty, strict subsequence of the other's.
+    /// </summary>
+    private static Entry? Fuller(Entry a, Entry b)
+    {
+        if (SameText(a, b)) return null;
+        if (a.Line.Cells is { } left && b.Line.Cells is { } right && left.Count == right.Count)
+        {
+            var (aOnly, bOnly) = (0, 0);
+            for (var column = 0; column < left.Count; column++)
+            {
+                var (x, y) = (Normalize(left[column]), Normalize(right[column]));
+                if (x == y) continue;
+                if (x.Length == 0) bOnly++;
+                else if (y.Length == 0) aOnly++;
+                else return null;
+            }
+            return aOnly > 0 && bOnly == 0 && right.Any(cell => cell.Trim().Length > 0) ? a
+                : bOnly > 0 && aOnly == 0 && left.Any(cell => cell.Trim().Length > 0) ? b
+                : null;
+        }
+
+        var (wordsA, wordsB) = (Words(a.Line.Text), Words(b.Line.Text));
+        return wordsA.Length > wordsB.Length && IsSubsequence(wordsB, wordsA) ? a
+            : wordsB.Length > wordsA.Length && IsSubsequence(wordsA, wordsB) ? b
+            : null;
+    }
+
+    private static string[] Words(string text) => Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+
+    private static bool IsSubsequence(string[] part, string[] whole)
+    {
+        if (part.Length == 0) return false;
+        var index = 0;
+        foreach (var word in whole)
+            if (index < part.Length && word == part[index]) index++;
+        return index == part.Length;
+    }
 
     private static string Normalize(string text) => string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
 

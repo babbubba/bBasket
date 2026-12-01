@@ -99,6 +99,41 @@ public sealed class ReceiptTranscriptionTests
         Assert.True(Merge(Layout(true, At("ALFA", 100, Upper)), Layout(lines: [At("DELTA", 1500, Lower)])).Incomplete);
     }
 
+    private static AiLayoutLine Row(decimal centerPx, TranscriptionBand tile, params string[] cells)
+        => At(string.Join(' ', cells.Where(cell => cell.Length > 0)), centerPx, tile) with { Role = AiLayoutRole.TableRow, Cells = cells };
+
+    [Fact]
+    public void A_price_the_owning_tile_missed_at_the_cut_is_taken_from_the_other_read_of_the_same_row()
+    {
+        // The row lies below the cut (the lower tile owns it) but the lower tile, at its top edge, left the price cell empty.
+        var merged = Merge(
+            Layout(lines: [Row(100, Upper, "ALFA", "1,00"), Row(968, Upper, "ARTICOLO", "2,49")]),
+            Layout(lines: [Row(972, Lower, "ARTICOLO", ""), Row(1500, Lower, "DELTA", "3,00")]));
+        Assert.Equal(["ALFA 1,00", "ARTICOLO 2,49", "DELTA 3,00"], merged.Lines.Select(line => line.Text));
+        Assert.Equal(["ARTICOLO", "2,49"], merged.Lines[1].Cells);
+
+        // The same with plain text rows: the words of one read are a strict subsequence of the other's.
+        var text = Merge(Layout(lines: [At("ETA 2,50", 966, Upper)]), Layout(lines: [At("ETA", 969, Lower), At("DELTA", 1500, Lower)]));
+        Assert.Equal(["ETA 2,50", "DELTA"], text.Lines.Select(line => line.Text));
+    }
+
+    [Fact]
+    public void Reads_that_disagree_or_belong_to_different_rows_are_never_fused()
+    {
+        // Different amounts for the same place: nothing is fused, the cut decides (the lower tile owns y = 970).
+        var conflict = Merge(Layout(lines: [Row(968, Upper, "ARTICOLO", "2,49")]), Layout(lines: [Row(970, Lower, "ARTICOLO", "2,94")]));
+        Assert.Equal(["ARTICOLO 2,94"], conflict.Lines.Select(line => line.Text));
+
+        // Two printed rows a full row apart, one read without its price: two rows, the missing price is not borrowed.
+        var distinct = Merge(Layout(lines: [Row(940, Upper, "ARTICOLO", "2,49")]), Layout(lines: [Row(972, Lower, "ARTICOLO", "")]));
+        Assert.Equal(["ARTICOLO 2,49", "ARTICOLO"], distinct.Lines.Select(line => line.Text));
+        Assert.Equal(["ARTICOLO", ""], distinct.Lines[1].Cells);
+
+        // A table row and a text row at the same place are different evidence.
+        var roles = Merge(Layout(lines: [Row(968, Upper, "ARTICOLO", "2,49")]), Layout(lines: [At("ARTICOLO", 970, Lower)]));
+        Assert.Equal(["ARTICOLO"], roles.Lines.Select(line => line.Text));
+    }
+
     [Fact]
     public void Merge_keeps_roles_cells_and_box_quality_of_each_row()
     {
