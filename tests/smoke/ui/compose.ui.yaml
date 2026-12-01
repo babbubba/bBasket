@@ -1,0 +1,14 @@
+# Override dedicato allo stack UI: immagini con nomi unici, nessun riuso dei tag altrui.
+services:
+  migrate:
+    image: bbasket-ui-api:base
+    pull_policy: never
+  api:
+    image: bbasket-ui-api:base
+    pull_policy: never
+  web:
+    build:
+      context: ${BBASKET_FRONTEND_ROOT:-../../..}
+      dockerfile: deploy/local/Web.Dockerfile
+    image: bbasket-ui-web:${BBASKET_UI_WEB_TAG:-local}
+    pull_policy: never
