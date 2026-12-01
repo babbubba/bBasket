@@ -1,3 +1,4 @@
+using bBasket.Infrastructure.NutritionExtraction;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,9 @@ internal static class ProcessingRegistration
         services.AddScoped<ReceiptProcessingQueue>();
         services.AddSingleton<ProcessingJobDispatcher>();
         services.AddSingleton<ProcessingJobStore>();
+        services.AddSingleton<NutritionJobStore>();
+        services.AddSingleton<NutritionJobDispatcher>();
+        services.AddScoped<NutritionExtractionStage>();
         services.AddQuartz(quartz =>
         {
             quartz.UseDefaultThreadPool(pool => pool.MaxConcurrency = 1);

@@ -36,15 +36,15 @@ internal static class NutritionModel
         {
             basis.ToTable("nutrition_bases", Catalog, table =>
             {
-                table.HasCheckConstraint("ck_nutrition_bases_kind", "kind IN ('Per100g', 'Per100ml', 'Portion')");
+                table.HasCheckConstraint("ck_nutrition_bases_kind", "kind IN ('Per100g', 'Per100ml', 'Portion', 'Per100gDrained')");
                 table.HasCheckConstraint("ck_nutrition_bases_denominator", """
-                    (kind = 'Per100g' AND base_quantity = 100 AND base_unit = 'g')
+                    (kind IN ('Per100g', 'Per100gDrained') AND base_quantity = 100 AND base_unit = 'g')
                     OR (kind = 'Per100ml' AND base_quantity = 100 AND base_unit = 'ml')
                     OR (kind = 'Portion' AND ((base_quantity IS NULL AND base_unit IS NULL)
                         OR (base_quantity > 0 AND base_unit IN ('g', 'ml'))))
                     """);
             });
-            basis.Property(row => row.Kind).HasConversion<string>().HasMaxLength(12);
+            basis.Property(row => row.Kind).HasConversion<string>().HasMaxLength(16);
             basis.Property(row => row.BaseQuantity).HasPrecision(18, 6);
             basis.Property(row => row.BaseUnit).HasMaxLength(4);
             basis.Property(row => row.Label).HasMaxLength(80);
@@ -82,8 +82,10 @@ internal static class NutritionModel
                 table.HasCheckConstraint("ck_nutrition_captures_status", "status IN ('Draft', 'Submitted', 'Discarded')");
                 table.HasCheckConstraint("ck_nutrition_captures_origin", "origin IN ('Manual', 'Photo')");
                 table.HasCheckConstraint("ck_nutrition_captures_version", "version > 0");
-                // A capture is about a validated product or about a private product proposal, never both, never neither.
-                table.HasCheckConstraint("ck_nutrition_captures_target", "(product_id IS NOT NULL) <> (proposal_id IS NOT NULL)");
+                table.HasCheckConstraint("ck_nutrition_captures_target", """
+                    ((product_id IS NOT NULL) <> (proposal_id IS NOT NULL))
+                    OR (origin = 'Photo' AND status <> 'Submitted' AND product_id IS NULL AND proposal_id IS NULL)
+                    """);
                 table.HasCheckConstraint("ck_nutrition_captures_format", "format_id IS NULL OR product_id IS NOT NULL");
                 table.HasCheckConstraint("ck_nutrition_captures_bundle", "status <> 'Submitted' OR bundle_id IS NOT NULL");
             });

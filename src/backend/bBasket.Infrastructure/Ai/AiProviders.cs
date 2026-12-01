@@ -96,15 +96,28 @@ public sealed class OpenAiCompatibleProvider(OpenAIClient client) : IAiProvider
 
 public sealed class FakeAiProvider : IAiProvider
 {
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<AiSpecialist, Func<AiRequest, CancellationToken, Task<AiProviderResult>>> scripts = new();
+
+    /// <summary>
+    /// Scripts the answer of one specialist (synthetic provider for automated tests only; the harness still validates the
+    /// raw text against the contract). Pass null to restore the built-in answer.
+    /// </summary>
+    public void Script(AiSpecialist specialist, Func<AiRequest, CancellationToken, Task<AiProviderResult>>? handler)
+    {
+        if (handler is null) scripts.TryRemove(specialist, out _);
+        else scripts[specialist] = handler;
+    }
+
     public Task<AiProviderResult> InvokeAsync(AiRequest request, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (scripts.TryGetValue(request.Pin.Specialist, out var script)) return script(request, cancellationToken);
         var result = request.Pin.Specialist switch
         {
             // The fake reads nothing: one synthetic line and no economic claims, so the draft goes to manual review.
             AiSpecialist.ReceiptTranscriber => "image_index=0 text [0, 0, 1000, 40]\nSYNTHETIC FAKE OUTPUT",
             AiSpecialist.ReceiptExtractor => """{"facts":[],"events":[]}""",
-            AiSpecialist.NutritionExtractor => """{"bases":[],"warnings":["ManualReviewRequired"]}""",
+            AiSpecialist.NutritionExtractor => """{"bases":[],"coverage":{"pages":[],"incomplete":true},"warnings":["NoNutritionTable"],"weights":[]}""",
             _ => """{"decisions":[]}"""
         };
         return Task.FromResult(new AiProviderResult(result, null));

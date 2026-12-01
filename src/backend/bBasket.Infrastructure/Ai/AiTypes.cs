@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace bBasket.Infrastructure.Ai;
 
@@ -100,8 +101,16 @@ public sealed record AiProductResolution(IReadOnlyList<AiProductDecision> Decisi
 public sealed record AiMerchandiseDecision(string CorrelationId, string Decision, string? MerchandiseProductId,
     string? ProposedCanonicalName, string? CategoryCandidateId, string? Reason);
 public sealed record AiMerchandiseClassification(IReadOnlyList<AiMerchandiseDecision> Decisions);
-public sealed record AiNutritionValue(string Code, string? Value, string? Bound, string? Unit, string Qualifier,
+public sealed record AiNutritionValue(string Code,
+    [property: JsonConverter(typeof(AiNutritionDecimalJsonConverter))] string? Value,
+    [property: JsonConverter(typeof(AiNutritionDecimalJsonConverter))] string? Bound, string? Unit, string Qualifier,
     string RawText, IReadOnlyList<AiEvidence> Evidence);
-public sealed record AiNutritionBasis(string BasisKind, string? BaseQuantity, string? BaseUnit, string? Label,
+public sealed record AiNutritionBasis(string BasisKind,
+    [property: JsonConverter(typeof(AiNutritionDecimalJsonConverter))] string? BaseQuantity, string? BaseUnit, string? Label,
     IReadOnlyList<AiNutritionValue> Nutrients);
-public sealed record AiNutritionExtraction(IReadOnlyList<AiNutritionBasis> Bases, IReadOnlyList<string> Warnings);
+/// <summary>Label images in which part of the nutrition table was found; Incomplete when it is cut off, blurred or partly outside.</summary>
+public sealed record AiNutritionCoverage(IReadOnlyList<int> Pages, bool Incomplete);
+public sealed record AiNutritionWeight(string Kind,
+    [property: JsonConverter(typeof(AiNutritionDecimalJsonConverter))] string Value, string Unit, string PrintedText, int Image);
+public sealed record AiNutritionExtraction(IReadOnlyList<AiNutritionBasis> Bases, AiNutritionCoverage Coverage,
+    IReadOnlyList<string> Warnings, IReadOnlyList<AiNutritionWeight> Weights);

@@ -300,6 +300,123 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.NutritionExtraction.NutritionJob", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<int>("CallBudget")
+                        .HasColumnType("integer")
+                        .HasColumnName("call_budget");
+
+                    b.Property<int>("CallsUsed")
+                        .HasColumnType("integer")
+                        .HasColumnName("calls_used");
+
+                    b.Property<Guid>("CaptureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_id");
+
+                    b.Property<long>("CaptureVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("capture_version");
+
+                    b.Property<string>("ConfigurationVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("configuration_version");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("DeadlineAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deadline_at");
+
+                    b.Property<long>("DispatchGeneration")
+                        .HasColumnType("bigint")
+                        .HasColumnName("dispatch_generation");
+
+                    b.Property<long>("ExecutionGeneration")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("execution_generation");
+
+                    b.Property<string>("IdempotencyKeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("idempotency_key_hash");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset?>("NextAttemptAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("next_attempt_at");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_hash");
+
+                    b.Property<string>("ReportJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("report_json");
+
+                    b.Property<Guid>("RequestedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("requested_by_user_id");
+
+                    b.Property<string>("Status")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CaptureId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_nutrition_jobs_capture");
+
+                    b.HasIndex("WorkspaceId", "CaptureId");
+
+                    b.HasIndex("Status", "NextAttemptAt", "Id");
+
+                    b.HasIndex("WorkspaceId", "RequestedByUserId", "IdempotencyKeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("ux_nutrition_jobs_idempotency");
+
+                    b.ToTable("nutrition_jobs", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_nutrition_jobs_counters", "attempt BETWEEN 1 AND 3 AND capture_version > 0 AND dispatch_generation > 0 AND execution_generation >= 0 AND calls_used BETWEEN 0 AND call_budget AND call_budget BETWEEN 1 AND 8");
+
+                            t.HasCheckConstraint("ck_nutrition_jobs_due", "(status IN ('Queued', 'RetryScheduled') AND next_attempt_at IS NOT NULL)\nOR (status IN ('Running', 'Succeeded', 'Failed', 'Cancelled') AND next_attempt_at IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.AccountGrant", b =>
                 {
                     b.Property<Guid>("UserId")
@@ -1495,8 +1612,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Kind")
                         .IsRequired()
-                        .HasMaxLength(12)
-                        .HasColumnType("character varying(12)")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
                         .HasColumnName("kind");
 
                     b.Property<string>("Label")
@@ -1519,9 +1636,9 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("nutrition_bases", "catalog", t =>
                         {
-                            t.HasCheckConstraint("ck_nutrition_bases_denominator", "(kind = 'Per100g' AND base_quantity = 100 AND base_unit = 'g')\nOR (kind = 'Per100ml' AND base_quantity = 100 AND base_unit = 'ml')\nOR (kind = 'Portion' AND ((base_quantity IS NULL AND base_unit IS NULL)\n    OR (base_quantity > 0 AND base_unit IN ('g', 'ml'))))");
+                            t.HasCheckConstraint("ck_nutrition_bases_denominator", "(kind IN ('Per100g', 'Per100gDrained') AND base_quantity = 100 AND base_unit = 'g')\nOR (kind = 'Per100ml' AND base_quantity = 100 AND base_unit = 'ml')\nOR (kind = 'Portion' AND ((base_quantity IS NULL AND base_unit IS NULL)\n    OR (base_quantity > 0 AND base_unit IN ('g', 'ml'))))");
 
-                            t.HasCheckConstraint("ck_nutrition_bases_kind", "kind IN ('Per100g', 'Per100ml', 'Portion')");
+                            t.HasCheckConstraint("ck_nutrition_bases_kind", "kind IN ('Per100g', 'Per100ml', 'Portion', 'Per100gDrained')");
                         });
                 });
 
@@ -1623,7 +1740,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_nutrition_captures_status", "status IN ('Draft', 'Submitted', 'Discarded')");
 
-                            t.HasCheckConstraint("ck_nutrition_captures_target", "(product_id IS NOT NULL) <> (proposal_id IS NOT NULL)");
+                            t.HasCheckConstraint("ck_nutrition_captures_target", "((product_id IS NOT NULL) <> (proposal_id IS NOT NULL))\nOR (origin = 'Photo' AND status <> 'Submitted' AND product_id IS NULL AND proposal_id IS NULL)");
 
                             t.HasCheckConstraint("ck_nutrition_captures_version", "version > 0");
                         });
@@ -3883,6 +4000,24 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("WorkspaceId", "ReceiptId", "DraftId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.NutritionExtraction.NutritionJob", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.NutritionCapture", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "CaptureId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_nutrition_jobs_capture");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.WorkspaceAccess", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "RequestedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_nutrition_jobs_actor");
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.AccountGrant", b =>

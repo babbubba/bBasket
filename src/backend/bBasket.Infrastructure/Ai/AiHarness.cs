@@ -38,6 +38,30 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         }
     }
 
+    /// <summary>
+    /// Same job boundary as <see cref="RunForJobAsync{T}"/> for work that is not a receipt job (nutrition): the pinned
+    /// configuration snapshot, the job deadline and a caller-owned durable reservation of one budget unit before the call.
+    /// </summary>
+    internal async Task<AiResult<T>> RunReservedAsync<T>(AiContract<T> contract, string configurationVersion, Guid correlationId,
+        DateTimeOffset deadlineAt, AiInput input, Func<CancellationToken, Task<bool>> reserve, CancellationToken cancellationToken)
+        where T : class
+    {
+        if (configuration is null) throw new InvalidOperationException("The AI configuration is not available.");
+        if (cancellationToken.IsCancellationRequested) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Cancelled));
+        var time = clock ?? TimeProvider.System;
+        if (deadlineAt <= time.GetUtcNow()) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Timeout));
+        try
+        {
+            var pin = await configuration.ResolvePinAsync(configurationVersion, contract.Specialist, cancellationToken);
+            if (pin is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable));
+            return await RunAsync(contract, pin, correlationId, input, deadlineAt - time.GetUtcNow(), reserve, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return AiResult<T>.Fail(new AiFailure(AiFailureCode.Cancelled));
+        }
+    }
+
     // Callers outside receipt processing must supply their own quota boundary; receipt work uses RunForJobAsync.
     public Task<AiResult<T>> RunAsync<T>(AiContract<T> contract, AiModelPin pin, Guid correlationId, AiInput input,
         CancellationToken cancellationToken) where T : class

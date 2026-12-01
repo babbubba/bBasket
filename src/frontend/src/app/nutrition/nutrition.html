@@ -15,9 +15,20 @@
     <h2 id="edit-heading">{{ current.productId ? directory.name(current.productId) : current.proposalId ? 'Prodotto in proposta' : 'Etichetta da associare' }}</h2>
     @if (selectedCapture(); as capture) {
       @if (capture.extraction?.status === 'Processing') {
-        <p role="status">Lettura dell’etichetta in corso. Puoi tornare alle tue tabelle mentre aspetti.</p>
-        @if (feedback()) {
-          <button type="button" class="text-button" (click)="refreshExtraction(capture.id)">Aggiorna stato</button>
+        @if (pollTimedOut()) {
+          <p role="status" class="receipt-feedback">La lettura richiede più tempo del solito. Il server continua a lavorarci: puoi controllare di nuovo o annullare e compilare a mano.</p>
+          <button type="button" class="text-button" (click)="resumePolling(capture.id)">Controlla di nuovo</button>
+        } @else {
+          <p role="status">Lettura dell’etichetta in corso. Puoi tornare alle tue tabelle mentre aspetti.</p>
+          @if (feedback()) {
+            <button type="button" class="text-button" (click)="refreshExtraction(capture.id)">Aggiorna stato</button>
+          }
+        }
+        @if (confirmDiscard()) {
+          <ion-button color="danger" type="button" [disabled]="busy()" (click)="discard()">Conferma annullamento</ion-button>
+          <button class="text-button" type="button" (click)="confirmDiscard.set(false)">Continua ad aspettare</button>
+        } @else {
+          <button class="text-button" type="button" [disabled]="busy()" (click)="confirmDiscard.set(true)">Annulla lettura</button>
         }
       } @else if (capture.extraction?.status === 'Failed' || capture.extraction?.status === 'Cancelled') {
         <p role="status">L’estrazione non si è conclusa. Puoi compilare la tabella consultando le foto.</p>
@@ -43,7 +54,7 @@
           <ul class="nutrition-weights">
             @for (weight of report.weights; track $index) {
               <li>{{ weight.kind === 'Drained' ? 'Peso sgocciolato' : 'Quantità netta' }} {{ weight.value }} {{ weight.unit }}
-                <small class="muted"> · Foto {{ numeric(weight.image) + 1 }}</small></li>
+                <small class="muted"> · Foto {{ numeric(weight.image) + 1 }}@if (weight.printedText) { · stampato: <q>{{ weight.printedText }}</q> }</small></li>
             }
           </ul>
         }
@@ -203,7 +214,7 @@
   <section class="panel" aria-labelledby="photo-heading">
     <button class="text-button" type="button" [disabled]="busy()" (click)="close()">← Le mie tabelle</button>
     <h2 id="photo-heading">Fotografa l’etichetta</h2>
-    <p class="muted">Aggiungi fino a tre foto della stessa confezione. Inquadra la tabella e la quantità netta.</p>
+    <p class="muted">Aggiungi fino a tre foto della stessa confezione, nell’ordine in cui le hai scattate (anche sovrapposte: vengono lette insieme come una sola etichetta). Inquadra la tabella e la quantità netta.</p>
     <div class="receipt-actions">
       <label class="photo-input">Scatta foto
         <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment"
@@ -219,7 +230,11 @@
         @for (photo of photos(); track photo; let i = $index) {
           <li>
             <img [src]="photo.url" [alt]="'Anteprima foto ' + (i + 1)">
-            <button type="button" class="text-button" [disabled]="busy()" (click)="removePhoto(photo)">Rimuovi foto {{ i + 1 }}</button>
+            <div class="receipt-actions">
+              <button type="button" class="text-button" [disabled]="busy() || i === 0" (click)="movePhoto(i, -1)">Sposta prima</button>
+              <button type="button" class="text-button" [disabled]="busy() || i === photos().length - 1" (click)="movePhoto(i, 1)">Sposta dopo</button>
+              <button type="button" class="text-button" [disabled]="busy()" (click)="removePhoto(photo)">Rimuovi foto {{ i + 1 }}</button>
+            </div>
           </li>
         }
       </ol>

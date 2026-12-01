@@ -31,6 +31,8 @@ const captureStatus: Record<string, string> = { Draft: 'Bozza', Submitted: 'Invi
 const kindLabels: Record<Kind, string> = {
   Per100g: 'Per 100 g', Per100gDrained: 'Per 100 g di prodotto sgocciolato', Per100ml: 'Per 100 ml', Portion: 'Per porzione',
 };
+/** Past this the page stops polling and offers a manual refresh or cancel: the job keeps running on the server. */
+const pollLimitMs = 3 * 60_000;
 const reopenable = new Set(['Draft', 'Rejected', 'Conflicting', 'Withdrawn']);
 const coreCodes = NUTRIENTS.filter(nutrient => nutrient.core).map(nutrient => nutrient.code);
 
@@ -75,6 +77,8 @@ export class Nutrition {
   protected readonly selectedCapture = signal<NutritionCaptureView | null>(null);
   protected readonly extracting = computed(() => this.selectedCapture()?.extraction?.status === 'Processing');
   private uploadIdentity = crypto.randomUUID();
+  private pollingSince: { id: string; at: number } | null = null;
+  protected readonly pollTimedOut = signal(false);
   protected readonly confirmDiscard = signal(false);
   protected readonly dirty = signal(false);
   protected readonly busy = signal(false);
@@ -97,7 +101,9 @@ export class Nutrition {
     });
     effect(onCleanup => {
       const capture = this.selectedCapture();
-      if (capture?.extraction?.status !== 'Processing') return;
+      if (capture?.extraction?.status !== 'Processing') { this.pollingSince = null; this.pollTimedOut.set(false); return; }
+      if (this.pollingSince?.id !== capture.id) { this.pollingSince = { id: capture.id, at: Date.now() }; this.pollTimedOut.set(false); }
+      if (Date.now() - this.pollingSince.at > pollLimitMs) { this.pollTimedOut.set(true); return; }
       const timer = window.setTimeout(() => void this.refreshExtraction(capture.id), 2500);
       onCleanup(() => window.clearTimeout(timer));
     });
@@ -166,6 +172,24 @@ export class Nutrition {
     URL.revokeObjectURL(photo.url);
     this.photos.update(photos => photos.filter(item => item !== photo));
     this.uploadIdentity = crypto.randomUUID();
+  }
+
+  protected movePhoto(index: number, step: -1 | 1): void {
+    const target = index + step;
+    if (target < 0 || target >= this.photos().length) return;
+    this.photos.update(photos => {
+      const next = [...photos];
+      next.splice(target, 0, ...next.splice(index, 1));
+      return next;
+    });
+    this.uploadIdentity = crypto.randomUUID();
+  }
+
+  /** Retry polling after the automatic wait ran out. */
+  protected resumePolling(id: string): void {
+    this.pollingSince = { id, at: Date.now() };
+    this.pollTimedOut.set(false);
+    void this.refreshExtraction(id);
   }
 
   private clearPhotos(): void {

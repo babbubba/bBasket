@@ -102,7 +102,7 @@ export const warningTexts: Record<string, string> = {
   macros_exceed_basis: 'la somma di grassi, carboidrati, proteine e fibre supera la quantità della colonna: controlla i valori.',
 };
 
-/** The server names a column `Per100g`, `Per100ml`, `Portion 30 g` or `Portion <label>`. */
+/** The server names a column `Per100g`, `Per100gDrained`, `Per100ml`, `Portion 30 g` or `Portion <label>`. */
 function warningBasis(basis: string): string {
   if (basis === 'Per100g') return 'Per 100 g';
   if (basis === 'Per100gDrained') return 'Per 100 g di prodotto sgocciolato';

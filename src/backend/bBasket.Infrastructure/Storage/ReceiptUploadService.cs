@@ -185,6 +185,29 @@ public sealed class ReceiptUploadService(BasketDbContext db, IObjectStorage stor
         locked.Version++;
     }
 
+    /// <summary>
+    /// Attaches the prepared label photos of a nutrition capture (the originals are private to the workspace, like receipt
+    /// pages). Runs in the caller's capture transaction under the shared storage lock, then promotes the staged files.
+    /// </summary>
+    public async Task AttachNutritionImagesAsync(Guid workspaceId, Guid captureId, IReadOnlyList<PendingReceiptPage> pages,
+        CancellationToken cancellationToken)
+    {
+        if (db.Database.CurrentTransaction is null) throw new InvalidOperationException("A capture transaction is required.");
+        if (pages.Count is < 1 or > 3) throw new ReceiptStorageException(422, "nutrition_image_count");
+        CheckTotals(pages.Select(page => page.Data));
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared({GarbageCollectionLock})", cancellationToken);
+        var now = time.GetUtcNow();
+        for (var index = 0; index < pages.Count; index++)
+        {
+            db.NutritionImages.Add(new NutritionImage
+            {
+                Id = Guid.NewGuid(), WorkspaceId = workspaceId, CaptureId = captureId, PageIndex = index, Data = pages[index].Data,
+                CreatedAt = now
+            });
+        }
+        foreach (var page in pages) page.Promote();
+    }
+
     /// <summary>Copies unique page references while keeping the source draft and its originals intact.</summary>
     public async Task<int> MergePagesAsync(ReceiptDraft source, ReceiptDraft target, CancellationToken cancellationToken)
     {

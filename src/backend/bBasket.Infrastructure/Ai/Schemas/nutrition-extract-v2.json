@@ -1,0 +1,213 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["bases", "coverage", "warnings", "weights"],
+  "properties": {
+    "bases": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["basisKind", "baseQuantity", "baseUnit", "label", "nutrients"],
+        "properties": {
+          "basisKind": {
+            "type": "string",
+            "enum": ["Per100g", "Per100ml", "Per100gDrained", "Serving", "Other", "Unknown"]
+          },
+          "baseQuantity": {
+            "anyOf": [
+              { "$ref": "#/$defs/printedDecimal" },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "baseUnit": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 20
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nutrients": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["code", "value", "bound", "unit", "qualifier", "rawText", "evidence"],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "value": {
+                  "anyOf": [
+                    { "$ref": "#/$defs/printedDecimal" },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "bound": {
+                  "anyOf": [
+                    { "$ref": "#/$defs/printedDecimal" },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unit": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 20
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "qualifier": {
+                  "type": "string",
+                  "enum": ["Exact", "LessThan", "Trace", "Unknown"]
+                },
+                "rawText": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                },
+                "evidence": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/evidence"
+                  },
+                  "minItems": 0,
+                  "maxItems": 40
+                }
+              }
+            },
+            "minItems": 0,
+            "maxItems": 60
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 12
+    },
+    "weights": {
+      "type": "array",
+      "maxItems": 6,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "value", "unit", "printedText", "image"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["Net", "Drained"] },
+          "value": { "$ref": "#/$defs/printedDecimal" },
+          "unit": { "type": "string", "enum": ["g", "kg", "ml", "l"] },
+          "printedText": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "image": { "type": "integer", "minimum": 0, "maximum": 2 }
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pages", "incomplete"],
+      "properties": {
+        "pages": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 0, "maximum": 2 },
+          "minItems": 0,
+          "maxItems": 3
+        },
+        "incomplete": { "type": "boolean" }
+      }
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      },
+      "minItems": 0,
+      "maxItems": 100
+    }
+  },
+  "$defs": {
+    "printedDecimal": {
+      "anyOf": [
+        { "type": "string", "pattern": "^[0-9]{1,12}([.,][0-9]{1,6})?$" },
+        { "type": "number", "minimum": 0, "maximum": 999999999999.999999 }
+      ]
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fieldPath", "pageIndex", "printedText", "bbox", "readStatus"],
+      "properties": {
+        "fieldPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "pageIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 63
+        },
+        "printedText": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 512
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bbox": {
+          "anyOf": [
+            {
+              "description": "bbox_2d [left, top, right, bottom], integers 0..1000 on each axis of the supplied image.",
+              "type": "array",
+              "items": { "type": "integer", "minimum": 0, "maximum": 1000 },
+              "minItems": 4,
+              "maxItems": 4
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "readStatus": {
+          "type": "string",
+          "enum": ["Exact", "Partial", "Unreadable", "Unknown"]
+        }
+      }
+    }
+  }
+}
