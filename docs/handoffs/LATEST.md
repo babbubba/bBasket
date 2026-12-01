@@ -1,10 +1,19 @@
-# Ultimo checkpoint — M4/M5 integrati, G4/G5 in verifica
+# Ultimo checkpoint — G4/G5 PASS, T34 DONE, release in preparazione (quota in esaurimento)
 
-Subentro Claude dopo l'interruzione Codex. Tutto il codice M4/M5 è su `dev` e pubblicato: T28 (merge `0b16eef`, catena migrazioni T30→T28→T31, duplicato `T28MarketCombined` scartato), T29 (`a97d928`), T31 (`565691a`), T32 foto (`8f0811b`), fix pesi ℮ (`833b038`). Suite backend 329/329; frontend typecheck/lint/build/api:check OK; upgrade DB verificati da nuovo, da T30, da T28 e fuori ordine (T31 prima di T28). Handoff: [T28](20261201-T28-recovery.md), [T29](20261201-T29-recovery.md), [T31](20261201-T31-recovery.md), [T32 foto](20261201-T32-photo.md).
+`dev` = `origin/dev`, CI verde fino a `276b929` (successivi: solo doc/deploy/test T34, CI da verificare). G0a–G5 PASS; G6 PENDING.
 
-Smoke live G5 (stack isolato, Qwen 3.5 su Sparky, kit e foto privati fuori Git): 4 etichette/6 foto, tonno 3 foto in un'unica acquisizione e una chiamata; valori 35/35 con base corretta (100 g, 100 g sgocciolato per olive e mais) ed evidenza per pagina; UI desktop chiaro e 375 px scuro senza overflow. Pesi netti stampati con ℮ scartati dal mapper → fix `833b038`, rerun in corso. Peso sgocciolato tonno 112 g corretto.
+**Fatto:** recupero Codex M4/M5 completo ([T28](20261201-T28-recovery.md), [T29](20261201-T29-recovery.md), [T31](20261201-T31-recovery.md), [T32 foto](20261201-T32-photo.md)); [G5 live](../evidence/20261201-G5-live-smoke.md) e [G4 live](../evidence/20261201-G4-live-smoke.md) con fix dallo smoke (`833b038`, `00fab86`, `fd19fff`); [T34 sicurezza/restore](20261201-T34-security.md) (334/334, rischi medium R1 ledger revoche, R2 purge manuale nel [runbook](../runbooks/operations.md)); [pacchetto release](20261201-release-packaging.md) (`.github/workflows/release.yml` su tag `v*` → GHCR `bbasket-api`/`bbasket-web` senza `latest`; `deploy/release/` compose a sole immagini, profilo VPS, script install/account/start/stop/status/logs/backup/update+rollback/restore, provati su stack usa e getta con AI fake).
 
-**Stato:** T29/T31/T32 REVIEW (integrati, verifica live in corso). G4 e G5 PENDING, non PASS. Prossimo: rerun smoke pesi, prova privacy immagini/approvazione e lettura B (G5), smoke UI prezzi/mercato 375 px (G4), poi M6. Android: `adb devices -l` senza dispositivi al preflight Codex. Strategia Git vincolante aggiornata in [WORKFLOW](../execution/WORKFLOW.md#integrazione-e-pulizia-git-vincolante-2026-12-01). `receipt-result.json` non tracciato nel worktree `dev` contiene una trascrizione reale: mai committarlo.
+**Aperto / prossimi passi**
+1. T33 smoke specialisti: branch `feature/t33-specialist-smoke` (worktree `bBasket-t33`) con lavoro forse parziale; verificare evidenza (chiamate/latenza/token per specialista), integrare su dev, rimuovere branch/worktree. Se assenti, i consumi per specialista non sono ancora misurati.
+2. Release `v0.1.0-beta.1`: dopo T33, tag su commit dev con CI verde, GitHub Release prerelease (note: funzioni, limiti, installazione da `deploy/release/README.md`), verificare workflow Release e rendere pubblici i pacchetti GHCR (nascono privati) o `docker login ghcr.io`.
+3. Ambiente personale `bbasket-personal`: preview locale da immagini costruite una volta da `449149b` (`ghcr.io/babbubba/bbasket-{api,web}:0.1.0-preview.449149b`, solo locali), progetto `bbasket-personal`, porta 8543, subnet 172.30.61.0/24, bind LAN, AI Sparky reale (profilo privato fuori repo `%LOCALAPPDATA%\bBasket\personal-ai`), account creato dall'utente con `New-BBasketAccount.ps1` (password chiesta senza eco). È **ambiente di collaudo** finché la release ufficiale non sostituisce le immagini (`Update-BBasket.ps1 -Version 0.1.0-beta.1`).
+4. Misura CPU/RAM a riposo e durante uno scontrino; VPS non deployata. Quartz concorrenza fissa a 1 (non configurabile), arm64 rinviato.
+5. T03/T35: nessun dispositivo Android (`adb devices -l` vuoto). G6 bloccato su prova fisica.
+
+**Ambienti Docker attivi:** `bbasket-nutrition-live-4dad57ca` (smoke G4/G5/T33, porta 58463, account sintetici; spegnibile con `docker compose -p <nome> down`, volumi conservati), `bbasket-t18-live-27ff5f2c`, container DB di test `bbasket-*-verify-pg`, `bbasket-m3-pg`. `bbasket-local` fermo e preservato. Volumi `bbasket-nutrition-live-*` vecchi eliminabili solo con autorizzazione.
+
+**Privati, fuori Git:** foto e kit `%LOCALAPPDATA%\bBasket\private\nutrition-20261201`, G4 `...\private\g4-20261201`, T34 `...\private\t34-20261201`. `receipt-result.json` non tracciato nel worktree `dev` contiene una trascrizione reale: mai committarlo. Checkpoint Codex `refs/checkpoints/recovery-20261201/*` solo locali, conservati fino a G6.
 
 ## Evidenza M3
 
