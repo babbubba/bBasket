@@ -54,8 +54,9 @@ public sealed record AiReceiptMerchant(string? ChainName, string? LegalName, str
 public sealed record AiReceiptDocument(string? LocalDate, string? LocalTime, string? Timezone, string? Number,
     string? Currency, string? Total, string? TaxTotal, IReadOnlyList<AiEvidence> Evidence);
 public sealed record AiReceiptCoverage(IReadOnlyList<int> Pages, bool Incomplete);
+/// <summary>BoxQuality is an AiBoxQuality name; null = unknown (checkpoints written before X2).</summary>
 public sealed record AiReceiptFragment(string FragmentId, int PageIndex, string? SegmentId, int Order, string RawText,
-    string Kind, AiBoundingBox? Bbox);
+    string Kind, AiBoundingBox? Bbox, string? BoxQuality = null);
 public sealed record AiReceiptLine(int Sequence, string RawText, string Kind, string? Quantity, string QuantitySource,
     string? SaleUnit, string? UnitPrice, string UnitPriceSource, string? LineAmount, string? VatRate,
     string? PrintedProductCode, int PageIndex, IReadOnlyList<string> FragmentIds, IReadOnlyList<AiEvidence> Evidence);
@@ -84,8 +85,23 @@ public static class ReceiptAnomalyCodes
     public const string BudgetExhaustedSegment = "BudgetExhaustedSegment";
 }
 
-/// <summary>Printed lines read by the transcriber, in reading order. A null box means the position is unknown.</summary>
-public sealed record AiLayoutLine(string Text, AiBoundingBox? Bbox);
+/// <summary>
+/// How a box was obtained. Detected: the transcriber drew a region around this single printed line. Estimated: the line's
+/// position is a share of a multi-line region (e.g. a table), so it may fall on a neighbouring printed row. Refined: an
+/// estimated box snapped by deterministic image analysis to a single band of printed text, accepted only when coherent.
+/// Never present an Estimated box as precise.
+/// </summary>
+public enum AiBoxQuality { Detected, Estimated, Refined }
+
+/// <summary>Role of a layout line inside its region: plain text, a table column header row, or a table data row.</summary>
+public enum AiLayoutRole { Text, TableHeader, TableRow }
+
+/// <summary>
+/// Printed lines read by the transcriber, in reading order. A null box means the position is unknown. For table rows,
+/// Cells holds the printed cells in column order ("" for an explicitly empty cell) and Text the cells joined by one space.
+/// </summary>
+public sealed record AiLayoutLine(string Text, AiBoundingBox? Bbox, AiBoxQuality Quality = AiBoxQuality.Detected,
+    AiLayoutRole Role = AiLayoutRole.Text, IReadOnlyList<string>? Cells = null);
 public sealed record AiReceiptLayout(IReadOnlyList<AiLayoutLine> Lines, bool Incomplete);
 
 /// <summary>Interpreter output: roles assigned by ID to printed fragments and printed tokens, never values.</summary>

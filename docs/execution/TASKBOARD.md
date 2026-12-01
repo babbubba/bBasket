@@ -41,6 +41,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T34](tasks/M6.md#t34) | M6 | DONE | M6-T34 | T29,T32 | [handoff](../handoffs/20261201-T34-security.md), [evidenza](../evidence/20261201-T34-security-restore.md), [runbook](../runbooks/operations.md) | merge `fb1cb29`; matrice auth da endpoint data source (4 anonime, 401/403/404 peer, CSRF), nessun critical/high; fix originale purgato → 404; restore drill reale DB+blob+chiavi con upgrade 14→16 e revoche non riattivate; 334/334. Aperti medium R1 (ledger revoche/purge separato non implementato: dopo restore riapplicare revoche, runbook §5), R2 (purge manuale documentato), low R3/R4 | 2026-12-01 | sonnet/high |
 | [T35](tasks/M6.md#t35) | M6 | BLOCKED | — | T29,T32,T03 | — | T03: nessun dispositivo Android collegato (`adb devices -l` vuoto, 2026-12-01); serve telefono con debug USB autorizzato | — | — |
 | [T36](tasks/M6.md#t36) | M6 | TODO | — | T33,T34,T35 | — | prerequisiti di milestone/task | — | — |
+| X2 | M6 | IN_PROGRESS | coordinatore X2 | T18,T33 | — | correzione pipeline acquisizione dopo primo collaudo personale (righe perse/sfasate, totale, intestazione, bbox, resolver); priorità su chiusura M6 e prerelease | 2026-12-01 | claude-opus-5-5/high |
 
 ## Gate
 | Gate | Stato | Evidenze/decisione |
@@ -57,6 +58,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
+| X2-A | X2 analisi trascrizione/OTSL | subagente Sonnet | `feature/x2-acquisition-fixes` (`bBasket-x2`), sola lettura | 2026-12-01 | nessun file (analisi) | `docs/handoffs/20261201-X2-A-transcription.md` | sonnet/high | Unknown |
+| X2-B | X2 analisi semantica/contabile | subagente Sonnet | `feature/x2-acquisition-fixes` (`bBasket-x2`), sola lettura | 2026-12-01 | nessun file (analisi) | `docs/handoffs/20261201-X2-B-semantics.md` | sonnet/high | Unknown |
+| X2-C | X2 analisi geometria/bbox | subagente Sonnet | `feature/x2-acquisition-fixes` (`bBasket-x2`), sola lettura | 2026-12-01 | nessun file (analisi) | `docs/handoffs/20261201-X2-C-geometry.md` | sonnet/high | Unknown |
 
 G4/G5 chiusi; lock T28–T32 rilasciati, tutto raggiungibile da `origin/dev`. Checkpoint di recupero Codex `refs/checkpoints/recovery-20261201/*` (solo locali) conservati fino a G6.
 
