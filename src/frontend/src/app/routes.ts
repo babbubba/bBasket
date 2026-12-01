@@ -45,5 +45,23 @@ export const routes: Routes = [
     canActivate: [requireCapability('AiConfigurationAdmin')],
     loadComponent: () => import('./admin/ai-admin').then(module => module.AiAdmin),
   },
+  {
+    path: 'proposte',
+    title: 'Le mie proposte · bBasket',
+    canActivate: [requireCapability()],
+    loadComponent: () => import('./proposals/proposals').then(module => module.Proposals),
+  },
+  {
+    path: 'impostazioni',
+    title: 'Impostazioni · bBasket',
+    canActivate: [requireCapability()],
+    loadComponent: () => import('./settings/settings').then(module => module.Settings),
+  },
+  {
+    path: 'revisione-catalogo',
+    title: 'Revisione catalogo · bBasket',
+    canActivate: [requireCapability('CatalogCurator')],
+    loadComponent: () => import('./curation/curation').then(module => module.Curation),
+  },
   { path: '**', redirectTo: '' },
 ];

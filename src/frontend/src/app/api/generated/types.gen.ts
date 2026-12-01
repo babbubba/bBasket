@@ -197,6 +197,7 @@ export type CommercialProductDetailView = {
     formats: Array<ProductFormatView>;
     identifiers: Array<ProductIdentifierView>;
     redirectedFromId?: null | string;
+    version?: null | number | string;
 };
 
 export type CommercialProductInput = {

@@ -56,7 +56,7 @@ internal sealed record ProductIdentifierView(Guid Id, Guid ProductId, Guid? Form
     DateOnly ValidFrom, DateOnly? ValidTo);
 
 internal sealed record CommercialProductDetailView(Guid Id, string CanonicalName, Guid? MerchandiseProductId, Guid? BrandId,
-    string? Variant, string Status, ProductFormatView[] Formats, ProductIdentifierView[] Identifiers, Guid? RedirectedFromId = null);
+    string? Variant, string Status, ProductFormatView[] Formats, ProductIdentifierView[] Identifiers, Guid? RedirectedFromId = null, long? Version = null);
 
 /// <summary>A code printed by a retailer: scoped to a chain (and optionally one store), never a GTIN.</summary>
 internal sealed record RetailerProductCodeView(Guid Id, Guid ChainId, Guid? StoreId, string PrintedCode, Guid ProductId,

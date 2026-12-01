@@ -5,12 +5,13 @@ import { Session } from '../auth/session';
 import {
   createBrand, createCommercialProduct, createMerchandiseCategory, createMerchandiseProduct, createProductFormat,
   createProductIdentifier, getCommercialProduct, listBrands, listMerchandiseCategories, listMerchandiseProducts,
-  searchCommercialProducts,
+  mergeCommercialProduct, searchCommercialProducts,
 } from '../api/generated/sdk.gen';
 import type {
   BrandView, CategoryNodeView, CommercialProductDetailView, CommercialProductView, MerchandiseProductView,
 } from '../api/generated/types.gen';
 import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
+import { explainProblem } from '../shared/problems';
 
 type Tab = 'prodotti' | 'marche' | 'tassonomia' | 'curatela';
 type Row = { category: CategoryNodeView; depth: number };
@@ -37,7 +38,7 @@ const statusMessages: Record<number, string> = {
 
 export function explainCatalog(error: unknown): string {
   if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
-  return problemMessages[error.code] ?? statusMessages[error.status] ?? 'Operazione non riuscita. Puoi riprovare.';
+  return problemMessages[error.code] ?? (error.code ? explainProblem(error) : statusMessages[error.status]) ?? 'Operazione non riuscita. Puoi riprovare.';
 }
 
 function flatten(nodes: CategoryNodeView[], depth = 0): Row[] {
@@ -82,6 +83,9 @@ export class Catalog {
   protected readonly merchandise = signal<MerchandiseProductView[]>([]);
   protected readonly openCategory = signal<string | null>(null);
   protected readonly categoryProducts = signal<MerchandiseProductView[]>([]);
+  protected readonly mergeOpen = signal(false);
+  protected readonly mergeResults = signal<CommercialProductView[]>([]);
+  protected readonly mergeTarget = signal<{ id: string; name: string; version: number | string } | null>(null);
   protected readonly brandName = (id: string | null) => this.brands().find(brand => brand.id === id)?.name ?? '';
 
   constructor() {
@@ -157,6 +161,43 @@ export class Catalog {
       const { data } = await this.client.read(getCommercialProduct({ ...this.client.options(), path: { id } }));
       this.detail.set(data);
     });
+  }
+
+  // Curator-only merge of the open product into a survivor, with the expected global versions of both records.
+  protected searchMerge(event: Event): Promise<boolean> {
+    event.preventDefault();
+    const q = text(new FormData(event.target as HTMLFormElement), 'q') ?? undefined;
+    const self = this.detail()?.id;
+    return this.run(async () => {
+      const { data } = await this.client.read(searchCommercialProducts({ ...this.client.options(), query: { q, limit: 10 } }));
+      this.mergeResults.set(data.filter(row => row.id !== self));
+    });
+  }
+
+  protected pickMerge(row: CommercialProductView): Promise<boolean> {
+    return this.run(async () => {
+      const { data } = await this.client.read(getCommercialProduct({ ...this.client.options(), path: { id: row.id } }));
+      this.mergeTarget.set({ id: data.id, name: row.canonicalName, version: data.version ?? 1 });
+    });
+  }
+
+  protected closeMerge(): void {
+    this.mergeOpen.set(false);
+    this.mergeResults.set([]);
+    this.mergeTarget.set(null);
+  }
+
+  protected confirmMerge(): Promise<boolean> {
+    const product = this.detail();
+    const target = this.mergeTarget();
+    if (!product || !target) return Promise.resolve(false);
+    return this.run(async () => {
+      const body = { intoProductId: target.id, expectedVersion: product.version ?? 1, expectedIntoVersion: target.version };
+      const { data } = await this.client.mutate(['merge', product.id, body], undefined,
+        headers => mergeCommercialProduct({ ...this.client.options(), headers, path: { id: product.id }, body }));
+      this.closeMerge();
+      await this.refresh(data.terminalId);
+    }, 'Prodotti uniti: le ricerche ora indicano il prodotto principale; lo storico degli scontrini non cambia.');
   }
 
   protected async toggleCategory(id: string): Promise<void> {

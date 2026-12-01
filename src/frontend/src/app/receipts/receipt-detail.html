@@ -20,7 +20,11 @@
     @if (needsReload() || !draft()) { <button class="text-button" type="button" (click)="reload()">Ricarica scontrino</button> }
   </div>
 }
-@if (notice()) { <p class="receipt-feedback success" role="status">{{ notice() }}</p> }
+@if (notice()) {
+  <p class="receipt-feedback success" role="status">{{ notice() }}
+    @if (proposalCreated()) { <a class="text-button" routerLink="/proposte">Apri le mie proposte</a> }
+  </p>
+}
 
 @if (tab() === 'draft' && draft(); as version) {
   @if (version.data.status === 'Processing') {
@@ -87,6 +91,11 @@
             </div>
           }
         </section>
+
+        @if (editable() && resolution()) {
+          <receipt-resolution [resolution]="resolution()" [lines]="version.data.lines" [locked]="resolutionLocked()"
+            (accept)="acceptProduct($event)" (clear)="unlinkProduct($event)" (propose)="proposeLine($event)" (useStore)="useStore($event)" />
+        }
 
         @if (version.data.duplicate?.pending) {
           <section class="panel" aria-labelledby="duplicate-title">

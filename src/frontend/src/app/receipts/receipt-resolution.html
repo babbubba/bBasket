@@ -1,0 +1,97 @@
+@if (resolution(); as review) {
+  <section class="panel resolution" aria-labelledby="resolution-title">
+    <div class="section-head">
+      <h2 id="resolution-title">Riconoscimento prodotti</h2>
+      <span class="receipt-tag" [class.attention]="attention().length">{{ attention().length ? attention().length + ' da verificare' : 'Tutto riconosciuto' }}</span>
+    </div>
+    @if (review.status === 'Partial') { <p class="muted">Alcune righe non sono state analizzate (limite di chiamate o errore): controllale a mano.</p> }
+    <p class="muted">I prodotti proposti dall’AI non sono verificati: diventano collegamenti solo se li accetti tu.</p>
+
+    <p>
+      @switch (review.store.kind) {
+        @case ('Matched') { <strong>Negozio riconosciuto</strong> dal catalogo. }
+        @case ('Preserved') { <strong>Negozio</strong> già indicato nella bozza. }
+        @case ('Candidates') { <strong>Negozio non assegnato:</strong> scegli tra i candidati. }
+        @default { <strong>Negozio non riconosciuto.</strong> }
+      }
+      @for (code of review.store.reasons; track code) { <small class="block">{{ reason(code) }}</small> }
+    </p>
+    @if (storeCandidates().length) {
+      <ul class="fragment-list">
+        @for (candidate of storeCandidates(); track candidate.storeId) {
+          <li>
+            <span>{{ candidate.address || 'Indirizzo non indicato' }}{{ candidate.city ? ', ' + candidate.city : '' }}
+              @if (candidate.storeCode) { <small>Codice negozio {{ candidate.storeCode }}</small> }</span>
+            <button class="text-button" type="button" [disabled]="locked()" (click)="useStore.emit(candidate.storeId)">Usa questo negozio</button>
+          </li>
+        }
+      </ul>
+    }
+
+    @if (locked()) { <p class="muted">Salva la bozza prima di accettare o proporre prodotti.</p> }
+    @if (attention().length) {
+      <h3>Da verificare</h3>
+      @for (row of attention(); track row.line.lineIdentityId) {
+        <ng-container [ngTemplateOutlet]="rowTemplate" [ngTemplateOutletContext]="{ $implicit: row }" />
+      }
+    }
+    @if (settled().length) {
+      <details>
+        <summary>Righe riconosciute ({{ settled().length }})</summary>
+        @for (row of settled(); track row.line.lineIdentityId) {
+          <ng-container [ngTemplateOutlet]="rowTemplate" [ngTemplateOutletContext]="{ $implicit: row }" />
+        }
+      </details>
+    }
+  </section>
+}
+
+<ng-template #rowTemplate let-row>
+  <article class="resolution-line">
+    <div class="section-head">
+      <strong>{{ row.line.description || row.line.rawText || 'Voce' }}</strong>
+      @if (row.line.productId) {
+        <span class="receipt-tag" [class.attention]="row.line.resolutionSource === 'AiProposal'">{{ provenance(row.line) }}</span>
+      } @else {
+        <span class="receipt-tag attention">Non riconosciuto</span>
+      }
+    </div>
+    @if (row.line.productId) {
+      <p>{{ directory.name(row.line.productId) }}@if (directory.format(row.line.productId, row.line.formatId)) { · {{ directory.format(row.line.productId, row.line.formatId) }} }</p>
+    }
+    @if (row.entry?.stale) { <p class="muted">Riga modificata: i suggerimenti calcolati non valgono più.</p> }
+    @for (code of row.reasons; track code) { <small class="block">{{ reason(code) }}</small> }
+    @for (option of row.options; track option.key) {
+      <div class="resolution-option">
+        <span>
+          <span class="receipt-tag" [class.attention]="option.ai">{{ option.ai ? 'Proposta AI, non verificata' : 'Dal catalogo' }}</span>
+          {{ directory.name(option.productId) }}@if (directory.format(option.productId, option.formatId)) { · {{ directory.format(option.productId, option.formatId) }} }
+          @if (option.reason) { <small class="block">{{ option.reason }}</small> }
+        </span>
+        <span class="receipt-actions">
+          <ion-button [disabled]="locked()" (click)="accept.emit({ lineIdentityId: row.line.lineIdentityId, productId: option.productId, formatId: option.formatId })">Accetta</ion-button>
+          <button class="text-button" type="button" (click)="ignore(option.key)">Ignora</button>
+        </span>
+      </div>
+    }
+    <div class="receipt-actions">
+      @if (!row.line.productId && !row.entry?.stale) {
+        <button class="text-button" type="button" [disabled]="locked()" (click)="openProposal(row)">Proponi al catalogo</button>
+      }
+      @if (row.line.productId) {
+        <button class="text-button" type="button" [disabled]="locked()" (click)="clear.emit(row.line.lineIdentityId)">Scollega prodotto</button>
+      }
+    </div>
+    @if (proposing() === row.line.lineIdentityId) {
+      <form class="fields-grid" (submit)="$event.preventDefault(); sendProposal()">
+        <label class="field">Nome del prodotto<input maxlength="240" required [value]="draftName()" (input)="draftName.set($any($event.target).value)"></label>
+        <label class="field">Marca<input maxlength="200" [value]="draftBrand()" (input)="draftBrand.set($any($event.target).value)"></label>
+        <label class="field">Formato (es. 400 g)<input maxlength="60" [value]="draftFormat()" (input)="draftFormat.set($any($event.target).value)"></label>
+        <div class="receipt-actions">
+          <ion-button type="submit" [disabled]="locked() || !draftName().trim()">Crea proposta</ion-button>
+          <button class="text-button" type="button" (click)="proposing.set(null)">Annulla</button>
+        </div>
+      </form>
+    }
+  </article>
+</ng-template>

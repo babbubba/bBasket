@@ -187,7 +187,7 @@ internal sealed class CommercialCatalog(BasketDbContext db, CatalogWriter writer
             .Where(row => row.ProductId == id).OrderBy(row => row.Gtin).ThenBy(row => row.Id).ToArrayAsync(ct);
         return new CommercialProductDetailView(product.Id, product.CanonicalName, product.MerchandiseProductId, product.BrandId,
             product.Variant, product.Status.ToString(), formats.Select(ToView).ToArray(), identifiers.Select(ToView).ToArray(),
-            requested == id ? null : requested);
+            requested == id ? null : requested, await CatalogRecordSql.VersionAsync(db, ProposalTargetType.CommercialProduct, id, ct));
     }
 
     public async Task<CommercialProductView> CreateProductAsync(CommercialProductInput input, CancellationToken ct)

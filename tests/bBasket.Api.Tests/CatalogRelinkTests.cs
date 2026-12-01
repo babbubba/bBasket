@@ -297,6 +297,9 @@ public sealed class CatalogRelinkTests(IdentityDatabase factory)
         var aliasX = (await CreatedAsync(b, "/api/v1/catalog/aliases", new { chainId = chain, rawExample = text, productId = x, formatId = xFormat, validFrom = "2026-01-01" })).GetProperty("id").GetGuid();
         Assert.Equal(x, (await ResolveAsync(a, chain, store, "2026-11-30", text)).GetProperty("productId").GetGuid());
 
+        // The product detail exposes the global version the merge needs as its expected version.
+        Assert.Equal(1, (await GetAsync(a, $"/api/v1/catalog/products/{x}")).GetProperty("version").GetInt64());
+
         // Rules: expected versions, curator only, never into itself.
         using var ordinary = await SendAsync(a, HttpMethod.Post, $"/api/v1/catalog/products/{x}/merge", new { intoProductId = y, expectedVersion = 1, expectedIntoVersion = 1 });
         Assert.Equal(HttpStatusCode.Forbidden, ordinary.StatusCode);
