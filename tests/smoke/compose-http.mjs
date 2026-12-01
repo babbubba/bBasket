@@ -29,6 +29,13 @@ function browser() {
 const a = browser();
 const b = browser();
 const anonymous = browser();
+
+// Every client route of the app shell (src/frontend/src/app/routes.ts) must serve index.html on a deep link or refresh.
+for (const shellRoute of ['/', '/accedi', '/catalogo', '/proposte', '/impostazioni', '/revisione-catalogo', '/admin/ai']) {
+  const response = await anonymous.request(shellRoute);
+  assert.equal(response.status, 200, `app shell route ${shellRoute}`);
+  assert.match(await response.text(), /<app-root|<ion-app|<base href/i, `app shell content ${shellRoute}`);
+}
 const api = '/api/v1';
 const route = api + '/auth';
 const path = name => route + '/' + name;
