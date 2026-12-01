@@ -116,7 +116,7 @@ public sealed class FakeAiProvider : IAiProvider
         {
             // The fake reads nothing: one synthetic line and no economic claims, so the draft goes to manual review.
             AiSpecialist.ReceiptTranscriber => "image_index=0 text [0, 0, 1000, 40]\nSYNTHETIC FAKE OUTPUT",
-            AiSpecialist.ReceiptExtractor => """{"facts":[],"events":[]}""",
+            AiSpecialist.ReceiptExtractor => """{"facts":{"merchant":null,"legalName":null,"vatNumber":null,"address":null,"date":null,"time":null,"number":null,"currency":null,"total":null},"events":[]}""",
             AiSpecialist.NutritionExtractor => """{"bases":[],"coverage":{"pages":[],"incomplete":true},"warnings":["NoNutritionTable"],"weights":[]}""",
             _ => """{"decisions":[]}"""
         };

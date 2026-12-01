@@ -57,9 +57,11 @@ public sealed record AiReceiptCoverage(IReadOnlyList<int> Pages, bool Incomplete
 /// <summary>BoxQuality is an AiBoxQuality name; null = unknown (checkpoints written before X2).</summary>
 public sealed record AiReceiptFragment(string FragmentId, int PageIndex, string? SegmentId, int Order, string RawText,
     string Kind, AiBoundingBox? Bbox, string? BoxQuality = null);
+/// <summary>AnnotationFragmentIds: printed annotation rows (promotion label, offer text) that belong to this line; null in checkpoints written before X2.</summary>
 public sealed record AiReceiptLine(int Sequence, string RawText, string Kind, string? Quantity, string QuantitySource,
     string? SaleUnit, string? UnitPrice, string UnitPriceSource, string? LineAmount, string? VatRate,
-    string? PrintedProductCode, int PageIndex, IReadOnlyList<string> FragmentIds, IReadOnlyList<AiEvidence> Evidence);
+    string? PrintedProductCode, int PageIndex, IReadOnlyList<string> FragmentIds, IReadOnlyList<AiEvidence> Evidence,
+    IReadOnlyList<string>? AnnotationFragmentIds = null);
 public sealed record AiReceiptAdjustment(IReadOnlyList<string> FragmentIds, string RawText, int? LineSequence,
     string? Amount, string Kind, string Inclusion, string PromotionKind, IReadOnlyList<AiEvidence> Evidence);
 public sealed record AiReceiptPayment(IReadOnlyList<string> FragmentIds, string Method, string? Amount,
@@ -83,6 +85,10 @@ public static class ReceiptAnomalyCodes
     public const string DroppedField = "DroppedField";
     public const string UncoveredAmount = "UncoveredAmount";
     public const string BudgetExhaustedSegment = "BudgetExhaustedSegment";
+    /// <summary>A printed purchase row that no event cites and whose amount is not readable as a money value.</summary>
+    public const string UncitedRow = "UncitedRow";
+    /// <summary>A purchase row was kept but its amount is missing or unreadable: the line has a null amount to review.</summary>
+    public const string UnreadAmount = "UnreadAmount";
 }
 
 /// <summary>
@@ -104,11 +110,17 @@ public sealed record AiLayoutLine(string Text, AiBoundingBox? Bbox, AiBoxQuality
     AiLayoutRole Role = AiLayoutRole.Text, IReadOnlyList<string>? Cells = null);
 public sealed record AiReceiptLayout(IReadOnlyList<AiLayoutLine> Lines, bool Incomplete);
 
-/// <summary>Interpreter output: roles assigned by ID to printed fragments and printed tokens, never values.</summary>
+/// <summary>
+/// Interpreter output: roles assigned by ID to printed fragments and printed tokens, never values. Fact kinds: Merchant (banner),
+/// LegalName, VatNumber, Address, Date, Time, Number, Currency, Total. Parent is the L ID of the article row a Note belongs to.
+/// </summary>
 public sealed record AiReceiptFactRef(string Kind, IReadOnlyList<string> Refs, string? Token);
 public sealed record AiReceiptEventRef(string Kind, IReadOnlyList<string> Refs, string? Amount, string? Quantity,
-    string? UnitPrice, string? VatRate, string? Method);
-public sealed record AiReceiptReferences(IReadOnlyList<AiReceiptFactRef> Facts, IReadOnlyList<AiReceiptEventRef> Events);
+    string? UnitPrice, string? VatRate, string? Method, string? Parent = null);
+/// <summary>The v5 contract answers facts as an object with one key per fact; v3/v4 answered an array: both are read.</summary>
+public sealed record AiReceiptReferences(
+    [property: JsonConverter(typeof(AiReceiptFactsJsonConverter))] IReadOnlyList<AiReceiptFactRef> Facts,
+    IReadOnlyList<AiReceiptEventRef> Events);
 
 public sealed record AiProductDecision(string LineId, string Decision, string? CandidateProductId, string? CandidateFormatId,
     string? ProposedName, string? ProposedBrand, string? ProposedFormat, IReadOnlyList<string> EvidenceRefs, string? Reason,

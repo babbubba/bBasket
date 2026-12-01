@@ -24,10 +24,10 @@ internal static class ReceiptExtractionWireMapper
                 document.Total, document.TaxTotal, DocumentEvidence(document, sources)),
             value.Coverage,
             value.Fragments.Select(row => new AiReceiptFragment(row.FragmentId, row.PageIndex, row.SegmentId, row.Order, row.RawText,
-                kinds.GetValueOrDefault(row.FragmentId, "Unknown"), row.Bbox)).ToArray(),
+                kinds.GetValueOrDefault(row.FragmentId, "Unknown"), row.Bbox, row.BoxQuality)).ToArray(),
             value.Lines.Select(row => new AiReceiptLine(row.Sequence, row.RawText, row.Kind, row.Quantity, row.QuantitySource,
                 row.SaleUnit, row.UnitPrice, row.UnitPriceSource, row.LineAmount, row.VatRate?.ToString("0.####", CultureInfo.InvariantCulture),
-                row.PrintedProductCode, row.PageIndex, row.FragmentIds, [])).ToArray(),
+                row.PrintedProductCode, row.PageIndex, row.FragmentIds, [], row.AnnotationFragmentIds)).ToArray(),
             value.Adjustments.Select(row => new AiReceiptAdjustment(row.FragmentIds, row.RawText, row.LineSequence,
                 row.Amount, row.Kind, row.Inclusion, row.PromotionKind, [])).ToArray(),
             value.Payments.Select(row => new AiReceiptPayment(row.FragmentIds, row.Method, row.Amount, row.Tendered,
@@ -45,6 +45,11 @@ internal static class ReceiptExtractionWireMapper
             foreach (var id in line.FragmentIds)
                 kinds.TryAdd(id, line.Kind);
         }
+
+        // An annotation row (promotion label, offer text) carries no amount of its own.
+        foreach (var line in value.Lines)
+            foreach (var id in line.AnnotationFragmentIds ?? [])
+                if (sources.ContainsKey(id)) kinds.TryAdd(id, "Informational");
 
         // A fragment supporting a payment or adjustment cannot also supply the counted purchase amount.
         foreach (var adjustment in value.Adjustments)
@@ -75,8 +80,11 @@ internal static class ReceiptExtractionWireMapper
             ("chainName", merchant.ChainName), ("legalName", merchant.LegalName), ("vatNumber", merchant.VatNumber),
             ("storeAddress", merchant.StoreAddress), ("storeCode", merchant.StoreCode)
         ];
+        // A claim is printed text of one fragment, or of several joined by one space (an address on two rows): each cited
+        // fragment that is the claim or part of it is evidence, in print order.
         return fields.SelectMany(field => merchant.Evidence.Select(id => sources.GetValueOrDefault(id))
-                .Where(source => field.Claim is { Length: > 0 } claim && source?.RawText.Contains(claim, StringComparison.Ordinal) == true)
+                .Where(source => field.Claim is { Length: > 0 } claim && source is not null &&
+                    (source.RawText.Contains(claim, StringComparison.Ordinal) || claim.Contains(source.RawText, StringComparison.Ordinal)))
                 .Select(source => Exact("merchant", field.Field, source!)))
             .ToArray();
     }

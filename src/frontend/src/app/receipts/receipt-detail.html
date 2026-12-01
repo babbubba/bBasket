@@ -56,10 +56,25 @@
             </span>
           </div>
           <dl class="amount-grid">
-            <div><dt>Stampato</dt><dd>{{ amount(fields.declaredTotal, fields.currency) }}</dd></div>
+            <div><dt>Stampato</dt><dd>{{ fields.declaredTotal ? amount(fields.declaredTotal, fields.currency) : 'Non letto' }}</dd></div>
             <div><dt>Calcolato</dt><dd>{{ amount(review()?.computedDue, fields.currency) }}</dd></div>
             <div><dt>Scostamento</dt><dd>{{ amount(review()?.declaredTotalDifference, fields.currency) }}</dd></div>
           </dl>
+          @if (!fields.declaredTotal && review()?.appliedPaymentTotal; as paid) {
+            <p class="muted">Pagamenti applicati {{ amount(paid, fields.currency) }}: somma dei pagamenti letti, non il totale stampato.</p>
+          }
+          @if (version.data.payments?.length) {
+            <h3>Pagamenti</h3>
+            <ul class="receipt-list payment-list">
+              @for (payment of version.data.payments; track $index) {
+                <li><span>{{ paymentKind(payment.kind) }}
+                  @if (payment.tendered) { <small class="muted">· consegnato {{ amount(payment.tendered, fields.currency) }}@if (payment.change) { · resto {{ amount(payment.change, fields.currency) }} }</small> }
+                </span><strong>{{ amount(payment.appliedAmount, fields.currency) }}</strong></li>
+              }
+            </ul>
+          } @else if (extraction()) {
+            <p class="muted">Nessun pagamento letto dalla foto.</p>
+          }
           @if (review()?.issues?.length || extraction()?.review?.warnings?.length || anomalies().length || job()?.status === 'Failed') {
             <div class="issues">
               <h3>Anomalie</h3>
@@ -138,20 +153,24 @@
           <h2 id="header-title">Dati dello scontrino</h2>
           <fieldset [disabled]="!editable() || busy() || needsReload()">
             <div class="fields-grid">
-              <label class="field">Esercente <input maxlength="240" [ngModel]="fields.merchantName" (ngModelChange)="setHeader('merchantName', $event)"></label>
-              <label class="field">Data <input type="date" [ngModel]="fields.purchaseDate" (ngModelChange)="setHeader('purchaseDate', $event)"></label>
-              <label class="field">Totale stampato <input inputmode="decimal" maxlength="20" [ngModel]="fields.declaredTotal" (ngModelChange)="setHeader('declaredTotal', $event)"></label>
+              <label class="field">Insegna (esercente) <input maxlength="240" placeholder="Non letta" [ngModel]="fields.merchantName" (ngModelChange)="setHeader('merchantName', $event)"></label>
+              @if (extraction()) {
+                <div class="field"><span>Ragione sociale</span><strong>{{ legalName() ?? 'Non letta' }}</strong></div>
+              }
+              <label class="field">Partita IVA <input maxlength="64" inputmode="numeric" placeholder="Non letta" [ngModel]="fields.merchantVatNumber" (ngModelChange)="setHeader('merchantVatNumber', $event)"></label>
+              <label class="field">Indirizzo <input maxlength="400" placeholder="Non letto" [ngModel]="fields.merchantAddress" (ngModelChange)="setHeader('merchantAddress', $event)"></label>
+              <label class="field">Data <input type="date" [ngModel]="fields.purchaseDate" (ngModelChange)="setHeader('purchaseDate', $event)">
+                @if (!fields.purchaseDate) { <small class="muted">Non letta</small> }
+              </label>
+              <label class="field">Ora <input type="time" [ngModel]="fields.purchaseTime" (ngModelChange)="setHeader('purchaseTime', $event)">
+                @if (!fields.purchaseTime) { <small class="muted">Non letta</small> }
+              </label>
+              <label class="field">Numero scontrino <input maxlength="96" placeholder="Non letto" [ngModel]="fields.receiptNumber" (ngModelChange)="setHeader('receiptNumber', $event)"></label>
+              <label class="field">Totale stampato <input inputmode="decimal" maxlength="20" placeholder="Non letto" [ngModel]="fields.declaredTotal" (ngModelChange)="setHeader('declaredTotal', $event)">
+                @if (!fields.declaredTotal) { <small class="muted">Totale non letto dalla foto</small> }
+              </label>
               <label class="field">Valuta <input maxlength="3" placeholder="EUR" [ngModel]="fields.currency" (ngModelChange)="setHeader('currency', $event)"></label>
             </div>
-            <details>
-              <summary>Altri dati stampati</summary>
-              <div class="fields-grid">
-                <label class="field">Numero scontrino <input maxlength="96" [ngModel]="fields.receiptNumber" (ngModelChange)="setHeader('receiptNumber', $event)"></label>
-                <label class="field">Ora <input type="time" [ngModel]="fields.purchaseTime" (ngModelChange)="setHeader('purchaseTime', $event)"></label>
-                <label class="field">Indirizzo <input maxlength="400" [ngModel]="fields.merchantAddress" (ngModelChange)="setHeader('merchantAddress', $event)"></label>
-                <label class="field">Partita IVA <input maxlength="64" [ngModel]="fields.merchantVatNumber" (ngModelChange)="setHeader('merchantVatNumber', $event)"></label>
-              </div>
-            </details>
           </fieldset>
         </section>
 
@@ -166,7 +185,7 @@
             @for (line of flagged(); track line.key) { <ng-container [ngTemplateOutlet]="lineEditor" [ngTemplateOutletContext]="{ $implicit: line }" /> }
           }
           @if (regular().length) {
-            <details>
+            <details [open]="annotations().size > 0">
               <summary>Altre voci ({{ regular().length }})</summary>
               @for (line of regular(); track line.key) { <ng-container [ngTemplateOutlet]="lineEditor" [ngTemplateOutletContext]="{ $implicit: line }" /> }
             </details>
@@ -212,6 +231,14 @@
         <div><dt>Calcolato</dt><dd>{{ amount(revision.computedDue, revision.header.currency) }}</dd></div>
         <div><dt>Scostamento</dt><dd>{{ amount(revision.declaredTotalDifference, revision.header.currency) }}</dd></div>
       </dl>
+      @if (revision.payments.length) {
+        <h3>Pagamenti</h3>
+        <ul class="receipt-list payment-list">
+          @for (payment of revision.payments; track $index) {
+            <li><span>{{ paymentKind(payment.kind) }}</span><strong>{{ amount(payment.appliedAmount, revision.header.currency) }}</strong></li>
+          }
+        </ul>
+      }
       <ul class="receipt-list published-lines">
         @for (row of revision.lines; track row.line.lineIdentityId) {
           <li><span>{{ row.line.description || row.line.rawText || 'Voce' }}</span><strong>{{ amount(row.netAmount, revision.header.currency) }}</strong></li>
@@ -287,5 +314,8 @@
         <button class="text-button" type="button" (click)="removeLine(line.key)">Rimuovi riga</button>
       </fieldset>
     </details>
+    @for (note of annotations().get(line.key) ?? []; track $index) {
+      <p class="muted raw-text line-annotation"><small>{{ note }}</small></p>
+    }
   </article>
 </ng-template>

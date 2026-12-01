@@ -10579,6 +10579,15 @@
               "string"
             ],
             "format": "uuid"
+          },
+          "payments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReceiptPaymentView"
+            }
           }
         }
       },
@@ -10695,6 +10704,12 @@
           },
           "readStatus": {
             "type": "string"
+          },
+          "boxQuality": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -11849,6 +11864,21 @@
                 "$ref": "#/components/schemas/ReceiptResolutionReview"
               }
             ]
+          },
+          "merchantLegalName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lineAnnotations": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReceiptExtractionLineSource"
+            }
           }
         }
       },
