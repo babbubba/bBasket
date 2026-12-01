@@ -115,7 +115,7 @@ public static class AiContracts
         un numero senza unita' non e' un peso, lascialo null. Somiglianza di nome non prova equivalenza di SKU.
         Ambiguous se piu' candidati restano plausibili; Unknown se le prove non bastano (anche abbreviazione non decifrabile).
         evidenceRefs: solo text, brand, format, candidate. Un risultato per riga; campi non usati a null; reason e uncertainty brevi.
-        """, false, 2048);
+        """, false, 4096); // T33 live: ~180 output tokens per line, a full batch of 20 overran the former 2048 (Truncated).
     public static AiContract<AiMerchandiseClassification> Merchandise { get; } = new(AiSpecialist.MerchandiseClassifier,
         "merchandise-classify-v2", """
         Classifica prodotti di scontrini italiani in famiglie merceologiche comparabili (prompt merchandise-it-1).

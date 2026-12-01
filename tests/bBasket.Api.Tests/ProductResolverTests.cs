@@ -240,6 +240,15 @@ public sealed class ProductResolverTests(IdentityDatabase factory)
     }
 
     [Fact]
+    public void Output_budget_fits_a_full_batch_at_the_measured_live_cost_per_line()
+    {
+        // T33 live smoke on Qwen3.5-35B-A3B: 7 lines produced 1232 output tokens (~176 per line); 20 lines hit the former
+        // 2048-token cap (finish reason length, Truncated) and the whole batch was lost.
+        const int measuredTokensPerLine = 180;
+        Assert.True(AiContracts.Products.MaxOutputTokens >= ProductResolver.MaxBatch * measuredTokensPerLine);
+    }
+
+    [Fact]
     public void Contract_v2_is_strict_bounded_and_covers_the_spec_fields()
     {
         Assert.Equal("product-resolve-v2", AiContracts.Products.Version);
