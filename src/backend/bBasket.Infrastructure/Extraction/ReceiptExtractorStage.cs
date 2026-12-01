@@ -1,12 +1,15 @@
 using System.Globalization;
 using System.Text.Json;
+using bBasket.Infrastructure.Aliases;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
+using bBasket.Infrastructure.Resolution;
 using bBasket.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace bBasket.Infrastructure.Extraction;
 
@@ -57,7 +60,8 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         if (await jobs.FixCallBudgetAsync(execution, budget.BudgetFor(planned.Length), ct) is not { } callBudget)
             return new ProcessingResult(ProcessingOutcome.Failed);
         var affordable = budget.AffordableSegments(planned.Length, callBudget);
-        var remaining = callBudget - execution.CallsUsed;
+        // The resolution reserve belongs to the routing step: extraction retries never spend it.
+        var remaining = callBudget - budget.ResolutionCalls - execution.CallsUsed;
         var ordinal = 0;
         foreach (var image in images)
         {
@@ -150,6 +154,12 @@ public static class ReceiptExtractionRegistration
     {
         services.AddSingleton(configuration is null ? ReceiptExtractionBudget.Default : ReceiptExtractionBudget.From(configuration));
         services.AddScoped<IReceiptExtractor, HarnessReceiptExtractor>();
-        services.AddScoped<IReceiptProcessingStage, ReceiptExtractorStage>();
+        // The job runs one composite stage: extraction, then the deterministic routing step (T25).
+        services.AddOptions<AliasResolverOptions>();
+        services.TryAddScoped<AliasResolver>();
+        services.AddScoped<StoreResolver>();
+        services.AddScoped<ReceiptExtractorStage>();
+        services.AddScoped<ReceiptResolutionStage>();
+        services.AddScoped<IReceiptProcessingStage, ReceiptPipelineStage>();
     }
 }

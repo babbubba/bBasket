@@ -1,5 +1,7 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Resolution;
 
 namespace bBasket.Infrastructure.Processing;
 
@@ -25,6 +27,13 @@ public sealed class ProcessingJob : IWorkspaceOwned
     public DateTimeOffset? DeadlineAt { get; internal set; }
     public DateTimeOffset CreatedAt { get; internal init; }
     public DateTimeOffset UpdatedAt { get; internal set; }
+
+    /// <summary>
+    /// True when the extraction checkpoint of this job is already applied to the draft (its review row exists). Loaded under the
+    /// job lock, never stored: a job that ends after that point leaves the draft for review instead of failing it.
+    /// </summary>
+    [NotMapped]
+    internal bool ExtractionApplied { get; set; }
 }
 
 public enum ProcessingJobStatus { Queued, Running, RetryScheduled, Succeeded, Failed, Cancelled }
@@ -45,7 +54,7 @@ public sealed record ProcessingExecution(
     int CallBudget = 8);
 
 public readonly record struct ProcessingResult(ProcessingOutcome Outcome, TimeSpan? RetryAfter = null,
-    ReceiptExtractionOutput? Extraction = null);
+    ReceiptExtractionOutput? Extraction = null, ReceiptResolutionReview? Resolution = null);
 
 public interface IReceiptProcessingStage
 {

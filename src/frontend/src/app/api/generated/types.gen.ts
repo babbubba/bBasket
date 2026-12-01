@@ -249,17 +249,6 @@ export type ProblemDetails = {
     instance?: null | string;
 };
 
-export type ReceiptAnomaly = {
-    code: string;
-    eventKind: string;
-    rawText: null | string;
-    amountText: null | string;
-    pageIndex: number | string;
-    segmentIndex: number | string;
-    fragmentIds: Array<string>;
-    reason: string;
-};
-
 export type ProductFormatInput = {
     netQuantity: null | number | string;
     netUnit: null | string;
@@ -305,6 +294,17 @@ export type ProductIdentifierView = {
     status: string;
     validFrom: string;
     validTo: null | string;
+};
+
+export type ReceiptAnomaly = {
+    code: string;
+    eventKind: string;
+    rawText: null | string;
+    amountText: null | string;
+    pageIndex: number | string;
+    segmentIndex: number | string;
+    fragmentIds: Array<string>;
+    reason: string;
 };
 
 export type ReceiptCollectionResponse = {
@@ -441,6 +441,25 @@ export type ReceiptLineInput = {
     lineAmount: null | string;
 };
 
+export type ReceiptLineResolution = {
+    lineIdentityId: string;
+    textHash: string;
+    kind: string;
+    provenance: string;
+    productId: null | string;
+    formatId: null | string;
+    formatSource: null | string;
+    needsReview: boolean;
+    reasons: Array<string>;
+    candidates: Array<ReceiptProductSuggestion>;
+    suggestion: null | ReceiptProductSuggestion;
+    proposal: null | ReceiptProductProposal;
+    merchandise: null | ReceiptMerchandiseSuggestion;
+    resolverState?: null | string;
+    classifierState?: null | string;
+    stale?: boolean;
+};
+
 export type ReceiptLineView = {
     lineIdentityId: string;
     lineVersionId: string;
@@ -465,6 +484,15 @@ export type ReceiptListItem = {
     workingDraftId: null | string;
     merchantName: null | string;
     purchaseDate: null | string;
+};
+
+export type ReceiptMerchandiseSuggestion = {
+    decision: string;
+    merchandiseProductId: null | string;
+    proposedName: null | string;
+    categoryId: null | string;
+    provenance: string;
+    reason: null | string;
 };
 
 export type ReceiptMutationResponse = {
@@ -492,6 +520,23 @@ export type ReceiptPaymentView = {
     change: null | string;
 };
 
+export type ReceiptProductProposal = {
+    name: string;
+    brandHint: null | string;
+    formatHint: null | string;
+    provenance: string;
+    reason: null | string;
+};
+
+export type ReceiptProductSuggestion = {
+    productId: string;
+    formatId: null | string;
+    source: string;
+    score: null | number | string;
+    provenance: string;
+    reason: null | string;
+};
+
 export type ReceiptPublishedLine = {
     line: ReceiptLineView;
     netAmount: null | string;
@@ -502,12 +547,34 @@ export type ReceiptReasonInput = {
     reason: null | string;
 };
 
+export type ReceiptResolutionCalls = {
+    matchedLines: number | string;
+    knownClassifiedSkipped: number | string;
+    resolverLines: number | string;
+    resolverCalls: number | string;
+    classifierItems: number | string;
+    classifierCalls: number | string;
+    budget: number | string;
+    used: number | string;
+};
+
+export type ReceiptResolutionReview = {
+    status: string;
+    inputDraftVersion: number | string;
+    store: ReceiptStoreResolution;
+    lines: Array<ReceiptLineResolution>;
+    calls: ReceiptResolutionCalls;
+    reasons: Array<string>;
+};
+
 export type ReceiptReviewDetails = {
     warnings: Array<string>;
     segments: Array<ReceiptSegmentReview>;
     evidence: Array<ReceiptFieldEvidence>;
     lineSources?: null | Array<ReceiptExtractionLineSource>;
     anomalies?: null | Array<ReceiptAnomaly>;
+    merchantStoreCode?: null | string;
+    resolution?: null | ReceiptResolutionReview;
 };
 
 export type ReceiptReviewResponse = {
@@ -574,6 +641,22 @@ export type ReceiptStatusResponse = {
     version: number | string;
     workingDraftId: null | string;
     publishedRevisionId: null | string;
+};
+
+export type ReceiptStoreCandidate = {
+    storeId: string;
+    storeCode: null | string;
+    address: null | string;
+    city: null | string;
+    matches: Array<string>;
+};
+
+export type ReceiptStoreResolution = {
+    kind: string;
+    chainId: null | string;
+    storeId: null | string;
+    candidates: Array<ReceiptStoreCandidate>;
+    reasons: Array<string>;
 };
 
 export type RetailChainInput = {

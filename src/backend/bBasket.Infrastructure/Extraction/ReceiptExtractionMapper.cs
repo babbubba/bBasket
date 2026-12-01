@@ -25,6 +25,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     private int fragmentSequence;
     private int lineSequence;
     private bool ambiguousCoverage;
+    private string? storeCode;
 
     public static void Apply(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput output, DateTimeOffset now)
         => new ReceiptExtractionMapper(db, draft, now).Apply(job, output);
@@ -60,7 +61,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         if (!complete) warnings.Add("IncompleteCoverage");
         var review = new ReceiptReviewDetails(warnings.ToArray(), ordered.Select(item =>
             new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray(), ReadLineSources(),
-            anomalies.ToArray());
+            anomalies.ToArray(), storeCode);
         db.ReceiptDraftExtractions.Add(new ReceiptDraftExtraction
         {
             WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id, JobId = job.Id,
@@ -330,7 +331,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             warnings.Add("UnverifiedFiscalHeader");
         return new HeaderClaims(Text("legalName", merchant.LegalName, merchant.Evidence) ?? Text("chainName", merchant.ChainName, merchant.Evidence),
             Text("storeAddress", merchant.StoreAddress, merchant.Evidence), Text("vatNumber", merchant.VatNumber, merchant.Evidence),
-            Text("number", doc.Number, doc.Evidence), date, time, currency, total);
+            Text("number", doc.Number, doc.Evidence), date, time, currency, total, Text("storeCode", merchant.StoreCode, merchant.Evidence));
     }
 
     private void ApplyHeader(List<HeaderClaims> claims)
@@ -347,6 +348,9 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         if (draft.DeclaredTotal is null && Agree(item => item.Total) is { } total)
             draft.DeclaredTotal = decimal.Parse(total, DecimalStyle, CultureInfo.InvariantCulture);
         draft.FiscalFingerprint = ReceiptFingerprint.For(draft);
+        // The printed store code is not a draft header field: the routing step reads it from the review.
+        var codes = claims.Select(item => item.StoreCode).Where(value => value is not null).Distinct(StringComparer.Ordinal).ToArray();
+        storeCode = codes.Length == 1 ? codes[0] : null;
 
         string? Agree(Func<HeaderClaims, string?> field)
         {
@@ -399,5 +403,5 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
 
     private sealed record PrintedSource(RawPrintedFragment Fragment, ReceiptSegmentGeometry Geometry, AiBoundingBox? Box);
     private sealed record HeaderClaims(string? Name, string? Address, string? Vat, string? Number, string? Date,
-        string? Time, string? Currency, string? Total);
+        string? Time, string? Currency, string? Total, string? StoreCode = null);
 }

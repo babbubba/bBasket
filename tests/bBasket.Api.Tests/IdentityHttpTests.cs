@@ -5,8 +5,10 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Xml.Linq;
 using bBasket.Api.Security;
+using bBasket.Infrastructure.Classification;
 using bBasket.Infrastructure.Extraction;
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Resolution;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
@@ -372,6 +374,10 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
             services.AddSingleton<IStartupFilter, PolicyProbe>();
             services.AddSingleton<ReceiptExtractionFixtures>();
             services.AddScoped<IReceiptExtractor, FixtureReceiptExtractor>();
+            // Specialist runners below ProductResolver/MerchandiseClassifier: scripted per workspace, real otherwise.
+            services.AddSingleton<ResolutionFixtures>();
+            services.AddScoped<IProductModelRunner, FixtureProductRunner>();
+            services.AddScoped<IMerchandiseModelRunner, FixtureMerchandiseRunner>();
         });
 
     internal HttpClient CreateBrowser(Uri? address = null)
