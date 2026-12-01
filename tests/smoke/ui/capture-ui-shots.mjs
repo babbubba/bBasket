@@ -126,7 +126,7 @@ async function capture(stack, playwrightModule, baseline) {
                 await page.getByRole('button', { name: 'Acquisisci foto', exact: true }).click();
                 await page.getByRole('heading', { name: 'Acquisisci scontrino', exact: true }).waitFor();
               }
-              if (name === 'scontrini') await page.getByText('Market Alfa', { exact: true }).first().waitFor();
+              if (name === 'scontrini') await page.getByText('Market Alfa', { exact: true }).filter({ visible: true }).first().waitFor();
               if (name === 'revisione' && (baseline || viewport.width >= 1024)) {
                 await page.getByRole('img', { name: /^Originale pagina 1$/ }).waitFor();
                 await page.waitForFunction(() => Array.from(document.images)
@@ -143,7 +143,7 @@ async function capture(stack, playwrightModule, baseline) {
                 await page.getByRole('button', { name: 'Cerca', exact: true }).click();
                 await page.getByText(seed.productName, { exact: true }).first().waitFor();
               }
-              if (name === 'spesa') await page.getByText(/Market Alfa/).first().waitFor();
+              if (name === 'spesa') await page.getByText(/Market Alfa/).filter({ visible: true }).first().waitFor();
             });
           }
         } finally {

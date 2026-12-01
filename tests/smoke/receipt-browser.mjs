@@ -35,6 +35,7 @@ function response(page, status, path, method = 'GET') {
 }
 
 async function editHeader(page, merchant, total) {
+  await page.getByRole('tab', { name: 'Dati scontrino', exact: true }).click();
   await page.getByLabel('Esercente', { exact: true }).fill(merchant);
   await page.getByLabel('Data', { exact: true }).fill('2026-11-30');
   await page.getByLabel('Totale stampato', { exact: true }).fill(total);
@@ -42,6 +43,7 @@ async function editHeader(page, merchant, total) {
 }
 
 async function addLine(page, description, amount) {
+  await page.getByRole('tab', { name: 'Articoli', exact: true }).click();
   await page.getByRole('button', { name: 'Aggiungi riga' }).click();
   await page.getByLabel('Descrizione', { exact: true }).fill(description);
   await page.getByLabel('Importo della riga', { exact: true }).fill(amount);
@@ -159,6 +161,7 @@ try {
     return (await response.json()).receiptId;
   }, { key: randomUUID(), receiptNumber });
   await manual.goto(`${origin}/?scontrino=${duplicateId}`);
+  await manual.getByRole('tab', { name: 'Anomalie', exact: true }).click();
   await manual.getByRole('heading', { name: 'Possibile duplicato', exact: true }).waitFor();
   assert.equal(await manual.getByRole('button', { name: 'Conferma scontrino', exact: true }).isDisabled(), true);
   await manual.getByLabel('Motivo della decisione', { exact: true }).fill('Due acquisizioni sintetiche distinte');
@@ -168,6 +171,7 @@ try {
   await manual.getByRole('button', { name: 'Crea rettifica' }).click();
   await manual.getByLabel('Motivo', { exact: true }).fill('Prova sintetica di rettifica');
   await manual.getByRole('button', { name: 'Esegui operazione' }).click();
+  await manual.getByRole('tab', { name: 'Dati scontrino', exact: true }).click();
   await manual.getByLabel('Totale stampato', { exact: true }).fill('4,00');
   await save(manual);
   await manual.getByLabel('Motivo della conferma con scostamento').fill('Scostamento sintetico verificato');
@@ -206,7 +210,9 @@ try {
   const { jobId } = await (await completed).json();
   assert.ok(jobId);
   await capture.getByRole('heading', { name: 'Quadratura', exact: true }).waitFor();
+  await capture.getByRole('tab', { name: 'Anomalie', exact: true }).click();
   await capture.getByText('Copertura delle voci da verificare.').waitFor();
+  await capture.getByRole('button', { name: 'Apri foto originale', exact: true }).click();
   const original = capture.getByRole('img', { name: 'Originale pagina 1' });
   await original.waitFor();
   assert.equal(await original.evaluate(async node => {
@@ -219,6 +225,7 @@ try {
     const scroll = await el.getScrollElement();
     return scroll.scrollWidth <= scroll.clientWidth;
   }), true, '360px mobile horizontal fit');
+  await capture.getByRole('button', { name: 'Chiudi foto originale', exact: true }).click();
 
   await capture.getByRole('button', { name: 'Rielabora immagini' }).click();
   await capture.getByLabel('Motivo', { exact: true }).fill('Riprova sintetica');
@@ -249,9 +256,11 @@ try {
   assert.equal(await mobileReceiptsLink.getAttribute('aria-current'), 'page', 'mobile receipts destination active on list');
   await capture.getByRole('heading', { name: 'I miei scontrini', exact: true }).waitFor();
   await capture.goto(captureDetailUrl);
+  await capture.getByRole('button', { name: 'Apri foto originale', exact: true }).click();
   const publishedImage = capture.getByRole('img', { name: 'Originale pagina 1' });
   await publishedImage.waitFor();
   const publishedPreview = await publishedImage.getAttribute('src');
+  await capture.getByRole('button', { name: 'Chiudi foto originale', exact: true }).click();
   await mobile.clearCookies({ name: '__Host-bbasket' });
   const unauthorized = response(capture, 401, '/receipts');
   await mobileReceiptsLink.click();

@@ -12,7 +12,7 @@ Al primo avvio, lo script compila l'API dal worktree che contiene lo script e la
 
 Su una macchina condivisa si può serializzare il build Angular sul sistema host. Dopo `npm run api:check` e `npm run build` in `src/frontend`, passare `-BuiltFrontendPath src/frontend/dist/bbasket/browser` allo script avviato dalla radice. Compose serve quell'output con la stessa versione di Nginx e lo stesso file di configurazione del build standard. Passare di nuovo il percorso dopo ogni build per aggiornare l'immagine del progetto UI.
 
-Usare il percorso `stack.json` stampato dallo script. Lo stato e gli output risiedono sotto `%LOCALAPPDATA%\bBasket\private\ui-redesign\stacks`. L'account A ha le capability `CatalogCurator` e `AiConfigurationAdmin`. B ha un proprio workspace e nessuna capability amministrativa. Il seed verifica che B possa leggere il mercato condiviso e riceva `404` leggendo la bozza di A. Gli script Node convalidano la CA specifica del progetto. Chrome usa il pin SPKI della sola foglia dello stack; il trust store di Windows non viene modificato.
+Usare il percorso `stack.json` stampato dallo script. Lo stato e gli output risiedono sotto `%LOCALAPPDATA%\bBasket\private\ui-redesign\stacks`. Un nuovo stack assegna ad A `CatalogCurator`, `AiConfigurationAdmin` e `ConfirmReceiptDiscrepancy`, necessaria allo smoke di rettifica. B ha un proprio workspace e nessuna capability amministrativa. Il seed verifica che B possa leggere il mercato condiviso e riceva `404` leggendo la bozza di A. Gli script Node convalidano la CA specifica del progetto. Chrome usa il pin SPKI della sola foglia dello stack; il trust store di Windows non viene modificato.
 
 ```powershell
 $state = '<percorso stack.json stampato da Start-UiStack.ps1>'
