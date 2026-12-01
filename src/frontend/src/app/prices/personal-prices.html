@@ -26,7 +26,7 @@
             <div>
               <strong>{{ row.name ?? 'Articolo senza descrizione' }}</strong>@if (row.kind === 'Return') { · Reso }
               @if (format(row.format); as historic) { <p>Formato all’acquisto: {{ historic }}</p> }
-              <p>{{ row.date | date:'dd/MM/yyyy':'UTC' }} · {{ location(row) }}</p>
+              <p>{{ row.date | date:'dd/MM/yyyy' }} · {{ location(row) }}</p>
               <a class="text-button" routerLink="/" [queryParams]="{ scontrino: row.receiptId }">Apri scontrino</a>
             </div>
             <div>

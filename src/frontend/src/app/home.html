@@ -46,7 +46,7 @@
         @for (receipt of receipts(); track receipt.receiptId) {
           <li><a [routerLink]="['/']" [queryParams]="{ scontrino: receipt.receiptId }">
             <span><strong>{{ receipt.merchantName || 'Scontrino senza nome' }}</strong>
-              <small>{{ receipt.purchaseDate ? (receipt.purchaseDate | date:'d MMM y':'UTC') : 'Data da inserire' }}</small></span>
+              <small>{{ receipt.purchaseDate ? (receipt.purchaseDate | date:'d MMM y') : 'Data da inserire' }}</small></span>
             <span class="receipt-tag" [class.attention]="receipt.workingDraftId">
               {{ receipt.status === 'Voided' ? 'Annullato' : receipt.workingDraftId ? 'Bozza' : receipt.publishedRevisionId ? 'Confermato' : 'Senza bozza' }}
             </span>

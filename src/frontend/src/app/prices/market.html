@@ -101,7 +101,7 @@
             @if (format(row); as historic) { <p>Formato all’acquisto: {{ historic }}</p> }
             @else if (row.quality === 'PackPrice') { <p>Formato fisico non disponibile</p> }
             <p>{{ row.chainName }}@if (row.storeAddress) { · {{ row.storeAddress }} }@if (row.storeCity) { · {{ row.storeCity }} }</p>
-            <p>{{ row.date | date:'dd/MM/yyyy':'UTC' }} · {{ promotions[row.promotion] ?? row.promotion }}</p>
+            <p>{{ row.date | date:'dd/MM/yyyy' }} · {{ promotions[row.promotion] ?? row.promotion }}</p>
             @if (row.quality === 'PackPrice') { <p class="muted">Solo prezzo a confezione</p> }
             @if (row.basis === 'Pack' && row.formatId && !comparingFormat() && !result.comparison.comparable) {
               <button class="text-button" type="button" [disabled]="busy()" (click)="compareFormat(row.formatId)">Filtra per questo formato</button>

@@ -14,7 +14,7 @@
   @if (bundle(); as detail) {
     <section class="panel" aria-labelledby="bundle-title">
       <button class="text-button" type="button" (click)="closeBundle()">← Coda</button>
-      <h2 id="bundle-title">Proposta inviata il {{ detail.submittedOn | date:'d MMM y':'UTC' }}</h2>
+      <h2 id="bundle-title">Proposta inviata il {{ detail.submittedOn | date:'d MMM y' }}</h2>
       <p class="muted">Vedi solo il contenuto proposto: nessun dato dell’autore, degli scontrini o delle foto.</p>
       <ul class="cat-list">
         @for (item of detail.items; track item.key) {
@@ -82,7 +82,7 @@
           <li>
             <button class="text-button cat-row" type="button" [disabled]="busy()" (click)="openBundle(row.id)">
               <span><strong>{{ row.itemCount }} {{ row.itemCount === 1 ? 'voce' : 'voci' }}</strong>
-                <small>{{ row.submittedOn | date:'d MMM y':'UTC' }} · @for (type of row.types; track type; let last = $last) { {{ types[type] ?? type }}{{ last ? '' : ', ' }} }</small></span>
+                <small>{{ row.submittedOn | date:'d MMM y' }} · @for (type of row.types; track type; let last = $last) { {{ types[type] ?? type }}{{ last ? '' : ', ' }} }</small></span>
               <span aria-hidden="true">›</span>
             </button>
           </li>
@@ -102,7 +102,7 @@
       @for (row of records(); track row.id) {
         <li>
           <span><strong>{{ recordTitle(row) }}</strong>
-            <small>{{ types[row.entityType] ?? row.entityType }} · {{ recordReason(row.reason) }} · {{ row.createdOn | date:'d MMM y':'UTC' }}</small></span>
+            <small>{{ types[row.entityType] ?? row.entityType }} · {{ recordReason(row.reason) }} · {{ row.createdOn | date:'d MMM y' }}</small></span>
           @if (row.status === 'Open') {
             <span class="receipt-actions">
               <ion-button [disabled]="busy()" (click)="resolve(row, 'Reinstate')">Ripristina</ion-button>
