@@ -57,7 +57,7 @@
           <label>Sgocciolato<input name="drained" inputmode="decimal"></label>
           <label>Unità sgocciolato<input name="drainedUnit"></label>
           <label>Pezzi per confezione<input name="packCount" inputmode="numeric"></label>
-          <label>Unità di vendita<input name="saleUnit" placeholder="Piece"></label>
+          <label>Unità di vendita<input name="saleUnit" placeholder="pz, kg, l" required></label>
           <label>Valido dal<input name="validFrom" type="date"></label>
           <label>Sostituisce il formato
             <select name="supersedes">
@@ -189,7 +189,7 @@
         </select></label>
       <label>Sinonimi (separati da virgola)<input name="synonyms"></label>
       <label>Base di confronto prezzi
-        <select name="basis"><option value="">Predefinita</option><option value="PerKg">Al chilo</option><option value="PerLitre">Al litro</option><option value="PerPiece">Al pezzo</option></select></label>
+        <select name="basis"><option value="">Predefinita</option><option value="PerKg">Al chilo</option><option value="PerLiter">Al litro</option><option value="PerPiece">Al pezzo</option></select></label>
       <label>Stato<select name="status"><option value="Verified">Verificato</option><option value="Proposed">Proposta</option></select></label>
       <ion-button type="submit" [disabled]="busy()">Salva prodotto merceologico</ion-button>
     </form>

@@ -22,6 +22,7 @@ const problemMessages: Record<string, string> = {
   invalid_gtin: 'Il GTIN non è valido: controlla le cifre e la cifra di controllo.',
   reference_not_verified: 'Un riferimento (marca, categoria o prodotto) non è ancora verificato. Crea la voce come Proposta oppure verifica prima il riferimento.',
   format_product_mismatch: 'Il formato scelto non appartiene a questo prodotto.',
+  invalid_unit: 'Unità non valida: usa solo lettere minuscole (g, kg, ml, l, pz).',
   category_cycle: 'Lo spostamento creerebbe un ciclo nella tassonomia.',
 };
 const statusMessages: Record<number, string> = {
