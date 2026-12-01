@@ -121,7 +121,10 @@ internal static class ReceiptStorageEndpoints
     private static IResult Download(ReceiptImageData? data, Guid workspace, HttpContext context, IObjectStorage storage)
     {
         if (data is null) return TypedResults.NotFound();
-        var file = storage.OpenRead(workspace, data.OriginalKey);
+        Stream file;
+        try { file = storage.OpenRead(workspace, data.OriginalKey); }
+        // The bytes were removed by an explicit, authorized purge: the original no longer exists (not a transient storage fault).
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException) { return TypedResults.NotFound(); }
         context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
         context.Response.Headers.XContentTypeOptions = "nosniff";
         var extension = data.MimeType switch { "image/jpeg" => "jpg", "image/png" => "png", _ => "webp" };

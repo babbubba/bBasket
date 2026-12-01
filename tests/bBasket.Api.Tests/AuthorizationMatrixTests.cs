@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using bBasket.Api.Security;
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Storage;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -262,6 +263,68 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
         }
     }
 
+    [PostgresFact]
+    public async Task Originals_have_no_ttl_survive_void_and_sweep_and_purged_bytes_answer_404()
+    {
+        var owner = await NewClientAsync(workspace: true);
+        var account = owner.Account;
+        try
+        {
+            var stage = await StageAsync(owner);
+            using var completed = await SendJsonAsync(owner, HttpMethod.Post, stage.Location + "/complete",
+                new { mode = "Manual", pageHashes = new[] { stage.Hash }, receipt = Manual() }, version: "\"2\"");
+            Assert.Equal(HttpStatusCode.Created, completed.StatusCode);
+            var created = await completed.Content.ReadFromJsonAsync<JsonElement>();
+            var receiptId = created.GetProperty("receiptId").GetGuid();
+            var draftUrl = $"/api/v1/receipts/{receiptId}/drafts/{created.GetProperty("draftId").GetGuid()}";
+            var draft = await GetJsonAsync(owner, draftUrl);
+            var imageHref = draft.GetProperty("images")[0].GetProperty("href").GetString()!;
+            using var confirmed = await SendJsonAsync(owner, HttpMethod.Post, draftUrl + "/confirm", new { },
+                version: $"\"{draft.GetProperty("draftVersion").GetInt64()}\"");
+            Assert.Equal(HttpStatusCode.Created, confirmed.StatusCode);
+
+            // Voiding a receipt withdraws it from the books but never deletes the original.
+            using var voided = await SendJsonAsync(owner, HttpMethod.Post, $"/api/v1/receipts/{receiptId}/void",
+                new { reason = "synthetic void" }, version: $"\"{(await confirmed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("receiptVersion").GetInt64()}\"");
+            Assert.Equal(HttpStatusCode.OK, voided.StatusCode);
+            using var afterVoid = await owner.Http.GetAsync(imageHref);
+            Assert.Equal(HttpStatusCode.OK, afterVoid.StatusCode);
+            Assert.Equal(stage.Bytes, await afterVoid.Content.ReadAsByteArrayAsync());
+
+            // A cancelled stage leaves unreferenced blobs: the only objects the sweep may remove.
+            var workspaceDirectory = Path.Combine(factory.StorageRoot, account.WorkspaceId!.Value.ToString("N"));
+            var attached = Directory.EnumerateFiles(workspaceDirectory).ToArray();
+            Assert.NotEmpty(attached);
+            var orphanStage = await StageAsync(owner);
+            using var cancelled = await SendJsonAsync(owner, HttpMethod.Delete, orphanStage.Location, null, version: "\"2\"");
+            Assert.Equal(HttpStatusCode.NoContent, cancelled.StatusCode);
+            var all = Directory.EnumerateFiles(workspaceDirectory).ToArray();
+            Assert.True(all.Length > attached.Length);
+
+            // No TTL: a year later the referenced originals are untouched and the orphans are gone.
+            foreach (var file in all) File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-400));
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var result = await scope.ServiceProvider.GetRequiredService<StorageMaintenance>().SweepAsync();
+                Assert.Equal(all.Length - attached.Length, result.RemovedObjects);
+            }
+            Assert.Equal(attached.Order().ToArray(), Directory.EnumerateFiles(workspaceDirectory).Order().ToArray());
+            using var afterSweep = await owner.Http.GetAsync(imageHref);
+            Assert.Equal(HttpStatusCode.OK, afterSweep.StatusCode);
+            Assert.Equal(stage.Bytes, await afterSweep.Content.ReadAsByteArrayAsync());
+
+            // Operator purge of the bytes (runbook): the original is gone, answered as not found and still private.
+            Directory.Delete(workspaceDirectory, recursive: true);
+            using var purged = await owner.Http.GetAsync(imageHref);
+            Assert.Equal(HttpStatusCode.NotFound, purged.StatusCode);
+            Assert.True(purged.Headers.CacheControl is { NoStore: true, Private: true });
+        }
+        finally
+        {
+            owner.Http.Dispose();
+        }
+    }
+
     // ---- Route enumeration ------------------------------------------------------------------------------------------
 
     private sealed record EndpointRoute(string Pattern, string Method, bool AllowAnonymous, bool Authorized, string[] Policies)
@@ -308,7 +371,7 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
 
     // ---- Fixtures ---------------------------------------------------------------------------------------------------
 
-    private sealed record Session(HttpClient Http, string Token);
+    private sealed record Session(HttpClient Http, string Token, IdentityDatabase.TestAccount Account);
 
     private async Task<Session> NewClientAsync(bool workspace, AccountCapability? capability = null)
     {
@@ -316,7 +379,7 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
         await factory.SeedAsync(account, capability);
         var http = factory.CreateBrowser();
         await IdentityHttpTests.LoginAsync(http, account);
-        return new Session(http, await IdentityHttpTests.GetCsrfAsync(http));
+        return new Session(http, await IdentityHttpTests.GetCsrfAsync(http), account);
     }
 
     private sealed record Stage(string Location, string Hash, byte[] Bytes);
