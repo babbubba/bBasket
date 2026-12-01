@@ -1,7 +1,7 @@
 @if (document(); as item) {
   <header class="receipt-hero detail-heading">
     <div>
-      <p class="receipt-tag" [class.attention]="item.data.workingDraftId">{{ item.data.status === 'Voided' ? 'Annullato' : item.data.workingDraftId ? 'Bozza aperta' : item.data.publishedRevisionId ? 'Confermato' : 'Senza bozza' }}</p>
+      <p class="badge" [class.badge-warning]="item.data.workingDraftId" [class.badge-success]="item.data.status !== 'Voided' && !item.data.workingDraftId && item.data.publishedRevisionId">{{ item.data.status === 'Voided' ? 'Annullato' : item.data.workingDraftId ? 'Bozza aperta' : item.data.publishedRevisionId ? 'Confermato' : 'Senza bozza' }}</p>
       <h1>{{ publication()?.header?.merchantName || header()?.merchantName || 'Scontrino' }}</h1>
     </div>
   </header>
@@ -37,35 +37,51 @@
       <ion-progress-bar type="indeterminate" aria-label="Estrazione in corso" />
     </section>
   } @else if (header(); as fields) {
-    @if (version.data.images.length) {
-      <label class="resize-label">Larghezza del pannello originale
-        <input type="range" min="30" max="62" [value]="ratio()" (input)="ratio.set(+split.value)" #split>
-      </label>
-    }
-    <div class="review-layout" [class.has-image]="version.data.images.length" [style.--image-width]="ratio() + '%'">
+    <div class="review-workspace" [class.with-photo]="version.data.images.length" [style.--image-width]="ratio() + '%'">
       @if (version.data.images.length) {
-        <receipt-evidence [images]="version.data.images" [extraction]="extraction()" [sources]="lineSources()"
-          [selection]="selection()" (select)="chooseLine($event, true)" />
+        <ng-container *ngTemplateOutlet="imagePane; context: { $implicit: version.data.images, draft: true }" />
       }
       <div class="review-editor">
-        <section class="panel totals" aria-labelledby="totals-title">
-          <div class="section-head">
-            <h2 id="totals-title">Quadratura</h2>
-            <span class="receipt-tag" [class.attention]="review()?.status !== 'Reconciled' || dirty()">
-              {{ dirty() ? 'Da ricalcolare' : review()?.status === 'Reconciled' ? 'Quadra' : 'Da verificare' }}
-            </span>
+        <div class="review-sticky">
+          <section class="card review-quadrature" aria-labelledby="totals-title">
+            <div class="section-head">
+              <h2 id="totals-title">Quadratura</h2>
+              <span class="badge" [class.badge-warning]="review()?.status !== 'Reconciled' || dirty()"
+                [class.badge-success]="review()?.status === 'Reconciled' && !dirty()">
+                {{ dirty() ? 'Da ricalcolare' : review()?.status === 'Reconciled' ? 'Quadra' : 'Da verificare' }}
+              </span>
+            </div>
+            <dl class="amount-grid">
+              <div><dt>Stampato</dt><dd>{{ amount(fields.declaredTotal, fields.currency) }}</dd></div>
+              <div><dt>Calcolato</dt><dd>{{ amount(review()?.computedDue, fields.currency) }}</dd></div>
+              <div><dt>Scostamento</dt><dd>{{ amount(review()?.declaredTotalDifference, fields.currency) }}</dd></div>
+            </dl>
+            @if (version.data.images.length) { <ng-container *ngTemplateOutlet="photoTrigger" /> }
+          </section>
+          <div class="review-tabs" role="tablist" aria-label="Sezioni della revisione">
+            @for (section of reviewSections; track section.id) {
+              <button type="button" role="tab" [id]="'review-tab-' + section.id"
+                [attr.aria-controls]="'review-panel-' + section.id" [attr.aria-selected]="reviewSection() === section.id"
+                [attr.tabindex]="reviewSection() === section.id ? 0 : -1"
+                [attr.aria-description]="section.id === 'anomalies' ? anomalyCount() + ' segnalazioni' : null"
+                (click)="selectReviewSection(section.id)" (keydown)="moveReviewTab($event, section.id)">
+                {{ section.label }}
+                @if (section.id === 'anomalies' && anomalyCount()) { <span class="badge badge-warning" aria-hidden="true">{{ anomalyCount() }}</span> }
+              </button>
+            }
           </div>
-          <dl class="amount-grid">
-            <div><dt>Stampato</dt><dd>{{ amount(fields.declaredTotal, fields.currency) }}</dd></div>
-            <div><dt>Calcolato</dt><dd>{{ amount(review()?.computedDue, fields.currency) }}</dd></div>
-            <div><dt>Scostamento</dt><dd>{{ amount(review()?.declaredTotalDifference, fields.currency) }}</dd></div>
-          </dl>
-          @if (review()?.issues?.length || extraction()?.review?.warnings?.length || anomalies().length || job()?.status === 'Failed') {
-            <div class="issues">
-              <h3>Anomalie</h3>
+        </div>
+
+        <div class="review-tab-panel" id="review-panel-anomalies" role="tabpanel" aria-labelledby="review-tab-anomalies"
+          tabindex="0" [hidden]="reviewSection() !== 'anomalies'">
+          <section class="card review-anomalies" aria-labelledby="anomalies-title">
+            <h2 id="anomalies-title">Anomalie da verificare</h2>
+            @if (anomalyCount()) {
               @if (job()?.status === 'Failed') { <p>L’estrazione si è interrotta. Puoi riprovare o compilare la bozza a mano.</p> }
               @if (anomalies().length) {
                 <p>Queste voci stampate non sono state registrate. Confrontale con la foto e usa «Aggiungi riga» o correggi le righe esistenti.</p>
+                <button class="btn btn-secondary" type="button" [disabled]="!editable() || busy() || needsReload()"
+                  (click)="addLine()">Aggiungi riga</button>
                 <ul class="anomaly-list">
                   @for (anomaly of anomalies(); track $index) {
                     <li>
@@ -76,26 +92,27 @@
                   }
                 </ul>
               }
-              <ul>
+              <ul class="review-issues">
                 @for (issue of review()?.issues; track $index) {
                   <li>{{ label(issue.code) }}
                     @if (issue.expectedAmount !== null || issue.actualAmount !== null) {
                       <small>Atteso {{ amount(issue.expectedAmount, fields.currency) }} · Rilevato {{ amount(issue.actualAmount, fields.currency) }}</small>
                     }
+                    @if (issueFields[issue.code]; as field) {
+                      <button class="btn btn-tertiary" type="button" (click)="selectReviewSection('data', field)">Correggi dato</button>
+                    } @else if (lineForIssue(issue.entityId); as key) {
+                      <button class="btn btn-tertiary" type="button" (click)="chooseLine(key, true)">Vai alla riga</button>
+                    } @else if (issue.code === 'IncompletePayments' || issue.code === 'PaymentMismatch') {
+                      <button class="btn btn-tertiary" type="button" (click)="selectReviewSection('payments', 'review-panel-payments')">Verifica pagamenti</button>
+                    }
                   </li>
                 }
-                @for (warning of extraction()?.review?.warnings; track warning) {
-                  @if (warning !== 'IncompleteCoverage') { <li>{{ label(warning) }}</li> }
+                @for (warning of extractionWarnings(); track warning) {
+                  <li>{{ label(warning) }}</li>
                 }
               </ul>
-            </div>
-          }
-        </section>
-
-        @if (editable() && resolution()) {
-          <receipt-resolution [resolution]="resolution()" [lines]="version.data.lines" [locked]="resolutionLocked()"
-            (accept)="acceptProduct($event)" (clear)="unlinkProduct($event)" (propose)="proposeLine($event)" (useStore)="useStore($event)" />
-        }
+            } @else { <p class="muted">Nessuna anomalia registrata.</p> }
+          </section>
 
         @if (version.data.duplicate?.pending) {
           <section class="panel" aria-labelledby="duplicate-title">
@@ -119,6 +136,7 @@
             <ion-button fill="outline" [disabled]="busy() || dirty() || needsReload() || !duplicateReason().trim()" (click)="resolveDuplicate()">Salva decisione</ion-button>
           </section>
         }
+        </div>
 
         @if (previous(); as earlier) {
           <details class="panel draft-comparison">
@@ -134,14 +152,15 @@
           </details>
         }
 
-        <section class="panel editor-fields" aria-labelledby="header-title">
+        <section class="panel editor-fields review-tab-panel" id="review-panel-data" role="tabpanel"
+          aria-labelledby="review-tab-data" tabindex="0" [hidden]="reviewSection() !== 'data'">
           <h2 id="header-title">Dati dello scontrino</h2>
           <fieldset [disabled]="!editable() || busy() || needsReload()">
             <div class="fields-grid">
               <label class="field">Esercente <input maxlength="240" [ngModel]="fields.merchantName" (ngModelChange)="setHeader('merchantName', $event)"></label>
-              <label class="field">Data <input type="date" [ngModel]="fields.purchaseDate" (ngModelChange)="setHeader('purchaseDate', $event)"></label>
-              <label class="field">Totale stampato <input inputmode="decimal" maxlength="20" [ngModel]="fields.declaredTotal" (ngModelChange)="setHeader('declaredTotal', $event)"></label>
-              <label class="field">Valuta <input maxlength="3" placeholder="EUR" [ngModel]="fields.currency" (ngModelChange)="setHeader('currency', $event)"></label>
+              <label class="field">Data <input id="review-purchase-date" type="date" [ngModel]="fields.purchaseDate" (ngModelChange)="setHeader('purchaseDate', $event)"></label>
+              <label class="field">Totale stampato <input id="review-declared-total" inputmode="decimal" maxlength="20" [ngModel]="fields.declaredTotal" (ngModelChange)="setHeader('declaredTotal', $event)"></label>
+              <label class="field">Valuta <input id="review-currency" maxlength="3" placeholder="EUR" [ngModel]="fields.currency" (ngModelChange)="setHeader('currency', $event)"></label>
             </div>
             <details>
               <summary>Altri dati stampati</summary>
@@ -155,6 +174,8 @@
           </fieldset>
         </section>
 
+        <div class="review-tab-panel review-items" id="review-panel-items" role="tabpanel"
+          aria-labelledby="review-tab-items" tabindex="0" [hidden]="reviewSection() !== 'items'">
         <section class="panel editor-fields" aria-labelledby="lines-title">
           <div class="section-head">
             <h2 id="lines-title">Voci</h2>
@@ -173,39 +194,88 @@
           }
         </section>
 
-        <section class="panel confirm-panel" aria-labelledby="confirm-title">
-          <h2 id="confirm-title">Conferma scontrino</h2>
-          @if (dirty()) { <p class="muted">Salva le modifiche per ricalcolare la quadratura.</p> }
-          @if (review() && !review()?.coverageComplete) {
-            <label class="checkbox-field"><input type="checkbox" [ngModel]="attested()" (ngModelChange)="attested.set($event)" [disabled]="dirty() || busy()"> Ho verificato tutte le pagine e le voci.</label>
-          }
-          @if (canDiscrepancy()) {
-            <label class="field">Motivo della conferma con scostamento
-              <textarea maxlength="400" [ngModel]="discrepancyReason()" (ngModelChange)="discrepancyReason.set($event)"></textarea>
-            </label>
-          }
-        </section>
-        <div class="receipt-actions sticky-actions">
-          <ion-button fill="outline" [disabled]="!editable() || !dirty() || busy() || needsReload()" (click)="save()">Salva bozza</ion-button>
-          @if (canDiscrepancy()) {
-            <ion-button [disabled]="busy() || !discrepancyReason().trim()" (click)="confirm('Discrepancy')">Conferma con scostamento</ion-button>
-          } @else {
-            <ion-button [disabled]="busy() || !canConfirm()" (click)="confirm('Normal')">Conferma scontrino</ion-button>
+          @if (editable() && resolution()) {
+            <receipt-resolution [resolution]="resolution()" [lines]="version.data.lines" [locked]="resolutionLocked()"
+              (accept)="acceptProduct($event)" (clear)="unlinkProduct($event)" (propose)="proposeLine($event)" (useStore)="useStore($event)" />
           }
         </div>
+
+        <section class="card review-tab-panel" id="review-panel-payments" role="tabpanel"
+          aria-labelledby="review-tab-payments" tabindex="0" [hidden]="reviewSection() !== 'payments'">
+          <h2>Pagamenti della bozza</h2>
+          <dl class="payment-total">
+            <div><dt>Totale applicato</dt><dd>{{ amount(review()?.appliedPaymentTotal, fields.currency) }}</dd></div>
+          </dl>
+          @if (paymentIssues().length) {
+            <ul class="review-issues">
+              @for (issue of paymentIssues(); track $index) {
+                <li>{{ label(issue.code) }}
+                  @if (issue.expectedAmount !== null || issue.actualAmount !== null) {
+                    <small>Atteso {{ amount(issue.expectedAmount, fields.currency) }} · Rilevato {{ amount(issue.actualAmount, fields.currency) }}</small>
+                  }
+                </li>
+              }
+            </ul>
+          } @else if (review() && review()?.appliedPaymentTotal === null) {
+            <p class="muted">Nessun totale di pagamento disponibile per questa bozza.</p>
+          }
+        </section>
+
+        @if ((review() && !review()?.coverageComplete) || canDiscrepancy()) {
+          <section class="panel confirm-panel" aria-labelledby="confirm-title">
+            <h2 id="confirm-title">Verifica per la conferma</h2>
+            @if (review() && !review()?.coverageComplete) {
+              <label class="checkbox-field"><input type="checkbox" [ngModel]="attested()" (ngModelChange)="attested.set($event)" [disabled]="dirty() || busy()"> Ho verificato tutte le pagine e le voci.</label>
+            }
+            @if (canDiscrepancy()) {
+              <label class="field">Motivo della conferma con scostamento
+                <textarea maxlength="400" [ngModel]="discrepancyReason()" (ngModelChange)="discrepancyReason.set($event)"></textarea>
+              </label>
+            }
+          </section>
+        }
+
+        <footer class="review-footer" aria-label="Azioni sulla bozza">
+          @if (needsReload()) {
+            <p>Ricarica lo scontrino per continuare.</p>
+          } @else if (dirty()) {
+            <p>Modifiche da salvare per ricalcolare la quadratura.</p>
+          } @else if (version.data.duplicate?.pending) {
+            <p>Valuta il possibile duplicato prima di confermare.</p>
+          } @else if (review() && !review()?.coverageComplete && !attested() && !canDiscrepancy()) {
+            <p>Verifica tutte le pagine e le voci.</p>
+          } @else if (canDiscrepancy() && !discrepancyReason().trim()) {
+            <p>Indica il motivo dello scostamento.</p>
+          } @else if (!canConfirm() && !canDiscrepancy() && anomalyCount()) {
+            <p>Controlla le anomalie prima di confermare.</p>
+          } @else if (editable() && !busy()) {
+            <p>Bozza salvata</p>
+          }
+          <div class="receipt-actions">
+            <ion-button fill="outline" [disabled]="!editable() || !dirty() || busy() || needsReload()" (click)="save()">Salva bozza</ion-button>
+            @if (canDiscrepancy()) {
+              <ion-button [disabled]="busy() || !discrepancyReason().trim()" (click)="confirm('Discrepancy')">Conferma con scostamento</ion-button>
+            } @else {
+              <ion-button [disabled]="busy() || !canConfirm()" (click)="confirm('Normal')">Conferma scontrino</ion-button>
+            }
+          </div>
+        </footer>
       </div>
     </div>
   }
 }
 
 @if (tab() === 'published' && publication(); as revision) {
-  <div class="review-layout" [class.has-image]="revision.images.length">
-    @if (revision.images.length) { <receipt-evidence [images]="revision.images" /> }
+  <div class="review-workspace" [class.with-photo]="revision.images.length">
+    @if (revision.images.length) {
+      <ng-container *ngTemplateOutlet="imagePane; context: { $implicit: revision.images, draft: false }" />
+    }
     <section class="panel" aria-labelledby="published-title">
       <div class="section-head"><h2 id="published-title">Revisione {{ revision.revisionNumber }}</h2>
         <span class="receipt-tag" [class.attention]="revision.reconciliationStatus !== 'Reconciled'">{{ revision.reconciliationStatus === 'Reconciled' ? 'Quadra' : 'Con scostamento' }}</span>
       </div>
       <p class="muted">{{ revision.isCurrent ? 'Versione pubblicata' : 'Versione precedente' }} · {{ revision.publishedAt | date:'d MMM y, HH:mm' }}</p>
+      @if (revision.images.length) { <ng-container *ngTemplateOutlet="photoTrigger" /> }
       @if (revision.reason) { <p>{{ revision.reason }}</p> }
       <dl class="amount-grid">
         <div><dt>Stampato</dt><dd>{{ amount(revision.header.declaredTotal, revision.header.currency) }}</dd></div>
@@ -217,6 +287,20 @@
           <li><span>{{ row.line.description || row.line.rawText || 'Voce' }}</span><strong>{{ amount(row.netAmount, revision.header.currency) }}</strong></li>
         }
       </ul>
+      @if (revision.payments.length) {
+        <section class="published-payments" aria-label="Pagamenti della revisione">
+          <h3>Pagamenti</h3>
+          <ul class="receipt-list">
+            @for (payment of revision.payments; track $index) {
+              <li>
+                <strong>{{ paymentKinds[payment.kind] ?? payment.kind }} · {{ amount(payment.appliedAmount, revision.header.currency) }}</strong>
+                @if (payment.tendered !== null) { <span>Consegnato {{ amount(payment.tendered, revision.header.currency) }}</span> }
+                @if (payment.change !== null) { <span>Resto {{ amount(payment.change, revision.header.currency) }}</span> }
+              </li>
+            }
+          </ul>
+        </section>
+      }
     </section>
   </div>
 } @else if (tab() === 'history' && history(); as all) {
@@ -263,6 +347,42 @@
     }
   </section>
 }
+
+<ng-template #photoTrigger>
+  <button class="btn btn-secondary photo-trigger" type="button" aria-haspopup="dialog"
+    aria-controls="review-original" (click)="openPhoto()">
+    <ion-icon [icon]="icons.imageOutline" aria-hidden="true" />
+    Apri foto originale
+  </button>
+</ng-template>
+
+<ng-template #imagePane let-images let-draft="draft">
+  <dialog #photo class="review-photo" id="review-original" [attr.open]="wideReview() ? '' : null"
+    aria-label="Foto originale"
+    [class.marks-muted]="!showEvidenceMarks()">
+    <div class="photo-controls">
+      <button class="btn btn-secondary photo-close" type="button" autofocus (click)="photo.close()">
+        <ion-icon [icon]="icons.closeOutline" aria-hidden="true" />
+        Chiudi foto originale
+      </button>
+      @if (draft && wideReview()) {
+        <label class="photo-slider">Larghezza del pannello originale
+          <input type="range" min="30" max="62" [value]="ratio()" (input)="ratio.set(+split.value)" #split>
+        </label>
+      }
+      @if (draft && extraction()) {
+        <label class="photo-marks"><input type="checkbox" [checked]="showEvidenceMarks()"
+          (change)="showEvidenceMarks.set(markToggle.checked)" #markToggle> Mostra riquadri</label>
+      }
+    </div>
+    @if (draft) {
+      <receipt-evidence [images]="images" [extraction]="extraction()" [sources]="lineSources()"
+        [selection]="selection()" (select)="selectPhotoLine($event, photo)" />
+    } @else {
+      <receipt-evidence [images]="images" />
+    }
+  </dialog>
+</ng-template>
 
 <ng-template #lineEditor let-line>
   <article class="editable-line" [id]="'line-' + line.key" tabindex="-1" [class.active-line]="selection()?.id === line.key" (focusin)="chooseLine(line.key)">

@@ -1,8 +1,9 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, computed, DestroyRef, ElementRef, inject, input, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, ElementRef, inject, input, OnInit, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { IonButton, IonProgressBar } from '@ionic/angular';
+import { IonButton, IonIcon, IonProgressBar } from '@ionic/angular';
+import { closeOutline, imageOutline } from 'ionicons/icons';
 import { cancelReceiptDraft, confirmReceiptDraft, createProposalFromLine, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
   listReceiptRevisions, readReceiptDraft, readReceiptExtraction, readReceiptJob, readReceiptRevision,
   reprocessReceipt, reviseReceipt, reviewReceiptDraft, voidReceipt } from '../api/generated/sdk.gen';
@@ -18,6 +19,21 @@ interface Versioned<T> { data: T; etag: string; }
 interface EditorLine extends ReceiptLineInput { key: string; source?: ReceiptLineView; }
 type Action = 'revision' | 'reprocess' | 'cancel' | 'void';
 type Tab = 'draft' | 'published' | 'history';
+type ReviewSection = 'anomalies' | 'items' | 'data' | 'payments';
+
+const reviewSections: ReadonlyArray<{ id: ReviewSection; label: string }> = [
+  { id: 'anomalies', label: 'Anomalie' },
+  { id: 'items', label: 'Articoli' },
+  { id: 'data', label: 'Dati scontrino' },
+  { id: 'payments', label: 'Pagamenti' },
+];
+const issueFields: Record<string, string> = {
+  MissingDate: 'review-purchase-date', MissingTotal: 'review-declared-total',
+  MissingCurrency: 'review-currency', UnsupportedCurrency: 'review-currency',
+};
+const paymentKinds: Record<string, string> = {
+  Cash: 'Contanti', Card: 'Carta', Voucher: 'Buono', Other: 'Altro', Unknown: 'Non classificato',
+};
 
 const kinds = [ ['Product', 'Prodotto'], ['Service', 'Servizio'], ['Deposit', 'Deposito'],
   ['Return', 'Reso'], ['Unknown', 'Da classificare'] ];
@@ -69,15 +85,17 @@ function decimal(value: string | null): string | null {
 
 @Component({
   selector: 'receipt-detail',
-  imports: [DatePipe, FormsModule, IonButton, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, RouterLink],
+  imports: [DatePipe, FormsModule, IonButton, IonIcon, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, RouterLink],
   providers: [ReceiptClient],
   templateUrl: './receipt-detail.html',
-  styleUrl: './receipts.css',
+  styleUrls: ['./receipts.css', './receipt-detail.css'],
 })
 export class ReceiptDetail implements OnInit {
   private readonly client = inject(ReceiptClient);
   private readonly destroy = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly desktopMedia = window.matchMedia('(min-width: 64rem)');
+  private readonly selectedReviewSection = signal<{ draftId: string; section: ReviewSection } | null>(null);
   private timer?: number;
   private jobId: string | null = null;
   readonly receiptId = input.required<string>();
@@ -100,6 +118,12 @@ export class ReceiptDetail implements OnInit {
   protected readonly needsReload = signal(false);
   protected readonly selection = signal<{ id: string } | null>(null);
   protected readonly ratio = signal(42);
+  protected readonly wideReview = signal(this.desktopMedia.matches);
+  protected readonly showEvidenceMarks = signal(true);
+  protected readonly reviewSections = reviewSections;
+  protected readonly issueFields = issueFields;
+  protected readonly paymentKinds = paymentKinds;
+  protected readonly icons = { closeOutline, imageOutline };
   protected readonly attested = signal(false);
   protected readonly discrepancyReason = signal('');
   protected readonly candidate = signal('');
@@ -118,6 +142,18 @@ export class ReceiptDetail implements OnInit {
   protected readonly resolution = computed(() => this.extraction()?.review.resolution ?? null);
   protected readonly resolutionLocked = computed(() => !this.editable() || this.dirty() || this.busy() || this.needsReload());
   protected readonly anomalies = computed<ReceiptAnomaly[]>(() => this.extraction()?.review.anomalies ?? []);
+  protected readonly extractionWarnings = computed(() => this.extraction()?.review.warnings
+    .filter(warning => warning !== 'IncompleteCoverage') ?? []);
+  protected readonly anomalyCount = computed(() => (this.review()?.issues.length ?? 0)
+    + this.extractionWarnings().length + this.anomalies().length
+    + Number(!!this.draft()?.data.duplicate?.pending) + Number(this.job()?.status === 'Failed'));
+  private readonly defaultReviewSection = computed<ReviewSection>(() => this.anomalyCount() ? 'anomalies' : 'items');
+  protected readonly reviewSection = computed(() => {
+    const selected = this.selectedReviewSection();
+    return selected && selected.draftId === this.draft()?.data.draftId ? selected.section : this.defaultReviewSection();
+  });
+  protected readonly paymentIssues = computed(() => this.review()?.issues
+    .filter(issue => issue.code === 'IncompletePayments' || issue.code === 'PaymentMismatch') ?? []);
   protected readonly flagged = computed(() => this.lines().filter(line => this.isFlagged(line)));
   protected readonly regular = computed(() => this.lines().filter(line => !this.isFlagged(line)));
   protected readonly canConfirm = computed(() => {
@@ -133,7 +169,24 @@ export class ReceiptDetail implements OnInit {
       && review.issues.some(issue => issue.code !== 'IncompleteCoverage' && issue.severity === 'Review');
   });
 
-  constructor() { this.destroy.onDestroy(() => window.clearTimeout(this.timer)); }
+  constructor() {
+    const resizeReview = (event: MediaQueryListEvent) => {
+      if (event.matches) this.host.nativeElement.querySelector<HTMLDialogElement>('.review-photo')?.close();
+      this.wideReview.set(event.matches);
+    };
+    this.desktopMedia.addEventListener('change', resizeReview);
+    this.destroy.onDestroy(() => {
+      window.clearTimeout(this.timer);
+      this.desktopMedia.removeEventListener('change', resizeReview);
+    });
+
+    effect(() => {
+      const draft = this.draft()?.data;
+      if (!draft || draft.status === 'Processing' || this.busy() || this.selectedReviewSection()?.draftId === draft.draftId) return;
+      this.selectedReviewSection.set({ draftId: draft.draftId, section: this.defaultReviewSection() });
+      this.showEvidenceMarks.set(true);
+    });
+  }
 
   ngOnInit(): void {
     this.jobId = this.initialJobId();
@@ -141,6 +194,44 @@ export class ReceiptDetail implements OnInit {
   }
 
   protected label(value: string): string { return labels[value] ?? value; }
+
+  protected selectReviewSection(section: ReviewSection, fieldId?: string): void {
+    const draftId = this.draft()?.data.draftId;
+    if (draftId) this.selectedReviewSection.set({ draftId, section });
+    if (fieldId) window.requestAnimationFrame(() => {
+      this.host.nativeElement.querySelector<HTMLElement>(`#${fieldId}`)?.focus();
+    });
+  }
+
+  protected moveReviewTab(event: KeyboardEvent, section: ReviewSection): void {
+    const index = this.reviewSections.findIndex(item => item.id === section);
+    const length = this.reviewSections.length;
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? length - 1
+      : event.key === 'ArrowLeft' ? (index - 1 + length) % length
+      : event.key === 'ArrowRight' ? (index + 1) % length : -1;
+    const next = this.reviewSections[target];
+    if (!next) return;
+    event.preventDefault();
+    this.selectReviewSection(next.id, `review-tab-${next.id}`);
+  }
+
+  protected lineForIssue(entityId: string | null): string | undefined {
+    return entityId ? this.lines().find(line => line.source?.lineVersionId === entityId)?.key : undefined;
+  }
+
+  protected openPhoto(): void {
+    const dialog = this.host.nativeElement.querySelector<HTMLDialogElement>('.review-photo');
+    if (!dialog || dialog.open || this.wideReview()) return;
+    dialog.showModal();
+    window.requestAnimationFrame(() => {
+      dialog.querySelector('.selected-mark')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
+  protected selectPhotoLine(key: string, dialog: HTMLDialogElement): void {
+    if (!this.wideReview()) dialog.close();
+    this.chooseLine(key, true);
+  }
 
   protected anomalyTitle(anomaly: ReceiptAnomaly): string {
     const [kind = '', field] = anomaly.eventKind.split('.');
@@ -264,6 +355,7 @@ export class ReceiptDetail implements OnInit {
   protected chooseLine(key: string, reveal = false): void {
     if (this.selection()?.id !== key) this.selection.set({ id: key });
     if (!reveal) return;
+    this.selectReviewSection('items');
     window.requestAnimationFrame(() => {
       const row = this.host.nativeElement.querySelector<HTMLElement>(`[id="line-${key}"]`);
       if (!row) return;
