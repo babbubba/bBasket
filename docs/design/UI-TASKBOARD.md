@@ -5,7 +5,7 @@ Owner unico: coordinatore UI. Worker: branch `feature/ui-redesign-w*` in worktre
 | ID | Stato | Note |
 |---|---|---|
 | UI01 | PARTIAL | `styles.css` con token light/dark, alias legacy, focus, `.num`, theme-color. Mancano Inter self-host, verifica contrasti reali. |
-| UI02 | IN_PROGRESS (W-B) | Asset in `public/brand`, `favicon.svg`, icone PNG e `build-brand-assets.mjs` presenti nel worktree `bBasket-ui-b`; verificare se committati (vedi UI-HANDOFF). |
+| UI02 | PARTIAL | Integrato `56eb48a`: SVG monogramma/mono/micro/lockup/app-icon, favicon svg+ico, PNG 192/512, maskable, apple-touch, sorgenti Android, manifest/index/ngsw. Mancano tavola `brand-verification` e controllo visivo di lockup/micro a 16/24 px; fessure vicine al bordo del cestino. Contrasto #F97316 su #FAFAF9 ≈2,7:1 (<3:1: non usare come unico indicatore su chiaro). |
 | UI03 | TODO | Shell non iniziata (`app.html/app.ts/home.html` invariati). |
 | UI04 | PARTIAL | Primitive CSS globali (`.btn`, `.field`, `.badge`, `.card`, `.toolbar`, `.table`). Mancano `shared/ui` (page-header, empty-state, status-badge) e `UI-CONVENTIONS.md`. |
 | UI05 | TODO | Dashboard/scontrini/acquisizione |
