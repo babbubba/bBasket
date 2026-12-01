@@ -120,8 +120,8 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
     {
         AiProductResolution response => response.Decisions.All(item => SubjectAllowed(input, item.LineId) &&
             CandidateAllowed(input, item.CandidateProductId) && CandidateAllowed(input, item.CandidateFormatId)),
-        AiMerchandiseClassification response => response.Decisions.All(item => SubjectAllowed(input, item.CorrelationId) &&
-            CandidateAllowed(input, item.MerchandiseProductId) && CandidateAllowed(input, item.CategoryCandidateId)),
+        // Candidate IDs are checked per item by MerchandiseClassifier so one invented ID rejects only that item, not the batch.
+        AiMerchandiseClassification response => response.Decisions.All(item => SubjectAllowed(input, item.CorrelationId)),
         _ => true
     };
 
