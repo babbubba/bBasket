@@ -46,6 +46,6 @@ export class Theme {
     const document = this.window?.document;
     document?.documentElement.classList.toggle('ion-palette-dark', dark);
     const lightTheme = document?.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
-    if (lightTheme) lightTheme.content = dark ? '#171e19' : '#f4f4ee';
+    if (lightTheme) lightTheme.content = dark ? '#121212' : '#fafaf9';
   }
 }
