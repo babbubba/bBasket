@@ -4,10 +4,18 @@
 @import '@ionic/angular/css/typography.css';
 @import '@ionic/angular/css/palettes/dark.class.css';
 
+@font-face {
+  font-family: Inter;
+  src: url('/fonts/InterVariable.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 /* Design system bBasket (UI01). Token semantici: light di default, dark con html.ion-palette-dark. */
 :root {
   color-scheme: light;
-  --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-sans: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --color-brand: #f97316;
   --color-action: #c2410c;
   --color-on-action: #ffffff;
@@ -56,6 +64,12 @@
   --ion-color-primary-contrast-rgb: 255, 255, 255;
   --ion-color-primary-shade: #ab3a0b;
   --ion-color-primary-tint: #c8541f;
+  --ion-color-danger: var(--color-error);
+  --ion-color-danger-rgb: 185, 28, 28;
+  --ion-color-danger-contrast: var(--color-on-action);
+  --ion-color-danger-contrast-rgb: 255, 255, 255;
+  --ion-color-danger-shade: #991b1b;
+  --ion-color-danger-tint: #bf3333;
   --ion-item-background: var(--color-surface);
   --ion-card-background: var(--color-surface);
   --ion-toolbar-background: var(--color-surface);
@@ -88,6 +102,10 @@ html.ion-palette-dark {
   --ion-color-primary-contrast-rgb: 23, 23, 23;
   --ion-color-primary-shade: #dd8145;
   --ion-color-primary-tint: #fca05a;
+  --ion-color-danger-rgb: 252, 165, 165;
+  --ion-color-danger-contrast-rgb: 23, 23, 23;
+  --ion-color-danger-shade: #e58e8e;
+  --ion-color-danger-tint: #fcb0b0;
 }
 
 body { color: var(--color-text); font-family: var(--font-sans); font-size: var(--fs-body); }
@@ -95,41 +113,31 @@ h1 { font-size: var(--fs-h1); line-height: 1.2; font-weight: 700; letter-spacing
 h2 { font-size: var(--fs-h2); line-height: 1.3; font-weight: 650; }
 .num { font-variant-numeric: tabular-nums; text-align: end; }
 .muted { color: var(--color-text-secondary); }
-:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2px; }
+:where(:focus-visible) { outline: 3px solid var(--color-focus); outline-offset: 2px; }
 
 @media (max-width: 47.99rem) { :root { --fs-h1: 1.5rem; --control-height: 2.75rem; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
 }
 
-/* Layout (invariato; la shell responsive UI03 non e' ancora stata realizzata) */
-.shell-width { width: min(100% - 2rem, 70rem); margin-inline: auto; }
-.app-header { padding-top: env(safe-area-inset-top); border-bottom: 1px solid var(--color-border); }
-.header-row { min-height: 3.5rem; display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); }
-.brand, .theme { display: flex; align-items: center; gap: var(--space-2); }
-.brand { font-size: 1.1rem; font-weight: 700; }
-.brand img { display: block; border-radius: var(--radius-sm); }
-.theme span { color: var(--color-text-secondary); font-size: var(--fs-meta); }
-.content { padding-block: var(--space-6); padding-bottom: max(var(--space-8), env(safe-area-inset-bottom)); }
-.content:has(basket-home) { padding-block-start: var(--space-4); }
-
 .sign-in { display: grid; align-items: center; gap: var(--space-8); max-width: 59rem; margin-inline: auto; }
 .intro h1 { margin-block: 0 var(--space-2); font-size: clamp(1.75rem, 5vw, 2.5rem); }
 .intro p { margin-block: var(--space-3) 0; color: var(--color-text-secondary); line-height: 1.55; }
 @media (min-width: 48rem) { .sign-in { grid-template-columns: minmax(0, 1fr) minmax(0, .82fr); } }
 
-/* Primitive UI04 (parziali): card/panel, field/input/select, button, badge, tabella */
+/* Primitive UI04: card, field, button, badge, toolbar e tabella. */
 .card, .panel { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
 .panel { padding: clamp(1rem, 3vw, 1.5rem); }
 .panel h2 { margin-block: 0 var(--space-4); }
 .field { display: grid; gap: var(--space-2); margin-block-end: var(--space-4); }
 .field label { font-weight: 600; }
-.input, .select, .field input, .field select, .field textarea, .theme select {
+.input, .select, .field input, .field select, .field textarea {
   min-height: var(--control-height); padding: .5rem .75rem;
   border: 1px solid var(--color-control-border); border-radius: var(--radius-sm);
   background-color: var(--color-surface); color: var(--color-text); font: inherit;
 }
 .field input, .field select, .field textarea { width: 100%; }
+::placeholder { color: var(--color-text-secondary); opacity: 1; }
 
 .btn, .button {
   display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
@@ -145,7 +153,12 @@ h2 { font-size: var(--fs-h2); line-height: 1.3; font-weight: 650; }
 .btn-secondary, .button-secondary { border-color: var(--color-control-border); color: var(--color-text); }
 .btn-tertiary { border-color: transparent; background: transparent; }
 .btn-danger { border-color: var(--color-error); color: var(--color-error); }
-.btn:disabled, .button:disabled { opacity: .6; cursor: not-allowed; }
+.btn:disabled, .button:disabled {
+  border-color: var(--color-control-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
 form .button + .button { margin-block-start: var(--space-3); }
 
 .badge { display: inline-flex; align-items: center; padding: .125rem .625rem; border-radius: 100vw; font-size: var(--fs-meta); font-weight: 600; background: var(--color-surface-subtle); color: var(--color-text-secondary); }
@@ -159,8 +172,22 @@ form .button + .button { margin-block-start: var(--space-3); }
 .table { width: 100%; border-collapse: collapse; }
 .table th, .table td { padding: var(--space-3); border-bottom: 1px solid var(--color-border); text-align: start; }
 .table th { color: var(--color-text-secondary); font-size: var(--fs-meta); font-weight: 600; }
+.table .num { text-align: end; }
 
 .form-message, [role='alert'] { color: var(--color-error); line-height: 1.45; }
 
 /* ion-button prende il nuovo look dalle variabili Ionic */
 ion-button { --border-radius: var(--radius-sm); text-transform: none; letter-spacing: 0; font-weight: 600; }
+ion-button::part(native):focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -4px;
+}
+ion-button.button-solid::part(native):focus-visible {
+  outline-color: var(--ion-color-contrast, var(--color-on-action));
+}
+ion-button.button-disabled { opacity: 1; }
+ion-button.button-disabled::part(native) {
+  border-color: var(--color-control-border);
+  background: var(--color-surface-subtle);
+  color: var(--color-text-secondary);
+}

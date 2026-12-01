@@ -5,7 +5,7 @@
     "name": "public-shell",
     "installMode": "prefetch",
     "resources": {
-      "files": ["/index.html", "/manifest.webmanifest", "/icons/*.png", "/favicon.svg", "/favicon.ico", "/brand/*.svg","/main-*.js", "/chunk-*.js", "/polyfills-*.js", "/styles-*.css"]
+      "files": ["/index.html", "/manifest.webmanifest", "/icons/*.png", "/favicon.svg", "/favicon.ico", "/brand/*.svg", "/fonts/*.woff2", "/main-*.js", "/chunk-*.js", "/polyfills-*.js", "/styles-*.css"]
     }
   }],
   "navigationUrls": ["/", "/accedi"]
