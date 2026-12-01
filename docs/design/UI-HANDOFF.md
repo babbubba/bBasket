@@ -1,25 +1,21 @@
-# UI handoff — checkpoint fine Fase A (parziale)
+# UI handoff — ripresa del redesign
 
-**Sessione interrotta su richiesta dell'utente dopo la Fase A; il redesign NON è completo. UI-G1 PENDING.**
+Checkpoint 1 dicembre 2026, ore 19:50 (Europe/Rome). [Stato dei task](UI-TASKBOARD.md). UI-G1 attende evidenze e accettazione visiva del committente.
 
-## Stato repository
-- Ramo `feature/ui-redesign` (worktree `C:\source\repos\babbubba\bBasket-ui`), base `dev` 02ac785 + docs UI. Contiene il merge di W-A (`00afb9f`) e W-C (`f1349b9`). Pushato solo questo ramo.
-- Branch di lavoro locali (non pushati): `feature/ui-redesign-wa`, `-wb`, `-wc`; worktree `../bBasket-ui-a`, `-b`, `-c`. Eliminabili solo dopo l'integrazione.
-- Verifica albero integrato (W-A + W-B + W-C): `npm run lint` exit 0, `npm run typecheck` exit 0, `npm run build` exit 0. `api:check` e smoke browser NON eseguiti.
+## Branch e integrazioni
 
-## Fatto
-- UI01/UI04 parziale: `src/frontend/src/styles.css` riscritto (token light/dark mappati su variabili Ionic, alias legacy `--ground/--panel/--ink/--muted/--line/--accent/--accent-ink/--error`, scala tipografica, focus ring, reduced-motion, `.num`, primitive `.btn/.field/.badge/.card/.toolbar/.table`); `theme.ts` e `index.html` con nuovo theme-color. Dettagli: `handoffs/UI01-04-wa.md`.
-- UI-STACK parziale: script stack isolato AI fake in `tests/smoke/ui/` (porta prevista 58713, subnet 172.30.87.0/24, proxy .10, tag `bbasket-ui-api:base`, capability curatore/admin nel JSON di `--provision-account`). Non eseguiti: nessun exit code. Nessun container/immagine/rete/volume creato. Dettagli: `handoffs/UI-stack-wc.md`.
-- UI02 parziale (`56eb48a`, integrato): asset in `src/frontend/public/brand/` (+ `android/`), `favicon.svg/.ico`, icone PNG 192/512, maskable, apple-touch 180, `scripts/build-brand-assets.mjs` (eseguito con Chrome di sistema: il Chromium di Playwright non parte su questo PC), manifest/index/ngsw aggiornati. Dopo il merge: lint, typecheck, build exit 0 e asset presenti in `dist`. Dettagli: `handoffs/UI02-wb.md`.
+- `feature/ui-redesign` in `C:/source/repos/babbubba/bBasket-ui`, remoto iniziale `e78db1f`, base funzionale `02ac785`. Integrati `2bf2ee6` e `10cb48e` (Inter OFL, shell responsive, account/tema, componenti e [convenzioni](UI-CONVENTIONS.md)), `c94c4f4` e `a944711` (stack sintetico, seed e catture).
+- Worker `feature/ui-redesign-wa` nel worktree `bBasket-ui-a` per UI05. Worker `feature/ui-redesign-wb` nel worktree `bBasket-ui-b` per UI02. Tooling da `feature/ui-redesign-wc` in `bBasket-ui-c` con handoff integrato.
+- Sol 6.2 medium per fondazioni, UI05 e tooling. Luna 6 low per asset. Massimo due worker attivi nel checkpoint. Token, crediti e hit cache non esposti.
 
-## Non fatto
-UI03 shell e navigazione; componenti `src/app/shared/ui/`; `docs/design/UI-CONVENTIONS.md`; Inter self-host; verifica contrasti; UI05–UI10; seed e script screenshot; screenshot di qualsiasi tipo; smoke browser esistente (`tests/smoke/receipt-browser.mjs`, che dipende da etichette da preservare: heading «I miei scontrini»/«Accedi», bottone «Esci», select «Tema», `ion-content`).
+## Evidenze e prossimi passi
 
-## Prossimi passi
-1. Rifinire il brand: guardare lockup e micro a 16/24 px, allontanare le fessure dal bordo del cestino, produrre `brand-verification`; integrazione Android (lo spike `spikes/m0/t03/mobile/` non ha `android/`). Usare nello UI il monogramma #F97316 su chiaro solo con testo/contorno adeguato (contrasto ≈2,7:1).
-2. Eseguire e correggere `Start-UiStack.ps1` (verificare che l'API base includa le route T26–T32), poi scrivere seed e script screenshot.
-3. UI03 shell + `shared/ui` + `UI-CONVENTIONS.md`, poi Fase B (UI05/06, UI07, UI08) con max 3 worker e ownership disgiunta, UI09/UI10.
-4. Integrazione in `dev` solo dopo conclusione del parser e autorizzazione esplicita.
+- `npm run api:check` sul ramo UI a `e78db1f`, exit 0. `npm run typecheck` e `npm run lint` sul codice fondamenta `2bf2ee6`, exit 0. `git diff --check` sui contributi, exit 0.
+- Parsing PowerShell (3 file), `node --check` (4 file), `docker compose config` con valori sintetici e controllo di binding, fake e isolamento, exit 0. [Handoff stack](handoffs/UI-stack-ripresa.md). L'avvio e il seed attendono esecuzione. Chrome di sistema e Playwright disponibili. La cattura copre 1440×900, 1920×1080, 768×1024, 390×844 e 375×812 in chiaro e scuro.
+- Circa 600 MiB di RAM libera al checkpoint, 31,3 GiB totali. Build, avvio di nuovi container e browser differiti per non interferire con le sessioni attive. Quando torna margine, eseguire le operazioni pesanti una alla volta nel worktree UI seguendo [le istruzioni dello stack](../../tests/smoke/ui/README.md).
+- UI05 implementa `/`, `/?vista=scontrini` e `/?vista=acquisisci`; preserva `/?scontrino=…` e `job`. Restano UI07, UI08, UI06 presentazionale, UI09, UI10, adeguamento minimo del browser smoke al menu Account e verifica effettiva di tutti i flussi.
+- Il progetto contiene lo spike Capacitor e i sorgenti delle icone adattive. Una pipeline Android completa e la verifica su dispositivo restano pendenti.
 
-## Vincoli rispettati
-Nessuna modifica a parser, backend, contratti API, benchmark; nessun container/servizio altrui toccato; nessuna chiamata a Sparky; nessun merge in dev/main, force push, tag o release.
+## Isolamento dal parser
+
+Il confronto `02ac785..dev` individua sovrapposizioni in `receipt-detail.{ts,html}`, `receipt-evidence.{ts,html}`, `receipts.css`, OpenAPI e tipi generati. Rinviare l'editor dopo le altre schermate e limitare il diff alla presentazione. Lasciare la riconciliazione dei rami a una futura integrazione autorizzata. La sessione UI usa solo worktree UI, tag/reti/volumi propri e AI fake. Nessuna risorsa X2 o `bbasket-personal` modificata.
