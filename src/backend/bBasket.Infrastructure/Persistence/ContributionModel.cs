@@ -35,7 +35,10 @@ internal static class ContributionModel
             {
                 table.HasCheckConstraint("ck_price_sources_rule", "btrim(rule_version) <> ''");
                 table.HasCheckConstraint("ck_price_sources_pending",
-                    "status IN ('PendingIdentity', 'PendingAuthorization', 'PendingReview', 'Ineligible', 'Withdrawn')");
+                    "status IN ('PendingIdentity', 'PendingAuthorization', 'PendingReview', 'Published', 'Ineligible', 'Withdrawn')");
+                // A published source always has its observation and the authorization it was published under.
+                table.HasCheckConstraint("ck_price_sources_published",
+                    "status <> 'Published' OR (observation_id IS NOT NULL AND authorization_id IS NOT NULL)");
             });
             source.Property(row => row.Status).HasConversion<string>().HasMaxLength(24);
             source.Property(row => row.RuleVersion).HasMaxLength(64);
@@ -44,6 +47,15 @@ internal static class ContributionModel
                 .HasComputedColumnSql("'Price'::varchar(24)", stored: true);
             source.HasIndex(row => new { row.WorkspaceId, row.RevisionId, row.LineIdentityId, row.RuleVersion })
                 .IsUnique().HasDatabaseName("ux_price_sources_snapshot_rule");
+            // At most one Published source per receipt line identity; one observation per source.
+            source.HasIndex(row => new { row.WorkspaceId, row.ReceiptId, row.LineIdentityId })
+                .IsUnique().HasFilter("status = 'Published'").HasDatabaseName("ux_price_sources_published_line");
+            source.HasIndex(row => row.ObservationId).IsUnique().HasFilter("observation_id IS NOT NULL")
+                .HasDatabaseName("ux_price_sources_observation");
+            source.HasIndex(row => new { row.WorkspaceId, row.Status }).HasDatabaseName("ix_price_sources_workspace_status");
+            source.HasIndex(row => row.LineVersionId).HasDatabaseName("ix_price_sources_line_version");
+            source.HasOne<PriceObservation>().WithMany().HasForeignKey(row => row.ObservationId)
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_price_sources_observation");
             source.HasOne<ReceiptLineVersion>().WithMany()
                 .HasForeignKey(row => new
                 {

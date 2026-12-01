@@ -1,0 +1,46 @@
+@if (principal()?.workspaceId) {
+  <nav class="receipt-nav" aria-label="Storico degli acquisti">
+    <a class="text-button" routerLink="/spesa">← La mia spesa</a>
+    <a class="text-button" routerLink="/mercato">Prezzi osservati</a>
+  </nav>
+  <header class="receipt-hero">
+    <div><h1>Storico acquisti</h1><p>Prezzi delle righe confermate, con le quantità e i formati registrati al momento dell’acquisto.</p></div>
+  </header>
+  <form class="panel cat-form price-filters" aria-label="Filtri dello storico" (submit)="search($event)">
+    <label>Prodotto o testo stampato <input name="q" type="search" maxlength="120"></label>
+    <label>Dal <input name="from" type="date"></label>
+    <label>Al <input name="to" type="date"></label>
+    <label>Valuta <input name="currency" value="EUR" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
+    <ion-button type="submit" [disabled]="busy()">Mostra acquisti</ion-button>
+  </form>
+
+  @if (busy()) { <p role="status">Caricamento acquisti…</p> }
+  @if (feedback()) { <p role="alert">{{ feedback() }}</p> }
+  @if (!busy() && !feedback() && !rows().length) { <p class="muted">Nessun acquisto confermato per i filtri selezionati.</p> }
+  @if (rows().length) {
+    <section class="panel" aria-labelledby="purchase-lines">
+      <h2 id="purchase-lines">Acquisti registrati</h2>
+      <ul class="price-list">
+        @for (row of rows(); track row.lineId) {
+          <li>
+            <div>
+              <strong>{{ row.name ?? 'Articolo senza descrizione' }}</strong>@if (row.kind === 'Return') { · Reso }
+              @if (format(row.format); as historic) { <p>Formato all’acquisto: {{ historic }}</p> }
+              <p>{{ row.date | date:'dd/MM/yyyy':'UTC' }} · {{ location(row) }}</p>
+              <a class="text-button" routerLink="/" [queryParams]="{ scontrino: row.receiptId }">Apri scontrino</a>
+            </div>
+            <div>
+              @if (row.lineNet !== null) { <strong>{{ price(row.lineNet, row.currency) }} · netto della riga</strong> }
+              @if (row.saleQuantity) { <p>Quantità in acquisto: {{ decimal(row.saleQuantity) }} {{ row.saleUnit }}</p> }
+              @if (row.recordedUnitPrice) { <p>Prezzo unitario registrato: {{ price(row.recordedUnitPrice, row.currency) }}</p> }
+              @for (unit of row.prices; track unit.basis) {
+                <p>{{ price(unit.amount, row.currency) }} / {{ basisUnit(unit.basis) }}</p>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+      @if (next()) { <ion-button fill="outline" [disabled]="busy()" (click)="load(true)">Carica altri acquisti</ion-button> }
+    </section>
+  }
+}

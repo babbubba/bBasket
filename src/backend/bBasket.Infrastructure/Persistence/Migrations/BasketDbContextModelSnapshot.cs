@@ -1953,6 +1953,190 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.PriceObservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("AttributionStatus")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("attribution_status");
+
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("basis");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasColumnName("currency");
+
+                    b.Property<decimal>("Denominator")
+                        .HasPrecision(24, 10)
+                        .HasColumnType("numeric(24,10)")
+                        .HasColumnName("denominator");
+
+                    b.Property<string>("DenominatorUnit")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("denominator_unit");
+
+                    b.Property<string>("DerivationRuleVersion")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("derivation_rule_version");
+
+                    b.Property<decimal?>("FormatDrainedQuantity")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("format_drained_quantity");
+
+                    b.Property<string>("FormatDrainedUnit")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("format_drained_unit");
+
+                    b.Property<Guid?>("FormatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_id");
+
+                    b.Property<decimal?>("FormatNetQuantity")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("format_net_quantity");
+
+                    b.Property<string>("FormatNetUnit")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("format_net_unit");
+
+                    b.Property<int?>("FormatPackCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("format_pack_count");
+
+                    b.Property<string>("FormatPerPieceUnit")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("format_per_piece_unit");
+
+                    b.Property<decimal?>("FormatQuantityPerPiece")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("format_quantity_per_piece");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_active");
+
+                    b.Property<DateOnly>("LocalDay")
+                        .HasColumnType("date")
+                        .HasColumnName("local_day");
+
+                    b.Property<decimal>("MarketComparableAmount")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("market_comparable_amount");
+
+                    b.Property<decimal>("NormalizedValue")
+                        .HasPrecision(24, 10)
+                        .HasColumnType("numeric(24,10)")
+                        .HasColumnName("normalized_value");
+
+                    b.Property<decimal?>("PhysicalTotalQuantity")
+                        .HasPrecision(24, 10)
+                        .HasColumnType("numeric(24,10)")
+                        .HasColumnName("physical_total_quantity");
+
+                    b.Property<decimal?>("PrintedUnitPrice")
+                        .HasPrecision(18, 4)
+                        .HasColumnType("numeric(18,4)")
+                        .HasColumnName("printed_unit_price");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("PromotionKind")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("promotion_kind");
+
+                    b.Property<string>("QualityStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("quality_status");
+
+                    b.Property<decimal>("SaleQuantity")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("sale_quantity");
+
+                    b.Property<string>("SaleUnit")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("sale_unit");
+
+                    b.Property<Guid>("StoreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_id");
+
+                    b.Property<decimal>("UnitSalePrice")
+                        .HasPrecision(24, 10)
+                        .HasColumnType("numeric(24,10)")
+                        .HasColumnName("unit_sale_price");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FormatId", "Basis")
+                        .HasDatabaseName("ix_price_observations_format_basis")
+                        .HasFilter("is_active AND format_id IS NOT NULL");
+
+                    b.HasIndex("ProductId", "FormatId");
+
+                    b.HasIndex("ProductId", "LocalDay")
+                        .HasDatabaseName("ix_price_observations_product_day")
+                        .HasFilter("is_active");
+
+                    b.HasIndex("StoreId", "LocalDay")
+                        .HasDatabaseName("ix_price_observations_store_day")
+                        .HasFilter("is_active");
+
+                    b.ToTable("price_observations", "pricing", t =>
+                        {
+                            t.HasCheckConstraint("ck_price_observations_amounts", "sale_quantity > 0 AND market_comparable_amount > 0 AND unit_sale_price > 0 AND normalized_value > 0 AND denominator > 0 AND (printed_unit_price IS NULL OR printed_unit_price >= 0) AND (physical_total_quantity IS NULL OR physical_total_quantity > 0)");
+
+                            t.HasCheckConstraint("ck_price_observations_attribution", "attribution_status IN ('Documented', 'PersonalDiscountSeparated') AND (promotion_kind <> 'Personal' OR attribution_status = 'PersonalDiscountSeparated')");
+
+                            t.HasCheckConstraint("ck_price_observations_basis", "(basis = 'Pack' AND denominator_unit = 'Pack' AND physical_total_quantity IS NULL AND quality_status = 'PackPrice') OR (basis <> 'Pack' AND denominator_unit <> 'Pack' AND physical_total_quantity = denominator AND quality_status = 'Normalized')");
+
+                            t.HasCheckConstraint("ck_price_observations_currency", "currency ~ '^[A-Z]{3}$'");
+
+                            t.HasCheckConstraint("ck_price_observations_promotion", "promotion_kind IN ('Regular', 'GeneralPromotion', 'Personal')");
+
+                            t.HasCheckConstraint("ck_price_observations_rule", "btrim(derivation_rule_version) <> ''");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.PriceObservationSource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1977,6 +2161,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("LineVersionId")
                         .HasColumnType("uuid")
                         .HasColumnName("line_version_id");
+
+                    b.Property<Guid?>("ObservationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("observation_id");
 
                     b.Property<string>("Reason")
                         .HasColumnType("text")
@@ -2021,6 +2209,22 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("LineVersionId")
+                        .HasDatabaseName("ix_price_sources_line_version");
+
+                    b.HasIndex("ObservationId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_sources_observation")
+                        .HasFilter("observation_id IS NOT NULL");
+
+                    b.HasIndex("WorkspaceId", "Status")
+                        .HasDatabaseName("ix_price_sources_workspace_status");
+
+                    b.HasIndex("WorkspaceId", "ReceiptId", "LineIdentityId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_price_sources_published_line")
+                        .HasFilter("status = 'Published'");
+
                     b.HasIndex("WorkspaceId", "RequiredAuthorizationType", "AuthorizationId");
 
                     b.HasIndex("WorkspaceId", "RevisionId", "LineIdentityId", "RuleVersion")
@@ -2031,7 +2235,9 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("price_observation_sources", "personal", t =>
                         {
-                            t.HasCheckConstraint("ck_price_sources_pending", "status IN ('PendingIdentity', 'PendingAuthorization', 'PendingReview', 'Ineligible', 'Withdrawn')");
+                            t.HasCheckConstraint("ck_price_sources_pending", "status IN ('PendingIdentity', 'PendingAuthorization', 'PendingReview', 'Published', 'Ineligible', 'Withdrawn')");
+
+                            t.HasCheckConstraint("ck_price_sources_published", "status <> 'Published' OR (observation_id IS NOT NULL AND authorization_id IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_price_sources_rule", "btrim(rule_version) <> ''");
                         });
@@ -4272,8 +4478,38 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.PriceObservation", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.CommercialProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_observations_product");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.Store", null)
+                        .WithMany()
+                        .HasForeignKey("StoreId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_price_observations_store");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ProductFormat", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "FormatId")
+                        .HasPrincipalKey("ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_observations_format");
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.PriceObservationSource", b =>
                 {
+                    b.HasOne("bBasket.Infrastructure.Persistence.PriceObservation", null)
+                        .WithMany()
+                        .HasForeignKey("ObservationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_price_sources_observation");
+
                     b.HasOne("bBasket.Infrastructure.Persistence.ContributionAuthorization", null)
                         .WithMany()
                         .HasForeignKey("WorkspaceId", "RequiredAuthorizationType", "AuthorizationId")

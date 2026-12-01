@@ -74,6 +74,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
 
     public DbSet<ContributionAuthorization> ContributionAuthorizations => Set<ContributionAuthorization>();
     public DbSet<PriceObservationSource> PriceObservationSources => Set<PriceObservationSource>();
+    public DbSet<PriceObservation> PriceObservations => Set<PriceObservation>();
     public DbSet<CatalogProposalBundle> CatalogProposalBundles => Set<CatalogProposalBundle>();
     public DbSet<CatalogProposal> CatalogProposals => Set<CatalogProposal>();
     public DbSet<CatalogContributionSource> CatalogContributionSources => Set<CatalogContributionSource>();
@@ -110,6 +111,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         ReceiptPublicationModel.Configure(model);
         LedgerModel.Configure(model);
         ContributionModel.Configure(model);
+        PriceObservationModel.Configure(model);
         AliasModel.Configure(model);
         ProposalModel.Configure(model);
         model.ConfigureAiModels();

@@ -1,4 +1,5 @@
 using System.Data;
+using bBasket.Api.Market;
 using bBasket.Api.Security;
 using bBasket.Domain.Receipts;
 using bBasket.Infrastructure.Persistence;
@@ -8,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace bBasket.Api.Receipts;
 
 internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActor actor, ReceiptWorkflow intake,
-    ReceiptIdempotency idempotency, IServiceProvider services, TimeProvider clock)
+    ReceiptIdempotency idempotency, PriceProjection prices, IServiceProvider services, TimeProvider clock)
 {
     private Guid Workspace => actor.WorkspaceId!.Value;
 
@@ -36,6 +37,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
         Guid[] fenced = [];
         var response = await idempotency.RunAsync("confirm", key, payload, async token =>
         {
+            await prices.LockReceiptPublicationAsync(Workspace, token);
             var receipt = await intake.LockReceiptAsync(receiptId, token);
             var draft = await intake.LockDraftAsync(receiptId, draftId, token);
             ReceiptWorkflow.EnsureVersion(draft.Version, expected);
@@ -86,8 +88,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
                     Relation = Enum.Parse<LineageRelation>(row.Relation!), Reason = row.Reason!
                 });
             }
-            await WithdrawSourcesAsync(receiptId, "ReceiptRevisionSuperseded", now, token);
-            await RecordSourcesAsync(revision, publishedLines, now, token);
+            await prices.RevisionPublishedAsync(revision, publishedLines, now, token);
             fenced = await ProcessingJobStore.FenceReceiptAsync(db, receipt.Id, draft.Id, now, token);
             FinishDraft(draft, ReceiptDraftStatus.Published, now);
             receipt.PublishedRevisionId = revision.Id;
@@ -181,6 +182,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
         Guid[] fenced = [];
         var result = await idempotency.RunAsync(draftId.HasValue ? "cancel-draft" : "void", key, payload, async token =>
         {
+            if (!draftId.HasValue) await prices.LockReceiptPublicationAsync(Workspace, token);
             var receipt = await intake.LockReceiptAsync(receiptId, token);
             RejectVoided(receipt);
             ReceiptDraft? draft = null;
@@ -203,7 +205,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
             if (!draftId.HasValue)
             {
                 receipt.Status = ReceiptStatus.Voided;
-                await WithdrawSourcesAsync(receiptId, "ReceiptVoided", now, token);
+                await prices.WithdrawReceiptAsync(receiptId, "ReceiptVoided", now, token);
             }
             AddAudit(receipt, draft, receipt.PublishedRevisionId,
                 draftId.HasValue ? ReceiptLifecycleAction.DraftCancelled : ReceiptLifecycleAction.Voided, reason, null, now);
@@ -290,38 +292,6 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
             };
         }).OrderBy(row => row.OldLineIdentityId).ThenBy(row => row.NewLineIdentityId).ToArray();
     }
-
-    internal async Task RecordSourcesAsync(ReceiptRevision revision, ReceiptLineVersion[] lines, DateTimeOffset now, CancellationToken ct)
-    {
-        var ids = lines.Where(row => row.ProductId.HasValue).Select(row => row.ProductId!.Value).Distinct().ToArray();
-        var products = await db.CommercialProducts.Where(row => ids.Contains(row.Id) && row.Status == CatalogStatus.Verified)
-            .Select(row => row.Id).ToArrayAsync(ct);
-        var verifiedProducts = products.ToHashSet();
-        var verifiedStore = revision.StoreId is { } store && await db.Stores.AnyAsync(row => row.Id == store && row.IsVerified, ct);
-        var authorization = await db.ContributionAuthorizations.AsNoTracking().SingleOrDefaultAsync(row =>
-            row.Type == ContributionType.Price && row.IsCurrent && row.ScopeId == null, ct);
-        foreach (var line in lines.Where(row => row.Kind == ReceiptLineKind.Product))
-        {
-            var (status, reason) = revision.ReconciliationStatus != ReconciliationStatus.Reconciled
-                ? (PriceSourceStatus.Ineligible, "ReceiptDiscrepancy")
-                : !verifiedStore || line.ProductId is not { } product || !verifiedProducts.Contains(product)
-                    ? (PriceSourceStatus.PendingIdentity, "VerifiedIdentityRequired")
-                    : authorization?.IsAuthorized != true
-                        ? (PriceSourceStatus.PendingAuthorization, "PriceOptInRequired")
-                        : (PriceSourceStatus.PendingReview, "MarketDerivationPending");
-            db.PriceObservationSources.Add(new PriceObservationSource
-            {
-                Id = Guid.NewGuid(), WorkspaceId = Workspace, ReceiptId = revision.ReceiptId, RevisionId = revision.Id,
-                LineIdentityId = line.LineIdentityId, LineVersionId = line.Id, AuthorizationId = authorization?.Id,
-                RuleVersion = "price-rule-v1", Status = status, Reason = reason, UpdatedAt = now
-            });
-        }
-    }
-
-    internal Task<int> WithdrawSourcesAsync(Guid receiptId, string reason, DateTimeOffset now, CancellationToken ct)
-        => db.PriceObservationSources.Where(row => row.ReceiptId == receiptId && row.Status != PriceSourceStatus.Withdrawn)
-            .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, PriceSourceStatus.Withdrawn)
-                .SetProperty(row => row.Reason, reason).SetProperty(row => row.UpdatedAt, now), ct);
 
     private void AddAudit(Receipt receipt, ReceiptDraft? draft, Guid? revisionId, ReceiptLifecycleAction action,
         string? reason, string? attestation, DateTimeOffset now)

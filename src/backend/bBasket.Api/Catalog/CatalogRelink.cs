@@ -1,3 +1,4 @@
+using bBasket.Api.Market;
 using bBasket.Api.Receipts;
 using bBasket.Api.Security;
 using bBasket.Domain.Catalog;
@@ -11,7 +12,7 @@ namespace bBasket.Api.Catalog;
 /// after approval, relink published revisions through an explicit, previewed, owner-only bulk operation. Every read and write
 /// is scoped to the caller's workspace by the persistence filter; a curator has no route to any of it.
 /// </summary>
-internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, ProposalService proposals, ReceiptPublicationWorkflow publication,
+internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, ProposalService proposals, PriceProjection prices,
     RequestActor actor, TimeProvider clock)
 {
     private const string RelinkReason = "catalog-relink";
@@ -162,6 +163,7 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
         var byReceipt = selections.GroupBy(row => row.ReceiptId!.Value).OrderBy(group => group.Key).ToArray();
         return writer.RunAsync(async () =>
         {
+            await prices.LockReceiptPublicationAsync(writer.Workspace, ct);
             var results = new List<RelinkReceiptResult>();
             foreach (var group in byReceipt)
                 results.Add(await RelinkReceiptAsync(bundleId, group.Key, group.ToArray(), ct));
@@ -232,8 +234,7 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
             });
         }
         await db.SaveChangesAsync(ct);
-        await publication.WithdrawSourcesAsync(receiptId, "ReceiptRevisionSuperseded", now, ct);
-        await publication.RecordSourcesAsync(revision, copied, now, ct);
+        await prices.RevisionPublishedAsync(revision, copied, now, ct);
         receipt.PublishedRevisionId = revision.Id;
         receipt.Version++;
         db.ReceiptLifecycleAudits.Add(new ReceiptLifecycleAudit

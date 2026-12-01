@@ -4,6 +4,10 @@
       <button class="text-button" type="button" (click)="back()">← Scontrini</button>
     } @else {
       <span>Scontrini personali</span>
+      @if (active()?.workspaceId) {
+        <a class="text-button" routerLink="/spesa">La mia spesa</a>
+        <a class="text-button" routerLink="/mercato">Prezzi osservati</a>
+      }
       <a class="text-button" routerLink="/catalogo">Catalogo</a>
       <a class="text-button" routerLink="/proposte">Proposte</a>
       <a class="text-button" routerLink="/nutrizione">Nutrizione</a>
