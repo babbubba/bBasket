@@ -22,7 +22,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T16](tasks/M2.md#t16) | M2 | DONE | M2-PUBLISH | T13,T15 | [handoff](../handoffs/20261130-T16-revisions.md) | — | 2026-11-30 | Unknown |
 | [T17](tasks/M2.md#t17) | M2 | DONE | M2-PWA | T06,T13,T15,T16 | [handoff](../handoffs/20261130-T17-pwa-receipts.md) | — | 2026-11-30 | Unknown |
 | [T18](tasks/M2.md#t18) | M2 | DONE | M2-OCR | T14,T15,T16,T17 | [evidenza live](../evidence/20261201-T18-live-two-stage.md), [handoff](../handoffs/20261201-T18-live-coordinator.md) | — | 2026-12-01 | claude-opus-5-5/Unknown |
-| [T19](tasks/M3.md#t19) | M3 | READY | — | T18 | — | — | 2026-12-01 | — |
+| [T19](tasks/M3.md#t19) | M3 | DONE | M3-T19 | T18 | [handoff](../handoffs/20261201-T19-retailers.md) | proposte utente e idempotenza POST catalogo rinviate a T24; match indirizzo solo esatto | 2026-12-01 | Unknown |
 | [T20](tasks/M3.md#t20) | M3 | READY | — | T18 | — | — | 2026-12-01 | — |
 | [T21](tasks/M3.md#t21) | M3 | TODO | — | T19,T20 | — | prerequisiti di milestone/task | — | — |
 | [T22](tasks/M3.md#t22) | M3 | TODO | — | T12,T21 | — | prerequisiti di milestone/task | — | — |
