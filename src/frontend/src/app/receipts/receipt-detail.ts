@@ -43,12 +43,24 @@ const labels: Record<string, string> = {
   AmountFromCitedFragment: 'Per alcune voci è stato usato l’unico importo stampato sulla riga indicata: verifica gli importi.',
   DroppedReference: 'Alcuni riferimenti proposti non erano verificabili sul testo stampato e sono stati ignorati.',
   BudgetExceeded: 'Una parte dello scontrino non è stata letta: limite di chiamate raggiunto.',
+  LineAmountMissing: 'Una o più righe hanno l’importo illeggibile o mancante: completa l’importo dalla foto.',
+  CashAppliedPaymentIgnored: 'Il contante è stato calcolato come consegnato meno resto.',
+  RepeatedPaymentAmount: 'Due pagamenti hanno lo stesso importo: controlla che il dettaglio dei pagamenti non sia contato due volte.',
+  AnnotationUnlinked: 'Un’annotazione stampata non è stata associata a nessuna riga.',
+  AnnotationOverlapsEvent: 'Un’annotazione coincide con una riga già registrata.',
+  'MissingFact:Total': 'Il totale non è stato letto dalla foto: inseriscilo a mano.',
+  'MissingFact:Date': 'La data non è stata letta dalla foto: inseriscila a mano.',
+  'MissingFact:Merchant': 'L’esercente non è stato letto dalla foto.',
+};
+const paymentKinds: Record<string, string> = {
+  Cash: 'Contanti', Card: 'Carta o pagamento elettronico', Voucher: 'Buono pasto', Other: 'Altro pagamento', Unknown: 'Pagamento',
 };
 const anomalyKinds: Record<string, string> = {
   Item: 'Prodotto', Service: 'Servizio', Deposit: 'Deposito', Return: 'Reso', Discount: 'Sconto', Rounding: 'Arrotondamento',
   AppliedPayment: 'Pagamento', Tendered: 'Contanti consegnati', Change: 'Resto', Unknown: 'Voce', Total: 'Totale',
   Date: 'Data', Time: 'Ora', Number: 'Numero documento', Currency: 'Valuta', Merchant: 'Esercente', Address: 'Indirizzo',
-  Quantity: 'quantità', UnitPrice: 'prezzo unitario', VatRate: 'aliquota',
+  Quantity: 'quantità', UnitPrice: 'prezzo unitario', VatRate: 'aliquota', LegalName: 'Ragione sociale', VatNumber: 'Partita IVA',
+  Note: 'Annotazione',
 };
 const anomalyReasons: Record<string, string> = {
   InvalidFragmentReference: 'riferimento alla riga stampata non valido', UnknownToken: 'valore non presente sullo scontrino',
@@ -56,6 +68,10 @@ const anomalyReasons: Record<string, string> = {
   TokenAlreadyUsed: 'valore già usato da un’altra voce', MissingToken: 'valore mancante', InvalidPrintedValue: 'valore stampato non valido',
   DuplicateFact: 'dato indicato più volte', DuplicateEvent: 'voce indicata più volte', UnsupportedEventKind: 'tipo di voce non supportato',
   UncoveredPrintedAmount: 'importo non associato a nessuna voce', CallBudgetExhausted: 'limite di chiamate raggiunto',
+  AmountOnAnnotationRow: 'importo stampato su una riga di annotazione, forse spostato dalla riga di un articolo',
+  UnusedAmountInCitedRows: 'importo stampato nelle righe dell’articolo ma non usato',
+  DiscountAmountNotNegative: 'sconto con importo non negativo',
+  UnreadAmountInPrintedRow: 'riga di tabella senza importo leggibile',
 };
 
 function editableLine(row: ReceiptLineView): EditorLine {
@@ -118,6 +134,20 @@ export class ReceiptDetail implements OnInit {
   protected readonly resolution = computed(() => this.extraction()?.review.resolution ?? null);
   protected readonly resolutionLocked = computed(() => !this.editable() || this.dirty() || this.busy() || this.needsReload());
   protected readonly anomalies = computed<ReceiptAnomaly[]>(() => this.extraction()?.review.anomalies ?? []);
+  protected readonly legalName = computed(() => this.extraction()?.review.merchantLegalName ?? null);
+  // Annotation rows (promotion labels, offer text) printed under an article, by line identity, in print order.
+  protected readonly annotations = computed(() => {
+    const view = this.extraction();
+    const result = new Map<string, string[]>();
+    if (!view?.review.lineAnnotations?.length) return result;
+    const printed = new Map(view.fragments.map(fragment => [fragment.id, fragment]));
+    for (const row of view.review.lineAnnotations) {
+      const texts = row.fragmentIds.flatMap(id => printed.get(id) ?? []).sort((a, b) => Number(a.sequence) - Number(b.sequence))
+        .map(fragment => fragment.rawText);
+      if (texts.length) result.set(row.lineIdentityId, texts);
+    }
+    return result;
+  });
   protected readonly flagged = computed(() => this.lines().filter(line => this.isFlagged(line)));
   protected readonly regular = computed(() => this.lines().filter(line => !this.isFlagged(line)));
   protected readonly canConfirm = computed(() => {
@@ -142,6 +172,8 @@ export class ReceiptDetail implements OnInit {
 
   protected label(value: string): string { return labels[value] ?? value; }
 
+  protected paymentKind(kind: string): string { return paymentKinds[kind] ?? kind; }
+
   protected anomalyTitle(anomaly: ReceiptAnomaly): string {
     const [kind = '', field] = anomaly.eventKind.split('.');
     const subject = `${anomalyKinds[kind] ?? kind}${field ? ` · ${anomalyKinds[field] ?? field}` : ''}`;
@@ -149,6 +181,8 @@ export class ReceiptDetail implements OnInit {
       case 'DroppedEvent': return `Riga non registrata: ${subject}`;
       case 'DroppedField': return `Dato non registrato: ${subject}`;
       case 'UncoveredAmount': return 'Importo stampato non associato a una voce';
+      case 'UnreadAmount': return `Importo illeggibile: ${subject}`;
+      case 'UncitedRow': return 'Riga stampata non registrata';
       case 'BudgetExhaustedSegment':
         return `Parte non letta: pagina ${Number(anomaly.pageIndex) + 1}, sezione ${Number(anomaly.segmentIndex) + 1}`;
       default: return anomaly.code;

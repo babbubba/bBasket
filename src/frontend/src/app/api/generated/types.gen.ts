@@ -829,6 +829,7 @@ export type ReceiptDraftView = {
     duplicate: null | ReceiptDuplicateView;
     basePublishedRevisionId: null | string;
     previousWorkingDraftId: null | string;
+    payments?: null | Array<ReceiptPaymentView>;
 };
 
 export type ReceiptDuplicateView = {
@@ -852,6 +853,7 @@ export type ReceiptFieldEvidence = {
     printedText: null | string;
     originalBox: null | AiBoundingBox;
     readStatus: string;
+    boxQuality?: null | string;
 };
 
 export type ReceiptHeaderInput = {
@@ -1066,6 +1068,8 @@ export type ReceiptReviewDetails = {
     anomalies?: null | Array<ReceiptAnomaly>;
     merchantStoreCode?: null | string;
     resolution?: null | ReceiptResolutionReview;
+    merchantLegalName?: null | string;
+    lineAnnotations?: null | Array<ReceiptExtractionLineSource>;
 };
 
 export type ReceiptReviewResponse = {
