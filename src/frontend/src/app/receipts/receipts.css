@@ -191,6 +191,10 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
   background: rgb(113 217 126 / 36%);
 }
 .image-mark.uncertain-mark { border: 2px dashed #946012; background: rgb(255 193 82 / 19%); }
+.image-mark.uncertain-mark:focus-visible, .image-mark.uncertain-mark:hover, .image-mark.uncertain-mark.selected-mark {
+  border: 2px dashed #7a4d0a;
+  background: rgb(255 193 82 / 36%);
+}
 .fragment-list { margin-top: .65rem; overflow-wrap: anywhere; }
 
 @media (min-width: 34rem) {

@@ -95,11 +95,11 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
             var response = await provider.InvokeAsync(new AiRequest(pin, correlationId, contract.Instructions,
                 contract.Schema, input, contract.MaxOutputTokens), timeout.Token);
             providerDuration.Stop();
-            var result = Map(contract, input, response);
-            logger.LogInformation("AI {Specialist} {Provider} {Outcome}. Provider {ProviderMs} ms; total {ElapsedMs} ms; input {InputBytes} bytes; output {OutputBytes} bytes; tokens {InputTokens}/{OutputTokens}. {Detail}",
+            var (result, discarded) = Map(contract, input, response);
+            logger.LogInformation("AI {Specialist} {Provider} {Outcome}. Provider {ProviderMs} ms; total {ElapsedMs} ms; input {InputBytes} bytes; output {OutputBytes} bytes; tokens {InputTokens}/{OutputTokens}; discarded items {Discarded}. {Detail}",
                 contract.Specialist, pin.Provider, result.Failure?.Code.ToString() ?? "Validated", providerDuration.ElapsedMilliseconds,
                 elapsed.ElapsedMilliseconds, inputBytes, response.Text is null ? 0 : Encoding.UTF8.GetByteCount(response.Text),
-                response.InputTokens, response.OutputTokens, result.Failure?.Detail);
+                response.InputTokens, response.OutputTokens, discarded, result.Failure?.Detail);
             return result;
         }
         catch (OperationCanceledException)
@@ -110,26 +110,28 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         }
     }
 
-    private static AiResult<T> Map<T>(AiContract<T> contract, AiInput input, AiProviderResult response) where T : class
+    /// <summary>The validated result and the number of items discarded because they referenced an ID the request did not offer.</summary>
+    private static (AiResult<T> Result, int Discarded) Map<T>(AiContract<T> contract, AiInput input, AiProviderResult response) where T : class
     {
-        if (response.Failure is not null) return AiResult<T>.Fail(response.Failure);
-        if (string.IsNullOrWhiteSpace(response.Text)) return AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
+        if (response.Failure is not null) return (AiResult<T>.Fail(response.Failure), 0);
+        if (string.IsNullOrWhiteSpace(response.Text)) return (AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput)), 0);
         if (Encoding.UTF8.GetByteCount(response.Text) > 256 * 1024)
-            return AiResult<T>.Fail(new AiFailure(AiFailureCode.ContextLimit));
-        if (contract.TextParser is { } parse) return parse(response.Text);
+            return (AiResult<T>.Fail(new AiFailure(AiFailureCode.ContextLimit)), 0);
+        if (contract.TextParser is { } parse) return (parse(response.Text), 0);
         try
         {
             using var json = JsonDocument.Parse(response.Text, new JsonDocumentOptions { AllowDuplicateProperties = false });
             var evaluation = contract.Validator!.Evaluate(json.RootElement, new EvaluationOptions { OutputFormat = OutputFormat.List });
-            if (!evaluation.IsValid) return AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidSchema, Detail: SchemaViolations(evaluation)));
+            if (!evaluation.IsValid) return (AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidSchema, Detail: SchemaViolations(evaluation))), 0);
             var value = json.RootElement.Deserialize<T>(OutputJson);
-            if (value is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
-            return HasAllowedReferences(value, input) ? AiResult<T>.Success(value)
-                : AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidOutputReference));
+            if (value is null) return (AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput)), 0);
+            var (kept, discarded) = KeepAllowedReferences(value, input);
+            return kept is null ? (AiResult<T>.Fail(new AiFailure(AiFailureCode.InvalidOutputReference)), discarded)
+                : (AiResult<T>.Success(kept), discarded);
         }
         catch (JsonException)
         {
-            return AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput));
+            return (AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput)), 0);
         }
     }
 
@@ -140,13 +142,31 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
             .Select(keyword => $"{keyword}@{detail.EvaluationPath}"))
         .Distinct().Take(30));
 
-    private static bool HasAllowedReferences<T>(T value, AiInput input) => value switch
+    /// <summary>
+    /// Reference check per item: an item whose subject ID the request did not offer is discarded (and counted), the others are
+    /// kept, so one wrong ID costs its own item and not the batch. The schema stays strict; only when every item is discarded
+    /// the whole answer is rejected (null). Candidate IDs are checked per item by ProductResolver and MerchandiseClassifier.
+    /// </summary>
+    private static (T? Value, int Discarded) KeepAllowedReferences<T>(T value, AiInput input) where T : class
     {
-        // Candidate IDs are checked per item by ProductResolver and MerchandiseClassifier so one invented ID rejects only that item, not the batch.
-        AiProductResolution response => response.Decisions.All(item => SubjectAllowed(input, item.LineId)),
-        AiMerchandiseClassification response => response.Decisions.All(item => SubjectAllowed(input, item.CorrelationId)),
-        _ => true
-    };
+        switch (value)
+        {
+            case AiProductResolution response:
+            {
+                var kept = response.Decisions.Where(item => SubjectAllowed(input, item.LineId)).ToArray();
+                var discarded = response.Decisions.Count - kept.Length;
+                return (kept.Length == 0 && discarded > 0 ? null : discarded == 0 ? value : (T)(object)new AiProductResolution(kept), discarded);
+            }
+            case AiMerchandiseClassification response:
+            {
+                var kept = response.Decisions.Where(item => SubjectAllowed(input, item.CorrelationId)).ToArray();
+                var discarded = response.Decisions.Count - kept.Length;
+                return (kept.Length == 0 && discarded > 0 ? null : discarded == 0 ? value : (T)(object)new AiMerchandiseClassification(kept), discarded);
+            }
+            default:
+                return (value, 0);
+        }
+    }
 
     private static bool SubjectAllowed(AiInput input, string id) => input.AllowedSubjectIds?.Contains(id) == true;
 }
