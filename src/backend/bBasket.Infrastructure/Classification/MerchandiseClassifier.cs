@@ -161,11 +161,23 @@ internal sealed class MerchandiseClassifier(BasketDbContext db, IMerchandiseMode
         return result;
     }
 
+    /// <summary>
+    /// Candidate id as the model returned it: a bare GUID, or the closed candidate string copied whole ("M|id|name" for
+    /// merchandise products, "C|id|path" for categories), whose kind must match. The id is still checked against the whitelist.
+    /// </summary>
+    internal static Guid? CandidateId(string? value, string kind)
+    {
+        if (value is null) return null;
+        var parts = value.Split('|', 3, StringSplitOptions.TrimEntries);
+        if (parts.Length == 1) return Guid.TryParse(parts[0], out var bare) ? bare : null;
+        return parts[0] == kind && Guid.TryParse(parts[1], out var listed) ? listed : null;
+    }
+
     private static MerchandiseOutcome Validate(Guid id, AiMerchandiseDecision decision, Shortlist list)
     {
         var reason = Clean(decision.Reason, 256) ?? decision.Decision;
-        Guid? product = Guid.TryParse(decision.MerchandiseProductId, out var p) ? p : null;
-        Guid? category = Guid.TryParse(decision.CategoryCandidateId, out var c) ? c : null;
+        Guid? product = CandidateId(decision.MerchandiseProductId, "M");
+        Guid? category = CandidateId(decision.CategoryCandidateId, "C");
         var productOk = product is { } pv && list.Products.Any(row => row.Id == pv);
         var categoryOk = category is { } cv && list.Categories.Any(row => row.Id == cv);
         switch (decision.Decision)

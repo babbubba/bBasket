@@ -234,7 +234,6 @@ public sealed class MerchandiseClassifierTests(IdentityDatabase factory)
     [InlineData("""{"decisions":[{"correlationId":"00000000-0000-0000-0000-000000000001","decision":"Unknown"}]}""", AiFailureCode.InvalidSchema)]
     [InlineData("""{"decisions":[{"correlationId":"x","decision":"Unknown","merchandiseProductId":null,"proposedCanonicalName":null,"categoryCandidateId":null,"reason":null}]}""", AiFailureCode.InvalidSchema)]
     [InlineData("""{"decisions":[{"correlationId":"00000000-0000-0000-0000-000000000001","decision":"Create","merchandiseProductId":null,"proposedCanonicalName":null,"categoryCandidateId":null,"reason":null}]}""", AiFailureCode.InvalidSchema)]
-    [InlineData("""{"decisions":[{"correlationId":"00000000-0000-0000-0000-000000000001","decision":"Unknown","merchandiseProductId":"not-a-guid","proposedCanonicalName":null,"categoryCandidateId":null,"reason":null}]}""", AiFailureCode.InvalidSchema)]
     [InlineData("""{"decisions":[{"correlationId":"00000000-0000-0000-0000-000000000001","decision":"Unknown","merchandiseProductId":null,"proposedCanonicalName":null,"categoryCandidateId":null,"reason":null,"extra":1}]}""", AiFailureCode.InvalidSchema)]
     [InlineData("""{"decisions":[{"correlationId":"00000000-0000-0000-0000-000000000009","decision":"Unknown","merchandiseProductId":null,"proposedCanonicalName":null,"categoryCandidateId":null,"reason":null}]}""", AiFailureCode.InvalidOutputReference)]
     public async Task Malformed_or_invalid_contract_output_fails_the_whole_batch_with_a_code(string body, AiFailureCode expected)
@@ -243,6 +242,24 @@ public sealed class MerchandiseClassifierTests(IdentityDatabase factory)
         var provider = new ScriptedProvider(_ => new AiProviderResult(body, null));
         var outcomes = await Classifier(provider).ClassifyAsync(Execution, [Item(id, "PELATI")], default);
         Assert.Equal((MerchandiseDecisionKind.Unknown, (AiFailureCode?)expected), (outcomes[0].Decision, outcomes[0].Failure));
+    }
+
+    [Theory]
+    [InlineData("00000000-0000-0000-0000-00000000000a", "M", "00000000-0000-0000-0000-00000000000a")]
+    [InlineData("M|00000000-0000-0000-0000-00000000000a|Pomodori pelati", "M", "00000000-0000-0000-0000-00000000000a")]
+    [InlineData("C|00000000-0000-0000-0000-00000000000b|Alimentari > Conserve", "C", "00000000-0000-0000-0000-00000000000b")]
+    [InlineData("C|00000000-0000-0000-0000-00000000000b|Alimentari", "M", null)]
+    [InlineData("not-a-guid", "M", null)]
+    public void Candidate_ids_accept_a_bare_guid_or_the_listed_candidate_string_of_the_right_kind(string value, string kind, string? expected)
+        => Assert.Equal(expected is null ? null : Guid.Parse(expected), MerchandiseClassifier.CandidateId(value, kind));
+
+    [Fact]
+    public async Task A_non_guid_candidate_id_rejects_only_that_item()
+    {
+        var id = Guid.Parse("00000000-0000-0000-0000-000000000001");
+        var body = """{"decisions":[{"correlationId":"00000000-0000-0000-0000-000000000001","decision":"Existing","merchandiseProductId":"not-a-guid","proposedCanonicalName":null,"categoryCandidateId":null,"reason":null}]}""";
+        var outcomes = await Classifier(new ScriptedProvider(_ => new AiProviderResult(body, null))).ClassifyAsync(Execution, [Item(id, "PELATI")], default);
+        Assert.Equal((MerchandiseDecisionKind.Unknown, "InvalidCandidate", (AiFailureCode?)null), (outcomes[0].Decision, outcomes[0].Reason, outcomes[0].Failure));
     }
 
     [Fact]
