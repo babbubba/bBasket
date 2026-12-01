@@ -27,5 +27,6 @@ Avvio: AGENTS + INDEX + TASKBOARD + LATEST. Poi leggere soltanto i documenti del
 | [LATEST](handoffs/LATEST.md) | ripresa sessione |
 | [TEMPLATE](handoffs/TEMPLATE.md) | handoff obbligatorio |
 | [EVIDENCE](evidence/README.md) | prove e report sanitizzati |
+| [Runbook operativo](runbooks/operations.md) | avvio/health, migrazioni, backup/restore/rollback, retention e purge, incidenti, rischi residui |
 
 Precedenza: prompt/approvazioni definiscono autorizzazione; AGENTS definisce processo; scope e ADR vincoli; specifiche comportamento; backlog/test concretizzano; board/handoff descrivono stato e non modificano requisiti. Conflitti: bloccare task interessato, registrare ADR e richiedere decisione. Aggiornare le fonti coinvolte senza addendum contraddittori. Questa baseline sostituisce le bozze precedenti (non importarle come normative).
