@@ -44,6 +44,15 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | X2 | M6 | REVIEW | coordinatore X2 | T18,T33 | [evidenza](../evidence/20261201-X2-integration-live.md), [handoff](../handoffs/20261201-X2-coordinator.md), [evidenza pagamenti](../evidence/20261201-X2-payments-live.md) | A2+B2+C2 integrati e su dev; smoke PWA live 7 documenti: nessuna riga persa in silenzio. Pagamenti corretti (metodo dall'etichetta, dettaglio del footer accoppiato e non ricontato, difetto con pagamenti incompleti segnalato, `UncitedRow` POS eliminati): 430/430, R1/R2/R3/R5/R6 live. Residui: riga fantasma al taglio, valuta non letta su DPiù, 2 `DroppedEvent` su R6 | 2026-12-01 | claude-opus-5-5/high |
 | X3 | M6 | IN_PROGRESS | coordinatore X3 | X2 | [packet](../handoffs/20261201-X3-packet.md) | revisione scontrino, normalizzazione descrizioni, fingerprint identità, lifecycle anomalie, propagazione occorrenze, stato proposte, contrasto pulsanti | 2026-12-01 | claude-opus-5-5/high |
 
+| [OR01](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | — | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Piano pubblicato; avvio implementativo da autorizzare. ADR, spike e contratti. | 2026-12-01 | — |
+| [OR02](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR01 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Provider, router, discovery; compatibilità Sparky/Fake. | 2026-12-01 | — |
+| [OR03](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR01; integrazione OR02 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Ledger consumi, metering e riconciliazione. | 2026-12-01 | — |
+| [OR04](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR02,OR03 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Store/API admin, policy cloud e deploy. | 2026-12-01 | — |
+| [OR05](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR04 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | UI selezione provider/modello e filtri. | 2026-12-01 | — |
+| [OR06](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR03,OR04 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | API aggregazioni e dashboard consumi per periodo/modello. | 2026-12-01 | — |
+| [OR07](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR01,OR02 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Compatibilità trascrizione layout cloud; adapter se necessario. | 2026-12-01 | — |
+| [OR08](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR02,OR03,OR04,OR05,OR06,OR07 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Regressione Sparky, smoke OpenRouter autorizzati, migrazione/rollback e gate. | 2026-12-01 | — |
+
 ## Gate
 | Gate | Stato | Evidenze/decisione |
 |---|---|---|
@@ -55,6 +64,11 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | G4 | PASS | T27–T29 DONE. [Smoke live](../evidence/20261201-G4-live-smoke.md): consenso OFF nessuna condivisione, ON pubblica a B senza metadati privati e senza duplicati al retry, revoca ritira una volta lasciando lo storico invariato, spesa con dovuto/pagamenti distinti, basi netto/sgocciolato/peso; backfill/relink, gara revoca e split tender da `MarketPriceTests`/`SpendingSummaryTests`. |
 | G5 | PASS | T30–T32 DONE. [Smoke live](../evidence/20261201-G5-live-smoke.md) su 4 etichette reali (6 foto, tonno multipagina) con NutritionExtractor Qwen 3.5: valori, basi, pesi ed evidenze corretti; immagini private, B legge il profilo approvato senza accesso alle immagini, revoca. Porzione/tracce/«meno di», percorso manuale senza job e versioning da test automatici (le etichette reali non li stampano). |
 | G6 | PENDING | — |
+
+| OR-G1 | PENDING | Configurazione multiprovider, upgrade e regressione Sparky/Fake. [Criteri](OPENROUTER-INTEGRATION-PLAN.md#72-gate-di-accettazione-or) |
+| OR-G2 | PENDING | Catalogo, selezione cinque specialisti e compatibilità layout cloud. [Criteri](OPENROUTER-INTEGRATION-PLAN.md#72-gate-di-accettazione-or) |
+| OR-G3 | PENDING | Contabilizzazione reale o unknown, dashboard periodo/modello e riconciliazione. [Criteri](OPENROUTER-INTEGRATION-PLAN.md#72-gate-di-accettazione-or) |
+| OR-G4 | PENDING | Policy cloud, secret, deploy/upgrade, smoke autorizzati e CI. [Criteri](OPENROUTER-INTEGRATION-PLAN.md#72-gate-di-accettazione-or) |
 
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
@@ -68,6 +82,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 G4/G5 chiusi; lock T28–T32 rilasciati, tutto raggiungibile da `origin/dev`. Checkpoint di recupero Codex `refs/checkpoints/recovery-20261201/*` (solo locali) conservati fino a G6.
 
 ## Blockers/decisions
+- Epic OR: piano v1.1 pubblicato su dev, [riferimento](OPENROUTER-INTEGRATION-PLAN.md). I task restano TODO e i gate OR PENDING; pubblicazione documentale non equivale ad autorizzazione di implementazione, spesa API o invio di documenti reali. Nessun cambiamento ai gate G0a–G6.
 - 2026-12-01 approvazione utente: chiusura T18/G2 e architettura LFM (trascrizione e layout) + Qwen (interpretazione per riferimenti) + .NET (ricostruzione e validazione deterministiche). Decisioni T19 approvate: entità globali create solo da curatori; proposte degli utenti ordinari in T24; match indirizzi esatto. Futuro (non Slice 01 bloccante): normalizzazione generica delle abbreviazioni italiane negli indirizzi e candidati pg_trgm, mai assegnazione automatica se ambigua. T18 non si riapre; nessun nuovo benchmark OCR senza regressioni concrete.
 - Vincoli attivi: eventi economici scartati per riferimenti invalidi → anomalie consultabili, mai perdita silenziosa (X1); budget chiamate AI coerente con la segmentazione, con limiti e timeout (X1); idempotenza scritture catalogo in T24.
 - Strategia agentica 2026-12-01: coordinatore Opus (architettura, packet, review, integrazione); implementazione delegata a Sonnet/Haiku con effort esplicito; max 3 subagenti concorrenti.
