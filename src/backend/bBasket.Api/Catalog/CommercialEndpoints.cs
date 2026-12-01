@@ -9,7 +9,8 @@ internal static class CommercialEndpoints
         var catalog = api.MapGroup("/catalog").WithTags("Catalog").AddEndpointFilter(RetailerEndpoints.HandleErrorsAsync);
         var read = catalog.MapGroup("").RequireAuthorization(BasketPolicies.CatalogRead);
         // Global records are published by curators only; ordinary proposals and idempotent writes arrive with T24.
-        var curate = catalog.MapGroup("").RequireAuthorization(BasketPolicies.CatalogCurator);
+        var curate = catalog.MapGroup("").RequireAuthorization(BasketPolicies.CatalogCurator)
+            .AddEndpointFilter<CatalogIdempotencyFilter>();
 
         read.MapGet("/brands", (string? q, bool? includeProposed, int? limit, CommercialCatalog service, CancellationToken ct)
                 => service.ListBrandsAsync(q, includeProposed == true, limit, ct))

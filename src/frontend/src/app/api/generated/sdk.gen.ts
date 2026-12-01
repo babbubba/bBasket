@@ -2,7 +2,7 @@
 
 import { type Client, type ClientMeta, formDataBodySerializer, type Options as Options2, type RequestResult, type TDataShape } from './client';
 import { client } from './client.gen';
-import type { CancelReceiptDraftData, CancelReceiptDraftErrors, CancelReceiptDraftResponses, CompleteReceiptUploadData, CompleteReceiptUploadErrors, CompleteReceiptUploadResponses, ConfirmReceiptDraftData, ConfirmReceiptDraftErrors, ConfirmReceiptDraftResponses, CreateAliasOverrideData, CreateAliasOverrideErrors, CreateAliasOverrideResponses, CreateBrandData, CreateBrandErrors, CreateBrandResponses, CreateCommercialProductData, CreateCommercialProductErrors, CreateCommercialProductResponses, CreateManualReceiptData, CreateManualReceiptErrors, CreateManualReceiptResponses, CreateMerchandiseCategoryData, CreateMerchandiseCategoryErrors, CreateMerchandiseCategoryResponses, CreateMerchandiseProductData, CreateMerchandiseProductErrors, CreateMerchandiseProductResponses, CreateProductFormatData, CreateProductFormatErrors, CreateProductFormatResponses, CreateProductIdentifierData, CreateProductIdentifierErrors, CreateProductIdentifierResponses, CreateReceiptAliasData, CreateReceiptAliasErrors, CreateReceiptAliasResponses, CreateRetailChainData, CreateRetailChainErrors, CreateRetailChainResponses, CreateRetailerLegalEntityData, CreateRetailerLegalEntityErrors, CreateRetailerLegalEntityResponses, CreateRetailerProductCodeData, CreateRetailerProductCodeErrors, CreateRetailerProductCodeResponses, CreateStoreData, CreateStoreErrors, CreateStoreResponses, CreateWebSessionData, CreateWebSessionErrors, CreateWebSessionResponses, DecideReceiptDuplicateData, DecideReceiptDuplicateErrors, DecideReceiptDuplicateResponses, DeleteApiV1ReceiptUploadsByIdData, DeleteApiV1ReceiptUploadsByIdResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, EditReceiptDraftData, EditReceiptDraftErrors, EditReceiptDraftResponses, FindProductIdentifiersData, FindProductIdentifiersErrors, FindProductIdentifiersResponses, FindStoreCandidatesData, FindStoreCandidatesErrors, FindStoreCandidatesResponses, GetApiV1AdminAiModelsData, GetApiV1AdminAiModelsResponses, GetApiV1AdminAiSpecialistsData, GetApiV1AdminAiSpecialistsResponses, GetApiV1HealthData, GetApiV1HealthResponses, GetApiV1ReadyData, GetApiV1ReadyResponses, GetApiV1ReceiptImagesByIdData, GetApiV1ReceiptImagesByIdResponses, GetApiV1ReceiptsByIdData, GetApiV1ReceiptsByIdErrors, GetApiV1ReceiptsByIdResponses, GetApiV1ReceiptUploadsByIdData, GetApiV1ReceiptUploadsByIdPagesByPageIndexData, GetApiV1ReceiptUploadsByIdPagesByPageIndexResponses, GetApiV1ReceiptUploadsByIdResponses, GetCommercialProductData, GetCommercialProductErrors, GetCommercialProductResponses, GetCsrfData, GetCsrfErrors, GetCsrfResponses, GetRetailChainData, GetRetailChainErrors, GetRetailChainResponses, GetRetailerLegalEntityData, GetRetailerLegalEntityErrors, GetRetailerLegalEntityResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetStoreData, GetStoreErrors, GetStoreResponses, ListAliasOverridesData, ListAliasOverridesErrors, ListAliasOverridesResponses, ListBrandsData, ListBrandsErrors, ListBrandsResponses, ListMerchandiseCategoriesData, ListMerchandiseCategoriesErrors, ListMerchandiseCategoriesResponses, ListMerchandiseProductsData, ListMerchandiseProductsErrors, ListMerchandiseProductsResponses, ListReceiptAliasesData, ListReceiptAliasesErrors, ListReceiptAliasesResponses, ListReceiptRevisionsData, ListReceiptRevisionsErrors, ListReceiptRevisionsResponses, ListReceiptsData, ListReceiptsResponses, ListRetailChainsData, ListRetailChainsResponses, ListRetailerLegalEntitiesData, ListRetailerLegalEntitiesResponses, ListRetailerProductCodesData, ListRetailerProductCodesErrors, ListRetailerProductCodesResponses, ListStoresData, ListStoresResponses, MoveMerchandiseCategoryData, MoveMerchandiseCategoryErrors, MoveMerchandiseCategoryResponses, PostApiV1ReceiptUploadsData, PostApiV1ReceiptUploadsResponses, PutApiV1AdminAiSpecialistsBySpecialistData, PutApiV1AdminAiSpecialistsBySpecialistResponses, PutApiV1ReceiptUploadsByIdPagesByPageIndexData, PutApiV1ReceiptUploadsByIdPagesByPageIndexResponses, ReadReceiptDraftData, ReadReceiptDraftErrors, ReadReceiptDraftResponses, ReadReceiptExtractionData, ReadReceiptExtractionErrors, ReadReceiptExtractionResponses, ReadReceiptJobData, ReadReceiptJobErrors, ReadReceiptJobResponses, ReadReceiptRevisionData, ReadReceiptRevisionErrors, ReadReceiptRevisionResponses, ReprocessReceiptData, ReprocessReceiptErrors, ReprocessReceiptResponses, ResolveReceiptAliasesData, ResolveReceiptAliasesErrors, ResolveReceiptAliasesResponses, RetireAliasOverrideData, RetireAliasOverrideErrors, RetireAliasOverrideResponses, ReviewReceiptDraftData, ReviewReceiptDraftErrors, ReviewReceiptDraftResponses, ReviseReceiptData, ReviseReceiptErrors, ReviseReceiptResponses, SearchCommercialProductsData, SearchCommercialProductsErrors, SearchCommercialProductsResponses, VoidReceiptData, VoidReceiptErrors, VoidReceiptResponses } from './types.gen';
+import type { ApproveProposalBundleData, ApproveProposalBundleErrors, ApproveProposalBundleResponses, CancelReceiptDraftData, CancelReceiptDraftErrors, CancelReceiptDraftResponses, CompleteReceiptUploadData, CompleteReceiptUploadErrors, CompleteReceiptUploadResponses, ConfirmReceiptDraftData, ConfirmReceiptDraftErrors, ConfirmReceiptDraftResponses, CreateAliasOverrideData, CreateAliasOverrideErrors, CreateAliasOverrideResponses, CreateBrandData, CreateBrandErrors, CreateBrandResponses, CreateCommercialProductData, CreateCommercialProductErrors, CreateCommercialProductResponses, CreateManualReceiptData, CreateManualReceiptErrors, CreateManualReceiptResponses, CreateMerchandiseCategoryData, CreateMerchandiseCategoryErrors, CreateMerchandiseCategoryResponses, CreateMerchandiseProductData, CreateMerchandiseProductErrors, CreateMerchandiseProductResponses, CreateProductFormatData, CreateProductFormatErrors, CreateProductFormatResponses, CreateProductIdentifierData, CreateProductIdentifierErrors, CreateProductIdentifierResponses, CreateProposalBundleData, CreateProposalBundleErrors, CreateProposalBundleResponses, CreateReceiptAliasData, CreateReceiptAliasErrors, CreateReceiptAliasResponses, CreateRetailChainData, CreateRetailChainErrors, CreateRetailChainResponses, CreateRetailerLegalEntityData, CreateRetailerLegalEntityErrors, CreateRetailerLegalEntityResponses, CreateRetailerProductCodeData, CreateRetailerProductCodeErrors, CreateRetailerProductCodeResponses, CreateStoreData, CreateStoreErrors, CreateStoreResponses, CreateWebSessionData, CreateWebSessionErrors, CreateWebSessionResponses, DecideContributionAuthorizationData, DecideContributionAuthorizationErrors, DecideContributionAuthorizationResponses, DecideReceiptDuplicateData, DecideReceiptDuplicateErrors, DecideReceiptDuplicateResponses, DeleteApiV1ReceiptUploadsByIdData, DeleteApiV1ReceiptUploadsByIdResponses, DeleteSessionData, DeleteSessionErrors, DeleteSessionResponses, EditReceiptDraftData, EditReceiptDraftErrors, EditReceiptDraftResponses, FindProductIdentifiersData, FindProductIdentifiersErrors, FindProductIdentifiersResponses, FindStoreCandidatesData, FindStoreCandidatesErrors, FindStoreCandidatesResponses, GetApiV1AdminAiModelsData, GetApiV1AdminAiModelsResponses, GetApiV1AdminAiSpecialistsData, GetApiV1AdminAiSpecialistsResponses, GetApiV1HealthData, GetApiV1HealthResponses, GetApiV1ReadyData, GetApiV1ReadyResponses, GetApiV1ReceiptImagesByIdData, GetApiV1ReceiptImagesByIdResponses, GetApiV1ReceiptsByIdData, GetApiV1ReceiptsByIdErrors, GetApiV1ReceiptsByIdResponses, GetApiV1ReceiptUploadsByIdData, GetApiV1ReceiptUploadsByIdPagesByPageIndexData, GetApiV1ReceiptUploadsByIdPagesByPageIndexResponses, GetApiV1ReceiptUploadsByIdResponses, GetCommercialProductData, GetCommercialProductErrors, GetCommercialProductResponses, GetCsrfData, GetCsrfErrors, GetCsrfResponses, GetProposalBundleData, GetProposalBundleErrors, GetProposalBundleResponses, GetRetailChainData, GetRetailChainErrors, GetRetailChainResponses, GetRetailerLegalEntityData, GetRetailerLegalEntityErrors, GetRetailerLegalEntityResponses, GetSessionData, GetSessionErrors, GetSessionResponses, GetStoreData, GetStoreErrors, GetStoreResponses, GetSubmittedProposalBundleData, GetSubmittedProposalBundleErrors, GetSubmittedProposalBundleResponses, ListAliasOverridesData, ListAliasOverridesErrors, ListAliasOverridesResponses, ListBrandsData, ListBrandsErrors, ListBrandsResponses, ListCatalogReviewItemsData, ListCatalogReviewItemsErrors, ListCatalogReviewItemsResponses, ListContributionAuthorizationsData, ListContributionAuthorizationsResponses, ListContributionSourcesData, ListContributionSourcesResponses, ListMerchandiseCategoriesData, ListMerchandiseCategoriesErrors, ListMerchandiseCategoriesResponses, ListMerchandiseProductsData, ListMerchandiseProductsErrors, ListMerchandiseProductsResponses, ListProposalBundlesData, ListProposalBundlesErrors, ListProposalBundlesResponses, ListReceiptAliasesData, ListReceiptAliasesErrors, ListReceiptAliasesResponses, ListReceiptRevisionsData, ListReceiptRevisionsErrors, ListReceiptRevisionsResponses, ListReceiptsData, ListReceiptsResponses, ListRetailChainsData, ListRetailChainsResponses, ListRetailerLegalEntitiesData, ListRetailerLegalEntitiesResponses, ListRetailerProductCodesData, ListRetailerProductCodesErrors, ListRetailerProductCodesResponses, ListStoresData, ListStoresResponses, ListSubmittedProposalBundlesData, ListSubmittedProposalBundlesErrors, ListSubmittedProposalBundlesResponses, MoveMerchandiseCategoryData, MoveMerchandiseCategoryErrors, MoveMerchandiseCategoryResponses, PostApiV1ReceiptUploadsData, PostApiV1ReceiptUploadsResponses, ProposeAndApproveContextuallyData, ProposeAndApproveContextuallyErrors, ProposeAndApproveContextuallyResponses, PutApiV1AdminAiSpecialistsBySpecialistData, PutApiV1AdminAiSpecialistsBySpecialistResponses, PutApiV1ReceiptUploadsByIdPagesByPageIndexData, PutApiV1ReceiptUploadsByIdPagesByPageIndexResponses, ReadReceiptDraftData, ReadReceiptDraftErrors, ReadReceiptDraftResponses, ReadReceiptExtractionData, ReadReceiptExtractionErrors, ReadReceiptExtractionResponses, ReadReceiptJobData, ReadReceiptJobErrors, ReadReceiptJobResponses, ReadReceiptRevisionData, ReadReceiptRevisionErrors, ReadReceiptRevisionResponses, RejectProposalBundleData, RejectProposalBundleErrors, RejectProposalBundleResponses, ReportProposalBundleConflictData, ReportProposalBundleConflictErrors, ReportProposalBundleConflictResponses, ReprocessReceiptData, ReprocessReceiptErrors, ReprocessReceiptResponses, ResolveCatalogReviewItemData, ResolveCatalogReviewItemErrors, ResolveCatalogReviewItemResponses, ResolveReceiptAliasesData, ResolveReceiptAliasesErrors, ResolveReceiptAliasesResponses, RetireAliasOverrideData, RetireAliasOverrideErrors, RetireAliasOverrideResponses, ReviewReceiptDraftData, ReviewReceiptDraftErrors, ReviewReceiptDraftResponses, ReviseReceiptData, ReviseReceiptErrors, ReviseReceiptResponses, SearchCommercialProductsData, SearchCommercialProductsErrors, SearchCommercialProductsResponses, SubmitProposalBundleData, SubmitProposalBundleErrors, SubmitProposalBundleResponses, VoidReceiptData, VoidReceiptErrors, VoidReceiptResponses, WithdrawProposalBundleData, WithdrawProposalBundleErrors, WithdrawProposalBundleResponses } from './types.gen';
 
 export type Options<TData extends TDataShape = TDataShape, ThrowOnError extends boolean = boolean, TResponse = unknown> = Options2<TData, ThrowOnError, TResponse> & {
     /**
@@ -472,3 +472,140 @@ export const createAliasOverride = <ThrowOnError extends boolean = false>(option
  * Retire a private override of this workspace (idempotent).
  */
 export const retireAliasOverride = <ThrowOnError extends boolean = false>(options: Options<RetireAliasOverrideData, ThrowOnError>): RequestResult<RetireAliasOverrideResponses, RetireAliasOverrideErrors, ThrowOnError> => (options.client ?? client).post<RetireAliasOverrideResponses, RetireAliasOverrideErrors, ThrowOnError>({ url: '/api/v1/catalog/aliases/overrides/{id}/retire', ...options });
+
+/**
+ * Current authorization per contribution type for the workspace (default: not authorized).
+ */
+export const listContributionAuthorizations = <ThrowOnError extends boolean = false>(options?: Options<ListContributionAuthorizationsData, ThrowOnError>): RequestResult<ListContributionAuthorizationsResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListContributionAuthorizationsResponses, unknown, ThrowOnError>({ url: '/api/v1/contributions', ...options });
+
+/**
+ * Grant or revoke the authorization of one type (Price, Catalog, Alias, Nutrition); every decision is a new version. Revoking Catalog or Alias withdraws the workspace's sources.
+ */
+export const decideContributionAuthorization = <ThrowOnError extends boolean = false>(options: Options<DecideContributionAuthorizationData, ThrowOnError>): RequestResult<DecideContributionAuthorizationResponses, DecideContributionAuthorizationErrors, ThrowOnError> => (options.client ?? client).put<DecideContributionAuthorizationResponses, DecideContributionAuthorizationErrors, ThrowOnError>({
+    url: '/api/v1/contributions/{type}',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Private status of the workspace's approved proposals (canonical record, version, source status).
+ */
+export const listContributionSources = <ThrowOnError extends boolean = false>(options?: Options<ListContributionSourcesData, ThrowOnError>): RequestResult<ListContributionSourcesResponses, unknown, ThrowOnError> => (options?.client ?? client).get<ListContributionSourcesResponses, unknown, ThrowOnError>({ url: '/api/v1/contributions/sources', ...options });
+
+/**
+ * The workspace's own proposal bundles.
+ */
+export const listProposalBundles = <ThrowOnError extends boolean = false>(options?: Options<ListProposalBundlesData, ThrowOnError>): RequestResult<ListProposalBundlesResponses, ListProposalBundlesErrors, ThrowOnError> => (options?.client ?? client).get<ListProposalBundlesResponses, ListProposalBundlesErrors, ThrowOnError>({ url: '/api/v1/catalog/proposals', ...options });
+
+/**
+ * Create a private Draft bundle of typed proposals; identical open content in the workspace returns the existing bundle (200).
+ */
+export const createProposalBundle = <ThrowOnError extends boolean = false>(options: Options<CreateProposalBundleData, ThrowOnError>): RequestResult<CreateProposalBundleResponses, CreateProposalBundleErrors, ThrowOnError> => (options.client ?? client).post<CreateProposalBundleResponses, CreateProposalBundleErrors, ThrowOnError>({
+    url: '/api/v1/catalog/proposals',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+export const getProposalBundle = <ThrowOnError extends boolean = false>(options: Options<GetProposalBundleData, ThrowOnError>): RequestResult<GetProposalBundleResponses, GetProposalBundleErrors, ThrowOnError> => (options.client ?? client).get<GetProposalBundleResponses, GetProposalBundleErrors, ThrowOnError>({ url: '/api/v1/catalog/proposal-bundles/{id}', ...options });
+
+/**
+ * Submit for curator review; needs a current Catalog (and Alias, for alias items) authorization.
+ */
+export const submitProposalBundle = <ThrowOnError extends boolean = false>(options: Options<SubmitProposalBundleData, ThrowOnError>): RequestResult<SubmitProposalBundleResponses, SubmitProposalBundleErrors, ThrowOnError> => (options.client ?? client).post<SubmitProposalBundleResponses, SubmitProposalBundleErrors, ThrowOnError>({
+    url: '/api/v1/catalog/proposal-bundles/{id}/submit',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Withdraw a bundle that is not decided yet.
+ */
+export const withdrawProposalBundle = <ThrowOnError extends boolean = false>(options: Options<WithdrawProposalBundleData, ThrowOnError>): RequestResult<WithdrawProposalBundleResponses, WithdrawProposalBundleErrors, ThrowOnError> => (options.client ?? client).post<WithdrawProposalBundleResponses, WithdrawProposalBundleErrors, ThrowOnError>({
+    url: '/api/v1/catalog/proposal-bundles/{id}/withdraw',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Submitted bundles as a sanitized queue: no workspace, actor, evidence, source link or exact time.
+ */
+export const listSubmittedProposalBundles = <ThrowOnError extends boolean = false>(options?: Options<ListSubmittedProposalBundlesData, ThrowOnError>): RequestResult<ListSubmittedProposalBundlesResponses, ListSubmittedProposalBundlesErrors, ThrowOnError> => (options?.client ?? client).get<ListSubmittedProposalBundlesResponses, ListSubmittedProposalBundlesErrors, ThrowOnError>({ url: '/api/v1/catalog/review/proposal-bundles', ...options });
+
+export const getSubmittedProposalBundle = <ThrowOnError extends boolean = false>(options: Options<GetSubmittedProposalBundleData, ThrowOnError>): RequestResult<GetSubmittedProposalBundleResponses, GetSubmittedProposalBundleErrors, ThrowOnError> => (options.client ?? client).get<GetSubmittedProposalBundleResponses, GetSubmittedProposalBundleErrors, ThrowOnError>({ url: '/api/v1/catalog/review/proposal-bundles/{id}', ...options });
+
+/**
+ * Approve a bundle atomically: Verified global records or curator-chosen reuse, private source and mapping recorded. Re-approving returns the same mapping.
+ */
+export const approveProposalBundle = <ThrowOnError extends boolean = false>(options: Options<ApproveProposalBundleData, ThrowOnError>): RequestResult<ApproveProposalBundleResponses, ApproveProposalBundleErrors, ThrowOnError> => (options.client ?? client).post<ApproveProposalBundleResponses, ApproveProposalBundleErrors, ThrowOnError>({
+    url: '/api/v1/catalog/review/proposal-bundles/{id}/approve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Reject a submitted bundle with a reason; nothing global changes.
+ */
+export const rejectProposalBundle = <ThrowOnError extends boolean = false>(options: Options<RejectProposalBundleData, ThrowOnError>): RequestResult<RejectProposalBundleResponses, RejectProposalBundleErrors, ThrowOnError> => (options.client ?? client).post<RejectProposalBundleResponses, RejectProposalBundleErrors, ThrowOnError>({
+    url: '/api/v1/catalog/review/proposal-bundles/{id}/reject',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Mark a submitted bundle as conflicting with a reason; nothing is overwritten.
+ */
+export const reportProposalBundleConflict = <ThrowOnError extends boolean = false>(options: Options<ReportProposalBundleConflictData, ThrowOnError>): RequestResult<ReportProposalBundleConflictResponses, ReportProposalBundleConflictErrors, ThrowOnError> => (options.client ?? client).post<ReportProposalBundleConflictResponses, ReportProposalBundleConflictErrors, ThrowOnError>({
+    url: '/api/v1/catalog/review/proposal-bundles/{id}/conflict',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Global records parked for review (for example after their only authorized source was revoked).
+ */
+export const listCatalogReviewItems = <ThrowOnError extends boolean = false>(options?: Options<ListCatalogReviewItemsData, ThrowOnError>): RequestResult<ListCatalogReviewItemsResponses, ListCatalogReviewItemsErrors, ThrowOnError> => (options?.client ?? client).get<ListCatalogReviewItemsResponses, ListCatalogReviewItemsErrors, ThrowOnError>({ url: '/api/v1/catalog/review/items', ...options });
+
+/**
+ * Reinstate (curator vouches) or deprecate a parked record.
+ */
+export const resolveCatalogReviewItem = <ThrowOnError extends boolean = false>(options: Options<ResolveCatalogReviewItemData, ThrowOnError>): RequestResult<ResolveCatalogReviewItemResponses, ResolveCatalogReviewItemErrors, ThrowOnError> => (options.client ?? client).post<ResolveCatalogReviewItemResponses, ResolveCatalogReviewItemErrors, ThrowOnError>({
+    url: '/api/v1/catalog/review/items/{id}/resolve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});
+
+/**
+ * Curator-only: propose in the caller's workspace and approve at once; the workspace authorization is still required.
+ */
+export const proposeAndApproveContextually = <ThrowOnError extends boolean = false>(options: Options<ProposeAndApproveContextuallyData, ThrowOnError>): RequestResult<ProposeAndApproveContextuallyResponses, ProposeAndApproveContextuallyErrors, ThrowOnError> => (options.client ?? client).post<ProposeAndApproveContextuallyResponses, ProposeAndApproveContextuallyErrors, ThrowOnError>({
+    url: '/api/v1/catalog/proposals/contextual-approve',
+    ...options,
+    headers: {
+        'Content-Type': 'application/json',
+        ...options.headers
+    }
+});

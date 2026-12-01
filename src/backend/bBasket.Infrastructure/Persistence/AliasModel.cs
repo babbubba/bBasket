@@ -64,7 +64,7 @@ internal static class AliasModel
             row.HasOne<CommercialProduct>().WithMany().HasForeignKey(item => item.ProductId).OnDelete(DeleteBehavior.Restrict);
             row.HasOne<ProductFormat>().WithMany().HasForeignKey(item => new { item.ProductId, item.FormatId })
                 .HasPrincipalKey(format => new { format.ProductId, format.Id }).OnDelete(DeleteBehavior.Restrict);
-            // TODO(T24): add the foreign key (workspace_id, proposal_id) to CatalogProposal when that table exists.
+            // The (workspace_id, proposal_id) foreign key to catalog_proposals is configured in ProposalModel.
             row.HasIndex(item => new { item.WorkspaceId, item.ChainId, item.StoreId, item.NormalizedText })
                 .HasDatabaseName("ix_private_alias_overrides_scope_text");
             row.HasIndex(item => new { item.WorkspaceId, item.ChainId, item.PrintedCode })

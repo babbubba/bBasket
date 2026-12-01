@@ -316,6 +316,8 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
     public TestAccount RevokeAccount { get; } = TestAccount.Create(withWorkspace: true);
     /// <summary>A second ordinary workspace member that no other test mutates (order-independent peer of AccountA).</summary>
     public TestAccount PeerWorkspace { get; } = TestAccount.Create(withWorkspace: true);
+    /// <summary>A curator that keeps its workspace (AccountB loses its own in a session test): contextual and cross-tenant checks.</summary>
+    public TestAccount CuratorMember { get; } = TestAccount.Create(withWorkspace: true);
     public TestAccount GrantOnly { get; } = TestAccount.Create(withWorkspace: false);
     public TestAccount NoAccess { get; } = TestAccount.Create(withWorkspace: false);
     public TestAccount LockoutAccount { get; } = TestAccount.Create(withWorkspace: false);
@@ -392,6 +394,7 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
         var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
         await SeedAsync(AccountA);
         await SeedAsync(AccountB, AccountCapability.CatalogCurator);
+        await SeedAsync(CuratorMember, AccountCapability.CatalogCurator);
         await SeedAsync(RevokeAccount);
         await SeedAsync(PeerWorkspace);
         await SeedAsync(GrantOnly, AccountCapability.AiConfigurationAdmin);

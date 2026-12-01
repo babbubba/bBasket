@@ -105,6 +105,14 @@ export type AliasView = {
     version: number | string;
 };
 
+export type ApprovedMappingView = {
+    key: string;
+    type: string;
+    canonicalId: string;
+    canonicalVersion: number | string;
+    reused: boolean;
+};
+
 export type BrandInput = {
     name: null | string;
     country: null | string;
@@ -118,6 +126,43 @@ export type BrandView = {
     country: null | string;
     aliases: Array<string>;
     status: string;
+};
+
+export type BundleApprovalView = {
+    bundleId: string;
+    status: string;
+    version: number | string;
+    mappings: Array<ApprovedMappingView>;
+};
+
+export type BundleApproveInput = {
+    expectedVersion: null | number | string;
+    mappings: null | Array<ReviewMappingInput>;
+};
+
+export type BundleDecisionInput = {
+    expectedVersion: null | number | string;
+    reason: null | string;
+};
+
+export type BundleDecisionView = {
+    bundleId: string;
+    status: string;
+    version: number | string;
+};
+
+export type BundleTransitionInput = {
+    expectedVersion: null | number | string;
+};
+
+export type CatalogReviewItemView = {
+    id: string;
+    entityType: string;
+    entityId: string;
+    reason: string;
+    status: string;
+    currentRecordStatus: null | string;
+    createdOn: string;
 };
 
 export type CategoryInput = {
@@ -181,6 +226,36 @@ export type ConfigurationDto = {
     selections: Array<SelectionDto>;
 };
 
+export type ContextualApproveInput = {
+    items: null | Array<ProposalItemInput>;
+    mappings: null | Array<ReviewMappingInput>;
+};
+
+export type ContributionDecisionInput = {
+    authorized: null | boolean;
+    reason: null | string;
+    expectedVersion: null | number | string;
+};
+
+export type ContributionSourceView = {
+    proposalId: string;
+    bundleId: string;
+    canonicalType: string;
+    canonicalId: string;
+    canonicalVersion: number | string;
+    status: string;
+    reused: boolean;
+    authorizationVersion: number | string;
+};
+
+export type ContributionView = {
+    type: string;
+    isAuthorized: boolean;
+    version: number | string;
+    decidedAt: null | string;
+    reason: null | string;
+};
+
 export type CsrfResponse = {
     requestToken: string;
 };
@@ -210,6 +285,8 @@ export type ExtractionView = {
 };
 
 export type IFormFile = Blob | File;
+
+export type JsonElement = unknown;
 
 export type LoginRequest = {
     email: null | string;
@@ -247,17 +324,6 @@ export type ProblemDetails = {
     status?: null | number | string;
     detail?: null | string;
     instance?: null | string;
-};
-
-export type ReceiptAnomaly = {
-    code: string;
-    eventKind: string;
-    rawText: null | string;
-    amountText: null | string;
-    pageIndex: number | string;
-    segmentIndex: number | string;
-    fragmentIds: Array<string>;
-    reason: string;
 };
 
 export type ProductFormatInput = {
@@ -305,6 +371,92 @@ export type ProductIdentifierView = {
     status: string;
     validFrom: string;
     validTo: null | string;
+};
+
+export type ProposalBundleInput = {
+    items: null | Array<ProposalItemInput>;
+};
+
+export type ProposalBundleView = {
+    id: string;
+    status: string;
+    version: number | string;
+    createdAt: string;
+    submittedAt: null | string;
+    decidedAt: null | string;
+    decisionReason: null | string;
+    items: Array<ProposalItemView>;
+};
+
+export type ProposalEvidenceInput = {
+    kind: null | string;
+    id: null | string;
+};
+
+export type ProposalItemInput = {
+    key: null | string;
+    type: null | string;
+    name: null | string;
+    country: null | string;
+    aliases: null | Array<string>;
+    synonyms: null | Array<string>;
+    preferredComparisonBasis: null | string;
+    categoryId: null | string;
+    variant: null | string;
+    brandKey: null | string;
+    brandId: null | string;
+    merchandiseKey: null | string;
+    merchandiseProductId: null | string;
+    productKey: null | string;
+    productId: null | string;
+    formatKey: null | string;
+    formatId: null | string;
+    netQuantity: null | number | string;
+    netUnit: null | string;
+    drainedQuantity: null | number | string;
+    drainedUnit: null | string;
+    packCount: null | number | string;
+    quantityPerPiece: null | number | string;
+    saleUnit: null | string;
+    validFrom: null | string;
+    validTo: null | string;
+    supersedesFormatId: null | string;
+    gtin: null | string;
+    chainId: null | string;
+    storeId: null | string;
+    printedCode: null | string;
+    rawExample: null | string;
+    targetCanonicalId: null | string;
+    expectedGlobalVersion: null | number | string;
+    evidence: null | ProposalEvidenceInput;
+};
+
+export type ProposalItemView = {
+    id: string;
+    key: string;
+    type: string;
+    status: string;
+    dependsOn: Array<string>;
+    payload: JsonElement;
+    targetCanonicalId: null | string;
+    expectedGlobalVersion: null | number | string;
+    approvedCanonicalId: null | string;
+    approvedCanonicalVersion: null | number | string;
+    approvedAsReuse: boolean;
+    evidenceKind: null | string;
+    evidenceId: null | string;
+    reason: null | string;
+};
+
+export type ReceiptAnomaly = {
+    code: string;
+    eventKind: string;
+    rawText: null | string;
+    amountText: null | string;
+    pageIndex: number | string;
+    segmentIndex: number | string;
+    fragmentIds: Array<string>;
+    reason: string;
 };
 
 export type ReceiptCollectionResponse = {
@@ -623,6 +775,41 @@ export type RetailerProductCodeView = {
     status: string;
     validFrom: string;
     validTo: null | string;
+};
+
+export type ReviewBundleSummary = {
+    id: string;
+    version: number | string;
+    submittedOn: string;
+    itemCount: number | string;
+    types: Array<string>;
+};
+
+export type ReviewBundleView = {
+    id: string;
+    version: number | string;
+    submittedOn: string;
+    items: Array<ReviewItemView>;
+};
+
+export type ReviewItemView = {
+    key: string;
+    type: string;
+    description: string;
+    dependsOn: Array<string>;
+    fields: JsonElement;
+    targetCanonicalId: null | string;
+    expectedGlobalVersion: null | number | string;
+};
+
+export type ReviewMappingInput = {
+    key: null | string;
+    reuseCanonicalId: null | string;
+    expectedGlobalVersion: null | number | string;
+};
+
+export type ReviewResolveInput = {
+    resolution: null | string;
 };
 
 export type SaveSelection = {
@@ -2604,3 +2791,535 @@ export type RetireAliasOverrideResponses = {
 };
 
 export type RetireAliasOverrideResponse = RetireAliasOverrideResponses[keyof RetireAliasOverrideResponses];
+
+export type ListContributionAuthorizationsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/contributions';
+};
+
+export type ListContributionAuthorizationsResponses = {
+    /**
+     * OK
+     */
+    200: Array<ContributionView>;
+};
+
+export type ListContributionAuthorizationsResponse = ListContributionAuthorizationsResponses[keyof ListContributionAuthorizationsResponses];
+
+export type DecideContributionAuthorizationData = {
+    body: ContributionDecisionInput;
+    path: {
+        type: string;
+    };
+    query?: never;
+    url: '/api/v1/contributions/{type}';
+};
+
+export type DecideContributionAuthorizationErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type DecideContributionAuthorizationError = DecideContributionAuthorizationErrors[keyof DecideContributionAuthorizationErrors];
+
+export type DecideContributionAuthorizationResponses = {
+    /**
+     * OK
+     */
+    200: ContributionView;
+};
+
+export type DecideContributionAuthorizationResponse = DecideContributionAuthorizationResponses[keyof DecideContributionAuthorizationResponses];
+
+export type ListContributionSourcesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/contributions/sources';
+};
+
+export type ListContributionSourcesResponses = {
+    /**
+     * OK
+     */
+    200: Array<ContributionSourceView>;
+};
+
+export type ListContributionSourcesResponse = ListContributionSourcesResponses[keyof ListContributionSourcesResponses];
+
+export type ListProposalBundlesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        status?: string;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/proposals';
+};
+
+export type ListProposalBundlesErrors = {
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListProposalBundlesError = ListProposalBundlesErrors[keyof ListProposalBundlesErrors];
+
+export type ListProposalBundlesResponses = {
+    /**
+     * OK
+     */
+    200: Array<ProposalBundleView>;
+};
+
+export type ListProposalBundlesResponse = ListProposalBundlesResponses[keyof ListProposalBundlesResponses];
+
+export type CreateProposalBundleData = {
+    body: ProposalBundleInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/proposals';
+};
+
+export type CreateProposalBundleErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateProposalBundleError = CreateProposalBundleErrors[keyof CreateProposalBundleErrors];
+
+export type CreateProposalBundleResponses = {
+    /**
+     * OK
+     */
+    200: ProposalBundleView;
+    /**
+     * Created
+     */
+    201: ProposalBundleView;
+};
+
+export type CreateProposalBundleResponse = CreateProposalBundleResponses[keyof CreateProposalBundleResponses];
+
+export type GetProposalBundleData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/proposal-bundles/{id}';
+};
+
+export type GetProposalBundleErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetProposalBundleError = GetProposalBundleErrors[keyof GetProposalBundleErrors];
+
+export type GetProposalBundleResponses = {
+    /**
+     * OK
+     */
+    200: ProposalBundleView;
+};
+
+export type GetProposalBundleResponse = GetProposalBundleResponses[keyof GetProposalBundleResponses];
+
+export type SubmitProposalBundleData = {
+    body?: null | BundleTransitionInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/proposal-bundles/{id}/submit';
+};
+
+export type SubmitProposalBundleErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+};
+
+export type SubmitProposalBundleError = SubmitProposalBundleErrors[keyof SubmitProposalBundleErrors];
+
+export type SubmitProposalBundleResponses = {
+    /**
+     * OK
+     */
+    200: ProposalBundleView;
+};
+
+export type SubmitProposalBundleResponse = SubmitProposalBundleResponses[keyof SubmitProposalBundleResponses];
+
+export type WithdrawProposalBundleData = {
+    body?: null | BundleTransitionInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/proposal-bundles/{id}/withdraw';
+};
+
+export type WithdrawProposalBundleErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+};
+
+export type WithdrawProposalBundleError = WithdrawProposalBundleErrors[keyof WithdrawProposalBundleErrors];
+
+export type WithdrawProposalBundleResponses = {
+    /**
+     * OK
+     */
+    200: ProposalBundleView;
+};
+
+export type WithdrawProposalBundleResponse = WithdrawProposalBundleResponses[keyof WithdrawProposalBundleResponses];
+
+export type ListSubmittedProposalBundlesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/review/proposal-bundles';
+};
+
+export type ListSubmittedProposalBundlesErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListSubmittedProposalBundlesError = ListSubmittedProposalBundlesErrors[keyof ListSubmittedProposalBundlesErrors];
+
+export type ListSubmittedProposalBundlesResponses = {
+    /**
+     * OK
+     */
+    200: Array<ReviewBundleSummary>;
+};
+
+export type ListSubmittedProposalBundlesResponse = ListSubmittedProposalBundlesResponses[keyof ListSubmittedProposalBundlesResponses];
+
+export type GetSubmittedProposalBundleData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/review/proposal-bundles/{id}';
+};
+
+export type GetSubmittedProposalBundleErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetSubmittedProposalBundleError = GetSubmittedProposalBundleErrors[keyof GetSubmittedProposalBundleErrors];
+
+export type GetSubmittedProposalBundleResponses = {
+    /**
+     * OK
+     */
+    200: ReviewBundleView;
+};
+
+export type GetSubmittedProposalBundleResponse = GetSubmittedProposalBundleResponses[keyof GetSubmittedProposalBundleResponses];
+
+export type ApproveProposalBundleData = {
+    body: BundleApproveInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/review/proposal-bundles/{id}/approve';
+};
+
+export type ApproveProposalBundleErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ApproveProposalBundleError = ApproveProposalBundleErrors[keyof ApproveProposalBundleErrors];
+
+export type ApproveProposalBundleResponses = {
+    /**
+     * OK
+     */
+    200: BundleApprovalView;
+};
+
+export type ApproveProposalBundleResponse = ApproveProposalBundleResponses[keyof ApproveProposalBundleResponses];
+
+export type RejectProposalBundleData = {
+    body: BundleDecisionInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/review/proposal-bundles/{id}/reject';
+};
+
+export type RejectProposalBundleErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type RejectProposalBundleError = RejectProposalBundleErrors[keyof RejectProposalBundleErrors];
+
+export type RejectProposalBundleResponses = {
+    /**
+     * OK
+     */
+    200: BundleDecisionView;
+};
+
+export type RejectProposalBundleResponse = RejectProposalBundleResponses[keyof RejectProposalBundleResponses];
+
+export type ReportProposalBundleConflictData = {
+    body: BundleDecisionInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/review/proposal-bundles/{id}/conflict';
+};
+
+export type ReportProposalBundleConflictErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ReportProposalBundleConflictError = ReportProposalBundleConflictErrors[keyof ReportProposalBundleConflictErrors];
+
+export type ReportProposalBundleConflictResponses = {
+    /**
+     * OK
+     */
+    200: BundleDecisionView;
+};
+
+export type ReportProposalBundleConflictResponse = ReportProposalBundleConflictResponses[keyof ReportProposalBundleConflictResponses];
+
+export type ListCatalogReviewItemsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        includeResolved?: boolean;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/review/items';
+};
+
+export type ListCatalogReviewItemsErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListCatalogReviewItemsError = ListCatalogReviewItemsErrors[keyof ListCatalogReviewItemsErrors];
+
+export type ListCatalogReviewItemsResponses = {
+    /**
+     * OK
+     */
+    200: Array<CatalogReviewItemView>;
+};
+
+export type ListCatalogReviewItemsResponse = ListCatalogReviewItemsResponses[keyof ListCatalogReviewItemsResponses];
+
+export type ResolveCatalogReviewItemData = {
+    body: ReviewResolveInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/review/items/{id}/resolve';
+};
+
+export type ResolveCatalogReviewItemErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ResolveCatalogReviewItemError = ResolveCatalogReviewItemErrors[keyof ResolveCatalogReviewItemErrors];
+
+export type ResolveCatalogReviewItemResponses = {
+    /**
+     * OK
+     */
+    200: CatalogReviewItemView;
+};
+
+export type ResolveCatalogReviewItemResponse = ResolveCatalogReviewItemResponses[keyof ResolveCatalogReviewItemResponses];
+
+export type ProposeAndApproveContextuallyData = {
+    body: ContextualApproveInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/proposals/contextual-approve';
+};
+
+export type ProposeAndApproveContextuallyErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ProposeAndApproveContextuallyError = ProposeAndApproveContextuallyErrors[keyof ProposeAndApproveContextuallyErrors];
+
+export type ProposeAndApproveContextuallyResponses = {
+    /**
+     * OK
+     */
+    200: BundleApprovalView;
+};
+
+export type ProposeAndApproveContextuallyResponse = ProposeAndApproveContextuallyResponses[keyof ProposeAndApproveContextuallyResponses];

@@ -20,6 +20,7 @@ internal static class AliasEndpoints
                 return TypedResults.Created($"/api/v1/catalog/aliases?chainId={alias.ChainId}", alias);
             })
             .RequireAuthorization(BasketPolicies.CatalogCurator)
+            .AddEndpointFilter<CatalogIdempotencyFilter>()
             .WithName("CreateReceiptAlias")
             .WithSummary("Publish a global alias (curator only); overlapping verified aliases with another target are rejected.")
             .ProducesProblem(403).ProducesProblem(409).ProducesProblem(422);
@@ -41,6 +42,7 @@ internal static class AliasEndpoints
                 var created = await service.CreateOverrideAsync(input, ct);
                 return TypedResults.Created($"/api/v1/catalog/aliases/overrides?chainId={created.ChainId}", created);
             })
+            .AddEndpointFilter<CatalogIdempotencyFilter>()
             .WithName("CreateAliasOverride").WithSummary("Create a private override reused by this workspace only.")
             .ProducesProblem(403).ProducesProblem(409).ProducesProblem(422);
         overrides.MapPost("/{id:guid}/retire", (Guid id, AliasCatalog service, CancellationToken ct) => service.RetireOverrideAsync(id, ct))

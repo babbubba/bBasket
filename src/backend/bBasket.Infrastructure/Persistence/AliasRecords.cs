@@ -40,7 +40,7 @@ public sealed class PrivateAliasOverride : IWorkspaceOwned
     public required string NormalizerVersion { get; set; }
     public Guid? ProductId { get; set; }
     public Guid? FormatId { get; set; }
-    /// <summary>TODO(T24): foreign key to CatalogProposal once the proposal table exists; no constraint before then.</summary>
+    /// <summary>Private proposal this override stands for; same-workspace composite foreign key.</summary>
     public Guid? ProposalId { get; set; }
     public PrivateAliasStatus Status { get; set; }
     public DateOnly ValidFrom { get; set; }
