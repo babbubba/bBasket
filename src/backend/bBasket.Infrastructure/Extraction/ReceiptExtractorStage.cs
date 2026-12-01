@@ -5,13 +5,14 @@ using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace bBasket.Infrastructure.Extraction;
 
 public interface IReceiptExtractor
 {
-    /// <summary>Model calls charged per segment against the job budget.</summary>
+    /// <summary>Model calls the pipeline makes per segment (layout + interpretation); the budget option may allow more, never less.</summary>
     const int CallsPerSegment = 2;
     Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry, AiInput input,
         CancellationToken ct);
@@ -39,7 +40,7 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness) : IReceiptExtra
 }
 
 internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope scope, IObjectStorage objects,
-    IReceiptExtractor extractor, ProcessingJobStore jobs) : IReceiptProcessingStage
+    IReceiptExtractor extractor, ProcessingJobStore jobs, ReceiptExtractionBudget budget) : IReceiptProcessingStage
 {
     public async Task<ProcessingResult> ExecuteAsync(ProcessingExecution execution, CancellationToken cancellationToken)
     {
@@ -50,20 +51,29 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         var checkpoints = (await db.ReceiptExtractionSegments.AsNoTracking().Where(row => row.JobId == execution.JobId)
             .ToArrayAsync(ct)).ToDictionary(row => (row.PageIndex, row.SegmentIndex));
         var observed = new List<ReceiptSegmentObservation>();
-        var remaining = execution.CallBudget - execution.CallsUsed;
+
+        // The segmentation is known only here: fix the job budget once (never raised afterwards), then spend within it.
+        var planned = images.SelectMany(ReceiptExtractionTiles.Plan).ToArray();
+        if (await jobs.FixCallBudgetAsync(execution, budget.BudgetFor(planned.Length), ct) is not { } callBudget)
+            return new ProcessingResult(ProcessingOutcome.Failed);
+        var affordable = budget.AffordableSegments(planned.Length, callBudget);
+        var remaining = callBudget - execution.CallsUsed;
+        var ordinal = 0;
         foreach (var image in images)
         {
             byte[]? derived = null;
             foreach (var geometry in ReceiptExtractionTiles.Plan(image))
             {
                 ct.ThrowIfCancellationRequested();
+                var withinCap = ordinal++ < affordable;
                 if (checkpoints.TryGetValue((geometry.PageIndex, geometry.SegmentIndex), out var saved))
                 {
                     var checkpoint = JsonSerializer.Deserialize<ReceiptSegmentObservation>(saved.ParsedJson, JsonSerializerOptions.Web);
                     observed.Add(checkpoint?.Geometry == geometry ? checkpoint : new ReceiptSegmentObservation(geometry, null, "CheckpointMismatch"));
                     continue;
                 }
-                if (remaining < IReceiptExtractor.CallsPerSegment)
+                // Segments beyond the cap, or left without budget, are kept as an observation the review turns into an anomaly.
+                if (!withinCap || remaining < budget.CallsPerSegment)
                 {
                     observed.Add(new ReceiptSegmentObservation(geometry, null, "BudgetExceeded"));
                     continue;
@@ -80,7 +90,7 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     var bytes = ReceiptExtractionTiles.Crop(derived, image.Data, geometry);
                     var prompt = string.Create(CultureInfo.InvariantCulture, $"Current pageIndex={geometry.PageIndex}; segmentId={geometry.Id}. ") +
                         "Use this pageIndex and segmentId for all fragments. Include this page in coverage if readable.";
-                    remaining -= IReceiptExtractor.CallsPerSegment;
+                    remaining -= budget.CallsPerSegment;
                     var result = await extractor.ExtractAsync(execution, geometry, new AiInput(prompt, [new AiImage(bytes, "image/jpeg")]), ct);
                     ct.ThrowIfCancellationRequested();
                     if (result.Failure is { Transient: true } error)
@@ -136,8 +146,9 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
 
 public static class ReceiptExtractionRegistration
 {
-    public static void AddReceiptExtraction(this IServiceCollection services)
+    public static void AddReceiptExtraction(this IServiceCollection services, IConfiguration? configuration = null)
     {
+        services.AddSingleton(configuration is null ? ReceiptExtractionBudget.Default : ReceiptExtractionBudget.From(configuration));
         services.AddScoped<IReceiptExtractor, HarnessReceiptExtractor>();
         services.AddScoped<IReceiptProcessingStage, ReceiptExtractorStage>();
     }

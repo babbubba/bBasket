@@ -28,7 +28,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "enum": ["Item", "Service", "Deposit", "Return", "Discount", "Rounding", "AppliedPayment", "Tendered", "Change", "Unknown"]
+            "enum": ["Item", "Service", "Deposit", "Return", "Discount", "Rounding", "AppliedPayment", "Tendered", "Change", "Info", "Unknown"]
           },
           "refs": { "$ref": "#/$defs/refs" },
           "amount": { "$ref": "#/$defs/token" },

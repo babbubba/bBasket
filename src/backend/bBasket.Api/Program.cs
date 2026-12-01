@@ -60,7 +60,7 @@ if (migrating)
 builder.Services.AddBasketIdentity(builder.Configuration);
 builder.Services.AddReceiptStorage(builder.Configuration);
 builder.Services.AddAiHarness(builder.Configuration);
-builder.Services.AddReceiptExtraction();
+builder.Services.AddReceiptExtraction(builder.Configuration);
 
 var app = builder.Build();
 

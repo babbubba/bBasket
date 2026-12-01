@@ -56,10 +56,22 @@
             <div><dt>Calcolato</dt><dd>{{ amount(review()?.computedDue, fields.currency) }}</dd></div>
             <div><dt>Scostamento</dt><dd>{{ amount(review()?.declaredTotalDifference, fields.currency) }}</dd></div>
           </dl>
-          @if (review()?.issues?.length || extraction()?.review?.warnings?.length || job()?.status === 'Failed') {
+          @if (review()?.issues?.length || extraction()?.review?.warnings?.length || anomalies().length || job()?.status === 'Failed') {
             <div class="issues">
               <h3>Anomalie</h3>
               @if (job()?.status === 'Failed') { <p>L’estrazione si è interrotta. Puoi riprovare o compilare la bozza a mano.</p> }
+              @if (anomalies().length) {
+                <p>Queste voci stampate non sono state registrate. Confrontale con la foto e usa «Aggiungi riga» o correggi le righe esistenti.</p>
+                <ul class="anomaly-list">
+                  @for (anomaly of anomalies(); track $index) {
+                    <li>
+                      <strong>{{ anomalyTitle(anomaly) }}</strong>
+                      @if (anomaly.rawText) { <code class="raw-line">{{ anomaly.rawText }}</code> }
+                      <small>{{ anomalyDetail(anomaly) }}</small>
+                    </li>
+                  }
+                </ul>
+              }
               <ul>
                 @for (issue of review()?.issues; track $index) {
                   <li>{{ label(issue.code) }}

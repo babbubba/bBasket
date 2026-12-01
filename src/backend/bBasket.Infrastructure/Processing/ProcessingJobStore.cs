@@ -86,6 +86,24 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
             return true;
         }, cancellationToken);
 
+    /// <summary>
+    /// Fixes the job's call budget from the segmentation, which is only known to the extraction stage. The value is a
+    /// deterministic function of the segment count and configuration, applied only before the job has spent any call
+    /// (first attempt, zero calls used), so retries and recoveries after spending never change it. Returns the persisted
+    /// budget, or null when the execution is stale.
+    /// </summary>
+    internal Task<int?> FixCallBudgetAsync(ProcessingExecution execution, int desired, CancellationToken ct)
+        => WithLockedJobAsync<int?>(execution.JobId, execution.WorkspaceId, (_, job, receipt, draft, permitted, now) =>
+        {
+            if (!MatchesExecution(job, execution) || !ValidateExecution(job, receipt, draft, permitted, now)) return null;
+            if (job.Attempt == 1 && job.CallsUsed == 0)
+            {
+                job.CallBudget = Math.Clamp(desired, 1, ReceiptExtractionBudget.AbsoluteMaxCalls);
+                job.UpdatedAt = now;
+            }
+            return job.CallBudget;
+        }, ct);
+
     internal Task<bool> RecordExtractionSegmentAsync(ProcessingExecution execution, ReceiptSegmentObservation observation,
         CancellationToken ct)
         => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (db, job, receipt, draft, permitted, now) =>

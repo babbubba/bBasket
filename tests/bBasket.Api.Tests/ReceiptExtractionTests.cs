@@ -394,6 +394,153 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         fixtures.Remove(owner.WorkspaceId!.Value);
     }
 
+    [PostgresFact]
+    public async Task Anomalies_reach_only_the_owner_review_and_block_normal_confirmation()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        using var foreign = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(foreign, await CreateOwnerAsync());
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        var geometry = new ReceiptSegmentGeometry(0, 0, 170, 0, 170, 1);
+        var assembled = ReceiptReferenceAssemblerTests.AssembleSynthetic(geometry,
+            item => item.Kind == "Discount" ? item with { Refs = ["L99"] } : item);
+        fixtures.Set(workspace, (_, _) => Task.FromResult(new AiProviderResult(JsonSerializer.Serialize(assembled, WireJson), null)));
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(220, 170));
+            await WaitAsync(owner, run, "Succeeded");
+            var view = await ReadReviewAsync(client, run);
+            Assert.False(view.GetProperty("coverageComplete").GetBoolean());
+            var anomaly = Assert.Single(view.GetProperty("review").GetProperty("anomalies").EnumerateArray());
+            Assert.Equal(("DroppedEvent", "Discount", "SCONTO 1,00-", "1,00-", "InvalidFragmentReference"),
+                (anomaly.GetProperty("code").GetString(), anomaly.GetProperty("eventKind").GetString(), anomaly.GetProperty("rawText").GetString(),
+                    anomaly.GetProperty("amountText").GetString(), anomaly.GetProperty("reason").GetString()));
+            Assert.Equal((0, 0), (anomaly.GetProperty("pageIndex").GetInt32(), anomaly.GetProperty("segmentIndex").GetInt32()));
+            Assert.Contains(view.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == "IncompleteCoverage");
+
+            // The printed text is the owner's: another workspace cannot read the anomaly, and the discount is not in the ledger.
+            using var concealed = await foreign.GetAsync(ReviewUrl(run));
+            Assert.Equal(HttpStatusCode.NotFound, concealed.StatusCode);
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            Assert.Equal(ReceiptDraftStatus.NeedsReview, await db.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
+            Assert.False(await db.EconomicComponents.AnyAsync(row => row.DraftId == run.DraftId && row.Kind == EconomicComponentKind.Discount));
+            var review = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run) + "/review");
+            Assert.False(review.GetProperty("canConfirmNormally").GetBoolean());
+            Assert.Contains(review.GetProperty("issues").EnumerateArray(), issue => issue.GetProperty("code").GetString() == "IncompleteCoverage");
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Six_segment_receipt_completes_within_the_proportional_budget()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        fixtures.Charges[workspace] = IReceiptExtractor.CallsPerSegment;
+        fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
+        try
+        {
+            var run = await StartPagesAsync(client, token, 3);
+            await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(30));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            // Six segments at two calls each, plus the repair reserve: more than the old fixed 8, all of it spent on segments.
+            Assert.Equal((14, 12, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
+            Assert.Equal(6, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
+            var view = await ReadReviewAsync(client, run);
+            Assert.True(view.GetProperty("coverageComplete").GetBoolean());
+            Assert.Empty(view.GetProperty("review").GetProperty("anomalies").EnumerateArray());
+            Assert.DoesNotContain(view.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == "BudgetExceeded");
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Segments_beyond_the_cap_keep_the_processed_part_and_become_anomalies()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        fixtures.Charges[workspace] = IReceiptExtractor.CallsPerSegment;
+        fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
+        try
+        {
+            // Ten pages of two segments: 20 segments, 42 calls proportionally, capped at 24 (11 segments plus the reserve).
+            var run = await StartPagesAsync(client, token, 10);
+            await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(60));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            Assert.Equal((24, 22), (job.CallBudget, job.CallsUsed));
+            Assert.Equal(11, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
+            Assert.Equal(ReceiptDraftStatus.NeedsReview, await db.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
+            Assert.Equal(11, await db.ReceiptLineVersions.CountAsync(row => row.DraftId == run.DraftId));
+
+            var view = await ReadReviewAsync(client, run);
+            Assert.False(view.GetProperty("coverageComplete").GetBoolean());
+            var anomalies = view.GetProperty("review").GetProperty("anomalies").EnumerateArray().ToArray();
+            Assert.All(anomalies, item => Assert.Equal("BudgetExhaustedSegment", item.GetProperty("code").GetString()));
+            Assert.Equal(["5.1", "6.0", "6.1", "7.0", "7.1", "8.0", "8.1", "9.0", "9.1"],
+                anomalies.Select(item => $"{item.GetProperty("pageIndex").GetInt32()}.{item.GetProperty("segmentIndex").GetInt32()}"));
+            Assert.Contains(view.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == "BudgetExceeded");
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Retry_of_a_long_receipt_finishes_inside_the_budget_fixed_for_the_job()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        var failed = 0;
+        fixtures.Charges[workspace] = IReceiptExtractor.CallsPerSegment;
+        fixtures.Set(workspace, (input, _) => input.Text.Contains("segmentId=p2-s0", StringComparison.Ordinal) && Interlocked.Increment(ref failed) == 1
+            ? Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Transient: true)))
+            : Task.FromResult(Replay(SegmentLayout(input))));
+        try
+        {
+            var run = await StartPagesAsync(client, token, 3);
+            await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(40));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            // The failed segment spent its two calls; the retry reuses the four checkpoints and the reserve, never a larger budget.
+            Assert.Equal((2, 14, 14), (job.Attempt, job.CallBudget, job.CallsUsed));
+            Assert.Equal(6, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
+            Assert.Empty((await ReadReviewAsync(client, run)).GetProperty("review").GetProperty("anomalies").EnumerateArray());
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
     private async Task<IdentityDatabase.TestAccount> CreateOwnerAsync()
     {
         var account = IdentityDatabase.TestAccount.Create(withWorkspace: true);
@@ -448,6 +595,44 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
         return new Started(body.RootElement.GetProperty("receiptId").GetGuid(), body.RootElement.GetProperty("draftId").GetGuid(),
             body.RootElement.GetProperty("jobId").GetGuid());
+    }
+
+    /// <summary>Uploads pages of two segments each (1100 px tall) and starts AI extraction.</summary>
+    private static async Task<Started> StartPagesAsync(HttpClient client, string token, int pages)
+    {
+        var images = Enumerable.Range(0, pages).Select(index => Jpeg(220 + index, 1100)).ToArray();
+        using var create = await ReceiptStorageTests.CreateAsync(client, token, Guid.NewGuid().ToString("N"));
+        var location = create.Headers.Location!.OriginalString;
+        for (var index = 0; index < pages; index++)
+        {
+            using var put = await ReceiptStorageTests.PutAsync(client, location, images[index], token, $"\"{index + 1}\"", pageIndex: index);
+            Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        }
+        using var request = new HttpRequestMessage(HttpMethod.Post, location + "/complete")
+        {
+            Content = JsonContent.Create(new { mode = "Ai", pageHashes = images.Select(image => Convert.ToHexStringLower(SHA256.HashData(image))).ToArray() })
+        };
+        request.Headers.Add("X-CSRF-TOKEN", token);
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        request.Headers.Add("If-Match", $"\"{pages + 1}\"");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return new Started(body.RootElement.GetProperty("receiptId").GetGuid(), body.RootElement.GetProperty("draftId").GetGuid(),
+            body.RootElement.GetProperty("jobId").GetGuid());
+    }
+
+    /// <summary>One printed priced line per segment, unique to its page and segment, read from the prompt's segment id.</summary>
+    private static AiReceiptWireExtraction SegmentLayout(AiInput input)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(input.Text, @"segmentId=p(?<page>[0-9]+)-s(?<segment>[0-9]+)");
+        var page = int.Parse(match.Groups["page"].Value);
+        var segment = $"p{page}-s{match.Groups["segment"].Value}";
+        var text = $"ITEM P{page}S{match.Groups["segment"].Value} 1,00";
+        return new(new AiReceiptWireMerchant(null, null, null, null, null, []),
+            new AiReceiptWireDocument(null, null, null, null, null, null, null, new(null, null)), new AiReceiptCoverage([page], false),
+            [new AiReceiptWireFragment("x", page, segment, 0, text, null)],
+            [new AiReceiptWireLine(1, text, "Product", null, "Unknown", null, null, "Unknown", "1.00", null, null, page, ["x"])], [], [], []);
     }
 
     private static async Task<JsonElement> ReadReviewAsync(HttpClient client, Started run)
@@ -549,8 +734,14 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
 internal sealed class ReceiptExtractionFixtures
 {
     public ConcurrentDictionary<Guid, Func<AiInput, CancellationToken, Task<AiProviderResult>>> Results { get; } = new();
+    /// <summary>Provider calls a replayed segment charges to the job budget (default one; the real pipeline charges two).</summary>
+    public ConcurrentDictionary<Guid, int> Charges { get; } = new();
     public void Set(Guid workspace, Func<AiInput, CancellationToken, Task<AiProviderResult>> fixture) => Results[workspace] = fixture;
-    public void Remove(Guid workspace) => Results.TryRemove(workspace, out _);
+    public void Remove(Guid workspace)
+    {
+        Results.TryRemove(workspace, out _);
+        Charges.TryRemove(workspace, out _);
+    }
 }
 
 /// <summary>Replays an assembled extraction per segment, one charged call, below the two model calls.</summary>
@@ -563,8 +754,9 @@ internal sealed class FixtureReceiptExtractor(ReceiptExtractionFixtures fixtures
     {
         if (!fixtures.Results.TryGetValue(execution.WorkspaceId, out var fixture))
             return await new HarnessReceiptExtractor(harness).ExtractAsync(execution, geometry, input, ct);
-        if (!await jobs.ReserveCallAsync(execution, ct))
-            return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
+        for (var call = fixtures.Charges.GetValueOrDefault(execution.WorkspaceId, 1); call > 0; call--)
+            if (!await jobs.ReserveCallAsync(execution, ct))
+                return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
         var response = await fixture(input, ct);
         if (response.Failure is { } failure) return AiResult<AiReceiptExtraction>.Fail(failure);
         try

@@ -15,7 +15,8 @@ public sealed record ReceiptSegmentReview(ReceiptSegmentGeometry Geometry, bool 
 public sealed record ReceiptFieldEvidence(string FieldPath, Guid? FragmentId, int PageIndex, int SegmentIndex,
     string? PrintedText, AiBoundingBox? OriginalBox, string ReadStatus);
 public sealed record ReceiptReviewDetails(IReadOnlyList<string> Warnings, IReadOnlyList<ReceiptSegmentReview> Segments,
-    IReadOnlyList<ReceiptFieldEvidence> Evidence, IReadOnlyList<ReceiptExtractionLineSource>? LineSources = null);
+    IReadOnlyList<ReceiptFieldEvidence> Evidence, IReadOnlyList<ReceiptExtractionLineSource>? LineSources = null,
+    IReadOnlyList<ReceiptAnomaly>? Anomalies = null);
 public sealed record ReceiptExtractionLineSource(Guid LineIdentityId, Guid LineVersionId, IReadOnlyList<Guid> FragmentIds);
 
 public sealed class ReceiptExtractionSegment : IWorkspaceOwned

@@ -18,6 +18,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     private const NumberStyles DecimalStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint;
     private readonly SortedSet<string> warnings = new(StringComparer.Ordinal);
     private readonly List<ReceiptFieldEvidence> evidence = [];
+    private readonly List<ReceiptAnomaly> anomalies = [];
     private readonly List<PrintedSource> fragments = [];
     private readonly HashSet<Guid> consumed = [];
     private readonly Dictionary<string, (ReceiptLineVersion Line, ReceiptEconomicComponent? Component)> knownLines = new(StringComparer.Ordinal);
@@ -40,19 +41,26 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         foreach (var segment in ordered)
         {
             if (segment.Error is not null) warnings.Add(segment.Error);
+            // A segment the call budget did not reach is unread printed content: never a silent truncation.
+            if (segment.Error == "BudgetExceeded")
+                anomalies.Add(new ReceiptAnomaly(ReceiptAnomalyCodes.BudgetExhaustedSegment, "Segment", null, null,
+                    segment.Geometry.PageIndex, segment.Geometry.SegmentIndex, [], "CallBudgetExhausted"));
             if (segment.Value is not { } value) continue;
             // Codes raised by the deterministic assembler (dropped references, manual review), never model text.
             foreach (var code in value.Warnings) warnings.Add(code);
+            if (value.Anomalies is { } found) anomalies.AddRange(found);
             var sources = AddFragments(segment.Geometry, value.Fragments);
             headers.Add(ReadHeader(segment.Geometry, value, sources));
             if (!preserveExisting) AddFiscalClaims(segment.Geometry, value, sources);
         }
 
         ApplyHeader(headers);
-        var complete = output.Complete && !ambiguousCoverage;
+        // Any anomaly keeps coverage incomplete: the draft cannot be confirmed normally until the owner has reviewed it.
+        var complete = output.Complete && !ambiguousCoverage && anomalies.Count == 0;
         if (!complete) warnings.Add("IncompleteCoverage");
         var review = new ReceiptReviewDetails(warnings.ToArray(), ordered.Select(item =>
-            new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray(), ReadLineSources());
+            new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray(), ReadLineSources(),
+            anomalies.ToArray());
         db.ReceiptDraftExtractions.Add(new ReceiptDraftExtraction
         {
             WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id, JobId = job.Id,
