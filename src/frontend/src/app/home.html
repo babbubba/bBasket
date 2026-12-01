@@ -1,59 +1,169 @@
 @if (active()) {
-  <nav class="receipt-nav" aria-label="Area personale">
-    @if (query().get('scontrino')) {
-      <button class="text-button" type="button" (click)="back()">← Scontrini</button>
-    } @else {
-      <span>Scontrini personali</span>
-      @if (active()?.workspaceId) {
-        <a class="text-button" routerLink="/spesa">La mia spesa</a>
-        <a class="text-button" routerLink="/mercato">Prezzi osservati</a>
-      }
-      <a class="text-button" routerLink="/catalogo">Catalogo</a>
-      <a class="text-button" routerLink="/proposte">Proposte</a>
-      <a class="text-button" routerLink="/nutrizione">Nutrizione</a>
-      <a class="text-button" routerLink="/impostazioni">Impostazioni</a>
-      @if (curator()) { <a class="text-button" routerLink="/revisione-catalogo">Revisione</a> }
-      @if (aiAdmin()) { <a class="text-button" routerLink="/admin/ai">Amministrazione AI</a> }
-    }
-    <button class="text-button" type="button" (click)="leave()">Esci</button>
-  </nav>
-  @if (query().get('scontrino'); as id) {
+  @if (!workspace()) {
+    <bb-page-header [heading]="view() === 'overview' ? 'Panoramica' : 'I miei scontrini'" />
+    <bb-empty-state heading="Area personale non disponibile" description="Per gestire scontrini e acquisti serve uno spazio personale." />
+  } @else if (query().get('scontrino'); as id) {
+    <button class="btn btn-tertiary back-button" type="button" aria-label="← Scontrini" (click)="back()">
+      <ion-icon [icon]="icons.chevronBackOutline" aria-hidden="true" />
+      Scontrini
+    </button>
     @for (receiptId of [id]; track receiptId) {
       <receipt-detail [receiptId]="receiptId" [initialJobId]="query().get('job')" />
     }
-  } @else if (capturing()) {
-    <receipt-capture (completed)="open($event)" (closed)="capturing.set(false)" />
+  } @else if (view() === 'capture') {
+    <receipt-capture (completed)="open($event)" (closed)="back()" />
   } @else {
-    <section class="receipt-hero">
-      <div>
-        <h1>I miei scontrini</h1>
-        <p>Acquisisci uno scontrino o inserisci le voci a mano.</p>
+    <bb-page-header [heading]="view() === 'overview' ? 'Panoramica' : 'I miei scontrini'">
+      <div pageActions class="page-actions">
+        <button class="btn btn-primary" type="button" [disabled]="manualBusy()" (click)="startCapture()">
+          <ion-icon [icon]="icons.cameraOutline" aria-hidden="true" />
+          Acquisisci foto
+        </button>
+        <button class="btn btn-secondary" type="button" [disabled]="manualBusy()" (click)="manual()">
+          {{ manualBusy() ? 'Creazione in corso…' : 'Inserisci a mano' }}
+        </button>
       </div>
-      <div class="receipt-actions">
-        <ion-button (click)="capturing.set(true)" [disabled]="busy()">Acquisisci foto</ion-button>
-        <ion-button fill="outline" (click)="manual()" [disabled]="busy()">Inserisci a mano</ion-button>
-      </div>
-    </section>
-    @if (feedback()) {
-      <p role="alert">{{ feedback() }}</p>
-      <button class="text-button" type="button" (click)="load()">Aggiorna elenco</button>
-    }
-    <section class="panel receipt-inbox" aria-labelledby="recent-heading">
-      <h2 id="recent-heading">Recenti</h2>
-      @if (busy()) { <p role="status">Caricamento…</p> }
-      @if (!busy() && !receipts().length && !feedback()) { <p class="muted">Nessuno scontrino salvato.</p> }
-      <ul class="receipt-list">
-        @for (receipt of receipts(); track receipt.receiptId) {
-          <li><a [routerLink]="['/']" [queryParams]="{ scontrino: receipt.receiptId }">
-            <span><strong>{{ receipt.merchantName || 'Scontrino senza nome' }}</strong>
-              <small>{{ receipt.purchaseDate ? (receipt.purchaseDate | date:'d MMM y') : 'Data da inserire' }}</small></span>
-            <span class="receipt-tag" [class.attention]="receipt.workingDraftId">
-              {{ receipt.status === 'Voided' ? 'Annullato' : receipt.workingDraftId ? 'Bozza' : receipt.publishedRevisionId ? 'Confermato' : 'Senza bozza' }}
-            </span>
-          </a></li>
+    </bb-page-header>
+    @if (manualError()) { <p class="form-message" role="alert">{{ manualError() }}</p> }
+
+    @if (view() === 'overview') {
+      @if (summaryBusy() && !summary()) {
+        <bb-empty-state kind="loading" heading="Caricamento del riepilogo spesa…" />
+      } @else if (summaryError()) {
+        <bb-empty-state kind="error" heading="Riepilogo spesa non disponibile" [description]="summaryError()">
+          <button stateActions class="btn btn-secondary" type="button" (click)="loadSpending()">Riprova</button>
+        </bb-empty-state>
+      } @else if (summary(); as months) {
+        <section class="metrics" aria-label="Riepilogo del mese">
+          <article class="card metric">
+            <h2>Spesa del mese</h2>
+            <p class="muted metric-period">{{ months.current.from | date:'MMMM y' }} · fino al {{ months.current.to | date:'d MMM' }}</p>
+            @for (row of months.current.currencies; track row.currency) {
+              <p class="metric-value">{{ price(row.totals.declaredDue, row.currency) }}</p>
+            } @empty {
+              <p class="muted">Nessun importo confermato nel periodo.</p>
+            }
+          </article>
+          <article class="card metric">
+            <h2>Scontrini confermati</h2>
+            <p class="muted metric-period">{{ months.current.from | date:'MMMM y' }} · fino al {{ months.current.to | date:'d MMM' }}</p>
+            <p class="metric-value">{{ confirmedCount() }}</p>
+          </article>
+        </section>
+      }
+
+      <div class="overview-grid">
+        @if (summary(); as months) {
+          <section class="card overview-card" aria-labelledby="trend-heading">
+            <div class="section-head">
+              <h2 id="trend-heading">Andamento spesa</h2>
+              <a class="section-link" routerLink="/spesa">Vedi dettagli</a>
+            </div>
+            @if (months.previous; as previous) {
+              @for (row of trend(); track row.currency) {
+                <dl class="trend">
+                  <div class="trend-entry">
+                    <dt>{{ previous.from | date:'MMMM y' }}</dt>
+                    <dd>
+                      <strong>{{ price(row.lastMonth, row.currency) }}</strong>
+                      <span class="trend-track" aria-hidden="true"><span [style.width.%]="row.lastMonthWidth"></span></span>
+                    </dd>
+                  </div>
+                  <div class="trend-entry trend-current">
+                    <dt>{{ months.current.from | date:'MMMM y' }} <small>fino al {{ months.current.to | date:'d MMM' }}</small></dt>
+                    <dd>
+                      <strong>{{ price(row.month, row.currency) }}</strong>
+                      <span class="trend-track" aria-hidden="true"><span [style.width.%]="row.monthWidth"></span></span>
+                    </dd>
+                  </div>
+                </dl>
+              } @empty {
+                <p class="muted">Nessuno scontrino confermato nei due periodi.</p>
+              }
+            } @else {
+              <p class="muted">Il riepilogo del mese precedente è temporaneamente indisponibile.</p>
+              <button class="btn btn-secondary" type="button" [disabled]="summaryBusy()" (click)="loadSpending()">Riprova</button>
+            }
+          </section>
         }
-      </ul>
-      @if (next()) { <button class="text-button" type="button" [disabled]="busy()" (click)="load(true)">Carica altri</button> }
-    </section>
+
+        <section class="card overview-card" aria-labelledby="recent-heading">
+          <div class="section-head">
+            <h2 id="recent-heading">I miei scontrini</h2>
+            <a class="section-link" routerLink="/" [queryParams]="{ vista: 'scontrini' }">Vedi tutti</a>
+          </div>
+          <p class="muted section-note">Ultimi aggiunti</p>
+          @if (receipts().length) {
+            <ng-container *ngTemplateOutlet="receiptCards; context: { $implicit: receipts() }" />
+          }
+          <ng-container *ngTemplateOutlet="receiptFeedback" />
+        </section>
+      </div>
+    } @else {
+      @if (receipts().length) {
+        <div class="card receipt-table">
+          <table class="table">
+            <thead>
+              <tr><th scope="col">Esercente</th><th scope="col">Data</th><th scope="col">Stato</th><th scope="col">Azioni</th></tr>
+            </thead>
+            <tbody>
+              @for (receipt of receipts(); track receipt.receiptId) {
+                @let merchant = receipt.merchantName || 'Scontrino senza nome';
+                @let status = receiptStatus(receipt);
+                <tr>
+                  <th scope="row">{{ merchant }}</th>
+                  <td>{{ receipt.purchaseDate ? (receipt.purchaseDate | date:'d MMM y') : 'Da inserire' }}</td>
+                  <td><bb-status-badge [label]="status.label" [tone]="status.tone" /></td>
+                  <td>
+                    <a class="section-link" routerLink="/" [queryParams]="{ scontrino: receipt.receiptId }"
+                      [attr.aria-label]="'Apri scontrino: ' + merchant">Apri</a>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <div class="receipt-mobile">
+          <ng-container *ngTemplateOutlet="receiptCards; context: { $implicit: receipts() }" />
+        </div>
+      }
+      <ng-container *ngTemplateOutlet="receiptFeedback" />
+      @if (next() && !receiptsError()) {
+        <button class="btn btn-secondary pagination" type="button" [disabled]="receiptsBusy()"
+          (click)="loadReceipts(true)">Carica altri</button>
+      }
+    }
   }
 }
+
+<ng-template #receiptCards let-items>
+  <ul class="receipt-cards">
+    @for (receipt of items; track receipt.receiptId) {
+      @let status = receiptStatus(receipt);
+      <li>
+        <a class="receipt-card" routerLink="/" [queryParams]="{ scontrino: receipt.receiptId }">
+          <span class="receipt-icon"><ion-icon [icon]="icons.receiptOutline" aria-hidden="true" /></span>
+          <span class="receipt-identity">
+            <strong>{{ receipt.merchantName || 'Scontrino senza nome' }}</strong>
+            <small>{{ receipt.purchaseDate ? (receipt.purchaseDate | date:'d MMM y') : 'Data da inserire' }}</small>
+          </span>
+          <bb-status-badge [label]="status.label" [tone]="status.tone" />
+          <ion-icon class="receipt-chevron" [icon]="icons.chevronForwardOutline" aria-hidden="true" />
+        </a>
+      </li>
+    }
+  </ul>
+</ng-template>
+
+<ng-template #receiptFeedback>
+  @if (receiptsBusy()) {
+    <p class="muted" role="status">Caricamento scontrini…</p>
+  } @else if (receiptsError()) {
+    <bb-empty-state kind="error" heading="Scontrini non disponibili" [description]="receiptsError()">
+      <button stateActions class="btn btn-secondary" type="button"
+        (click)="loadReceipts(view() === 'receipts' && receipts().length > 0 && !!next())">Riprova</button>
+    </bb-empty-state>
+  } @else if (!receipts().length) {
+    <p class="muted">Nessuno scontrino salvato.</p>
+  }
+</ng-template>
