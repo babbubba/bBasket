@@ -13,6 +13,7 @@ internal static class RetailerEndpoints
         services.AddOptions<AliasResolverOptions>().BindConfiguration("AliasResolver");
         services.AddScoped<AliasResolver>();
         services.AddScoped<AliasCatalog>();
+        services.AddCatalogProposals();
     }
 
     public static void MapRetailerCatalog(this RouteGroupBuilder api)
@@ -20,7 +21,8 @@ internal static class RetailerEndpoints
         var catalog = api.MapGroup("/catalog").WithTags("Retailers").AddEndpointFilter(HandleErrorsAsync);
         var read = catalog.MapGroup("").RequireAuthorization(BasketPolicies.CatalogRead);
         // Global records are published by curators only; ordinary proposals arrive with the curator flow (T24).
-        var curate = catalog.MapGroup("").RequireAuthorization(BasketPolicies.CatalogCurator);
+        var curate = catalog.MapGroup("").RequireAuthorization(BasketPolicies.CatalogCurator)
+            .AddEndpointFilter<CatalogIdempotencyFilter>();
 
         read.MapGet("/retail-chains", (string? q, string? country, int? limit, RetailerCatalog service, CancellationToken ct)
                 => service.ListChainsAsync(q, country, limit, ct))

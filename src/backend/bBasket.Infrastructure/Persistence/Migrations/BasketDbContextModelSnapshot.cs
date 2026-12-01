@@ -454,6 +454,533 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogAuditEvent", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid?>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<string>("DeltaJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("delta_json");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EntityType", "EntityId", "OccurredAt")
+                        .HasDatabaseName("ix_audit_events_entity");
+
+                    b.ToTable("audit_events", "catalog");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogContributionSource", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("authorization_id");
+
+                    b.Property<long>("AuthorizationVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("authorization_version");
+
+                    b.Property<Guid>("BundleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bundle_id");
+
+                    b.Property<Guid>("CanonicalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("canonical_id");
+
+                    b.Property<string>("CanonicalType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("canonical_type");
+
+                    b.Property<long>("CanonicalVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("canonical_version");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("EvidenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("evidence_id");
+
+                    b.Property<string>("EvidenceKind")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("evidence_kind");
+
+                    b.Property<bool>("IsReuse")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_reuse");
+
+                    b.Property<Guid>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<string>("RequiredAuthorizationType")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("required_authorization_type")
+                        .HasComputedColumnSql("CASE canonical_type WHEN 'GlobalReceiptAlias' THEN 'Alias' ELSE 'Catalog' END::varchar(24)", true);
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ProposalId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_catalog_sources_proposal");
+
+                    b.HasIndex("WorkspaceId", "Status")
+                        .HasDatabaseName("ix_catalog_sources_workspace_status");
+
+                    b.HasIndex("CanonicalType", "CanonicalId", "Status")
+                        .HasDatabaseName("ix_catalog_sources_canonical");
+
+                    b.HasIndex("WorkspaceId", "RequiredAuthorizationType", "AuthorizationId");
+
+                    b.ToTable("catalog_contribution_sources", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_catalog_sources_evidence", "(evidence_kind IS NULL) = (evidence_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_catalog_sources_status", "status IN ('Active', 'Revoked')");
+
+                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias')");
+
+                            t.HasCheckConstraint("ck_catalog_sources_version", "canonical_version > 0 AND authorization_version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogOperation", b =>
+                {
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<string>("KeyHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("key_hash");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Location")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("location");
+
+                    b.Property<string>("Operation")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("operation");
+
+                    b.Property<string>("PayloadHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("payload_hash");
+
+                    b.Property<string>("ResultJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("result_json");
+
+                    b.Property<int>("StatusCode")
+                        .HasColumnType("integer")
+                        .HasColumnName("status_code");
+
+                    b.HasKey("ActorId", "KeyHash");
+
+                    b.ToTable("catalog_operations", "personal");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogProposal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("ApprovedAsReuse")
+                        .HasColumnType("boolean")
+                        .HasColumnName("approved_as_reuse");
+
+                    b.Property<Guid?>("ApprovedCanonicalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("approved_canonical_id");
+
+                    b.Property<long?>("ApprovedCanonicalVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("approved_canonical_version");
+
+                    b.Property<Guid>("BundleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bundle_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.PrimitiveCollection<string[]>("DependsOn")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("depends_on")
+                        .HasDefaultValueSql("'{}'::text[]");
+
+                    b.Property<Guid?>("EvidenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("evidence_id");
+
+                    b.Property<string>("EvidenceKind")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("evidence_kind");
+
+                    b.Property<long?>("ExpectedGlobalVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("expected_global_version");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<string>("LocalKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("local_key");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload_json");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("TargetCanonicalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_canonical_id");
+
+                    b.Property<string>("TargetType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("target_type");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("WorkspaceId", "Id")
+                        .HasName("ak_catalog_proposal_workspace");
+
+                    b.HasIndex("BundleId", "Fingerprint")
+                        .IsUnique()
+                        .HasDatabaseName("ux_catalog_proposals_fingerprint");
+
+                    b.HasIndex("BundleId", "LocalKey")
+                        .IsUnique()
+                        .HasDatabaseName("ux_catalog_proposals_key");
+
+                    b.HasIndex("WorkspaceId", "BundleId");
+
+                    b.ToTable("catalog_proposals", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_catalog_proposals_evidence", "(evidence_kind IS NULL) = (evidence_id IS NULL)");
+
+                            t.HasCheckConstraint("ck_catalog_proposals_expected", "expected_global_version IS NULL OR (target_canonical_id IS NOT NULL AND expected_global_version > 0)");
+
+                            t.HasCheckConstraint("ck_catalog_proposals_key", "btrim(local_key) <> ''");
+
+                            t.HasCheckConstraint("ck_catalog_proposals_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn')");
+
+                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias')");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogProposalBundle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AliasAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("alias_authorization_id");
+
+                    b.Property<long?>("AliasAuthorizationVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("alias_authorization_version");
+
+                    b.Property<Guid?>("CatalogAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("catalog_authorization_id");
+
+                    b.Property<long?>("CatalogAuthorizationVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("catalog_authorization_version");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<DateTimeOffset?>("DecidedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("decided_at");
+
+                    b.Property<Guid?>("DecidedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("decided_by_user_id");
+
+                    b.Property<string>("DecisionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("decision_reason");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<bool>("RequiresAlias")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_alias");
+
+                    b.Property<bool>("RequiresCatalog")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_catalog");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<Guid?>("SubmittedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by_user_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("WorkspaceId", "Id")
+                        .HasName("ak_catalog_proposal_bundle_workspace");
+
+                    b.HasIndex("Status", "SubmittedAt")
+                        .HasDatabaseName("ix_catalog_proposal_bundles_queue");
+
+                    b.HasIndex("WorkspaceId", "CreatedByUserId");
+
+                    b.HasIndex("WorkspaceId", "Fingerprint")
+                        .IsUnique()
+                        .HasDatabaseName("ux_catalog_proposal_bundles_open_fingerprint")
+                        .HasFilter("status IN ('Draft', 'Submitted')");
+
+                    b.ToTable("catalog_proposal_bundles", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_catalog_proposal_bundles_needs", "requires_catalog OR requires_alias");
+
+                            t.HasCheckConstraint("ck_catalog_proposal_bundles_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn')");
+
+                            t.HasCheckConstraint("ck_catalog_proposal_bundles_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogRecordMeta", b =>
+                {
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("origin");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("EntityType", "EntityId");
+
+                    b.ToTable("record_meta", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_record_meta_origin", "origin IN ('Curator', 'Contribution')");
+
+                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias')");
+
+                            t.HasCheckConstraint("ck_record_meta_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogReviewItem", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("Resolution")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("resolution");
+
+                    b.Property<DateTimeOffset?>("ResolvedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("resolved_at");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EntityType", "EntityId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_review_items_open_entity")
+                        .HasFilter("status = 'Open'");
+
+                    b.ToTable("review_items", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_review_items_status", "status IN ('Open', 'Resolved')");
+
+                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias')");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.CommercialProduct", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1009,6 +1536,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasIndex("ChainId", "StoreId");
 
                     b.HasIndex("ProductId", "FormatId");
+
+                    b.HasIndex("WorkspaceId", "ProposalId");
 
                     b.HasIndex("WorkspaceId", "ChainId", "PrintedCode")
                         .HasDatabaseName("ix_private_alias_overrides_code");
@@ -2893,6 +3422,61 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogContributionSource", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.CatalogProposal", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ProposalId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_catalog_sources_proposal");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ContributionAuthorization", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "RequiredAuthorizationType", "AuthorizationId")
+                        .HasPrincipalKey("WorkspaceId", "Type", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_catalog_sources_authorization");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogOperation", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.BasketUser", null)
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogProposal", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.CatalogProposalBundle", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "BundleId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_catalog_proposals_bundle");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CatalogProposalBundle", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.WorkspaceAccess", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_catalog_proposal_bundles_creator");
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.CommercialProduct", b =>
                 {
                     b.HasOne("bBasket.Infrastructure.Persistence.Brand", null)
@@ -3032,6 +3616,13 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductId", "FormatId")
                         .HasPrincipalKey("ProductId", "Id")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.CatalogProposal", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ProposalId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_private_alias_overrides_proposal");
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ProductFormat", b =>

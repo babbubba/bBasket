@@ -7,16 +7,35 @@ namespace bBasket.Api.Catalog;
 
 /// <summary>
 /// Single write path for global catalog records: one transaction that rechecks the live CatalogCurator grant and
-/// security stamp (held with FOR SHARE until commit, so a revocation cannot race the write) and maps database
-/// constraint violations to stable problem codes.
+/// security stamp (held with FOR SHARE until commit, so a revocation cannot race the write), audits the global changes
+/// and maps database constraint violations to stable problem codes. Inside an Idempotency-Key request the ambient
+/// transaction is reused (and committed by the idempotency filter together with the stored result).
 /// </summary>
-internal sealed class CatalogWriter(BasketDbContext db, RequestActor actor)
+internal sealed class CatalogWriter(BasketDbContext db, RequestActor actor, IHttpContextAccessor http)
 {
+    /// <summary>Origin recorded in the audit delta of created records (curator, approval...).</summary>
+    public string AuditSource { get; set; } = "curator";
+
+    public string CorrelationId => http.HttpContext?.TraceIdentifier ?? Guid.NewGuid().ToString("N");
+
     public Task WriteAsync(Action add, CancellationToken ct) => WriteAsync(() => { add(); return Task.CompletedTask; }, ct);
 
     public async Task WriteAsync(Func<Task> work, CancellationToken ct)
+        => await WriteAsync<object?>(async () => { await work(); return null; }, ct);
+
+    public async Task<T> WriteAsync<T>(Func<Task<T>> work, CancellationToken ct)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var own = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        await RequireCuratorAsync(ct);
+        var result = await work();
+        await SaveAsync(ct);
+        if (own is not null) await own.CommitAsync(ct);
+        return result;
+    }
+
+    /// <summary>Locks the live curator grant and security stamp (FOR SHARE) until the transaction ends.</summary>
+    public async Task RequireCuratorAsync(CancellationToken ct)
+    {
         var authorized = await db.Database.SqlQuery<bool>($"""
             SELECT true AS "Value" FROM personal.account_grants AS g
             JOIN personal.asp_net_users AS u ON u.id = g.user_id
@@ -25,7 +44,12 @@ internal sealed class CatalogWriter(BasketDbContext db, RequestActor actor)
             FOR SHARE OF g, u
             """).SingleOrDefaultAsync(ct);
         if (!authorized) throw new CatalogApiException(403, "forbidden");
-        await work();
+    }
+
+    /// <summary>Audits the pending global changes, saves, and maps constraint violations.</summary>
+    public async Task SaveAsync(CancellationToken ct)
+    {
+        CatalogAudit.Capture(db, actor.UserId, CorrelationId, AuditSource);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -42,7 +66,6 @@ internal sealed class CatalogWriter(BasketDbContext db, RequestActor actor)
                 _ => exception
             };
         }
-        await transaction.CommitAsync(ct);
     }
 
     /// <summary>Serializes writers that validate a cross-row invariant (for example the category tree).</summary>

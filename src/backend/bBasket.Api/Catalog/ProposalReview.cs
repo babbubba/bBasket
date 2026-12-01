@@ -1,0 +1,388 @@
+using System.Text.Json;
+using bBasket.Api.Security;
+using bBasket.Domain.Catalog;
+using bBasket.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+
+namespace bBasket.Api.Catalog;
+
+/// <summary>
+/// The curator's side: a sanitized queue (no workspace, actor, evidence, source link or exact time), atomic bundle
+/// approval that creates Verified global records or reuses canonical ones, rejection and conflict reports, review items
+/// for suspended records, and the contextual propose-and-approve flow.
+/// Approval lock order, shared with submit and revocation: curator grant, proposing workspace's current authorization
+/// rows (FOR SHARE), bundle row (FOR UPDATE), reused/changed global rows, then the inserts. A revocation that commits
+/// first makes the approval fail with 409 authorization_revoked before anything is published.
+/// </summary>
+internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, ProposalService proposals, RequestActor actor,
+    TimeProvider clock)
+{
+    // ---- Sanitized queue ---------------------------------------------------------------------------------------
+
+    public async Task<ReviewBundleSummary[]> QueueAsync(int? limit, CancellationToken ct)
+    {
+        var take = limit switch { null => 50, >= 1 and <= 100 => limit.Value, _ => throw new CatalogApiException(422, "invalid_limit") };
+        var bundles = await db.CatalogProposalBundles.IgnoreQueryFilters().AsNoTracking().Where(row => row.Status == ProposalStatus.Submitted)
+            .OrderBy(row => row.SubmittedAt).ThenBy(row => row.Id).Take(take).Select(row => new { row.Id, row.Version, row.SubmittedAt }).ToArrayAsync(ct);
+        var ids = bundles.Select(row => row.Id).ToArray();
+        var items = (await db.CatalogProposals.IgnoreQueryFilters().AsNoTracking().Where(row => ids.Contains(row.BundleId))
+            .Select(row => new { row.BundleId, row.TargetType }).ToArrayAsync(ct)).ToLookup(row => row.BundleId);
+        return bundles.Select(row => new ReviewBundleSummary(row.Id, row.Version, DateOnly.FromDateTime((row.SubmittedAt ?? default).UtcDateTime),
+            items[row.Id].Count(), items[row.Id].Select(item => item.TargetType.ToString()).Distinct().Order().ToArray())).ToArray();
+    }
+
+    public async Task<ReviewBundleView?> GetAsync(Guid id, CancellationToken ct)
+    {
+        var bundle = await db.CatalogProposalBundles.IgnoreQueryFilters().AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Id == id && row.Status == ProposalStatus.Submitted, ct);
+        if (bundle is null) return null;
+        // Only allowlisted columns are read: the evidence pointer, workspace and actor never leave the database here.
+        var rows = await db.CatalogProposals.IgnoreQueryFilters().AsNoTracking().Where(row => row.BundleId == id)
+            .Select(row => new { row.LocalKey, row.TargetType, row.PayloadJson, row.DependsOn, row.TargetCanonicalId, row.ExpectedGlobalVersion })
+            .ToArrayAsync(ct);
+        return new ReviewBundleView(bundle.Id, bundle.Version, DateOnly.FromDateTime((bundle.SubmittedAt ?? default).UtcDateTime),
+            rows.OrderBy(row => ProposalPayloads.Rank(row.TargetType)).ThenBy(row => row.LocalKey, StringComparer.Ordinal)
+                .Select(row => new ReviewItemView(row.LocalKey, row.TargetType.ToString(),
+                    Describe(ProposalPayloads.Deserialize(row.TargetType, row.PayloadJson)), row.DependsOn,
+                    JsonSerializer.Deserialize<JsonElement>(row.PayloadJson), row.TargetCanonicalId, row.ExpectedGlobalVersion)).ToArray());
+    }
+
+    // ---- Decisions ---------------------------------------------------------------------------------------------
+
+    public Task<BundleApprovalView> ApproveAsync(Guid bundleId, BundleApproveInput input, CancellationToken ct)
+    {
+        if (input.ExpectedVersion is null) throw new CatalogApiException(422, "expected_version_required");
+        curator.AuditSource = "approval";
+        return curator.WriteAsync(() => ApproveCoreAsync(bundleId, input.ExpectedVersion, input.Mappings, contextual: false, ct), ct);
+    }
+
+    public Task<BundleDecisionView> RejectAsync(Guid bundleId, BundleDecisionInput input, CancellationToken ct)
+        => DecideAsync(bundleId, input, ProposalStatus.Rejected, "BundleRejected", ct);
+
+    public Task<BundleDecisionView> ConflictAsync(Guid bundleId, BundleDecisionInput input, CancellationToken ct)
+        => DecideAsync(bundleId, input, ProposalStatus.Conflicting, "BundleMarkedConflicting", ct);
+
+    /// <summary>
+    /// A curator working in their own workspace proposes and approves in one request. Two distinct audited actions
+    /// (submission, then approval) run in one transaction; the workspace authorization is checked exactly as for anyone.
+    /// </summary>
+    public async Task<BundleApprovalView> ProposeAndApproveAsync(ContextualApproveInput input, CancellationToken ct)
+    {
+        await using var own = db.Database.CurrentTransaction is null ? await db.Database.BeginTransactionAsync(ct) : null;
+        var correlation = curator.CorrelationId;
+        var (created, _) = await proposals.CreateAsync(new ProposalBundleInput(input.Items), ct);
+        var submitted = await proposals.SubmitAsync(created.Id, null, ct);
+        CatalogAudit.Record(db, "ProposalBundle", submitted.Id, "BundleSubmittedByCurator", actor.UserId, correlation,
+            new { items = submitted.Items.Length, contextual = true });
+        curator.AuditSource = "approval";
+        var approved = await curator.WriteAsync(() => ApproveCoreAsync(submitted.Id, null, input.Mappings, contextual: true, ct), ct);
+        if (own is not null) await own.CommitAsync(ct);
+        return approved;
+    }
+
+    private async Task<BundleApprovalView> ApproveCoreAsync(Guid bundleId, long? expectedVersion, ReviewMappingInput[]? mappings,
+        bool contextual, CancellationToken ct)
+    {
+        var head = await db.CatalogProposalBundles.IgnoreQueryFilters().AsNoTracking().Where(row => row.Id == bundleId)
+            .Select(row => new { row.WorkspaceId, row.RequiresCatalog, row.RequiresAlias }).SingleOrDefaultAsync(ct)
+            ?? throw new CatalogApiException(404, "not_found");
+        using var writeScope = db.AllowWritesToWorkspace(head.WorkspaceId);
+
+        var authorizations = await AuthorizationLocks.ShareAsync(db, head.WorkspaceId, head.RequiresCatalog, head.RequiresAlias, ct);
+        await LockBundleAsync(bundleId, ct);
+        var bundle = await db.CatalogProposalBundles.IgnoreQueryFilters().SingleAsync(row => row.Id == bundleId, ct);
+        var items = (await db.CatalogProposals.IgnoreQueryFilters().Where(row => row.BundleId == bundleId).ToArrayAsync(ct))
+            .OrderBy(row => ProposalPayloads.Rank(row.TargetType)).ThenBy(row => row.LocalKey, StringComparer.Ordinal).ToArray();
+
+        // Approving an approved bundle again returns the same mapping (retry-safe), whatever happened afterwards.
+        if (bundle.Status == ProposalStatus.Approved) return MappingView(bundle, items);
+        if (bundle.Status != ProposalStatus.Submitted) throw new CatalogApiException(409, "bundle_not_submitted");
+        if (expectedVersion is { } expected && expected != bundle.Version) throw new CatalogApiException(412, "stale_version");
+
+        // The decisive check: the workspace's authorization as committed now, held until this transaction ends.
+        authorizations.TryGetValue(ContributionType.Catalog, out var catalog);
+        authorizations.TryGetValue(ContributionType.Alias, out var alias);
+        if ((bundle.RequiresCatalog && catalog is not { IsAuthorized: true }) || (bundle.RequiresAlias && alias is not { IsAuthorized: true }))
+            throw new CatalogApiException(409, "authorization_revoked");
+
+        var reuse = ReadMappings(mappings, items);
+        var now = clock.GetUtcNow();
+        var canonical = new Dictionary<string, (Guid Id, long Version, bool Reused)>(StringComparer.Ordinal);
+        var createdFormats = new Dictionary<Guid, ProductFormat>();
+        var formatCounters = new Dictionary<Guid, int>();
+        var createdCount = 0;
+
+        foreach (var item in items)
+        {
+            var payload = ProposalPayloads.Deserialize(item.TargetType, item.PayloadJson);
+            await ProposalService.ValidateGlobalReferencesAsync(db, payload, item.TargetCanonicalId, item.TargetType, ct);
+
+            // Reuse: the curator's explicit choice, else the target the proposer pointed at.
+            reuse.TryGetValue(item.LocalKey, out var choice);
+            if (item.TargetCanonicalId is { } target && choice?.ReuseCanonicalId is { } other && other != target)
+                throw new CatalogApiException(422, "mapping_conflict");
+            var reuseId = choice?.ReuseCanonicalId ?? item.TargetCanonicalId;
+            if (reuseId is { } existingId)
+            {
+                var status = await CatalogRecordSql.LockAsync(db, item.TargetType, existingId, exclusive: false, ct)
+                    ?? throw new CatalogApiException(422, "unknown_catalog_reference");
+                if (status != CatalogStatus.Verified) throw new CatalogApiException(422, "reference_not_verified");
+                var version = await CatalogRecordSql.VersionAsync(db, item.TargetType, existingId, ct);
+                var expectedGlobal = choice?.ExpectedGlobalVersion ?? (item.TargetCanonicalId == existingId ? item.ExpectedGlobalVersion : null);
+                if (expectedGlobal is { } seen && seen != version) throw new CatalogApiException(412, "stale_global_version");
+                canonical[item.LocalKey] = (existingId, version, true);
+                continue;
+            }
+
+            var id = Guid.NewGuid();
+            Guid? Resolve(PayloadRef? reference) => reference is null ? null : reference.Id ?? canonical[reference.Key!].Id;
+            switch (payload)
+            {
+                case BrandPayload brand:
+                    db.Brands.Add(new Brand
+                    {
+                        Id = id, Name = brand.Name, NormalizedName = brand.NormalizedName, Country = brand.Country,
+                        Aliases = brand.Aliases, Status = CatalogStatus.Verified
+                    });
+                    break;
+                case MerchandisePayload merchandise:
+                    db.MerchandiseProducts.Add(new MerchandiseProduct
+                    {
+                        Id = id, CategoryId = merchandise.CategoryId, CanonicalName = merchandise.CanonicalName,
+                        NormalizedName = merchandise.NormalizedName, Synonyms = merchandise.Synonyms,
+                        PreferredComparisonBasis = Enum.Parse<ComparisonBasis>(merchandise.Basis), Status = CatalogStatus.Verified
+                    });
+                    break;
+                case ProductPayload product:
+                    db.CommercialProducts.Add(new CommercialProduct
+                    {
+                        Id = id, CanonicalName = product.CanonicalName, NormalizedName = product.NormalizedName,
+                        BrandId = Resolve(product.Brand), MerchandiseProductId = Resolve(product.Merchandise),
+                        Variant = product.Variant, Status = CatalogStatus.Verified
+                    });
+                    break;
+                case FormatPayload format:
+                    var productId = Resolve(format.Product)!.Value;
+                    var validFrom = format.ValidFrom ?? DateOnly.FromDateTime(now.UtcDateTime);
+                    // The product row lock serializes version numbering and the closing of a superseded format.
+                    if (format.Product.Id is not null || canonical[format.Product.Key!].Reused)
+                    {
+                        await CatalogRecordSql.LockAsync(db, ProposalTargetType.CommercialProduct, productId, exclusive: true, ct);
+                        if (!formatCounters.ContainsKey(productId))
+                            formatCounters[productId] = await db.ProductFormats.Where(row => row.ProductId == productId)
+                                .MaxAsync(row => (int?)row.Version, ct) ?? 0;
+                    }
+                    else formatCounters.TryAdd(productId, 0);
+                    formatCounters[productId]++;
+                    var created = new ProductFormat
+                    {
+                        Id = id, ProductId = productId, Version = formatCounters[productId], NetQuantity = format.NetQuantity,
+                        NetUnit = format.NetUnit, DrainedQuantity = format.DrainedQuantity, DrainedUnit = format.DrainedUnit,
+                        PackCount = format.PackCount, QuantityPerPiece = format.QuantityPerPiece, SaleUnit = format.SaleUnit,
+                        ValidFrom = validFrom, Status = CatalogStatus.Verified
+                    };
+                    if (format.SupersedesFormatId is { } supersedes)
+                    {
+                        var previous = await db.ProductFormats.SingleOrDefaultAsync(row => row.Id == supersedes && row.ProductId == productId, ct)
+                            ?? throw new CatalogApiException(422, "format_product_mismatch");
+                        if (previous.ValidTo is not null || previous.ValidFrom >= validFrom)
+                            throw new CatalogApiException(422, "format_not_supersedable");
+                        previous.ValidTo = validFrom;
+                    }
+                    createdFormats[id] = created;
+                    db.ProductFormats.Add(created);
+                    break;
+                case IdentifierPayload identifier:
+                    db.ProductIdentifiers.Add(new ProductIdentifier
+                    {
+                        Id = id, ProductId = Resolve(identifier.Product)!.Value, FormatId = Resolve(identifier.Format), Gtin = identifier.Gtin,
+                        Status = CatalogStatus.Verified, ValidFrom = identifier.ValidFrom ?? DateOnly.FromDateTime(now.UtcDateTime),
+                        ValidTo = identifier.ValidTo
+                    });
+                    break;
+                case AliasPayload aliasPayload:
+                    var aliasFormat = Resolve(aliasPayload.Format);
+                    if (aliasFormat is { } formatId)
+                    {
+                        var pack = createdFormats.TryGetValue(formatId, out var fresh)
+                            ? new PackShape(fresh.NetQuantity, fresh.NetUnit, fresh.DrainedQuantity, fresh.DrainedUnit, fresh.PackCount, fresh.QuantityPerPiece)
+                            : await db.ProductFormats.AsNoTracking().Where(row => row.Id == formatId).Select(row => new PackShape(
+                                row.NetQuantity, row.NetUnit, row.DrainedQuantity, row.DrainedUnit, row.PackCount, row.QuantityPerPiece))
+                                .SingleAsync(ct);
+                        if (PrintedFormatParser.Compare(PrintedFormatParser.Parse(aliasPayload.NormalizedText), pack) == PrintedFormatMatch.Conflicts)
+                            throw new CatalogApiException(422, "format_evidence_conflict");
+                    }
+                    db.GlobalReceiptAliases.Add(new GlobalReceiptAlias
+                    {
+                        Id = id, ChainId = aliasPayload.ChainId, StoreId = aliasPayload.StoreId, PrintedCode = aliasPayload.PrintedCode,
+                        RawExample = aliasPayload.RawExample, NormalizedText = aliasPayload.NormalizedText,
+                        NormalizerVersion = AliasNormalizer.Version, ProductId = Resolve(aliasPayload.Product)!.Value, FormatId = aliasFormat,
+                        Status = CatalogStatus.Verified, ValidFrom = aliasPayload.ValidFrom ?? DateOnly.FromDateTime(now.UtcDateTime),
+                        ValidTo = aliasPayload.ValidTo
+                    });
+                    break;
+            }
+            db.CatalogRecordMetas.Add(new CatalogRecordMeta
+            {
+                EntityType = item.TargetType, EntityId = id, Origin = CatalogOrigin.Contribution, Version = 1, UpdatedAt = now
+            });
+            canonical[item.LocalKey] = (id, 1, false);
+            createdCount++;
+        }
+
+        foreach (var item in items)
+        {
+            var (id, version, reused) = canonical[item.LocalKey];
+            var required = item.TargetType.RequiredAuthorization() == ContributionType.Alias ? alias! : catalog!;
+            item.Status = ProposalStatus.Approved;
+            item.ApprovedCanonicalId = id;
+            item.ApprovedCanonicalVersion = version;
+            item.ApprovedAsReuse = reused;
+            item.UpdatedAt = now;
+            db.CatalogContributionSources.Add(new CatalogContributionSource
+            {
+                Id = Guid.NewGuid(), WorkspaceId = head.WorkspaceId, ProposalId = item.Id, BundleId = bundleId, CanonicalType = item.TargetType,
+                CanonicalId = id, CanonicalVersion = version, AuthorizationId = required.Id, AuthorizationVersion = required.Version,
+                Status = ContributionSourceStatus.Active, IsReuse = reused, EvidenceKind = item.EvidenceKind, EvidenceId = item.EvidenceId,
+                CreatedAt = now
+            });
+        }
+        bundle.Status = ProposalStatus.Approved;
+        bundle.Version++;
+        bundle.DecidedAt = now;
+        bundle.DecidedByUserId = actor.UserId;
+        CatalogAudit.Record(db, "ProposalBundle", bundleId, "BundleApproved", actor.UserId, curator.CorrelationId,
+            new { items = items.Length, created = createdCount, reused = items.Length - createdCount, contextual });
+        // Saved while the write scope of the proposing workspace is still open.
+        await curator.SaveAsync(ct);
+        return MappingView(bundle, items);
+    }
+
+    private async Task<BundleDecisionView> DecideAsync(Guid bundleId, BundleDecisionInput input, ProposalStatus outcome, string action,
+        CancellationToken ct)
+    {
+        if (input.ExpectedVersion is null) throw new CatalogApiException(422, "expected_version_required");
+        var reason = RetailerText.Required(input.Reason, 500);
+        return await curator.WriteAsync(async () =>
+        {
+            var head = await db.CatalogProposalBundles.IgnoreQueryFilters().AsNoTracking().Where(row => row.Id == bundleId)
+                .Select(row => new { row.WorkspaceId }).SingleOrDefaultAsync(ct) ?? throw new CatalogApiException(404, "not_found");
+            using var writeScope = db.AllowWritesToWorkspace(head.WorkspaceId);
+            await LockBundleAsync(bundleId, ct);
+            var bundle = await db.CatalogProposalBundles.IgnoreQueryFilters().SingleAsync(row => row.Id == bundleId, ct);
+            if (bundle.Status == outcome) return new BundleDecisionView(bundle.Id, bundle.Status.ToString(), bundle.Version);
+            if (bundle.Status != ProposalStatus.Submitted) throw new CatalogApiException(409, "bundle_not_submitted");
+            if (input.ExpectedVersion != bundle.Version) throw new CatalogApiException(412, "stale_version");
+            var now = clock.GetUtcNow();
+            bundle.Status = outcome;
+            bundle.Version++;
+            bundle.DecidedAt = now;
+            bundle.DecidedByUserId = actor.UserId;
+            bundle.DecisionReason = reason;
+            foreach (var proposal in await db.CatalogProposals.IgnoreQueryFilters().Where(row => row.BundleId == bundleId).ToArrayAsync(ct))
+            {
+                proposal.Status = outcome;
+                proposal.Reason = reason;
+                proposal.UpdatedAt = now;
+            }
+            // Nothing in the global catalog is touched: a rejection or conflict report never overwrites a record.
+            CatalogAudit.Record(db, "ProposalBundle", bundleId, action, actor.UserId, curator.CorrelationId, new { outcome = outcome.ToString() });
+            await curator.SaveAsync(ct);
+            return new BundleDecisionView(bundle.Id, bundle.Status.ToString(), bundle.Version);
+        }, ct);
+    }
+
+    // ---- Review items (records parked after a revocation) --------------------------------------------------------
+
+    public async Task<CatalogReviewItemView[]> ReviewItemsAsync(bool includeResolved, int? limit, CancellationToken ct)
+    {
+        var take = limit switch { null => 50, >= 1 and <= 100 => limit.Value, _ => throw new CatalogApiException(422, "invalid_limit") };
+        var rows = db.CatalogReviewItems.AsNoTracking().Where(row => includeResolved || row.Status == ReviewItemStatus.Open);
+        var items = await rows.OrderBy(row => row.CreatedAt).ThenBy(row => row.Id).Take(take).ToArrayAsync(ct);
+        var views = new List<CatalogReviewItemView>();
+        foreach (var item in items)
+        {
+            var status = await CatalogRecordSql.StatusAsync(db, item.EntityType, item.EntityId, ct);
+            views.Add(new CatalogReviewItemView(item.Id, item.EntityType.ToString(), item.EntityId, item.Reason, item.Status.ToString(), status,
+                DateOnly.FromDateTime(item.CreatedAt.UtcDateTime)));
+        }
+        return views.ToArray();
+    }
+
+    /// <summary>Reinstate (the curator vouches for the record: it becomes curator-origin and Verified again) or Deprecate.</summary>
+    public Task<CatalogReviewItemView> ResolveReviewItemAsync(Guid id, ReviewResolveInput input, CancellationToken ct)
+    {
+        if (input.Resolution is not ("Reinstate" or "Deprecate")) throw new CatalogApiException(422, "invalid_resolution");
+        return curator.WriteAsync(async () =>
+        {
+            var item = await db.CatalogReviewItems.SingleOrDefaultAsync(row => row.Id == id, ct) ?? throw new CatalogApiException(404, "not_found");
+            if (item.Status == ReviewItemStatus.Resolved) return await ViewAsync(item, ct);
+            var current = await CatalogRecordSql.LockAsync(db, item.EntityType, item.EntityId, exclusive: true, ct);
+            if (current != CatalogStatus.Conflicting) throw new CatalogApiException(409, "record_state_changed");
+            var target = input.Resolution == "Reinstate" ? CatalogStatus.Verified : CatalogStatus.Deprecated;
+            try
+            {
+                await CatalogRecordSql.SetStatusAsync(db, item.EntityType, item.EntityId, CatalogStatus.Conflicting, target, ct);
+            }
+            catch (PostgresException exception) when (exception.SqlState is PostgresErrorCodes.UniqueViolation or PostgresErrorCodes.ExclusionViolation)
+            {
+                throw new CatalogApiException(409, "catalog_conflict");
+            }
+            await CatalogRecordSql.BumpVersionAsync(db, item.EntityType, item.EntityId, target == CatalogStatus.Verified ? CatalogOrigin.Curator : null, ct);
+            item.Status = ReviewItemStatus.Resolved;
+            item.ResolvedAt = clock.GetUtcNow();
+            item.Resolution = input.Resolution;
+            CatalogAudit.Record(db, item.EntityType.ToString(), item.EntityId, input.Resolution == "Reinstate" ? "ReinstatedByCurator" : "DeprecatedByCurator",
+                actor.UserId, curator.CorrelationId, new { reason = item.Reason, status = target.ToString() });
+            return await ViewAsync(item, ct);
+        }, ct);
+    }
+
+    private async Task<CatalogReviewItemView> ViewAsync(CatalogReviewItem item, CancellationToken ct)
+    {
+        var status = await CatalogRecordSql.StatusAsync(db, item.EntityType, item.EntityId, ct);
+        return new CatalogReviewItemView(item.Id, item.EntityType.ToString(), item.EntityId, item.Reason, item.Status.ToString(), status,
+            DateOnly.FromDateTime(item.CreatedAt.UtcDateTime));
+    }
+
+    // ---- Helpers -----------------------------------------------------------------------------------------------
+
+    private Task LockBundleAsync(Guid id, CancellationToken ct)
+        => db.Database.ExecuteSqlAsync($"SELECT 1 FROM personal.catalog_proposal_bundles WHERE id = {id} FOR UPDATE", ct);
+
+    private static Dictionary<string, ReviewMappingInput> ReadMappings(ReviewMappingInput[]? mappings, CatalogProposal[] items)
+    {
+        var result = new Dictionary<string, ReviewMappingInput>(StringComparer.Ordinal);
+        foreach (var mapping in mappings ?? [])
+        {
+            if (mapping.Key is null || items.All(item => item.LocalKey != mapping.Key) || mapping.ReuseCanonicalId is null && mapping.ExpectedGlobalVersion is null ||
+                mapping.ExpectedGlobalVersion is <= 0 || !result.TryAdd(mapping.Key, mapping))
+                throw new CatalogApiException(422, "invalid_mapping");
+        }
+        return result;
+    }
+
+    private static BundleApprovalView MappingView(CatalogProposalBundle bundle, CatalogProposal[] items)
+        => new(bundle.Id, bundle.Status.ToString(), bundle.Version, items.Where(item => item.ApprovedCanonicalId is not null).Select(item =>
+            new ApprovedMappingView(item.LocalKey, item.TargetType.ToString(), item.ApprovedCanonicalId!.Value,
+                item.ApprovedCanonicalVersion!.Value, item.ApprovedAsReuse)).ToArray());
+
+    private static string Describe(object payload) => payload switch
+    {
+        BrandPayload brand => $"Brand {brand.Name}" + (brand.Country is null ? "" : $" ({brand.Country})"),
+        MerchandisePayload merchandise => $"Merchandise {merchandise.CanonicalName}",
+        ProductPayload product => $"Product {product.CanonicalName}" + (product.Variant is null ? "" : $" - {product.Variant}"),
+        FormatPayload format => "Format " + string.Join(", ", new[]
+        {
+            format.NetQuantity is { } net ? $"net {net:0.######} {format.NetUnit}" : null,
+            format.DrainedQuantity is { } drained ? $"drained {drained:0.######} {format.DrainedUnit}" : null,
+            format.PackCount is { } count ? $"{count} pieces" : null,
+            format.QuantityPerPiece is { } piece ? $"{piece:0.######} per piece" : null,
+            $"sold per {format.SaleUnit}"
+        }.Where(part => part is not null)),
+        IdentifierPayload identifier => $"GTIN {identifier.Gtin}",
+        AliasPayload alias => $"Receipt text \"{alias.RawExample}\"" + (alias.PrintedCode is null ? "" : $" (code {alias.PrintedCode})"),
+        _ => payload.GetType().Name
+    };
+}

@@ -17,6 +17,25 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     internal const string Personal = "personal";
     internal const string Catalog = "catalog";
     private Guid? CurrentWorkspaceId => workspaceScope?.WorkspaceId;
+    private Guid? reviewWorkspaceId;
+
+    /// <summary>
+    /// Lets a curator decision write the private rows of the proposing workspace (bundle, proposals, sources) in the
+    /// same transaction as the global records. Only that one workspace is writable, only until the scope is disposed;
+    /// reads of other workspaces still need an explicit IgnoreQueryFilters and a sanitized projection.
+    /// </summary>
+    public IDisposable AllowWritesToWorkspace(Guid workspaceId)
+    {
+        if (workspaceId == Guid.Empty || reviewWorkspaceId.HasValue)
+            throw new InvalidOperationException("A review write scope is already open.");
+        reviewWorkspaceId = workspaceId;
+        return new ReviewWriteScope(this);
+    }
+
+    private sealed class ReviewWriteScope(BasketDbContext context) : IDisposable
+    {
+        public void Dispose() => context.reviewWorkspaceId = null;
+    }
 
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<WorkspaceAccess> WorkspaceAccesses => Set<WorkspaceAccess>();
@@ -54,6 +73,13 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
 
     public DbSet<ContributionAuthorization> ContributionAuthorizations => Set<ContributionAuthorization>();
     public DbSet<PriceObservationSource> PriceObservationSources => Set<PriceObservationSource>();
+    public DbSet<CatalogProposalBundle> CatalogProposalBundles => Set<CatalogProposalBundle>();
+    public DbSet<CatalogProposal> CatalogProposals => Set<CatalogProposal>();
+    public DbSet<CatalogContributionSource> CatalogContributionSources => Set<CatalogContributionSource>();
+    public DbSet<CatalogRecordMeta> CatalogRecordMetas => Set<CatalogRecordMeta>();
+    public DbSet<CatalogReviewItem> CatalogReviewItems => Set<CatalogReviewItem>();
+    public DbSet<CatalogAuditEvent> CatalogAuditEvents => Set<CatalogAuditEvent>();
+    public DbSet<CatalogOperation> CatalogOperations => Set<CatalogOperation>();
     public DbSet<ReceiptUpload> ReceiptUploads => Set<ReceiptUpload>();
     public DbSet<ReceiptUploadPage> ReceiptUploadPages => Set<ReceiptUploadPage>();
     public DbSet<ReceiptImage> ReceiptImages => Set<ReceiptImage>();
@@ -77,6 +103,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         LedgerModel.Configure(model);
         ContributionModel.Configure(model);
         AliasModel.Configure(model);
+        ProposalModel.Configure(model);
         model.ConfigureAiModels();
         StorageModel.Configure(model);
         ProcessingModel.Configure(model);
@@ -121,14 +148,16 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
                 continue;
             }
 
-            if (row.Entity.WorkspaceId != CurrentWorkspaceId ||
+            if (!IsWritable(row.Entity.WorkspaceId) ||
                 (row.State != EntityState.Added &&
-                 row.OriginalValues.GetValue<Guid>(nameof(IWorkspaceOwned.WorkspaceId)) != CurrentWorkspaceId))
+                 !IsWritable(row.OriginalValues.GetValue<Guid>(nameof(IWorkspaceOwned.WorkspaceId)))))
             {
                 throw new InvalidOperationException("Workspace-owned writes require the matching persistence scope.");
             }
         }
     }
+
+    private bool IsWritable(Guid workspaceId) => workspaceId == CurrentWorkspaceId || workspaceId == reviewWorkspaceId;
 
     private static string ToSnakeCase(string name)
         => Regex.Replace(name, "([a-z0-9])([A-Z])", "$1_$2").ToLowerInvariant();
