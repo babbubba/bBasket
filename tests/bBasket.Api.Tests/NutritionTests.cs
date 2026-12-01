@@ -833,6 +833,7 @@ public sealed class NutritionTests(IdentityDatabase factory)
         // "netto" inside a drained wording never makes it a net weight.
         var estimated = NutritionExtractionMapper.Map(Table(
             [new("Per100g", "100", "g", "Per 100 g", [Read("fat", "1", "g", "Grassi 1 g", 0)])],
+            new AiNutritionWeight("Net", "160", "g", "160g e", 1),
             new AiNutritionWeight("Net", "160", "g", "160g e", 2),
             new AiNutritionWeight("Net", "250", "g", "250 g ℮", 2),
             new AiNutritionWeight("Net", "112", "g", "Peso netto sgocciolato: 112g", 2),

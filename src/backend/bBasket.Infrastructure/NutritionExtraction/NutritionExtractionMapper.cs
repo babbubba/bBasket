@@ -287,7 +287,8 @@ internal static partial class NutritionExtractionMapper
             }
             observations.Add(new NutritionWeightObservation(weight.Kind, quantity, weight.Unit, text, weight.Image));
         }
-        return observations.DistinctBy(weight => (weight.Kind, weight.Value, weight.Unit, weight.Image)).ToArray();
+        // Overlapping photos of one acquisition show the same printed weight more than once: one package fact, first page kept.
+        return observations.DistinctBy(weight => (weight.Kind, weight.Value, weight.Unit)).ToArray();
     }
 
     [GeneratedRegex(@"(?<![\d.,])(?:(?<less><|meno\s+di|inferiore\s+a|less\s+than)\s*)?(?<negative>[-−]\s*)?(?<number>\d+(?:(?:[.,]\d+)|(?:[ .\u00a0\u202f,]\d{3}))+|\d+)\s*(?<unit>kcal|kj|mcg|[µμu]g|mg|kg|ml|g|l)(?!\p{L})", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
