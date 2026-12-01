@@ -1,15 +1,9 @@
-# Ultimo checkpoint — T18 chiuso, G2 PASS
+# Ultimo checkpoint — M3 chiuso, G3 PASS
 
-T18 DONE e G2 PASS sul ramo `codex/t18-live`. Pipeline adottata: trascrizione LFM2.5-VL con layout nativo, interpretazione Qwen per riferimenti a frammenti e token stampati, ricostruzione e validazione deterministiche in .NET. Verticale live provato: WE COFFEE (desktop e mobile) e supermercato R3 fino a conferma, ledger Reconciled e storico; duplicato della stessa foto rilevato e scartato. [Evidenza](../evidence/20261201-T18-live-two-stage.md) · [Handoff](20261201-T18-live-coordinator.md)
+M3 completato su `dev`: catalogo e tassonomia (T20), alias e retrieval (T21), resolver (T22), classificatore (T23), proposte, curatela, relink, merge e idempotenza (T24), orchestrazione specialisti (T25), UI catalogo, curatela, proposte e admin AI (T26), più il follow-up T18 X1 (anomalie consultabili, budget per segmento). G3 PASS con test A→B automatico e smoke live su Sparky (R1, R3, admin, UI 375 px chiaro/scuro). [Handoff coordinatore](20261201-M3-coordinator.md) · [Evidenza live](../evidence/20261201-G3-live-smoke.md) · [A→B](../evidence/20261201-G3-acceptance.md)
 
-Prossimo: M3, T19 e T20 READY.
+Prossimo: M4 (T27 READY) e M5 (T30 READY), indipendenti.
 
 ## Storico
 
-Spike OCR T18 in corso. Il lavoro sperimentale parte da `b5e73e4` e verifica RapidOcrNet CPU, formato layout nativo LFM e semantica con candidati. [Checkpoint OCR](20261130-T18-ocr-coordinator.md)
-
-T17 integrato su `dev` a `513d186`. T18-R2 concluso sul ramo `codex/t18-live` a partire dal checkpoint `f2b1633`. LFM ha trascritto sei scontrini in 4,3–11,9 s per foto, con omissioni economiche nei campioni lunghi. Gli esperimenti di interpretazione testuale LFM e Qwen sono stati respinti. Inkling Mini ha prodotto una trascrizione sintetica vision, mentre il preflight structured ha raggiunto il limite. Qwen ha confermato il grounding su JPEG annotato e recuperato un totale mancante con un ritaglio mirato.
-
-T18 e G2 BLOCKED. La pipeline R2 resta sperimentale. Test .NET 85/85 e smoke HTTPS fake PASS. Il prossimo tentativo propone riferimenti a frammenti e token stampati al posto di valori riscritti dal modello. T19 e T20 dipendono da G2.
-
-[Taskboard](../execution/TASKBOARD.md) · [Evidenza R2](../evidence/20261130-T18-r2-pipeline.md) · [Coordinamento R2](20261130-T18-r2-coordinator.md) · [Handoff Sparky](20261130-T18-r2-sparky.md) · [Handoff disegno](20261130-T18-r2-design.md)
+T18 DONE e G2 PASS sul ramo `codex/t18-live`: trascrizione LFM con layout nativo, interpretazione Qwen per riferimenti, ricostruzione e validazione deterministiche in .NET. [Evidenza](../evidence/20261201-T18-live-two-stage.md) · [Handoff](20261201-T18-live-coordinator.md)
