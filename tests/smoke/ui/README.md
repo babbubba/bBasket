@@ -10,6 +10,8 @@ pwsh -File tests/smoke/ui/Start-UiStack.ps1 -Port 58713
 
 Al primo avvio, lo script compila l'API dal worktree che contiene lo script e la web app dal worktree selezionato con `-FrontendPath` (di default lo stesso). Riutilizza i tag dell'istanza agli avvii successivi. `-RebuildApi` e `-RebuildWeb` forzano il build del servizio corrispondente. `-SkipBuild` richiede i tag già presenti. Con `-ApiBaseImage <tag-locale>` è possibile fornire esplicitamente un'immagine API compatibile di provenienza verificata. Lo script la associa al tag del progetto senza modificare il tag sorgente. Per la verifica del ramo usare il build da sorgente.
 
+Su una macchina condivisa si può serializzare il build Angular sul sistema host. Dopo `npm run api:check` e `npm run build` in `src/frontend`, passare `-BuiltFrontendPath src/frontend/dist/bbasket/browser` allo script avviato dalla radice. Compose serve quell'output con la stessa versione di Nginx e lo stesso file di configurazione del build standard. Passare di nuovo il percorso dopo ogni build per aggiornare l'immagine del progetto UI.
+
 Usare il percorso `stack.json` stampato dallo script. Lo stato e gli output risiedono sotto `%LOCALAPPDATA%\bBasket\private\ui-redesign\stacks`. L'account A ha le capability `CatalogCurator` e `AiConfigurationAdmin`. B ha un proprio workspace e nessuna capability amministrativa. Il seed verifica che B possa leggere il mercato condiviso e riceva `404` leggendo la bozza di A. Gli script Node convalidano la CA specifica del progetto. Chrome usa il pin SPKI della sola foglia dello stack; il trust store di Windows non viene modificato.
 
 ```powershell

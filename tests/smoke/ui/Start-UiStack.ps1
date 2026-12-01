@@ -1,5 +1,6 @@
 param(
     [string]$FrontendPath,
+    [string]$BuiltFrontendPath,
     [ValidateRange(1024, 65535)][int]$Port = 58713,
     [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._:/-]*$')][string]$ApiBaseImage,
     [switch]$RebuildApi,
@@ -72,8 +73,16 @@ function Initialize-UiAccount($Key, $Capabilities, $ProjectDirectory) {
     if ($LASTEXITCODE -ne 0) { throw "UI account $Key or API contract verification failed (exit $LASTEXITCODE)." }
 }
 
-if ($SkipBuild -and ($RebuildApi -or $RebuildWeb)) { throw 'SkipBuild cannot be used with either rebuild option.' }
+if ($SkipBuild -and ($RebuildApi -or $RebuildWeb -or $BuiltFrontendPath)) { throw 'SkipBuild cannot be used with a rebuild option or BuiltFrontendPath.' }
 if ($ApiBaseImage -and $RebuildApi) { throw 'Choose an existing API image or rebuild it from this worktree.' }
+if ($BuiltFrontendPath) {
+    $BuiltFrontendPath = (Resolve-Path -LiteralPath $BuiltFrontendPath).Path
+    foreach ($asset in @('index.html', 'ngsw.json')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $BuiltFrontendPath $asset) -PathType Leaf)) {
+            throw "BuiltFrontendPath must contain the production Angular browser output ($asset missing)."
+        }
+    }
+}
 Assert-LocalUiDocker
 $lock = Lock-UiStack
 try {
@@ -111,11 +120,16 @@ try {
         }
         foreach ($build in @(
                 @{ Service = 'migrate'; Image = "bbasket-ui-api:$($state.project)"; Rebuild = $RebuildApi },
-                @{ Service = 'web'; Image = "bbasket-ui-web:$($state.project)"; Rebuild = ($RebuildWeb -or $changedFrontend) })) {
+                @{ Service = 'web'; Image = "bbasket-ui-web:$($state.project)"; Rebuild = ($RebuildWeb -or $changedFrontend -or $BuiltFrontendPath) })) {
             docker image inspect $build.Image *> $null
             if ($LASTEXITCODE -eq 0 -and -not $build.Rebuild) { continue }
             if ($SkipBuild) { throw "Required isolated image is absent: $($build.Image)." }
-            Invoke-UiCompose build $build.Service
+            if ($build.Service -eq 'web' -and $BuiltFrontendPath) {
+                Invoke-UiDocker build --tag $build.Image --file (Join-Path $PSScriptRoot 'PrebuiltWeb.Dockerfile') `
+                    --build-context "localconfig=$(Join-Path $FrontendPath 'deploy/local')" $BuiltFrontendPath
+            } else {
+                Invoke-UiCompose build $build.Service
+            }
         }
         $state.frontend = $FrontendPath
         Write-UiJson $statePath $state
