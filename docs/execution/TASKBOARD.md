@@ -24,13 +24,13 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T18](tasks/M2.md#t18) | M2 | DONE | M2-OCR | T14,T15,T16,T17 | [evidenza live](../evidence/20261201-T18-live-two-stage.md), [handoff](../handoffs/20261201-T18-live-coordinator.md) | — | 2026-12-01 | claude-opus-5-5/Unknown |
 | [T19](tasks/M3.md#t19) | M3 | DONE | M3-T19 | T18 | [handoff](../handoffs/20261201-T19-retailers.md) | proposte utente e idempotenza POST catalogo rinviate a T24; match indirizzo solo esatto | 2026-12-01 | Unknown |
 | [T20](tasks/M3.md#t20) | M3 | DONE | M3-T20 | T18 | [handoff](../handoffs/20261201-T20-catalog.md) | merge `e6c41ae`, 90/90; proposte utente, Idempotency-Key, merge prodotti e unicità nome brand/prodotto rinviati a T24 | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
-| X1 | M3 | IN_PROGRESS | M3-X1 | T18 | — | follow-up T18 approvato (non riapre T18): anomalie consultabili per eventi scartati, budget AI per segmento | 2026-12-01 | richiesto sonnet/high |
+| X1 | M3 | DONE | M3-X1 | T18 | [handoff](../handoffs/20261201-X1-anomalies.md) | merge `27f67a8` (migrazione rigenerata su T20), 114/114. Interpret `receipt-interpret-v3` aggiunge `Info`: smoke live breve da fare al G3 per escludere falsi `UncoveredAmount` | 2026-12-01 | sonnet/high richiesto; effettivo Unknown |
 | [T21](tasks/M3.md#t21) | M3 | IN_PROGRESS | M3-T21 | T19,T20 | — | — | 2026-12-01 | richiesto sonnet/high |
 | [T22](tasks/M3.md#t22) | M3 | TODO | — | T12,T21 | — | prerequisiti di milestone/task | — | — |
-| [T23](tasks/M3.md#t23) | M3 | IN_PROGRESS | M3-T23 | T20,T12 | — | — | 2026-12-01 | richiesto sonnet/medium |
+| [T23](tasks/M3.md#t23) | M3 | DONE | M3-T23 | T20,T12 | [handoff](../handoffs/20261201-T23-classifier.md) | merge `601e328`, 137/137; contratto v1 invariato con prompt `merchandise-it-1`; validazione ID candidati per elemento nel classificatore (harness controlla solo correlationId); retrieval tassonomia da passare a pg_trgm dopo T21 | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
 | [T24](tasks/M3.md#t24) | M3 | TODO | — | T19,T20,T21 | — | prerequisiti di milestone/task | — | — |
 | [T25](tasks/M3.md#t25) | M3 | TODO | — | T16,T21,T22,T23,T24 | — | prerequisiti di milestone/task | — | — |
-| [T26](tasks/M3.md#t26) | M3 | TODO | — | T17,T24,T25 | — | prerequisiti di milestone/task | — | — |
+| [T26](tasks/M3.md#t26) | M3 | IN_PROGRESS | M3-T26.1 | T17,T24,T25 | — | T26.1 (pagina admin AI, catalogo consultazione e inserimento curatore su API T20) avviato in anticipo perché indipendente; T26.2 (proposte, review, bulk relink, A→B G3) attende T24/T25 | 2026-12-01 | richiesto sonnet/medium |
 | [T27](tasks/M4.md#t27) | M4 | TODO | — | T26 | — | prerequisiti di milestone/task | — | — |
 | [T28](tasks/M4.md#t28) | M4 | TODO | — | T16,T24,T27 | — | prerequisiti di milestone/task | — | — |
 | [T29](tasks/M4.md#t29) | M4 | TODO | — | T28 | — | prerequisiti di milestone/task | — | — |
@@ -58,8 +58,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
 | M3-T21 | T21 | subagente backend | `feature/t21-aliases` / `bBasket-t21` | 2026-12-01 | alias globali/override privati, normalizzatore, lookup, migrazione T21, `Api/Catalog` alias | `docs/handoffs/20261201-T21-aliases.md` | sonnet/high | Unknown |
-| M3-T23 | T23 | subagente AI | `feature/t23-classifier` / `bBasket-t23` | 2026-12-01 | `Infrastructure/Ai` classificatore, retrieval tassonomia (sola lettura) | `docs/handoffs/20261201-T23-classifier.md` | sonnet/medium | Unknown |
-| M3-X1 | X1 | subagente backend/AI | `feature/x1-extraction-anomalies` / `bBasket-x1` | 2026-12-01 | `Infrastructure/Extraction`, `Processing/ProcessingJob*`, DTO anomalie bozza, `receipt-detail` | `docs/handoffs/20261201-X1-anomalies.md` | sonnet/high | Unknown |
+| M3-T26.1 | T26.1 | subagente frontend | `feature/t26-catalog-ui` / `bBasket-t26` | 2026-12-01 | `src/frontend/src/app/{admin,catalog}/**`, `routes.ts`, navigazione home | `docs/handoffs/20261201-T26.1-catalog-ui.md` | sonnet/medium | Unknown |
 
 ## Blockers/decisions
 - 2026-12-01 approvazione utente: chiusura T18/G2 e architettura LFM (trascrizione e layout) + Qwen (interpretazione per riferimenti) + .NET (ricostruzione e validazione deterministiche). Decisioni T19 approvate: entità globali create solo da curatori; proposte degli utenti ordinari in T24; match indirizzi esatto. Futuro (non Slice 01 bloccante): normalizzazione generica delle abbreviazioni italiane negli indirizzi e candidati pg_trgm, mai assegnazione automatica se ambigua. T18 non si riapre; nessun nuovo benchmark OCR senza regressioni concrete.
