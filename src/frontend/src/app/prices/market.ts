@@ -1,7 +1,6 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { IonButton } from '@ionic/angular';
 import {
   listMarketPrices, listMerchandiseProducts, listRetailChains, listStores, searchCommercialProducts,
 } from '../api/generated/sdk.gen';
@@ -11,6 +10,9 @@ import type {
 import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
 import { explainProblem } from '../shared/problems';
+import { EmptyState } from '../shared/ui/empty-state';
+import { PageHeader } from '../shared/ui/page-header';
+import { StatusBadge } from '../shared/ui/status-badge';
 import { basisUnit, decimal, historicFormat, price, storeLabel } from './price-display';
 
 type MarketFilters = NonNullable<ListMarketPricesData['query']>;
@@ -27,10 +29,10 @@ const comparisonReasons: Record<string, string> = {
 };
 
 @Component({
-  imports: [DatePipe, IonButton, RouterLink],
+  imports: [DatePipe, NgTemplateOutlet, RouterLink, EmptyState, PageHeader, StatusBadge],
   providers: [ReceiptClient],
   templateUrl: './market.html',
-  styleUrls: ['../receipts/receipts.css', '../catalog/catalog.css', './prices.css'],
+  styleUrl: './prices.css',
 })
 export class Market {
   private readonly client = inject(ReceiptClient);
