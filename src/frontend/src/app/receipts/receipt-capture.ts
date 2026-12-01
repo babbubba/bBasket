@@ -1,9 +1,11 @@
 import { Component, DestroyRef, inject, output, signal } from '@angular/core';
-import { IonButton, IonProgressBar } from '@ionic/angular';
+import { IonIcon, IonProgressBar } from '@ionic/angular';
+import { arrowDownOutline, arrowUpOutline, cameraOutline, imagesOutline, trashOutline } from 'ionicons/icons';
 import { apiRequest } from '../api/client';
 import { completeReceiptUpload, deleteApiV1ReceiptUploadsById, getApiV1ReceiptUploadsById,
   postApiV1ReceiptUploads, putApiV1ReceiptUploadsByIdPagesByPageIndex } from '../api/generated/sdk.gen';
 import type { ReceiptMutationResponse } from '../api/generated/types.gen';
+import { PageHeader } from '../shared/ui/page-header';
 import { explain, ReceiptClient, RequestFailed } from './receipt-client';
 
 interface Page { file: File; url: string; }
@@ -11,10 +13,34 @@ type Mode = 'Manual' | 'Ai';
 
 @Component({
   selector: 'receipt-capture',
-  imports: [IonButton, IonProgressBar],
+  imports: [IonIcon, IonProgressBar, PageHeader],
   providers: [ReceiptClient],
   templateUrl: './receipt-capture.html',
-  styleUrl: './receipts.css',
+  styles: `
+    :host { display: block; min-width: 0; }
+    .capture-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+    .capture-actions ion-icon { font-size: 1.125rem; }
+    .capture-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+      gap: var(--space-3);
+      margin: var(--space-4) 0 0;
+      padding: 0;
+      list-style: none;
+    }
+    .capture-grid li { overflow: hidden; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+    .capture-grid img { display: block; width: 100%; height: 11rem; object-fit: contain; background: var(--color-surface-subtle); }
+    .capture-card { padding: var(--space-2); }
+    .capture-card .capture-actions { margin-block-start: var(--space-1); }
+    .capture-card .btn { min-width: var(--control-height); padding-inline: var(--space-2); }
+    .capture-footer {
+      margin-block-start: var(--space-4);
+      padding-block-start: var(--space-4);
+      border-block-start: 1px solid var(--color-border);
+    }
+    .capture-hint { margin: var(--space-3) 0 0; color: var(--color-text-secondary); }
+    ion-progress-bar { --background: var(--color-surface-subtle); margin-block-end: var(--space-4); }
+  `,
 })
 export class ReceiptCapture {
   private readonly client = inject(ReceiptClient);
@@ -28,6 +54,7 @@ export class ReceiptCapture {
   protected readonly progress = signal(0);
   protected readonly feedback = signal('');
   protected readonly mode = signal<Mode | null>(null);
+  protected readonly icons = { arrowDownOutline, arrowUpOutline, cameraOutline, imagesOutline, trashOutline };
   readonly completed = output<ReceiptMutationResponse>();
   readonly closed = output<void>();
 

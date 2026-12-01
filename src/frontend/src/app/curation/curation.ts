@@ -1,7 +1,7 @@
 import { DatePipe } from '@angular/common';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import { IonButton } from '@ionic/angular';
+import { PageHeader } from '../shared/ui/page-header';
+import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
 import {
   approveProposalBundle, getCommercialProduct, getSubmittedProposalBundle, listBrands, listCatalogReviewItems,
@@ -31,10 +31,10 @@ const fieldLabels: Record<string, string> = {
 
 @Component({
   selector: 'basket-curation',
-  imports: [DatePipe, IonButton, RouterLink, NutritionTable],
+  imports: [DatePipe, PageHeader, StatusBadge, NutritionTable],
   providers: [ReceiptClient, ProductDirectory],
   templateUrl: './curation.html',
-  styleUrls: ['../receipts/receipts.css', '../catalog/catalog.css'],
+  styleUrls: ['../catalog/catalog-ui.css'],
 })
 export class Curation {
   private readonly session = inject(Session);

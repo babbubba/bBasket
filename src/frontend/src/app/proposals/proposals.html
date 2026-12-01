@@ -1,68 +1,63 @@
-<nav class="receipt-nav" aria-label="Le mie proposte">
-  <a class="text-button" routerLink="/">← Scontrini</a>
-  <span>Le mie proposte</span>
-</nav>
-<h1 class="cat-title">Le mie proposte</h1>
-<p class="muted">Proponi prodotti, marche, formati e alias da aggiungere al catalogo condiviso. Restano private finché non le invii e un curatore le approva.</p>
-@if (feedback()) { <p role="alert" class="receipt-feedback">{{ feedback() }}</p> }
-@if (notice()) { <p role="status" class="receipt-feedback success">{{ notice() }}</p> }
+<bb-page-header heading="Le mie proposte"
+  description="Proponi prodotti, marche, formati e alias. Un curatore verifica le proposte inviate prima di pubblicarle nel catalogo.">
+  <button pageActions class="btn btn-primary" type="button" [disabled]="busy() || creating()"
+    (click)="startCreate()">Nuova proposta</button>
+</bb-page-header>
+@if (feedback()) { <p role="alert" class="feature-feedback">{{ feedback() }}</p> }
+@if (notice()) { <p role="status" class="feature-feedback success">{{ notice() }}</p> }
 @if (!catalogAuthorized() && !busy()) {
-  <p class="receipt-feedback" role="status">Per inviare proposte devi autorizzare la condivisione. <a class="text-button" routerLink="/impostazioni">Apri Impostazioni</a></p>
+  <p class="feature-feedback" role="status">Per inviare proposte devi autorizzare la condivisione. <a class="btn btn-tertiary" routerLink="/impostazioni" fragment="s-Catalog">Apri Impostazioni</a></p>
 }
 
-<div class="receipt-actions">
-  <ion-button [disabled]="busy() || creating()" (click)="startCreate()">Nuova proposta</ion-button>
-</div>
-
 @if (creating()) {
-  <section class="panel" aria-labelledby="new-proposal">
+  <section class="card feature-card" aria-labelledby="new-proposal">
     <h2 id="new-proposal">Nuova proposta</h2>
     <form class="cat-form" (submit)="create($event, false)">
-      <label>Prodotto<input name="name" maxlength="240" required></label>
-      <label>Variante<input name="variant" maxlength="120"></label>
+      <label>Prodotto<input class="input" name="name" maxlength="240" required></label>
+      <label>Variante<input class="input" name="variant" maxlength="120"></label>
       <label>Marca esistente
-        <select name="brandId">
+        <select class="select" name="brandId">
           <option value="">Nessuna</option>
           @for (brand of brands(); track brand.id) { <option [value]="brand.id">{{ brand.name }}</option> }
         </select>
       </label>
-      <label>Oppure nuova marca<input name="brandName" maxlength="200"></label>
-      <label>Paese della marca<input name="brandCountry" maxlength="2" placeholder="IT"></label>
-      <label>Quantità netta<input name="net" inputmode="decimal"></label>
-      <label>Unità netta<input name="netUnit" placeholder="g, ml, pz"></label>
-      <label>Pezzi per confezione<input name="packCount" inputmode="numeric"></label>
-      <label>Unità di vendita<input name="saleUnit" placeholder="pz, kg, l"></label>
-      <label>Formato valido dal<input name="validFrom" type="date"></label>
+      <label>Oppure nuova marca<input class="input" name="brandName" maxlength="200"></label>
+      <label>Paese della marca<input class="input" name="brandCountry" maxlength="2" placeholder="IT"></label>
+      <label>Quantità netta<input class="input" name="net" inputmode="decimal"></label>
+      <label>Unità netta<input class="input" name="netUnit" placeholder="g, ml, pz"></label>
+      <label>Pezzi per confezione<input class="input" name="packCount" inputmode="numeric"></label>
+      <label>Unità di vendita<input class="input" name="saleUnit" placeholder="pz, kg, l"></label>
+      <label>Formato valido dal<input class="input" name="validFrom" type="date"></label>
       <label>Insegna dell’alias
-        <select name="chainId">
+        <select class="select" name="chainId">
           <option value="">Nessuna</option>
           @for (chain of chains(); track chain.id) { <option [value]="chain.id">{{ chain.canonicalName }}</option> }
         </select>
       </label>
-      <label>Testo stampato sullo scontrino<input name="alias" maxlength="160"></label>
-      <div class="receipt-actions">
-        <ion-button type="submit" [disabled]="busy()">Salva bozza</ion-button>
+      <label>Testo stampato sullo scontrino<input class="input" name="alias" maxlength="160"></label>
+      <div class="toolbar">
+        <button class="btn btn-primary" type="submit" [disabled]="busy()">Salva bozza</button>
         @if (curator()) {
-          <ion-button fill="outline" type="button" [disabled]="busy() || !catalogAuthorized()" (click)="create($event, true)">Proponi e approva</ion-button>
+          <button class="btn btn-secondary" type="button" [disabled]="busy() || !catalogAuthorized()" (click)="create($event, true)">Proponi e approva</button>
         }
-        <button class="text-button" type="button" [disabled]="busy()" (click)="creating.set(false)">Chiudi</button>
+        <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="creating.set(false)">Chiudi</button>
       </div>
     </form>
     <p class="muted">L’alias collega il testo stampato a questo prodotto per tutti gli scontrini della stessa insegna; per condividerlo serve anche l’autorizzazione sugli alias.</p>
   </section>
 }
 
-<section class="panel" aria-labelledby="proposal-list">
+<section class="card feature-card" aria-labelledby="proposal-list">
   <h2 id="proposal-list">Proposte</h2>
   @if (busy() && !bundles().length) { <p role="status" class="muted">Caricamento…</p> }
   @if (!busy() && !bundles().length && !feedback()) { <p class="muted">Nessuna proposta. Puoi crearne una qui o da una riga dello scontrino.</p> }
   <ul class="cat-list">
     @for (bundle of bundles(); track bundle.id) {
       <li>
-        <button class="text-button cat-row" type="button" [attr.aria-expanded]="open() === bundle.id" (click)="toggle(bundle.id)">
+        <button class="btn btn-tertiary cat-row" type="button" [attr.aria-expanded]="open() === bundle.id" (click)="toggle(bundle.id)">
           <span><strong>{{ summary(bundle) }}</strong>
             <small>{{ bundle.createdAt | date:'d MMM y' }} · {{ bundle.items.length }} {{ bundle.items.length === 1 ? 'voce' : 'voci' }}</small></span>
-          <span class="receipt-tag" [class.attention]="bundle.status !== 'Approved'">{{ status[bundle.status] ?? bundle.status }}</span>
+          <bb-status-badge [label]="status[bundle.status] ?? bundle.status" [tone]="bundle.status !== 'Approved' ? 'warning' : 'success'" />
         </button>
         @if (open() === bundle.id) {
           <ul class="cat-sub">
@@ -74,19 +69,19 @@
             }
           </ul>
           @if (bundle.decisionReason) { <p class="muted">Motivo del curatore: {{ bundle.decisionReason }}</p> }
-          <div class="receipt-actions">
+          <div class="toolbar">
             @if (bundle.status === 'Draft') {
-              <ion-button [disabled]="busy()" (click)="submit(bundle)">Invia ai curatori</ion-button>
+              <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="submit(bundle)">Invia ai curatori</button>
             }
             @if (bundle.status === 'Draft' || bundle.status === 'Submitted') {
-              <button class="text-button" type="button" [disabled]="busy()" (click)="withdraw(bundle)">Ritira</button>
+              <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="withdraw(bundle)">Ritira</button>
             }
             @if (bundle.status === 'Approved') {
-              <ion-button fill="outline" [disabled]="busy()" (click)="openRelink(bundle)">Aggiorna scontrini passati</ion-button>
+              <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="openRelink(bundle)">Aggiorna scontrini passati</button>
             }
           </div>
           @if (relinkBundle() === bundle.id) {
-            <section class="panel" aria-label="Aggiorna scontrini passati">
+            <section class="feature-inset" aria-label="Aggiorna scontrini passati">
               @if (result(); as done) {
                 <h3>Risultato</h3>
                 <ul class="cat-sub">
@@ -100,9 +95,9 @@
                 <p class="muted">Scegli le righe da collegare al prodotto approvato. Verrà creata una nuova revisione per ogni scontrino; importi e totali restano invariati e la revisione precedente resta consultabile.</p>
                 @if (!data.lines.length) { <p class="muted">Nessuna riga compatibile.</p> }
                 @if (selectable().length) {
-                  <div class="receipt-actions">
-                    <button class="text-button" type="button" (click)="pickAll(true)">Seleziona tutte</button>
-                    <button class="text-button" type="button" (click)="pickAll(false)">Deseleziona</button>
+                  <div class="toolbar">
+                    <button class="btn btn-tertiary" type="button" (click)="pickAll(true)">Seleziona tutte</button>
+                    <button class="btn btn-tertiary" type="button" (click)="pickAll(false)">Deseleziona</button>
                   </div>
                 }
                 <ul class="cat-list">
@@ -120,9 +115,9 @@
                     </li>
                   }
                 </ul>
-                <ion-button [disabled]="busy() || !picked().size" (click)="relink()">Collega {{ picked().size }} righe</ion-button>
+                <button class="btn btn-primary" type="button" [disabled]="busy() || !picked().size" (click)="relink()">Collega {{ picked().size }} righe</button>
               }
-              <button class="text-button" type="button" (click)="relinkBundle.set(null); preview.set(null); result.set(null)">Chiudi</button>
+              <button class="btn btn-tertiary" type="button" (click)="relinkBundle.set(null); preview.set(null); result.set(null)">Chiudi</button>
             </section>
           }
         }

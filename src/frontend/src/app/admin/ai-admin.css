@@ -1,0 +1,26 @@
+.specialists { list-style: none; padding: 0; margin: 0; }
+.specialist {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: end;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+}
+.specialist:first-child { padding-block-start: 0; }
+.specialist:last-child { padding-block-end: 0; }
+.specialist + .specialist { border-block-start: 1px solid var(--color-border); }
+.specialist-info { min-inline-size: 0; overflow-wrap: anywhere; }
+.specialist-info h3 { margin: 0; }
+.specialist-info p { margin: var(--space-1) 0 0; }
+.model-field { margin: 0; min-inline-size: 0; }
+.model-field select { min-inline-size: 0; }
+.specialist > .btn { justify-self: start; }
+
+@media (min-width: 40rem) {
+  .specialist { grid-template-columns: minmax(0, 1fr) max-content; }
+  .specialist-info { grid-column: 1 / -1; }
+}
+@media (min-width: 75rem) {
+  .specialist { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) max-content; }
+  .specialist-info { grid-column: auto; align-self: center; }
+}

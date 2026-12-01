@@ -1,7 +1,8 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { IonButton } from '@ionic/angular';
+import { PageHeader } from '../shared/ui/page-header';
+import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
 import {
   createNutritionCapture, createNutritionPhotoCapture, discardNutritionCapture, getCommercialProduct,
@@ -46,10 +47,10 @@ const decimal = (text: string): number | null => {
 
 @Component({
   selector: 'basket-nutrition',
-  imports: [DatePipe, IonButton, RouterLink, NutritionTable],
+  imports: [DatePipe, PageHeader, StatusBadge, RouterLink, NutritionTable],
   providers: [ReceiptClient, ProductDirectory],
   templateUrl: './nutrition.html',
-  styleUrls: ['../receipts/receipts.css', '../catalog/catalog.css', './nutrition.css'],
+  styleUrls: ['../catalog/catalog-ui.css', './nutrition.css'],
 })
 export class Nutrition {
   private readonly session = inject(Session);

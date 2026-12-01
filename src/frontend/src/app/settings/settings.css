@@ -1,0 +1,12 @@
+.consent-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: var(--space-4);
+}
+bb-empty-state + .consent-grid { margin-block-start: var(--space-4); }
+.consent-card + .consent-card { margin-block-start: 0; }
+.consent-card p { margin-block: 0 var(--space-3); }
+.consent-version { font-size: var(--fs-meta); }
+.consent-actions { margin-block-end: 0; }
+.source-details { margin-block-start: var(--space-4); padding-block-start: var(--space-4); border-block-start: 1px solid var(--color-border); }

@@ -1,20 +1,148 @@
 <ion-app>
-  <ion-content>
+  <div class="app-frame" [class.authenticated]="showShell()" [class.collapsed]="collapsed()">
+    <a class="skip-link" href="#main-content">Vai al contenuto</a>
+
+    @if (showShell()) {
+      <aside class="sidebar">
+        <div class="sidebar-head">
+          <a class="brand sidebar-brand" routerLink="/" title="bBasket">
+            <ng-container *ngTemplateOutlet="brand" />
+          </a>
+          <button type="button" class="shell-control collapse-button"
+            [attr.aria-label]="collapsed() ? 'Espandi navigazione' : 'Comprimi navigazione'"
+            [attr.title]="collapsed() ? 'Espandi navigazione' : 'Comprimi navigazione'"
+            [attr.aria-expanded]="!collapsed()" aria-controls="desktop-navigation"
+            (click)="toggleSidebar()">
+            <ion-icon [icon]="collapsed() ? icons.chevronForwardOutline : icons.chevronBackOutline" aria-hidden="true" />
+          </button>
+        </div>
+        <nav id="desktop-navigation" aria-label="Navigazione principale">
+          <ng-container *ngTemplateOutlet="navigationLinks" />
+        </nav>
+      </aside>
+    }
+
     <header class="app-header">
-      <div class="shell-width header-row">
-        <span class="brand"><img src="icons/icon-192.png" width="36" height="36" alt=""> bBasket</span>
-        <label class="theme">
-          <span>Tema</span>
-          <select #themeSelect [value]="theme.preference()" (change)="theme.set(themeSelect.value)">
-            <option value="system">Sistema</option>
-            <option value="light">Chiaro</option>
-            <option value="dark">Scuro</option>
-          </select>
-        </label>
-      </div>
+      @if (showShell()) {
+        <button type="button" class="shell-control drawer-button" aria-label="Apri navigazione"
+          aria-haspopup="dialog" aria-controls="navigation-dialog" [attr.aria-expanded]="overlay() === 'navigation'"
+          (click)="openOverlay(navigationDialog, 'navigation')">
+          <ion-icon [icon]="icons.menuOutline" aria-hidden="true" />
+        </button>
+        <a class="brand compact-brand" routerLink="/">
+          <ng-container *ngTemplateOutlet="brand" />
+        </a>
+        <span class="context-title">{{ pageTitle() }}</span>
+        <button type="button" class="shell-control account-button"
+          aria-haspopup="dialog" aria-controls="account-dialog" [attr.aria-expanded]="overlay() === 'account'"
+          (click)="openOverlay(accountDialog, 'account')">
+          <ion-icon [icon]="icons.personCircleOutline" aria-hidden="true" />
+          Account
+          <ion-icon class="account-chevron" [icon]="icons.chevronDownOutline" aria-hidden="true" />
+        </button>
+      } @else {
+        <span class="brand"><ng-container *ngTemplateOutlet="brand" /></span>
+        <ng-container *ngTemplateOutlet="themePicker" />
+      }
     </header>
-    <main class="shell-width content">
-      <router-outlet />
-    </main>
-  </ion-content>
+
+    <ion-content>
+      <main id="main-content" class="content" tabindex="-1">
+        <router-outlet />
+      </main>
+    </ion-content>
+
+    @if (showShell()) {
+      <nav class="mobile-nav" aria-label="Navigazione mobile">
+        @for (link of mobileLinks(); track link.label) {
+          <a [routerLink]="link.item.path" [queryParams]="link.item.view ? { vista: link.item.view } : null"
+            [attr.aria-current]="activeDestination() === link.item ? 'page' : null">
+            <ion-icon [icon]="link.item.icon" aria-hidden="true" />
+            {{ link.label }}
+          </a>
+        }
+        <button type="button" [class.active]="isMoreActive()"
+          aria-haspopup="dialog" aria-controls="navigation-dialog" [attr.aria-expanded]="overlay() === 'navigation'"
+          (click)="openOverlay(navigationDialog, 'navigation')">
+          <ion-icon [icon]="icons.ellipsisHorizontalOutline" aria-hidden="true" />
+          Altro
+        </button>
+      </nav>
+    }
+  </div>
+
+  <dialog #navigationDialog id="navigation-dialog" class="navigation-dialog" aria-labelledby="navigation-title"
+    (click)="dismissBackdrop($event, navigationDialog)" (close)="overlay.set(null)">
+    <div class="dialog-body">
+      <header class="dialog-head">
+        <h2 id="navigation-title">Navigazione</h2>
+        <button type="button" class="shell-control" aria-label="Chiudi navigazione" autofocus
+          (click)="navigationDialog.close()">
+          <ion-icon [icon]="icons.closeOutline" aria-hidden="true" />
+        </button>
+      </header>
+      @if (showShell()) {
+        <nav aria-label="Altre sezioni">
+          <ng-container *ngTemplateOutlet="navigationLinks" />
+        </nav>
+      }
+    </div>
+  </dialog>
+
+  <dialog #accountDialog id="account-dialog" class="account-dialog" aria-labelledby="account-title"
+    (click)="dismissBackdrop($event, accountDialog)" (close)="overlay.set(null)">
+    <div class="dialog-body">
+      <header class="dialog-head">
+        <h2 id="account-title">Account</h2>
+        <button type="button" class="shell-control" aria-label="Chiudi account" autofocus
+          (click)="accountDialog.close()">
+          <ion-icon [icon]="icons.closeOutline" aria-hidden="true" />
+        </button>
+      </header>
+      @if (showShell()) {
+        <ng-container *ngTemplateOutlet="themePicker" />
+        <a class="nav-link" routerLink="/impostazioni" (click)="accountDialog.close()">
+          <ion-icon [icon]="icons.settingsOutline" aria-hidden="true" />
+          Impostazioni
+        </a>
+        <button type="button" class="nav-link logout-button" (click)="signOut()">
+          <ion-icon [icon]="icons.logOutOutline" aria-hidden="true" />
+          Esci
+        </button>
+      }
+    </div>
+  </dialog>
 </ion-app>
+
+<ng-template #brand>
+  <img src="brand/monogram.svg" width="28" height="28" alt="">
+  <span>bBasket</span>
+</ng-template>
+
+<ng-template #themePicker>
+  <label class="theme-picker">
+    <span>Tema</span>
+    <select class="select" #themeSelect [value]="theme.preference()" (change)="theme.set(themeSelect.value)">
+      <option value="system">Sistema</option>
+      <option value="light">Chiaro</option>
+      <option value="dark">Scuro</option>
+    </select>
+  </label>
+</ng-template>
+
+<ng-template #navigationLinks>
+  @for (group of groups(); track group.label) {
+    <section class="nav-group">
+      <h2 class="nav-label">{{ group.label }}</h2>
+      @for (item of group.items; track item.label) {
+        <a class="nav-link" [class.mobile-primary]="isMobileDestination(item)"
+          [routerLink]="item.path" [queryParams]="item.view ? { vista: item.view } : null"
+          [attr.aria-current]="activeDestination() === item ? 'page' : null"
+          [attr.title]="collapsed() ? item.label : null" (click)="navigationDialog.close()">
+          <ion-icon [icon]="item.icon" aria-hidden="true" />
+          <span>{{ item.label }}</span>
+        </a>
+      }
+    </section>
+  }
+</ng-template>

@@ -1,7 +1,8 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { IonButton } from '@ionic/angular';
+import { PageHeader } from '../shared/ui/page-header';
+import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
 import {
   createProposalBundle, listBrands, listContributionAuthorizations, listProposalBundles, listRetailChains,
@@ -39,10 +40,10 @@ const num = (form: FormData, key: string): number | null => {
 
 @Component({
   selector: 'basket-proposals',
-  imports: [DatePipe, IonButton, RouterLink],
+  imports: [DatePipe, PageHeader, StatusBadge, RouterLink],
   providers: [ReceiptClient, ProductDirectory],
   templateUrl: './proposals.html',
-  styleUrls: ['../receipts/receipts.css', '../catalog/catalog.css'],
+  styleUrls: ['../catalog/catalog-ui.css'],
 })
 export class Proposals {
   private readonly session = inject(Session);

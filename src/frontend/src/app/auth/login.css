@@ -1,0 +1,13 @@
+.login-card {
+  max-inline-size: 28rem;
+  margin: clamp(var(--space-4), 6vh, 3.5rem) auto var(--space-6);
+  padding: clamp(var(--space-4), 4vw, var(--space-8));
+}
+
+.login-logo { display: block; margin-block-end: var(--space-6); }
+.logo-dark, :host-context(.ion-palette-dark) .logo-light { display: none; }
+:host-context(.ion-palette-dark) .logo-dark { display: block; }
+
+form .btn { inline-size: 100%; }
+form .btn + .btn { margin-block-start: var(--space-3); }
+.login-feedback { color: var(--color-error); }
