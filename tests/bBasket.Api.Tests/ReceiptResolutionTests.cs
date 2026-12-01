@@ -392,7 +392,7 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
 
     // ---------------------------------------------------------------- helpers
 
-    private sealed record Item(string[] Fragments, string Amount, string? Code = null)
+    internal sealed record Item(string[] Fragments, string Amount, string? Code = null)
     {
         public Item(string text, string amount) : this([text], amount) { }
     }
@@ -402,14 +402,17 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
     private static AiReceiptWireExtraction Layout(string chainName, params Item[] items) => Build(chainName, null, null, null, items);
 
     /// <summary>Printed merchant block (chain, optional address, store code and VAT) followed by one fragment group per item.</summary>
-    private static AiReceiptWireExtraction Build(string chainName, string? code, string? address, string? vat, params Item[] items)
+    internal static AiReceiptWireExtraction Build(string chainName, string? code, string? address, string? vat, params Item[] items)
+        => BuildOn("2026-11-30", chainName, code, address, vat, items);
+
+    internal static AiReceiptWireExtraction BuildOn(string date, string chainName, string? code, string? address, string? vat, params Item[] items)
     {
         var order = 0;
         var fragments = new List<AiReceiptWireFragment>
         {
             Fragment("a", order++, chainName.ToUpperInvariant()), Fragment("b", order++, address ?? "VIA PROVA 1"),
             Fragment("k", order++, code is null ? "PUNTO VENDITA" : $"PUNTO VENDITA {code}"),
-            Fragment("v", order++, vat is null ? "P.IVA" : $"P.IVA {vat}"), Fragment("c", order++, "30-11-26 S01")
+            Fragment("v", order++, vat is null ? "P.IVA" : $"P.IVA {vat}"), Fragment("c", order++, $"{date[8..]}-{date[5..7]}-{date[2..4]} S01")
         };
         var lines = new List<AiReceiptWireLine>();
         for (var index = 0; index < items.Length; index++)
@@ -425,11 +428,11 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
         }
         fragments.Add(Fragment("h", order, "TOTALE 9,99 EUR"));
         var merchant = new AiReceiptWireMerchant(chainName.ToUpperInvariant(), null, vat, address, code, ["a", "b", "k", "v"]);
-        var document = new AiReceiptWireDocument("2026-11-30", null, null, "S01", "EUR", "9.99", null, new("c", "h", "c"));
+        var document = new AiReceiptWireDocument(date, null, null, "S01", "EUR", "9.99", null, new("c", "h", "c"));
         return new AiReceiptWireExtraction(merchant, document, new AiReceiptCoverage([0], false), fragments, lines, [], [], []);
     }
 
-    private static AiReceiptWireFragment Fragment(string id, int order, string text) => new(id, 0, "p0-s0", order, text, null);
+    internal static AiReceiptWireFragment Fragment(string id, int order, string text) => new(id, 0, "p0-s0", order, text, null);
 
     /// <summary>Same running-job preparation as the budget store tests: a Processing draft with a Running job.</summary>
     private static async Task<ProcessingExecution> CreateRunningJobAsync(AsyncServiceScope scope, IdentityDatabase.TestAccount actor)
@@ -468,9 +471,9 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
         return new ProcessingExecution(jobId, receipt.WorkspaceId, draft.Id, 1, 1, 0, deadline, pinned, ProcessingCheckpoint.Started, 8);
     }
 
-    private sealed record Run(Guid ReceiptId, Guid DraftId, Guid JobId);
+    internal sealed record Run(Guid ReceiptId, Guid DraftId, Guid JobId);
 
-    private sealed class World : IAsyncDisposable
+    internal sealed class World : IAsyncDisposable
     {
         private readonly IdentityDatabase factory;
         private readonly HttpClient curator;
@@ -491,7 +494,7 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
         public string Tag { get; } = Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
         public IdentityDatabase.TestAccount Owner { get; }
         public HttpClient Client { get; }
-        public Guid ChainId { get; private set; }
+        public Guid ChainId { get; set; }
         public string ChainName => "Mercato " + Tag;
         public ResolutionScript Script { get; } = new();
         public int Charges { get; set; } = IReceiptExtractor.CallsPerSegment;

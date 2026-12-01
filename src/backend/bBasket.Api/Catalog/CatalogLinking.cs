@@ -1,6 +1,7 @@
 using bBasket.Api.Security;
 using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Resolution;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Api.Catalog;
@@ -53,9 +54,11 @@ internal static class CatalogLinking
         return format;
     }
 
-    public static string LineText(ReceiptLineVersion line)
-        => line.ManualDescription ?? (line.RawText is { } raw
-            ? string.Join(' ', raw.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) : "");
+    /// <summary>
+    /// The text the receipt resolution step looks aliases up with (manual text, else the first printed fragment without the line's
+    /// own amounts). Proposals and relinks must use the same text: an alias written with the printed price never matches again.
+    /// </summary>
+    public static string LineText(ReceiptLineVersion line) => ReceiptLineText.Resolution(line) ?? "";
 
     /// <summary>Sets the canonical product (and format when one applies) on a line; an existing format is kept when none applies.</summary>
     public static void Apply(ReceiptLineVersion line, RelinkTarget target, Guid? format)
