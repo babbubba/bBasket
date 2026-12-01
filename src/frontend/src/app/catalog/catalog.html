@@ -1,0 +1,214 @@
+<nav class="receipt-nav" aria-label="Catalogo">
+  <a class="text-button" routerLink="/">← Scontrini</a>
+  <span>Catalogo condiviso</span>
+</nav>
+<h1 class="cat-title">Catalogo</h1>
+<div class="receipt-tabs" role="tablist">
+  @for (item of [['prodotti', 'Prodotti'], ['marche', 'Marche'], ['tassonomia', 'Tassonomia']]; track item[0]) {
+    <button class="text-button" type="button" role="tab" [attr.aria-current]="tab() === item[0] ? 'page' : null"
+      [attr.aria-selected]="tab() === item[0]" (click)="show($any(item[0]))">{{ item[1] }}</button>
+  }
+  @if (curator()) {
+    <button class="text-button" type="button" role="tab" [attr.aria-current]="tab() === 'curatela' ? 'page' : null"
+      [attr.aria-selected]="tab() === 'curatela'" (click)="show('curatela')">Curatela</button>
+  }
+</div>
+@if (feedback()) { <p role="alert">{{ feedback() }}</p> }
+@if (notice()) { <p role="status" class="muted">{{ notice() }}</p> }
+@if (busy()) { <p role="status" class="muted">Caricamento…</p> }
+
+@if (tab() === 'prodotti') {
+  @if (detail(); as product) {
+    <section class="panel" aria-labelledby="product-heading">
+      <button class="text-button" type="button" (click)="detail.set(null)">← Risultati</button>
+      <h2 id="product-heading">{{ product.canonicalName }}</h2>
+      <p class="muted">
+        <span class="receipt-tag" [class.attention]="product.status !== 'Verified'">{{ status(product.status) }}</span>
+        @if (product.brandId) { {{ brandName(product.brandId) }} }
+        @if (product.variant) { · {{ product.variant }} }
+      </p>
+      <h3>Formati</h3>
+      <ul class="cat-list">
+        @for (format of product.formats; track format.id) {
+          <li>
+            <span><strong>Netto {{ quantity(format.netQuantity, format.netUnit) }}</strong>
+              @if (format.drainedQuantity !== null) { · sgocciolato {{ quantity(format.drainedQuantity, format.drainedUnit) }} }
+              @if (format.packCount !== null) { · confezione da {{ format.packCount }} }
+              <small>v{{ format.version }} · dal {{ format.validFrom }}{{ format.validTo ? ' al ' + format.validTo : ' · in vigore' }}</small></span>
+            <span class="receipt-tag" [class.attention]="format.status !== 'Verified'">{{ status(format.status) }}</span>
+          </li>
+        } @empty { <li class="muted">Nessun formato.</li> }
+      </ul>
+      <h3>GTIN</h3>
+      <ul class="cat-list">
+        @for (identifier of product.identifiers; track identifier.id) {
+          <li>
+            <span><strong>{{ identifier.gtin }}</strong>
+              <small>dal {{ identifier.validFrom }}{{ identifier.validTo ? ' al ' + identifier.validTo : '' }}</small></span>
+            <span class="receipt-tag" [class.attention]="identifier.status !== 'Verified'">{{ status(identifier.status) }}</span>
+          </li>
+        } @empty { <li class="muted">Nessun GTIN.</li> }
+      </ul>
+      @if (curator()) {
+        <h3>Nuovo formato</h3>
+        <form class="cat-form" (submit)="createFormat($event)">
+          <label>Netto<input name="net" inputmode="decimal" required></label>
+          <label>Unità netta<input name="netUnit" placeholder="g, ml, pz" required></label>
+          <label>Sgocciolato<input name="drained" inputmode="decimal"></label>
+          <label>Unità sgocciolato<input name="drainedUnit"></label>
+          <label>Pezzi per confezione<input name="packCount" inputmode="numeric"></label>
+          <label>Unità di vendita<input name="saleUnit" placeholder="pz, kg, l" required></label>
+          <label>Valido dal<input name="validFrom" type="date"></label>
+          <label>Sostituisce il formato
+            <select name="supersedes">
+              <option value="">Nessuno (nuovo formato)</option>
+              @for (format of product.formats; track format.id) {
+                <option [value]="format.id">v{{ format.version }} · {{ quantity(format.netQuantity, format.netUnit) }}</option>
+              }
+            </select>
+          </label>
+          <label>Stato<select name="status"><option value="Verified">Verificato</option><option value="Proposed">Proposta</option></select></label>
+          <ion-button type="submit" [disabled]="busy()">Salva formato</ion-button>
+        </form>
+        <p class="muted">Per un cambio di confezione (es. 400 g → 380 g) scegli il formato sostituito: il precedente viene chiuso senza modificarlo.</p>
+        <h3>Nuovo GTIN</h3>
+        <form class="cat-form" (submit)="createIdentifier($event)">
+          <label>GTIN<input name="gtin" inputmode="numeric" required></label>
+          <label>Formato
+            <select name="formatId">
+              <option value="">Nessuno</option>
+              @for (format of product.formats; track format.id) {
+                <option [value]="format.id">v{{ format.version }} · {{ quantity(format.netQuantity, format.netUnit) }}</option>
+              }
+            </select>
+          </label>
+          <label>Valido dal<input name="validFrom" type="date"></label>
+          <label>Stato<select name="status"><option value="Verified">Verificato</option><option value="Proposed">Proposta</option></select></label>
+          <ion-button type="submit" [disabled]="busy()">Salva GTIN</ion-button>
+        </form>
+      }
+    </section>
+  } @else {
+    <section class="panel" aria-labelledby="search-heading">
+      <h2 id="search-heading">Cerca prodotti</h2>
+      <form class="cat-form" (submit)="search($event)">
+        <label>Nome o alias<input name="q" type="search"></label>
+        <label>GTIN<input name="gtin" inputmode="numeric"></label>
+        <ion-button type="submit" [disabled]="busy()">Cerca</ion-button>
+      </form>
+      <ul class="cat-list">
+        @for (product of products(); track product.id) {
+          <li><button class="text-button cat-row" type="button" (click)="openProduct(product.id)">
+            <span><strong>{{ product.canonicalName }}</strong>
+              <small>{{ brandName(product.brandId) }}{{ product.variant ? ' · ' + product.variant : '' }}</small></span>
+            <span class="receipt-tag" [class.attention]="product.status !== 'Verified'">{{ status(product.status) }}</span>
+          </button></li>
+        }
+      </ul>
+      @if (searched() && !products().length && !busy()) { <p class="muted">Nessun prodotto trovato.</p> }
+    </section>
+  }
+}
+
+@if (tab() === 'marche') {
+  <section class="panel" aria-labelledby="brands-heading">
+    <h2 id="brands-heading">Marche</h2>
+    <form class="cat-form" (submit)="searchBrands($event)">
+      <label>Cerca marca<input name="q" type="search"></label>
+      <ion-button type="submit" [disabled]="busy()">Cerca</ion-button>
+    </form>
+    <ul class="cat-list">
+      @for (brand of brands(); track brand.id) {
+        <li><span><strong>{{ brand.name }}</strong>
+            <small>{{ brand.country ?? '' }}{{ brand.aliases.length ? ' · alias: ' + brand.aliases.join(', ') : '' }}</small></span>
+          <span class="receipt-tag" [class.attention]="brand.status !== 'Verified'">{{ status(brand.status) }}</span></li>
+      } @empty { <li class="muted">Nessuna marca.</li> }
+    </ul>
+  </section>
+}
+
+@if (tab() === 'tassonomia') {
+  <section class="panel" aria-labelledby="tax-heading">
+    <h2 id="tax-heading">Tassonomia merceologica</h2>
+    <ul class="cat-list">
+      @for (row of rows(); track row.category.id) {
+        <li [style.padding-inline-start.rem]="row.depth * 1.25">
+          <button class="text-button cat-row" type="button" [attr.aria-expanded]="openCategory() === row.category.id"
+            (click)="toggleCategory(row.category.id)">
+            <span><strong>{{ row.category.name }}</strong>
+              @if (row.category.status !== 'Verified') { <span class="receipt-tag attention">{{ status(row.category.status) }}</span> }</span>
+            <span aria-hidden="true">{{ openCategory() === row.category.id ? '−' : '+' }}</span>
+          </button>
+          @if (openCategory() === row.category.id) {
+            <ul class="cat-sub">
+              @for (item of categoryProducts(); track item.id) {
+                <li>{{ item.canonicalName }}
+                  @if (item.status !== 'Verified') { <span class="receipt-tag attention">{{ status(item.status) }}</span> }</li>
+              } @empty { @if (!busy()) { <li class="muted">Nessun prodotto merceologico.</li> } }
+            </ul>
+          }
+        </li>
+      } @empty { <li class="muted">Tassonomia vuota.</li> }
+    </ul>
+  </section>
+}
+
+@if (tab() === 'curatela' && curator()) {
+  <section class="panel" aria-labelledby="cur-heading">
+    <h2 id="cur-heading">Curatela catalogo</h2>
+    <p class="muted">Le voci Verificate richiedono riferimenti già verificati. Usa Proposta per nuove marche o categorie non ancora approvate.</p>
+
+    <h3>Nuova marca</h3>
+    <form class="cat-form" (submit)="create('brand', $event)">
+      <label>Nome<input name="name" required></label>
+      <label>Paese<input name="country" maxlength="2" placeholder="IT"></label>
+      <label>Alias (separati da virgola)<input name="aliases"></label>
+      <label>Stato<select name="status"><option value="Verified">Verificato</option><option value="Proposed">Proposta</option></select></label>
+      <ion-button type="submit" [disabled]="busy()">Salva marca</ion-button>
+    </form>
+
+    <h3>Nuova categoria</h3>
+    <form class="cat-form" (submit)="create('category', $event)">
+      <label>Nome<input name="name" required></label>
+      <label>Slug<input name="slug"></label>
+      <label>Categoria padre
+        <select name="parentId"><option value="">Radice</option>
+          @for (row of rows(); track row.category.id) { <option [value]="row.category.id">{{ '— '.repeat(row.depth) }}{{ row.category.name }}</option> }
+        </select></label>
+      <label>Sinonimi (separati da virgola)<input name="synonyms"></label>
+      <label>Stato<select name="status"><option value="Verified">Verificato</option><option value="Proposed">Nuova proposta di tassonomia</option></select></label>
+      <ion-button type="submit" [disabled]="busy()">Salva categoria</ion-button>
+    </form>
+
+    <h3>Nuovo prodotto merceologico</h3>
+    <form class="cat-form" (submit)="create('merchandise', $event)">
+      <label>Nome<input name="name" required></label>
+      <label>Categoria
+        <select name="categoryId" required><option value="">Scegli…</option>
+          @for (row of rows(); track row.category.id) { <option [value]="row.category.id">{{ '— '.repeat(row.depth) }}{{ row.category.name }}</option> }
+        </select></label>
+      <label>Sinonimi (separati da virgola)<input name="synonyms"></label>
+      <label>Base di confronto prezzi
+        <select name="basis"><option value="">Predefinita</option><option value="PerKg">Al chilo</option><option value="PerLiter">Al litro</option><option value="PerPiece">Al pezzo</option></select></label>
+      <label>Stato<select name="status"><option value="Verified">Verificato</option><option value="Proposed">Proposta</option></select></label>
+      <ion-button type="submit" [disabled]="busy()">Salva prodotto merceologico</ion-button>
+    </form>
+
+    <h3>Nuovo prodotto</h3>
+    <form class="cat-form" (submit)="create('product', $event)">
+      <label>Nome canonico<input name="name" required></label>
+      <label>Variante<input name="variant"></label>
+      <label>Marca
+        <select name="brandId"><option value="">Nessuna</option>
+          @for (brand of brands(); track brand.id) { <option [value]="brand.id">{{ brand.name }}</option> }
+        </select></label>
+      <label>Prodotto merceologico
+        <select name="merchandiseProductId"><option value="">Nessuno</option>
+          @for (item of merchandise(); track item.id) { <option [value]="item.id">{{ item.canonicalName }}</option> }
+        </select></label>
+      <label>Stato<select name="status"><option value="Verified">Verificato</option><option value="Proposed">Proposta</option></select></label>
+      <ion-button type="submit" [disabled]="busy()">Salva prodotto</ion-button>
+    </form>
+    <p class="muted">Formati e GTIN si aggiungono dal dettaglio del prodotto (scheda Prodotti).</p>
+  </section>
+}

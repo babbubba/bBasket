@@ -1,0 +1,39 @@
+<nav class="receipt-nav" aria-label="Amministrazione">
+  <a class="text-button" routerLink="/">← Area personale</a>
+  <span>Amministrazione AI</span>
+</nav>
+<h1 class="cat-title">Modelli AI per specialista</h1>
+<p class="muted">Ogni specialista usa un modello scelto dall’elenco consentito dal server. La modifica vale per i nuovi job; quelli già in coda mantengono il modello assegnato.</p>
+@if (feedback()) { <p role="alert">{{ feedback() }}</p> }
+@if (notice()) { <p role="status" class="muted">{{ notice() }}</p> }
+@if (busy()) { <p role="status" class="muted">Caricamento…</p> }
+<section class="panel">
+  <ul class="cat-list">
+    @for (selection of selections(); track selection.specialist) {
+      <li>
+        <div class="cat-form ai-row">
+          <div>
+            <strong>{{ selection.specialist }}</strong>
+            <small>
+              Attuale: {{ selection.model ?? 'non configurato' }}{{ selection.provider ? ' (' + selection.provider + ')' : '' }}
+              @if (selection.contractVersion) { · contratto {{ selection.contractVersion }} }
+            </small>
+          </div>
+          <label>Modello
+            <select [value]="chosen(selection)" [disabled]="busy()" #choice (change)="pick(selection.specialist, choice.value)">
+              @if (!selection.model) { <option value="">Scegli…</option> }
+              @for (model of compatible(selection.specialist); track model.model) {
+                <option [value]="model.model" [selected]="model.model === chosen(selection)">
+                  {{ model.model }} · {{ model.provider }}{{ model.visionVerified ? ' · visione' : '' }}
+                </option>
+              }
+            </select>
+          </label>
+          <ion-button [disabled]="busy() || !chosen(selection) || chosen(selection) === selection.model"
+            (click)="save(selection)">Salva</ion-button>
+        </div>
+      </li>
+    } @empty { @if (!busy()) { <li class="muted">Nessuno specialista configurabile.</li> } }
+  </ul>
+  <button class="text-button" type="button" [disabled]="busy()" (click)="load()">Ricarica</button>
+</section>
