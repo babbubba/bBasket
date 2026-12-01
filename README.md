@@ -1,11 +1,17 @@
 # bBasket
 
-Applicazione sperimentale per acquisizione scontrini, catalogo commerciale globale e osservatorio dei prezzi. Web desktop, Android APK, iOS futuro.
+Applicazione sperimentale per acquisizione scontrini, catalogo commerciale globale, prezzi personali, osservatorio dei prezzi condiviso e valori nutrizionali. PWA (desktop e smartphone), Android APK in corso, iOS futuro. Uso esclusivamente privato con autenticazione reale; inferenza AI su endpoint privato (Sparky).
 
-**Baseline 3.4 — consolidata, decisioni funzionali approvate dal committente il 2026-11-29.** Slice 01 soltanto. Sviluppo locale Docker, inferenza remota privata su Sparky. Nessuna implementazione avviata. Il prompt operativo separato autorizzerà M0 e definirà permessi Git/hardware; questa approvazione documentale non è autorizzazione a scrivere codice, effettuare merge, push o deploy. G0a/G0b restano PENDING. [Decisioni approvate](docs/adr/DECISIONS.md) e [registro consolidamento](docs/reviews/BASELINE-3.4.md).
+## Stato
 
-[Avvio dello stack locale HTTPS](deploy/local/README.md).
+Slice 01, baseline 3.4. M0–M5 completate, gate G0a–G5 PASS. M6: T34 (sicurezza e restore) DONE, T33 (smoke specialisti AI) in chiusura, T03/T35 (Android fisico) bloccati in attesa di un dispositivo; G6 PENDING. Stato aggiornato in [taskboard](docs/execution/TASKBOARD.md) e [ultimo handoff](docs/handoffs/LATEST.md).
 
-Entrypoint: [AGENTS.md](AGENTS.md) → [indice](docs/INDEX.md) → [taskboard](docs/execution/TASKBOARD.md) → [handoff](docs/handoffs/LATEST.md).
+## Installazione
 
-Metodo di sviluppo approvato: [routing dei coding agent](docs/execution/AGENT-ROUTING.md) e [ottimizzazione token/Windows](docs/execution/TOKEN-OPTIMIZATION.md). Configurazione nativa Codex e utility da verificare in T01; nessuna implementazione avviata.
+- Da immagini Docker, senza compilare: [deploy/release/README.md](deploy/release/README.md) (installazione, primo account, avvio/arresto, stato, log, backup, aggiornamento con rollback, ripristino, smartphone, profilo VPS).
+- Stack di sviluppo dai sorgenti: [deploy/local/README.md](deploy/local/README.md).
+- Operazioni e incidenti: [runbook](docs/runbooks/operations.md).
+
+## Sviluppo
+
+Entrypoint per coding agent: [AGENTS.md](AGENTS.md) → [indice](docs/INDEX.md) → [taskboard](docs/execution/TASKBOARD.md) → [handoff](docs/handoffs/LATEST.md). Disciplina Git (unica linea di integrazione `dev`, branch temporanei, push incrementali con controllo di sicurezza): [WORKFLOW](docs/execution/WORKFLOW.md). Decisioni: [ADR](docs/adr/DECISIONS.md).
