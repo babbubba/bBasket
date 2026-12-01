@@ -14,7 +14,7 @@ internal sealed class SourceRow
 }
 
 /// <summary>
-/// Effect of revoking a Catalog or Alias authorization, in the same transaction as the revocation itself:
+/// Effect of revoking a Catalog, Alias or Nutrition authorization, in the same transaction as the revocation itself:
 /// the workspace's submitted bundles go back to Draft, its sources become Revoked, and every global record whose only
 /// authorized source was one of them (and that is not curator-originated) leaves Verified (Conflicting, reason
 /// SourceRevoked), is audited and queued for curator review. Identities and historical snapshots are never deleted.
@@ -34,14 +34,17 @@ internal sealed class CatalogRevocation(BasketDbContext db, RequestActor actor, 
             UPDATE personal.catalog_proposals AS p SET status = 'Draft', updated_at = {now}
             FROM personal.catalog_proposal_bundles AS b
             WHERE b.id = p.bundle_id AND b.workspace_id = {workspaceId} AND b.status = 'Submitted'
-            AND (({typeName} = 'Catalog' AND b.requires_catalog) OR ({typeName} = 'Alias' AND b.requires_alias))
+            AND (({typeName} = 'Catalog' AND b.requires_catalog) OR ({typeName} = 'Alias' AND b.requires_alias)
+                 OR ({typeName} = 'Nutrition' AND b.requires_nutrition))
             """, ct);
         await db.Database.ExecuteSqlAsync($"""
             UPDATE personal.catalog_proposal_bundles AS b SET status = 'Draft', version = version + 1, submitted_at = NULL,
                 submitted_by_user_id = NULL, catalog_authorization_id = NULL, catalog_authorization_version = NULL,
-                alias_authorization_id = NULL, alias_authorization_version = NULL
+                alias_authorization_id = NULL, alias_authorization_version = NULL,
+                nutrition_authorization_id = NULL, nutrition_authorization_version = NULL
             WHERE b.workspace_id = {workspaceId} AND b.status = 'Submitted'
-            AND (({typeName} = 'Catalog' AND b.requires_catalog) OR ({typeName} = 'Alias' AND b.requires_alias))
+            AND (({typeName} = 'Catalog' AND b.requires_catalog) OR ({typeName} = 'Alias' AND b.requires_alias)
+                 OR ({typeName} = 'Nutrition' AND b.requires_nutrition))
             """, ct);
 
         // 2. The workspace's sources of this type stop being publishable.

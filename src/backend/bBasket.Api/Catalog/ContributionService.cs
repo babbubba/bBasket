@@ -113,7 +113,7 @@ internal sealed class ContributionService(BasketDbContext db, PrivateWriter writ
             };
             db.ContributionAuthorizations.Add(decision);
             await writer.SaveAsync(ct);
-            if (!authorized && type is ContributionType.Catalog or ContributionType.Alias)
+            if (!authorized && type is ContributionType.Catalog or ContributionType.Alias or ContributionType.Nutrition)
                 await revocation.ApplyAsync(workspace, type, ct);
             // Price: the observations of this workspace are withdrawn (revoke) or published (grant) in this very transaction,
             // while the authorization row is still locked FOR UPDATE.

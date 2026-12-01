@@ -567,7 +567,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("character varying(24)")
                         .HasColumnName("required_authorization_type")
-                        .HasComputedColumnSql("CASE canonical_type WHEN 'GlobalReceiptAlias' THEN 'Alias' ELSE 'Catalog' END::varchar(24)", true);
+                        .HasComputedColumnSql("CASE canonical_type WHEN 'GlobalReceiptAlias' THEN 'Alias' WHEN 'NutritionProfile' THEN 'Nutrition' ELSE 'Catalog' END::varchar(24)", true);
 
                     b.Property<DateTimeOffset?>("RevokedAt")
                         .HasColumnType("timestamp with time zone")
@@ -604,7 +604,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_catalog_sources_status", "status IN ('Active', 'Revoked')");
 
-                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias')");
+                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
 
                             t.HasCheckConstraint("ck_catalog_sources_version", "canonical_version > 0 AND authorization_version > 0");
                         });
@@ -859,7 +859,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_catalog_proposals_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn')");
 
-                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias')");
+                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
                         });
                 });
 
@@ -913,6 +913,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("fingerprint");
 
+                    b.Property<Guid?>("NutritionAuthorizationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("nutrition_authorization_id");
+
+                    b.Property<long?>("NutritionAuthorizationVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("nutrition_authorization_version");
+
                     b.Property<bool>("RequiresAlias")
                         .HasColumnType("boolean")
                         .HasColumnName("requires_alias");
@@ -920,6 +928,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<bool>("RequiresCatalog")
                         .HasColumnType("boolean")
                         .HasColumnName("requires_catalog");
+
+                    b.Property<bool>("RequiresNutrition")
+                        .HasColumnType("boolean")
+                        .HasColumnName("requires_nutrition");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -962,7 +974,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("catalog_proposal_bundles", "personal", t =>
                         {
-                            t.HasCheckConstraint("ck_catalog_proposal_bundles_needs", "requires_catalog OR requires_alias");
+                            t.HasCheckConstraint("ck_catalog_proposal_bundles_needs", "requires_catalog OR requires_alias OR requires_nutrition");
 
                             t.HasCheckConstraint("ck_catalog_proposal_bundles_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn')");
 
@@ -1001,7 +1013,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_record_meta_origin", "origin IN ('Curator', 'Contribution')");
 
-                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias')");
+                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
 
                             t.HasCheckConstraint("ck_record_meta_version", "version > 0");
                         });
@@ -1060,7 +1072,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_review_items_status", "status IN ('Open', 'Resolved')");
 
-                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias')");
+                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
                         });
                 });
 
@@ -1464,6 +1476,366 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_merchandise_products_basis", "preferred_comparison_basis IN ('Unknown', 'PerKg', 'PerLiter', 'PerPiece')");
 
                             t.HasCheckConstraint("ck_merchandise_products_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionBasis", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<decimal?>("BaseQuantity")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("base_quantity");
+
+                    b.Property<string>("BaseUnit")
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("base_unit");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("label");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("profile_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProfileId", "Position")
+                        .IsUnique();
+
+                    b.ToTable("nutrition_bases", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_nutrition_bases_denominator", "(kind = 'Per100g' AND base_quantity = 100 AND base_unit = 'g')\nOR (kind = 'Per100ml' AND base_quantity = 100 AND base_unit = 'ml')\nOR (kind = 'Portion' AND ((base_quantity IS NULL AND base_unit IS NULL)\n    OR (base_quantity > 0 AND base_unit IN ('g', 'ml'))))");
+
+                            t.HasCheckConstraint("ck_nutrition_bases_kind", "kind IN ('Per100g', 'Per100ml', 'Portion')");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionCapture", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("BundleId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("bundle_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by_user_id");
+
+                    b.Property<string>("DraftJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("draft_json");
+
+                    b.Property<Guid?>("FormatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_id");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("origin");
+
+                    b.Property<Guid?>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<Guid?>("ProposalId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("proposal_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("SubmittedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasAlternateKey("WorkspaceId", "Id")
+                        .HasName("ak_nutrition_capture_workspace");
+
+                    b.HasIndex("ProductId", "FormatId");
+
+                    b.HasIndex("WorkspaceId", "BundleId")
+                        .HasDatabaseName("ix_nutrition_captures_bundle")
+                        .HasFilter("bundle_id IS NOT NULL");
+
+                    b.HasIndex("WorkspaceId", "CreatedByUserId");
+
+                    b.HasIndex("WorkspaceId", "ProposalId");
+
+                    b.HasIndex("WorkspaceId", "ProductId", "Status")
+                        .HasDatabaseName("ix_nutrition_captures_product");
+
+                    b.ToTable("nutrition_captures", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_nutrition_captures_bundle", "status <> 'Submitted' OR bundle_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_nutrition_captures_format", "format_id IS NULL OR product_id IS NOT NULL");
+
+                            t.HasCheckConstraint("ck_nutrition_captures_origin", "origin IN ('Manual', 'Photo')");
+
+                            t.HasCheckConstraint("ck_nutrition_captures_status", "status IN ('Draft', 'Submitted', 'Discarded')");
+
+                            t.HasCheckConstraint("ck_nutrition_captures_target", "(product_id IS NOT NULL) <> (proposal_id IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_nutrition_captures_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionImage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("CaptureId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("capture_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("PageIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("page_index");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.ComplexProperty(typeof(Dictionary<string, object>), "Data", "bBasket.Infrastructure.Persistence.NutritionImage.Data#ReceiptImageData", b1 =>
+                        {
+                            b1.IsRequired();
+
+                            b1.Property<long>("Bytes")
+                                .HasColumnType("bigint")
+                                .HasColumnName("bytes");
+
+                            b1.Property<int>("DerivedHeight")
+                                .HasColumnType("integer")
+                                .HasColumnName("derived_height");
+
+                            b1.Property<Guid>("DerivedKey")
+                                .HasColumnType("uuid")
+                                .HasColumnName("derived_key");
+
+                            b1.Property<string>("DerivedSha256")
+                                .IsRequired()
+                                .HasMaxLength(64)
+                                .HasColumnType("character varying(64)")
+                                .HasColumnName("derived_sha256");
+
+                            b1.Property<int>("DerivedWidth")
+                                .HasColumnType("integer")
+                                .HasColumnName("derived_width");
+
+                            b1.Property<int>("EncodedOrigin")
+                                .HasColumnType("integer")
+                                .HasColumnName("encoded_origin");
+
+                            b1.Property<int>("Height")
+                                .HasColumnType("integer")
+                                .HasColumnName("height");
+
+                            b1.Property<string>("MimeType")
+                                .IsRequired()
+                                .HasMaxLength(16)
+                                .HasColumnType("character varying(16)")
+                                .HasColumnName("mime_type");
+
+                            b1.Property<Guid>("OriginalKey")
+                                .HasColumnType("uuid")
+                                .HasColumnName("original_key");
+
+                            b1.Property<string>("Sha256")
+                                .IsRequired()
+                                .HasMaxLength(64)
+                                .HasColumnType("character varying(64)")
+                                .HasColumnName("sha256");
+
+                            b1.Property<int>("Width")
+                                .HasColumnType("integer")
+                                .HasColumnName("width");
+                        });
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "CaptureId", "PageIndex")
+                        .IsUnique();
+
+                    b.ToTable("nutrition_images", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_nutrition_images_index", "page_index >= 0 AND page_index < 10");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionProfile", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("FormatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_id");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.Property<int>("Version")
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId", "FormatId");
+
+                    b.HasIndex("ProductId", "Status")
+                        .HasDatabaseName("ix_nutrition_profiles_product");
+
+                    b.ToTable("nutrition_profiles", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_nutrition_profiles_source", "source_kind IN ('Manual', 'Photo')");
+
+                            t.HasCheckConstraint("ck_nutrition_profiles_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+
+                            t.HasCheckConstraint("ck_nutrition_profiles_validity", "valid_to IS NULL OR valid_to >= valid_from");
+
+                            t.HasCheckConstraint("ck_nutrition_profiles_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionValue", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("BasisId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("basis_id");
+
+                    b.Property<decimal?>("Bound")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("bound");
+
+                    b.Property<string>("Nutrient")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("nutrient");
+
+                    b.Property<string>("OriginalText")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("original_text");
+
+                    b.Property<string>("Qualifier")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("qualifier");
+
+                    b.Property<string>("Unit")
+                        .IsRequired()
+                        .HasMaxLength(4)
+                        .HasColumnType("character varying(4)")
+                        .HasColumnName("unit");
+
+                    b.Property<decimal?>("Value")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("value");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BasisId", "Nutrient", "Unit")
+                        .IsUnique();
+
+                    b.ToTable("nutrition_values", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_nutrition_values_qualifier", "qualifier IN ('Exact', 'LessThan', 'Trace', 'Unknown')");
+
+                            t.HasCheckConstraint("ck_nutrition_values_shape", "(qualifier = 'Exact' AND value IS NOT NULL AND value >= 0 AND bound IS NULL)\nOR (qualifier = 'LessThan' AND value IS NULL AND bound IS NOT NULL AND bound > 0)\nOR (qualifier IN ('Trace', 'Unknown') AND value IS NULL AND bound IS NULL)");
+
+                            t.HasCheckConstraint("ck_nutrition_values_unit", "unit IN ('g', 'mg', 'ug', 'kJ', 'kcal')");
                         });
                 });
 
@@ -3884,6 +4256,92 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasOne("bBasket.Infrastructure.Persistence.MerchandiseCategory", null)
                         .WithMany()
                         .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionBasis", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.NutritionProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionCapture", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.CommercialProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.Workspace", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ProductFormat", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "FormatId")
+                        .HasPrincipalKey("ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_nutrition_captures_format");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.CatalogProposalBundle", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "BundleId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_nutrition_captures_bundle");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.WorkspaceAccess", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_nutrition_captures_creator");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.CatalogProposal", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ProposalId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_nutrition_captures_proposal");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionImage", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.NutritionCapture", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "CaptureId")
+                        .HasPrincipalKey("WorkspaceId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_nutrition_images_capture");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionProfile", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.CommercialProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ProductFormat", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "FormatId")
+                        .HasPrincipalKey("ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.NutritionValue", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.NutritionBasis", null)
+                        .WithMany()
+                        .HasForeignKey("BasisId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

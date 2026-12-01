@@ -34,9 +34,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T27](tasks/M4.md#t27) | M4 | DONE | M4-T27 | T26 | [handoff](../handoffs/20261201-T27-pricing.md) | motore puro `price-norm-v1` (basi NetMass/DrainedMass/Volume/Item/Pack, promo/personale, multipack, peso variabile); mapping da righe/formati e persistenza in T28 | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
 | [T28](tasks/M4.md#t28) | M4 | IN_PROGRESS | M4-T28 | T16,T24,T27 | — | — | 2026-12-01 | richiesto sonnet/high |
 | [T29](tasks/M4.md#t29) | M4 | TODO | — | T28 | — | prerequisiti di milestone/task | — | — |
-| [T30](tasks/M5.md#t30) | M5 | IN_PROGRESS | M5-T30 | T26 | — | — | 2026-12-01 | richiesto sonnet/medium |
-| [T31](tasks/M5.md#t31) | M5 | TODO | — | T12,T30 | — | prerequisiti di milestone/task | — | — |
-| [T32](tasks/M5.md#t32) | M5 | TODO | — | T30,T31 | — | prerequisiti di milestone/task | — | — |
+| [T30](tasks/M5.md#t30) | M5 | DONE | M5-T30 | T26 | [handoff](../handoffs/20261201-T30-nutrition.md) | merge con 287/287: profili globali versionati multi-base, cattura privata manuale, validatore (qualificatori, sale≠sodio, null≠0), proposta/approvazione/revoca come T24. Limiti: trigger immutabilità solo UPDATE/DELETE (INSERT figli su Verified non bloccato), sospensione non riapre versione precedente, Down migrazione non eseguito | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
+| [T31](tasks/M5.md#t31) | M5 | IN_PROGRESS | M5-T31 | T12,T30 | — | smoke live etichetta reale richiesto per DONE/G5: foto non ancora disponibile | 2026-12-01 | richiesto sonnet/high |
+| [T32](tasks/M5.md#t32) | M5 | IN_PROGRESS | M5-T32 | T30,T31 | — | parte manuale avviata (dipende solo da T30); parte foto dopo T31 | 2026-12-01 | richiesto sonnet/medium |
 | [T33](tasks/M6.md#t33) | M6 | TODO | — | T29,T32 | — | prerequisiti di milestone/task | — | — |
 | [T34](tasks/M6.md#t34) | M6 | TODO | — | T29,T32 | — | prerequisiti di milestone/task | — | — |
 | [T35](tasks/M6.md#t35) | M6 | TODO | — | T29,T32,T03 | — | prerequisiti di milestone/task | — | — |

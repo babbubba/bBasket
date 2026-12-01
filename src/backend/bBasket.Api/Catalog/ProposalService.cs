@@ -41,15 +41,25 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
     public async Task<(ProposalBundleView View, bool Created)> CreateAsync(ProposalBundleInput input, CancellationToken ct)
     {
         var parsed = ParseBundle(input.Items, out var fingerprints, out var bundleFingerprint);
+        return await CreateParsedAsync(parsed, fingerprints, bundleFingerprint, ct);
+    }
+
+    /// <summary>Persists already parsed items (also used by the nutrition capture, whose items are built by code, not parsed).</summary>
+    internal async Task<(ProposalBundleView View, bool Created)> CreateParsedAsync(ParsedProposal[] parsed,
+        Dictionary<string, string> fingerprints, string bundleFingerprint, CancellationToken ct)
+    {
         return await writer.RunAsync(async () =>
         {
             var workspace = writer.Workspace;
             foreach (var item in parsed) await ValidateGlobalReferencesAsync(db, item.Payload, item.TargetCanonicalId, item.Type, ct);
             foreach (var evidence in parsed.Where(item => item.EvidenceId is not null))
             {
-                var exists = evidence.EvidenceKind == EvidenceKinds.ReceiptLine
-                    ? await db.ReceiptLineIdentities.AnyAsync(row => row.Id == evidence.EvidenceId, ct)
-                    : await db.Receipts.AnyAsync(row => row.Id == evidence.EvidenceId, ct);
+                var exists = evidence.EvidenceKind switch
+                {
+                    EvidenceKinds.ReceiptLine => await db.ReceiptLineIdentities.AnyAsync(row => row.Id == evidence.EvidenceId, ct),
+                    EvidenceKinds.NutritionCapture => await db.NutritionCaptures.AnyAsync(row => row.Id == evidence.EvidenceId, ct),
+                    _ => await db.Receipts.AnyAsync(row => row.Id == evidence.EvidenceId, ct)
+                };
                 if (!exists) throw new CatalogApiException(422, "unknown_evidence");
             }
 
@@ -63,6 +73,7 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
                 Id = Guid.NewGuid(), WorkspaceId = workspace, Status = ProposalStatus.Draft, Fingerprint = bundleFingerprint,
                 RequiresCatalog = parsed.Any(item => item.Type.RequiredAuthorization() == ContributionType.Catalog),
                 RequiresAlias = parsed.Any(item => item.Type.RequiredAuthorization() == ContributionType.Alias),
+                RequiresNutrition = parsed.Any(item => item.Type.RequiredAuthorization() == ContributionType.Nutrition),
                 CreatedByUserId = actor.UserId, CreatedAt = now
             };
             db.CatalogProposalBundles.Add(bundle);
@@ -86,10 +97,10 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
         => writer.RunAsync(async () =>
         {
             var head = await db.CatalogProposalBundles.AsNoTracking().Where(row => row.Id == id)
-                .Select(row => new { row.RequiresCatalog, row.RequiresAlias }).SingleOrDefaultAsync(ct)
+                .Select(row => new { row.RequiresCatalog, row.RequiresAlias, row.RequiresNutrition }).SingleOrDefaultAsync(ct)
                 ?? throw new CatalogApiException(404, "not_found");
             // Same order as revocation and approval: authorization rows first, then the bundle.
-            var authorizations = await AuthorizationLocks.ShareAsync(db, writer.Workspace, head.RequiresCatalog, head.RequiresAlias, ct);
+            var authorizations = await AuthorizationLocks.ShareAsync(db, writer.Workspace, head.RequiresCatalog, head.RequiresAlias, head.RequiresNutrition, ct);
             await LockBundleAsync(id, ct);
             var bundle = await db.CatalogProposalBundles.SingleOrDefaultAsync(row => row.Id == id, ct)
                 ?? throw new CatalogApiException(404, "not_found");
@@ -99,11 +110,14 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
 
             var catalog = authorizations.GetValueOrDefault(ContributionType.Catalog);
             var alias = authorizations.GetValueOrDefault(ContributionType.Alias);
-            if ((bundle.RequiresCatalog && catalog is not { IsAuthorized: true }) || (bundle.RequiresAlias && alias is not { IsAuthorized: true }))
+            var nutrition = authorizations.GetValueOrDefault(ContributionType.Nutrition);
+            if ((bundle.RequiresCatalog && catalog is not { IsAuthorized: true }) || (bundle.RequiresAlias && alias is not { IsAuthorized: true }) ||
+                (bundle.RequiresNutrition && nutrition is not { IsAuthorized: true }))
                 throw new CatalogApiException(403, "authorization_required");
 
             var now = clock.GetUtcNow();
-            Submit(bundle, bundle.RequiresCatalog ? catalog : null, bundle.RequiresAlias ? alias : null, now);
+            Submit(bundle, bundle.RequiresCatalog ? catalog : null, bundle.RequiresAlias ? alias : null, now,
+                nutrition: bundle.RequiresNutrition ? nutrition : null);
             foreach (var proposal in await db.CatalogProposals.Where(row => row.BundleId == id).ToArrayAsync(ct))
             {
                 proposal.Status = ProposalStatus.Submitted;
@@ -134,7 +148,7 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
 
     /// <summary>The Submit transition (shared with the contextual flow, which applies it to a bundle it just created).</summary>
     internal static void Submit(CatalogProposalBundle bundle, AuthorizationRow? catalog, AuthorizationRow? alias, DateTimeOffset now,
-        Guid? actorId = null)
+        Guid? actorId = null, AuthorizationRow? nutrition = null)
     {
         bundle.Status = ProposalStatus.Submitted;
         bundle.Version++;
@@ -144,6 +158,8 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
         bundle.CatalogAuthorizationVersion = catalog?.Version;
         bundle.AliasAuthorizationId = alias?.Id;
         bundle.AliasAuthorizationVersion = alias?.Version;
+        bundle.NutritionAuthorizationId = nutrition?.Id;
+        bundle.NutritionAuthorizationVersion = nutrition?.Version;
     }
 
     // ---- Validation --------------------------------------------------------------------------------------------
@@ -219,6 +235,10 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
                 if (!await db.ProductFormats.AnyAsync(row => row.Id == identifierFormat && row.ProductId == identifierProduct, ct))
                     throw new CatalogApiException(422, "format_product_mismatch");
                 break;
+            case NutritionPayload { Product.Id: { } nutritionProduct, Format.Id: { } nutritionFormat }:
+                if (!await db.ProductFormats.AnyAsync(row => row.Id == nutritionFormat && row.ProductId == nutritionProduct, ct))
+                    throw new CatalogApiException(422, "format_product_mismatch");
+                break;
             case AliasPayload alias:
                 if (!await db.RetailChains.AnyAsync(row => row.Id == alias.ChainId, ct)) throw new CatalogApiException(422, "unknown_retail_chain");
                 if (alias.StoreId is { } storeId && !await db.Stores.AnyAsync(row => row.Id == storeId && row.ChainId == alias.ChainId, ct))
@@ -260,11 +280,12 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
 internal static class AuthorizationLocks
 {
     public static async Task<Dictionary<ContributionType, AuthorizationRow>> ShareAsync(BasketDbContext db, Guid workspaceId,
-        bool catalog, bool alias, CancellationToken ct)
+        bool catalog, bool alias, bool nutrition, CancellationToken ct)
     {
         var types = new List<string>();
         if (catalog) types.Add(nameof(ContributionType.Catalog));
         if (alias) types.Add(nameof(ContributionType.Alias));
+        if (nutrition) types.Add(nameof(ContributionType.Nutrition));
         var typeNames = types.ToArray();
         var rows = await db.Database.SqlQuery<AuthorizationRow>($"""
             SELECT id AS "Id", type AS "Type", version AS "Version", is_authorized AS "IsAuthorized"

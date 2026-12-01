@@ -108,6 +108,7 @@ api.MapRetailerCatalog();
 api.MapCommercialCatalog();
 api.MapCatalogProposals();
 api.MapCatalogRelink();
+api.MapNutrition();
 api.MapMarket();
 api.MapGet("/health", () => Results.Ok(new { status = "ok" }))
     .AllowAnonymous()

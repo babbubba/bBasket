@@ -49,7 +49,7 @@ internal static class StorageModel
         });
     }
 
-    private static void ConfigureData(ComplexPropertyBuilder<ReceiptImageData> data)
+    internal static void ConfigureData(ComplexPropertyBuilder<ReceiptImageData> data)
     {
         // These explicit names also apply in the snapshot for the complex property.
         data.Property(row => row.OriginalKey).HasColumnName("original_key");

@@ -1,0 +1,187 @@
+<nav class="receipt-nav" aria-label="Nutrizione">
+  <a class="text-button" routerLink="/">← Scontrini</a>
+  <span>Nutrizione</span>
+  <a class="text-button" routerLink="/impostazioni">Condivisione contributi</a>
+</nav>
+<h1 class="cat-title">Nutrizione</h1>
+<p class="muted">Le tabelle che inserisci restano private e visibili solo a te. Se le invii e un curatore le approva, diventano valori nutrizionali del prodotto per tutti, senza alcun dato personale.</p>
+@if (feedback()) { <p role="alert" class="receipt-feedback">{{ feedback() }}</p> }
+@if (notice()) { <p role="status" class="receipt-feedback success">{{ notice() }}</p> }
+@if (busy()) { <p role="status" class="muted">Operazione in corso…</p> }
+
+@if (editor(); as current) {
+  <section class="panel" aria-labelledby="edit-heading">
+    <button class="text-button" type="button" [disabled]="busy()" (click)="close()">← Le mie tabelle</button>
+    <h2 id="edit-heading">{{ current.productId ? directory.name(current.productId) : 'Prodotto in proposta' }}</h2>
+    @if (current.locked) {
+      <p class="muted" role="status">Questa tabella è stata inviata e non si può più modificare.</p>
+      <nutrition-table [bases]="sentBases()" />
+    }
+
+    <form class="cat-form" (submit)="$event.preventDefault(); save()">
+      <fieldset class="nut-fieldset" [disabled]="busy()" [hidden]="current.locked">
+        <legend class="sr-only">Dati della tabella</legend>
+        <div class="cat-form">
+          <label>Formato
+            <select (change)="setMeta('formatId', $any($event.target).value)">
+              <option value="" [selected]="!current.formatId">Tutti i formati / non specificato</option>
+              @for (format of formats(); track format.id) {
+                <option [value]="format.id" [selected]="current.formatId === format.id">{{ formatLabel(format) }}</option>
+              }
+            </select>
+          </label>
+          <label>Data dell’etichetta
+            <input type="date" [value]="current.validFrom" (input)="setMeta('validFrom', $any($event.target).value)">
+          </label>
+        </div>
+
+        @for (col of current.cols; track $index; let ci = $index) {
+          <section class="nut-col" [attr.aria-label]="kinds[col.kind]">
+            <div class="section-head">
+              <h3>{{ kinds[col.kind] }}@if (col.kind === 'Portion' && !col.quantity) { <small class="muted"> · porzione non dichiarata</small> }</h3>
+              <button class="text-button" type="button" (click)="removeBasis(ci)">Rimuovi colonna</button>
+            </div>
+            @if (col.kind === 'Portion') {
+              <div class="cat-form">
+                <label>Quantità della porzione
+                  <input inputmode="decimal" [value]="col.quantity" (input)="setCol(ci, 'quantity', $any($event.target).value)"
+                    placeholder="vuoto se non dichiarata">
+                </label>
+                <label>Unità
+                  <select (change)="setCol(ci, 'unit', $any($event.target).value)">
+                    <option value="g" [selected]="col.unit === 'g'">g</option>
+                    <option value="ml" [selected]="col.unit === 'ml'">ml</option>
+                  </select>
+                </label>
+                <label>Nota (facoltativa)
+                  <input maxlength="120" [value]="col.label" (input)="setCol(ci, 'label', $any($event.target).value)">
+                </label>
+              </div>
+            }
+            <ul class="nut-rows">
+              @for (item of col.rows; track $index; let ri = $index) {
+                <li>
+                  <span class="nut-name">{{ nutrient(item.nutrient) }}</span>
+                  <select [attr.aria-label]="'Tipo di valore: ' + nutrient(item.nutrient)" (change)="setRow(ci, ri, 'qualifier', $any($event.target).value)">
+                    @for (q of qualifiers; track q.code) { <option [value]="q.code" [selected]="item.qualifier === q.code">{{ q.label }}</option> }
+                  </select>
+                  @if (item.qualifier === 'Exact') {
+                    <input inputmode="decimal" [attr.aria-label]="'Valore: ' + nutrient(item.nutrient)" placeholder="non indicato"
+                      [value]="item.value" (input)="setRow(ci, ri, 'value', $any($event.target).value)">
+                  } @else if (item.qualifier === 'LessThan') {
+                    <input inputmode="decimal" [attr.aria-label]="'Limite «meno di»: ' + nutrient(item.nutrient)" placeholder="es. 0,5"
+                      [value]="item.bound" (input)="setRow(ci, ri, 'bound', $any($event.target).value)">
+                  } @else { <span class="muted nut-fill">—</span> }
+                  @if (unitsOf(item.nutrient).length > 1) {
+                    <select [attr.aria-label]="'Unità: ' + nutrient(item.nutrient)" (change)="setRow(ci, ri, 'unit', $any($event.target).value)">
+                      @for (u of unitsOf(item.nutrient); track u) { <option [value]="u" [selected]="item.unit === u">{{ unit(u) }}</option> }
+                    </select>
+                  } @else { <span class="nut-unit">{{ unit(item.unit) }}</span> }
+                  <button class="text-button" type="button" [attr.aria-label]="'Rimuovi ' + nutrient(item.nutrient)" (click)="removeRow(ci, ri)">✕</button>
+                </li>
+              }
+            </ul>
+            @if (unusedNutrients(col).length) {
+              <label class="nut-add">Aggiungi nutriente
+                <select (change)="addRow(ci, $any($event.target).value); $any($event.target).value = ''">
+                  <option value="">Scegli…</option>
+                  @for (n of unusedNutrients(col); track n.code) { <option [value]="n.code">{{ n.label }}</option> }
+                </select>
+              </label>
+            }
+          </section>
+        }
+
+        <label class="nut-add">Aggiungi colonna
+          <select (change)="addBasis($any($event.target).value); $any($event.target).value = ''">
+            <option value="">Scegli…</option>
+            @for (kind of missingBases(); track kind) { <option [value]="kind">{{ kinds[kind] }}</option> }
+          </select>
+        </label>
+        <p class="muted">Lascia vuoto un valore che l’etichetta non riporta: non verrà mai salvato come zero. Per «&lt; 0,5 g» scegli «meno di».</p>
+      </fieldset>
+
+      @if (warnings().length) {
+        <div class="receipt-feedback" role="alert">
+          <strong>Da controllare</strong>
+          <ul>@for (warning of warnings(); track $index) { <li>{{ warningText(warning) }}</li> }</ul>
+          <p class="muted">Sono solo segnalazioni: la tabella resta salvabile se rispecchia l’etichetta.</p>
+        </div>
+      }
+
+      <div class="receipt-actions">
+        @if (!current.locked) {
+          <ion-button type="submit" [disabled]="busy() || !current.cols.length">{{ current.id ? 'Salva modifiche' : 'Salva bozza' }}</ion-button>
+          <ion-button fill="outline" type="button" [disabled]="busy() || !canSubmit()" (click)="submit()">Invia ai curatori</ion-button>
+        }
+        @if (current.id && !current.locked) {
+          @if (confirmDiscard()) {
+            <ion-button color="danger" type="button" [disabled]="busy()" (click)="discard()">Conferma scarto</ion-button>
+            <button class="text-button" type="button" (click)="confirmDiscard.set(false)">Annulla</button>
+          } @else {
+            <button class="text-button" type="button" [disabled]="busy()" (click)="confirmDiscard.set(true)">Scarta tabella</button>
+          }
+        }
+      </div>
+      @if (!current.locked) {
+        @if (dirty() && current.id) { <p class="muted" role="status">Salva le modifiche prima di inviare.</p> }
+        @if (!current.id) { <p class="muted" role="status">Salva la bozza per poterla inviare.</p> }
+        @if (authorized() === false) {
+          <p class="muted" role="status">Per inviare ai curatori serve la tua autorizzazione per la nutrizione:
+            <a routerLink="/impostazioni">attivala in Condivisione contributi</a>.</p>
+        }
+      }
+    </form>
+  </section>
+} @else if (pickingProduct()) {
+  <section class="panel" aria-labelledby="pick-heading">
+    <button class="text-button" type="button" (click)="close()">← Le mie tabelle</button>
+    <h2 id="pick-heading">Scegli il prodotto</h2>
+    @if (picked(); as product) {
+      <p><strong>{{ product.canonicalName }}</strong>@if (product.variant) { · {{ product.variant }} }</p>
+      <ion-button [disabled]="busy()" (click)="startEditing()">Compila la tabella</ion-button>
+      <button class="text-button" type="button" (click)="picked.set(null)">Cambia prodotto</button>
+    } @else {
+      <form class="cat-form" (submit)="searchProducts($event)">
+        <label>Nome o alias del prodotto<input name="q" type="search" required></label>
+        <ion-button type="submit" [disabled]="busy()">Cerca</ion-button>
+      </form>
+      <ul class="cat-list">
+        @for (product of results(); track product.id) {
+          <li><button class="text-button cat-row" type="button" [disabled]="busy()" (click)="pickProduct(product)">
+            <span><strong>{{ product.canonicalName }}</strong>@if (product.variant) { <small>{{ product.variant }}</small> }</span>
+            <span aria-hidden="true">›</span>
+          </button></li>
+        }
+      </ul>
+      <p class="muted">Compaiono i prodotti già verificati del catalogo. Per un prodotto nuovo, proponilo prima da «Proposte».</p>
+    }
+  </section>
+} @else {
+  <section class="panel" aria-labelledby="list-heading">
+    <div class="section-head">
+      <h2 id="list-heading">Le mie tabelle</h2>
+      <ion-button [disabled]="busy()" (click)="newCapture()">Nuova tabella</ion-button>
+    </div>
+    @if (authorized() === false) {
+      <p class="muted">Per inviare tabelle ai curatori attiva la nutrizione in <a routerLink="/impostazioni">Condivisione contributi</a>.</p>
+    }
+    @if (!busy() && !captures().length && !feedback()) { <p class="muted">Nessuna tabella nutrizionale salvata.</p> }
+    <ul class="cat-list">
+      @for (capture of captures(); track capture.id) {
+        <li>
+          <button class="text-button cat-row" type="button" [disabled]="busy()" (click)="open(capture)">
+            <span><strong>{{ title(capture) }}</strong>
+              <small>{{ formatText(capture) }}{{ formatText(capture) ? ' · ' : '' }}{{ summary(capture) }} · {{ capture.updatedAt | date:'d MMM y, HH:mm' }}</small>
+              @if (capture.warnings.length) { <small class="attention-text">{{ capture.warnings.length }} da controllare</small> }
+            </span>
+            <span class="nut-tags">
+              <span class="receipt-tag" [class.attention]="capture.status === 'Draft'">{{ statusLabel(capture.status) }}</span>
+              @if (capture.bundleStatus) { <span class="receipt-tag" [class.attention]="capture.bundleStatus !== 'Approved'">{{ bundles[capture.bundleStatus] ?? capture.bundleStatus }}</span> }
+            </span>
+          </button>
+        </li>
+      }
+    </ul>
+  </section>
+}

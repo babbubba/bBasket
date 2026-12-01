@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using bBasket.Domain.Catalog;
+using bBasket.Domain.Nutrition;
 using bBasket.Infrastructure.Persistence;
 
 namespace bBasket.Api.Catalog;
@@ -22,6 +23,9 @@ internal sealed record FormatPayload(PayloadRef Product, decimal? NetQuantity, s
 
 internal sealed record IdentifierPayload(PayloadRef Product, PayloadRef? Format, string Gtin, DateOnly? ValidFrom, DateOnly? ValidTo);
 
+/// <summary>A validated nutrition table for a verified product (and format). The only source is a private capture; ids are global.</summary>
+internal sealed record NutritionPayload(PayloadRef Product, PayloadRef? Format, string SourceKind, NutritionProfileData Profile);
+
 internal sealed record AliasPayload(Guid ChainId, Guid? StoreId, string? PrintedCode, string RawExample, string NormalizedText,
     PayloadRef Product, PayloadRef? Format, DateOnly? ValidFrom, DateOnly? ValidTo);
 
@@ -33,6 +37,7 @@ internal static class EvidenceKinds
 {
     public const string ReceiptLine = nameof(ReceiptLine);
     public const string Receipt = nameof(Receipt);
+    public const string NutritionCapture = nameof(NutritionCapture);
 }
 
 /// <summary>
@@ -85,6 +90,8 @@ internal static class ProposalPayloads
         if (!IsKey(key)) throw new CatalogApiException(422, "invalid_proposal_key");
         if (!Enum.TryParse<ProposalTargetType>(item.Type, false, out var type) || !Enum.IsDefined(type))
             throw new CatalogApiException(422, "invalid_proposal_type");
+        // Nutrition proposals come only from a private capture (the typed table is validated there), never from the generic input.
+        if (type == ProposalTargetType.NutritionProfile) throw new CatalogApiException(422, "invalid_proposal_type");
         var allowed = Allowed[type];
         foreach (var property in InputProperties)
         {
@@ -133,6 +140,10 @@ internal static class ProposalPayloads
                 yield return (identifier.Product, ProposalTargetType.CommercialProduct);
                 if (identifier.Format is not null) yield return (identifier.Format, ProposalTargetType.ProductFormat);
                 break;
+            case NutritionPayload nutrition:
+                yield return (nutrition.Product, ProposalTargetType.CommercialProduct);
+                if (nutrition.Format is not null) yield return (nutrition.Format, ProposalTargetType.ProductFormat);
+                break;
             case AliasPayload alias:
                 yield return (alias.Product, ProposalTargetType.CommercialProduct);
                 if (alias.Format is not null) yield return (alias.Format, ProposalTargetType.ProductFormat);
@@ -149,6 +160,7 @@ internal static class ProposalPayloads
         ProposalTargetType.CommercialProduct => JsonSerializer.Deserialize<ProductPayload>(json, Json)!,
         ProposalTargetType.ProductFormat => JsonSerializer.Deserialize<FormatPayload>(json, Json)!,
         ProposalTargetType.ProductIdentifier => JsonSerializer.Deserialize<IdentifierPayload>(json, Json)!,
+        ProposalTargetType.NutritionProfile => JsonSerializer.Deserialize<NutritionPayload>(json, Json)!,
         _ => JsonSerializer.Deserialize<AliasPayload>(json, Json)!
     };
 

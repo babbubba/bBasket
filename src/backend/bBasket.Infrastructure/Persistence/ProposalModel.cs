@@ -8,7 +8,7 @@ internal static class ProposalModel
 {
     private const string ProposalStatuses = "'Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn'";
     private const string TargetTypes =
-        "'Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias'";
+        "'Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile'";
 
     public static void Configure(ModelBuilder model)
     {
@@ -18,7 +18,7 @@ internal static class ProposalModel
             {
                 table.HasCheckConstraint("ck_catalog_proposal_bundles_status", $"status IN ({ProposalStatuses})");
                 table.HasCheckConstraint("ck_catalog_proposal_bundles_version", "version > 0");
-                table.HasCheckConstraint("ck_catalog_proposal_bundles_needs", "requires_catalog OR requires_alias");
+                table.HasCheckConstraint("ck_catalog_proposal_bundles_needs", "requires_catalog OR requires_alias OR requires_nutrition");
             });
             bundle.Property(row => row.Status).HasConversion<string>().HasMaxLength(16);
             bundle.Property(row => row.Version).IsConcurrencyToken();
@@ -75,9 +75,9 @@ internal static class ProposalModel
             source.Property(row => row.CanonicalType).HasConversion<string>().HasMaxLength(24);
             source.Property(row => row.Status).HasConversion<string>().HasMaxLength(16);
             source.Property(row => row.EvidenceKind).HasMaxLength(24);
-            // Alias items rest on the Alias authorization, everything else on the Catalog one.
+            // Alias items rest on the Alias authorization, nutrition on the Nutrition one, everything else on the Catalog one.
             source.Property(row => row.RequiredAuthorizationType).HasConversion<string>().HasMaxLength(24)
-                .HasComputedColumnSql("CASE canonical_type WHEN 'GlobalReceiptAlias' THEN 'Alias' ELSE 'Catalog' END::varchar(24)",
+                .HasComputedColumnSql("CASE canonical_type WHEN 'GlobalReceiptAlias' THEN 'Alias' WHEN 'NutritionProfile' THEN 'Nutrition' ELSE 'Catalog' END::varchar(24)",
                     stored: true);
             source.HasOne<CatalogProposal>().WithMany()
                 .HasForeignKey(row => new { row.WorkspaceId, row.ProposalId })

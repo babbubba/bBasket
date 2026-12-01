@@ -15,7 +15,7 @@ internal static class CatalogAudit
     [
         typeof(RetailChain), typeof(RetailerLegalEntity), typeof(Store), typeof(Brand), typeof(MerchandiseCategory),
         typeof(MerchandiseProduct), typeof(CommercialProduct), typeof(ProductFormat), typeof(ProductIdentifier),
-        typeof(RetailerProductCode), typeof(GlobalReceiptAlias)
+        typeof(RetailerProductCode), typeof(GlobalReceiptAlias), typeof(NutritionProfile)
     ];
 
     /// <summary>Adds one audit event per added or modified global record; call right before SaveChanges.</summary>

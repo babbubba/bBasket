@@ -52,6 +52,12 @@ export const routes: Routes = [
     loadComponent: () => import('./proposals/proposals').then(module => module.Proposals),
   },
   {
+    path: 'nutrizione',
+    title: 'Nutrizione · bBasket',
+    canActivate: [requireCapability()],
+    loadComponent: () => import('./nutrition/nutrition').then(module => module.Nutrition),
+  },
+  {
     path: 'impostazioni',
     title: 'Impostazioni · bBasket',
     canActivate: [requireCapability()],
