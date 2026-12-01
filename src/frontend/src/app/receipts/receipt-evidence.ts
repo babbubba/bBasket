@@ -10,10 +10,24 @@ export interface LineEvidence {
 }
 
 interface Box { x: number; y: number; width: number; height: number; }
+/**
+ * How well the box is known. Detected (the model located the line itself) and Refined (snapped to the printed ink) are
+ * precise; Estimated (an even share of a region) and anything missing or unknown (checkpoints written before the field
+ * existed, values this client does not know) are shown and handled as an approximate position.
+ */
+type BoxQuality = 'Detected' | 'Refined' | 'Estimated';
+function readBoxQuality(evidence: unknown): BoxQuality {
+  // boxQuality is not in the generated client of every build: read it tolerantly, never trust an unknown value as precise.
+  const value = (evidence as { boxQuality?: unknown } | null)?.boxQuality;
+  return value === 'Detected' || value === 'Refined' ? value : 'Estimated';
+}
+
 interface Mark {
   key: string;
   fragment: ExtractionFragment;
   box: Box;
+  quality: BoxQuality;
+  /** True only for Detected and Refined boxes: the only ones that justify a precise zoom and centering. */
   exact: boolean;
   segmentOnly?: boolean;
   lines: string[];
@@ -92,7 +106,7 @@ export class ReceiptEvidence {
       this.target = target;
       const page = target?.fragment.pageIndex ?? fragments.find(fragment => fragment.pageIndex !== null)?.pageIndex;
       if (page !== undefined && page !== null) this.page.set(Number(page));
-      if (target) this.zoom.set(target.segmentOnly ? 100 : target.exact ? 170 : 120);
+      if (target) this.zoom.set(target.exact ? 170 : 100);
       this.center();
     });
   }
@@ -115,8 +129,9 @@ export class ReceiptEvidence {
         && Number(segment.geometry.segmentIndex) === Number(item.segmentIndex))?.geometry;
       const box = displayBox(item.originalBox, Number(geometry?.encodedOrigin ?? 1));
       const key = `${fragment.id}:${box.x}:${box.y}:${box.width}:${box.height}`;
-      const exact = item.readStatus === 'Exact';
-      if (!localized.get(key)?.exact) localized.set(key, { key, fragment, box, exact, lines });
+      const quality = readBoxQuality(item);
+      const exact = quality !== 'Estimated';
+      if (!localized.get(key)?.exact) localized.set(key, { key, fragment, box, quality, exact, lines });
     }
     if (localized.size) return [...localized.values()];
     const geometry = extraction.review.segments.find(segment => Number(segment.geometry.pageIndex) === Number(fragment.pageIndex)
@@ -124,7 +139,13 @@ export class ReceiptEvidence {
     if (!geometry || fragment.segmentIndex === null || Number(geometry.pageHeight) <= 0) return [];
     const box = { x: .5, y: (Number(geometry.top) + Number(geometry.height) / 2) / Number(geometry.pageHeight),
       width: 0, height: 0 };
-    return [{ key: `${fragment.id}:segment`, fragment, box, exact: false, lines, segmentOnly: true }];
+    return [{ key: `${fragment.id}:segment`, fragment, box, quality: 'Estimated', exact: false, lines, segmentOnly: true }];
+  }
+
+  protected positionLabel(marks: Mark[]): string {
+    if (marks[0]?.segmentOnly) return 'Localizzabile solo per sezione';
+    if (!marks.length) return 'Posizione sconosciuta';
+    return marks.some(mark => mark.exact) ? 'Posizione precisa' : 'Posizione stimata';
   }
 
   protected setPage(page: number): void {
@@ -139,7 +160,8 @@ export class ReceiptEvidence {
 
   protected focusMark(mark: Mark): void {
     this.target = mark;
-    this.zoom.set(mark.exact ? 170 : 120);
+    // An estimated position is not zoomed onto: the owner keeps the page overview and only gets the area in view.
+    this.zoom.set(mark.exact ? 170 : 100);
     this.center();
     const candidate = mark.lines.find(id => id !== this.selection()?.id) ?? mark.lines[0];
     if (candidate) this.select.emit(candidate);
@@ -151,10 +173,19 @@ export class ReceiptEvidence {
       const viewport = this.viewport()?.nativeElement;
       const image = this.picture()?.nativeElement;
       if (!viewport || !image?.complete) return;
-      const { box } = this.target;
+      const { box, exact } = this.target;
+      const centerY = (box.y + box.height / 2) * image.clientHeight;
+      if (!exact) {
+        // Approximate position: bring the area into view without pretending to point at the line (no centering, no horizontal move).
+        const margin = viewport.clientHeight / 4;
+        if (centerY < viewport.scrollTop + margin || centerY > viewport.scrollTop + viewport.clientHeight - margin) {
+          viewport.scrollTo({ top: centerY - viewport.clientHeight / 2 });
+        }
+        return;
+      }
       viewport.scrollTo({
         left: (box.x + box.width / 2) * image.clientWidth - viewport.clientWidth / 2,
-        top: (box.y + box.height / 2) * image.clientHeight - viewport.clientHeight / 2,
+        top: centerY - viewport.clientHeight / 2,
       });
     });
   }
