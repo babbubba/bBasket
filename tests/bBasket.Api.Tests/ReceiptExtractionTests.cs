@@ -542,6 +542,72 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
         }
     }
 
+    [PostgresFact]
+    public async Task Tall_segments_cost_one_call_per_transcription_tile_plus_the_interpretation()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        // 100 px wide, 700 px tall: one segment taller than five times its width, so two transcription tiles plus one interpretation.
+        fixtures.Charges[workspace] = 3;
+        fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
+        try
+        {
+            var run = await StartPagesAsync(client, token, 3, width: 100, height: 700);
+            await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(30));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            // Three segments at three calls each, plus the repair and resolution reserves.
+            Assert.Equal((15, 9, (ProcessingError?)null), (job.CallBudget, job.CallsUsed, job.LastError));
+            Assert.Equal(3, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
+            var view = await ReadReviewAsync(client, run);
+            Assert.True(view.GetProperty("coverageComplete").GetBoolean());
+            Assert.DoesNotContain(view.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == "BudgetExceeded");
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
+    [PostgresFact]
+    public async Task Tall_segments_beyond_the_cap_stay_unprocessed_and_become_anomalies()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        fixtures.Charges[workspace] = 3;
+        fixtures.Set(workspace, (input, _) => Task.FromResult(Replay(SegmentLayout(input))));
+        try
+        {
+            // Nine one-segment pages of three calls each: 27 plus both reserves exceeds the cap of 28, which leaves room for seven.
+            var run = await StartPagesAsync(client, token, 9, width: 100, height: 700);
+            await WaitAsync(owner, run, "Succeeded", TimeSpan.FromSeconds(60));
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            Assert.Equal((28, 21), (job.CallBudget, job.CallsUsed));
+            Assert.Equal(7, await db.ReceiptExtractionSegments.CountAsync(row => row.JobId == run.JobId));
+            var view = await ReadReviewAsync(client, run);
+            Assert.False(view.GetProperty("coverageComplete").GetBoolean());
+            var anomalies = view.GetProperty("review").GetProperty("anomalies").EnumerateArray().ToArray();
+            Assert.All(anomalies, item => Assert.Equal("BudgetExhaustedSegment", item.GetProperty("code").GetString()));
+            Assert.Equal(["7.0", "8.0"],
+                anomalies.Select(item => $"{item.GetProperty("pageIndex").GetInt32()}.{item.GetProperty("segmentIndex").GetInt32()}"));
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+        }
+    }
+
     private async Task<IdentityDatabase.TestAccount> CreateOwnerAsync()
     {
         var account = IdentityDatabase.TestAccount.Create(withWorkspace: true);
@@ -598,10 +664,10 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
             body.RootElement.GetProperty("jobId").GetGuid());
     }
 
-    /// <summary>Uploads pages of two segments each (1100 px tall) and starts AI extraction.</summary>
-    private static async Task<Started> StartPagesAsync(HttpClient client, string token, int pages)
+    /// <summary>Uploads pages (by default two segments each, 1100 px tall) and starts AI extraction.</summary>
+    private static async Task<Started> StartPagesAsync(HttpClient client, string token, int pages, int width = 220, int height = 1100)
     {
-        var images = Enumerable.Range(0, pages).Select(index => Jpeg(220 + index, 1100)).ToArray();
+        var images = Enumerable.Range(0, pages).Select(index => Jpeg(width + index, height)).ToArray();
         using var create = await ReceiptStorageTests.CreateAsync(client, token, Guid.NewGuid().ToString("N"));
         var location = create.Headers.Location!.OriginalString;
         for (var index = 0; index < pages; index++)

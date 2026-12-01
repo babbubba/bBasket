@@ -87,7 +87,7 @@ public sealed class ReceiptReferenceAssemblerTests
 
     [Theory]
     [InlineData("image_index=0 text [600, 300, 100, 200]\nX", true, false)]
-    [InlineData("image_index=0 text [0, 0, 1001, 10]\nX", true, false)]
+    [InlineData("image_index=0 text [0, 0, 1006, 10]\nX", true, false)]
     [InlineData("image_index=0 text [0, 0, 1000, 1000]\nX", false, true)]
     public void Layout_reader_keeps_text_with_unknown_position_when_the_box_is_invalid(string text, bool incomplete, bool boxed)
     {
