@@ -1,7 +1,6 @@
 using bBasket.Api.Security;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Npgsql;
 
 namespace bBasket.Api.Catalog;
 
@@ -9,7 +8,7 @@ namespace bBasket.Api.Catalog;
 /// Global retailer records: chains, legal entities and stores. Writes are curator-only until the proposal flow (T24).
 /// Store resolution is deterministic and returns candidates; it never assigns a store to a receipt.
 /// </summary>
-internal sealed class RetailerCatalog(BasketDbContext db, RequestActor actor)
+internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
 {
     private const int CandidateLimit = 20;
 
@@ -42,7 +41,7 @@ internal sealed class RetailerCatalog(BasketDbContext db, RequestActor actor)
                 ?? throw new CatalogApiException(422, "invalid_catalog_text")).Distinct(StringComparer.Ordinal).ToArray()
         };
         if (chain.Aliases.Length > 20) throw new CatalogApiException(422, "invalid_catalog_text");
-        await WriteAsync(() => db.RetailChains.Add(chain), ct);
+        await writer.WriteAsync(() => db.RetailChains.Add(chain), ct);
         return new RetailChainView(chain.Id, chain.CanonicalName, chain.Country, chain.Aliases);
     }
 
@@ -77,7 +76,7 @@ internal sealed class RetailerCatalog(BasketDbContext db, RequestActor actor)
             Id = Guid.NewGuid(), LegalName = RetailerText.Required(input.LegalName, 240), Country = country,
             VatNumber = RetailerText.VatNumber(input.VatNumber, country)
         };
-        await WriteAsync(() => db.RetailerLegalEntities.Add(legal), ct);
+        await writer.WriteAsync(() => db.RetailerLegalEntities.Add(legal), ct);
         return new RetailerLegalEntityView(legal.Id, legal.LegalName, legal.Country, legal.VatNumber);
     }
 
@@ -102,7 +101,7 @@ internal sealed class RetailerCatalog(BasketDbContext db, RequestActor actor)
             Address = address, NormalizedAddress = RetailerText.Key(address), City = RetailerText.Optional(input.City, 120),
             PostalCode = RetailerText.PostalCode(input.PostalCode), Country = "", TimeZone = timeZone, IsVerified = true
         };
-        await WriteAsync(async () =>
+        await writer.WriteAsync(async () =>
         {
             var chainCountry = await db.RetailChains.Where(row => row.Id == input.ChainId).Select(row => row.Country)
                 .SingleOrDefaultAsync(ct) ?? throw new CatalogApiException(422, "unknown_retail_chain");
@@ -175,31 +174,4 @@ internal sealed class RetailerCatalog(BasketDbContext db, RequestActor actor)
         >= 1 and <= 100 => limit.Value,
         _ => throw new CatalogApiException(422, "invalid_limit")
     };
-
-    private Task WriteAsync(Action add, CancellationToken ct) => WriteAsync(() => { add(); return Task.CompletedTask; }, ct);
-
-    private async Task WriteAsync(Func<Task> add, CancellationToken ct)
-    {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        // Recheck the live curator grant and hold it until commit so a revocation cannot race the publish.
-        var authorized = await db.Database.SqlQuery<bool>($"""
-            SELECT true AS "Value" FROM personal.account_grants AS g
-            JOIN personal.asp_net_users AS u ON u.id = g.user_id
-            WHERE g.user_id = {actor.UserId} AND u.security_stamp = {actor.SecurityStamp}
-            AND g.capability = 'CatalogCurator' AND u.is_active AND g.is_active
-            FOR SHARE OF g, u
-            """).SingleOrDefaultAsync(ct);
-        if (!authorized) throw new CatalogApiException(403, "forbidden");
-        await add();
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException exception) when (exception.InnerException is PostgresException
-                                                   { SqlState: PostgresErrorCodes.UniqueViolation })
-        {
-            throw new CatalogApiException(409, "catalog_conflict");
-        }
-        await transaction.CommitAsync(ct);
-    }
 }

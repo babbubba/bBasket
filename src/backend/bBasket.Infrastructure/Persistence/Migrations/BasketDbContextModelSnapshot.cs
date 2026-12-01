@@ -407,6 +407,53 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.ToTable("asp_net_users", "personal");
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.Brand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.PrimitiveCollection<string[]>("Aliases")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("aliases")
+                        .HasDefaultValueSql("'{}'::text[]");
+
+                    b.Property<string>("Country")
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("country");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedName");
+
+                    b.ToTable("brands", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_brands_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.CommercialProduct", b =>
                 {
                     b.Property<Guid>("Id")
@@ -414,19 +461,55 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("BrandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("brand_id");
+
                     b.Property<string>("CanonicalName")
                         .IsRequired()
                         .HasMaxLength(240)
                         .HasColumnType("character varying(240)")
                         .HasColumnName("canonical_name");
 
-                    b.Property<bool>("IsVerified")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_verified");
+                    b.Property<Guid?>("MerchandiseProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("merchandise_product_id");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<Guid?>("RedirectId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("redirect_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<string>("Variant")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("variant");
 
                     b.HasKey("Id");
 
-                    b.ToTable("commercial_products", "catalog");
+                    b.HasIndex("BrandId");
+
+                    b.HasIndex("MerchandiseProductId");
+
+                    b.HasIndex("NormalizedName");
+
+                    b.HasIndex("RedirectId");
+
+                    b.ToTable("commercial_products", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_commercial_products_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+                        });
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ContributionAuthorization", b =>
@@ -551,6 +634,123 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.MerchandiseCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<Guid?>("ParentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("parent_id");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("slug");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.PrimitiveCollection<string[]>("Synonyms")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("synonyms")
+                        .HasDefaultValueSql("'{}'::text[]");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("ix_merchandise_categories_root_normalized_name")
+                        .HasFilter("parent_id IS NULL");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.HasIndex("ParentId", "NormalizedName")
+                        .IsUnique()
+                        .HasFilter("parent_id IS NOT NULL");
+
+                    b.ToTable("merchandise_categories", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_merchandise_categories_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.MerchandiseProduct", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("CanonicalName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("canonical_name");
+
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("category_id");
+
+                    b.Property<string>("NormalizedName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<string>("PreferredComparisonBasis")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("preferred_comparison_basis");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.PrimitiveCollection<string[]>("Synonyms")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("synonyms")
+                        .HasDefaultValueSql("'{}'::text[]");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CategoryId", "NormalizedName")
+                        .IsUnique();
+
+                    b.ToTable("merchandise_products", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_merchandise_products_basis", "preferred_comparison_basis IN ('Unknown', 'PerKg', 'PerLiter', 'PerPiece')");
+
+                            t.HasCheckConstraint("ck_merchandise_products_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.PriceObservationSource", b =>
                 {
                     b.Property<Guid>("Id")
@@ -642,9 +842,15 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<bool>("IsVerified")
-                        .HasColumnType("boolean")
-                        .HasColumnName("is_verified");
+                    b.Property<decimal?>("DrainedQuantity")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("drained_quantity");
+
+                    b.Property<string>("DrainedUnit")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("drained_unit");
 
                     b.Property<decimal?>("NetQuantity")
                         .HasPrecision(18, 6)
@@ -656,15 +862,30 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("net_unit");
 
+                    b.Property<int?>("PackCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("pack_count");
+
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
+
+                    b.Property<decimal?>("QuantityPerPiece")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)")
+                        .HasColumnName("quantity_per_piece");
 
                     b.Property<string>("SaleUnit")
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("sale_unit");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
 
                     b.Property<DateOnly>("ValidFrom")
                         .HasColumnType("date")
@@ -685,11 +906,70 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("product_formats", "catalog", t =>
                         {
+                            t.HasCheckConstraint("ck_product_formats_drained", "(drained_quantity IS NULL AND drained_unit IS NULL) OR (drained_quantity IS NOT NULL AND drained_quantity > 0 AND drained_unit IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_product_formats_net", "(net_quantity IS NULL AND net_unit IS NULL) OR (net_quantity IS NOT NULL AND net_quantity > 0 AND net_unit IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_product_formats_pack", "(pack_count IS NULL OR pack_count > 0) AND (quantity_per_piece IS NULL OR quantity_per_piece > 0)");
+
+                            t.HasCheckConstraint("ck_product_formats_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
 
                             t.HasCheckConstraint("ck_product_formats_validity", "valid_to IS NULL OR valid_from < valid_to");
 
                             t.HasCheckConstraint("ck_product_formats_version", "version > 0");
+                        });
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.ProductIdentifier", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("FormatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_id");
+
+                    b.Property<string>("Gtin")
+                        .IsRequired()
+                        .HasMaxLength(14)
+                        .HasColumnType("character varying(14)")
+                        .HasColumnName("gtin");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Gtin");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ProductId", "FormatId");
+
+                    b.ToTable("product_identifiers", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_product_identifiers_gtin", "gtin ~ '^[0-9]{14}$'");
+
+                            t.HasCheckConstraint("ck_product_identifiers_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+
+                            t.HasCheckConstraint("ck_product_identifiers_validity", "valid_to IS NULL OR valid_from < valid_to");
                         });
                 });
 
@@ -2048,6 +2328,69 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.RetailerProductCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ChainId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("chain_id");
+
+                    b.Property<Guid?>("FormatId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("format_id");
+
+                    b.Property<string>("PrintedCode")
+                        .IsRequired()
+                        .HasMaxLength(96)
+                        .HasColumnType("character varying(96)")
+                        .HasColumnName("printed_code");
+
+                    b.Property<Guid>("ProductId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("product_id");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid?>("StoreId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("store_id");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_from");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date")
+                        .HasColumnName("valid_to");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("ChainId", "PrintedCode");
+
+                    b.HasIndex("ChainId", "StoreId");
+
+                    b.HasIndex("ProductId", "FormatId");
+
+                    b.ToTable("retailer_product_codes", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_retailer_product_codes_code", "btrim(printed_code) <> ''");
+
+                            t.HasCheckConstraint("ck_retailer_product_codes_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Rejected', 'Deprecated')");
+
+                            t.HasCheckConstraint("ck_retailer_product_codes_validity", "valid_to IS NULL OR valid_from < valid_to");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.Store", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2101,8 +2444,6 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnName("verified_store_code");
 
                     b.HasKey("Id");
-
-                    b.HasAlternateKey("ChainId", "Id");
 
                     b.HasIndex("LegalEntityId");
 
@@ -2359,6 +2700,24 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.CommercialProduct", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.Brand", null)
+                        .WithMany()
+                        .HasForeignKey("BrandId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.MerchandiseProduct", null)
+                        .WithMany()
+                        .HasForeignKey("MerchandiseProductId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.CommercialProduct", null)
+                        .WithMany()
+                        .HasForeignKey("RedirectId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ContributionAuthorization", b =>
                 {
                     b.HasOne("bBasket.Infrastructure.Persistence.WorkspaceAccess", null)
@@ -2388,6 +2747,23 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasConstraintName("fk_economic_evidence_fragment");
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.MerchandiseCategory", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.MerchandiseCategory", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.MerchandiseProduct", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.MerchandiseCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.PriceObservationSource", b =>
                 {
                     b.HasOne("bBasket.Infrastructure.Persistence.ContributionAuthorization", null)
@@ -2413,6 +2789,21 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.ProductIdentifier", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.CommercialProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ProductFormat", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "FormatId")
+                        .HasPrincipalKey("ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.RawPrintedFragment", b =>
@@ -2748,6 +3139,33 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("WorkspaceId", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.RetailerProductCode", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.RetailChain", null)
+                        .WithMany()
+                        .HasForeignKey("ChainId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.CommercialProduct", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.Store", null)
+                        .WithMany()
+                        .HasForeignKey("ChainId", "StoreId")
+                        .HasPrincipalKey("ChainId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ProductFormat", null)
+                        .WithMany()
+                        .HasForeignKey("ProductId", "FormatId")
+                        .HasPrincipalKey("ProductId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.Store", b =>

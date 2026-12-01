@@ -13,12 +13,6 @@ internal static class WorkspaceEndpoints
             .WithSummary("Get the status of a receipt in the current workspace.")
             .Produces<ReceiptStatusResponse>().ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound);
-
-        api.MapGet("/catalog/products/{id:guid}", GetCatalogProductAsync)
-            .RequireAuthorization(BasketPolicies.CatalogRead).WithTags("Catalog")
-            .WithSummary("Get a verified product from the global catalog.")
-            .Produces<CatalogProductResponse>().ProducesProblem(StatusCodes.Status401Unauthorized)
-            .ProducesProblem(StatusCodes.Status403Forbidden).ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static async Task<IResult> GetReceiptAsync(Guid id, HttpContext context, BasketDbContext db, CancellationToken cancellationToken)
@@ -31,18 +25,7 @@ internal static class WorkspaceEndpoints
         return TypedResults.Ok(new ReceiptStatusResponse(result.Id, result.Status.ToString(), result.Version,
             result.WorkingDraftId, result.PublishedRevisionId));
     }
-
-    private static async Task<IResult> GetCatalogProductAsync(Guid id, BasketDbContext db, CancellationToken cancellationToken)
-    {
-        var result = await db.CommercialProducts.AsNoTracking().Where(product => product.Id == id && product.IsVerified)
-            .Select(product => new CatalogProductResponse(product.Id, product.CanonicalName))
-            .SingleOrDefaultAsync(cancellationToken);
-        return result is null ? TypedResults.NotFound() : TypedResults.Ok(result);
-    }
 }
 
 /// <summary>A receipt status in the request's workspace.</summary>
 internal sealed record ReceiptStatusResponse(Guid Id, string Status, long Version, Guid? WorkingDraftId, Guid? PublishedRevisionId);
-
-/// <summary>A verified product projection shared between workspaces.</summary>
-internal sealed record CatalogProductResponse(Guid Id, string CanonicalName);

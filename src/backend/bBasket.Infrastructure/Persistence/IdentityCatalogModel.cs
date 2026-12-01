@@ -81,28 +81,6 @@ internal static class IdentityCatalogModel
             store.HasIndex(row => new { row.ChainId, row.NormalizedAddress });
         });
 
-        model.Entity<CommercialProduct>(product =>
-        {
-            product.ToTable("commercial_products", Catalog);
-            product.Property(row => row.CanonicalName).HasMaxLength(240);
-        });
-
-        model.Entity<ProductFormat>(format =>
-        {
-            format.ToTable("product_formats", Catalog, table =>
-            {
-                table.HasCheckConstraint("ck_product_formats_validity", "valid_to IS NULL OR valid_from < valid_to");
-                table.HasCheckConstraint("ck_product_formats_version", "version > 0");
-                table.HasCheckConstraint("ck_product_formats_net",
-                    "(net_quantity IS NULL AND net_unit IS NULL) OR (net_quantity IS NOT NULL AND net_quantity > 0 AND net_unit IS NOT NULL)");
-            });
-            format.HasOne<CommercialProduct>().WithMany().HasForeignKey(row => row.ProductId)
-                .OnDelete(DeleteBehavior.Restrict);
-            format.HasAlternateKey(row => new { row.ProductId, row.Id });
-            format.HasIndex(row => new { row.ProductId, row.Version }).IsUnique();
-            format.Property(row => row.NetQuantity).HasPrecision(18, 6);
-            format.Property(row => row.NetUnit).HasMaxLength(16);
-            format.Property(row => row.SaleUnit).HasMaxLength(16);
-        });
+        CatalogProductModel.Configure(model);
     }
 }
