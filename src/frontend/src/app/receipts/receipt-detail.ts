@@ -4,18 +4,21 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { IonButton, IonProgressBar } from '@ionic/angular';
 import { cancelReceiptDraft, confirmReceiptDraft, createProposalFromLine, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
-  listReceiptRevisions, readReceiptDraft, readReceiptExtraction, readReceiptJob, readReceiptRevision,
-  reprocessReceipt, reviseReceipt, reviewReceiptDraft, voidReceipt } from '../api/generated/sdk.gen';
+  listProposalBundles, listReceiptRevisions, readReceiptDraft, readReceiptExtraction, readReceiptJob, readReceiptRevision,
+  reprocessReceipt, reviseReceipt, reviewReceiptDraft, submitProposalBundle, voidReceipt } from '../api/generated/sdk.gen';
 import type { DuplicateDecisionInput, ExtractionView, ReceiptAnomaly, ReceiptConfirmationInput, ReceiptDraftView, ReceiptHeaderInput,
   ReceiptHistoryResponse, ReceiptJobView, ReceiptLineInput, ReceiptLineView, ReceiptReviewResponse, ReceiptRevisionView,
   ReceiptStatusResponse } from '../api/generated/types.gen';
+import { Session } from '../auth/session';
 import { explain, ReceiptClient, RequestFailed } from './receipt-client';
 import { explainProblem } from '../shared/problems';
 import { LineEvidence, ReceiptEvidence } from './receipt-evidence';
-import { AcceptEvent, ProposeEvent, ReceiptResolution } from './receipt-resolution';
+import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, recomputeResolution, reviewExtras } from './receipt-extras';
+import { AcceptEvent, ProposeEvent, ProposeOutcome, ReceiptResolution } from './receipt-resolution';
 
 interface Versioned<T> { data: T; etag: string; }
 interface EditorLine extends ReceiptLineInput { key: string; source?: ReceiptLineView; }
+interface SimilarSuggestion { description: string; keys: string[]; }
 type Action = 'revision' | 'reprocess' | 'cancel' | 'void';
 type Tab = 'draft' | 'published' | 'history';
 
@@ -78,6 +81,10 @@ const anomalyReasons: Record<string, string> = {
   UnreadAmountInPrintedRow: 'riga di tabella senza importo leggibile',
 };
 
+const anomalyStatusLabels: Record<string, string> = {
+  Open: 'Da controllare', NeedsVerification: 'Da verificare', ResolvedManual: 'Risolta manualmente', ResolvedAuto: 'Risolta automaticamente',
+};
+
 function editableLine(row: ReceiptLineView): EditorLine {
   const { lineIdentityId, description, kind, quantity, saleUnit, unitPrice, lineAmount } = row;
   return { key: lineIdentityId, lineIdentityId, description, kind, quantity, saleUnit, unitPrice, lineAmount, source: row };
@@ -96,6 +103,7 @@ function decimal(value: string | null): string | null {
 })
 export class ReceiptDetail implements OnInit {
   private readonly client = inject(ReceiptClient);
+  private readonly session = inject(Session);
   private readonly destroy = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private timer?: number;
@@ -117,6 +125,11 @@ export class ReceiptDetail implements OnInit {
   protected readonly feedback = signal('');
   protected readonly notice = signal('');
   protected readonly proposalCreated = signal(false);
+  // Righe la cui descrizione è stata toccata dall'utente (le altre mostrano il nome calcolato senza cambiare il valore inviato).
+  protected readonly touched = signal<ReadonlySet<string>>(new Set());
+  protected readonly similar = signal<SimilarSuggestion[]>([]);
+  protected readonly curator = computed(() => !!this.session.principal()?.capabilities.includes('CatalogCurator'));
+  protected readonly createProposal = (event: ProposeEvent) => this.proposeLine(event);
   protected readonly needsReload = signal(false);
   protected readonly selection = signal<{ id: string } | null>(null);
   protected readonly ratio = signal(42);
@@ -138,6 +151,17 @@ export class ReceiptDetail implements OnInit {
   protected readonly resolution = computed(() => this.extraction()?.review.resolution ?? null);
   protected readonly resolutionLocked = computed(() => !this.editable() || this.dirty() || this.busy() || this.needsReload());
   protected readonly anomalies = computed<ReceiptAnomaly[]>(() => this.extraction()?.review.anomalies ?? []);
+  // Solo le anomalie ancora aperte (o da verificare) sono attive; quelle risolte e i warning storici stanno in sezioni a parte.
+  protected readonly openAnomalies = computed(() => this.anomalies().filter(anomaly => !isResolvedAnomaly(anomaly)));
+  protected readonly resolvedAnomalies = computed(() => this.anomalies().filter(anomaly => isResolvedAnomaly(anomaly)));
+  protected readonly originalWarnings = computed(() => this.extraction()?.review.warnings ?? []);
+  protected readonly hasActiveWarnings = computed(() => reviewExtras(this.extraction()?.review).activeWarnings != null);
+  protected readonly activeWarnings = computed(() => (reviewExtras(this.extraction()?.review).activeWarnings ?? this.originalWarnings())
+    .filter(warning => warning !== 'IncompleteCoverage'));
+  protected readonly hasActiveIssues = computed(() => !!this.review()?.issues.length || this.activeWarnings().length > 0
+    || this.openAnomalies().length > 0 || this.job()?.status === 'Failed');
+  protected readonly hasIssueSections = computed(() => this.hasActiveIssues() || this.resolvedAnomalies().length > 0
+    || (this.hasActiveWarnings() && this.originalWarnings().length > 0));
   protected readonly legalName = computed(() => this.extraction()?.review.merchantLegalName ?? null);
   // Annotation rows (promotion labels, offer text) printed under an article, by line identity, in print order.
   protected readonly annotations = computed(() => {
@@ -193,6 +217,16 @@ export class ReceiptDetail implements OnInit {
     }
   }
 
+  protected anomalyStatus(anomaly: ReceiptAnomaly): string | null {
+    const status = anomalyExtras(anomaly).status;
+    return status && status !== 'Open' ? anomalyStatusLabels[status] ?? null : null;
+  }
+
+  protected anomalyLine(anomaly: ReceiptAnomaly): string | null {
+    const id = anomalyExtras(anomaly).lineIdentityId;
+    return id && this.lines().some(line => line.key === id) ? id : null;
+  }
+
   protected anomalyDetail(anomaly: ReceiptAnomaly): string {
     const reason = anomalyReasons[anomaly.reason] ?? anomaly.reason;
     return anomaly.amountText ? `Importo stampato ${anomaly.amountText} · ${reason}` : reason;
@@ -212,6 +246,7 @@ export class ReceiptDetail implements OnInit {
     this.document.set(await this.client.read(getApiV1ReceiptsById({ ...this.client.options(), path: { id: receiptId } })));
     const document = this.document()!.data;
     this.resetControls();
+    this.similar.set([]);
     this.draft.set(null);
     this.review.set(null);
     this.extraction.set(null);
@@ -239,6 +274,7 @@ export class ReceiptDetail implements OnInit {
     this.draft.set(view);
     this.header.set(view.data.header);
     this.lines.set(view.data.lines.map(editableLine));
+    this.touched.set(new Set());
     this.candidate.set(view.data.duplicate?.candidateReceiptIds[0] ?? '');
     const result = await this.client.read(reviewReceiptDraft({ ...this.client.options(), path }));
     if (result.etag !== view.etag && view.data.status !== 'Processing') throw new RequestFailed(412);
@@ -287,6 +323,24 @@ export class ReceiptDetail implements OnInit {
     this.lines.update(lines => lines.map(line => line.key === key ? { ...line, [field]: value || null } : line));
   }
 
+  protected setDescription(key: string, value: string): void {
+    this.touched.update(current => new Set(current).add(key));
+    this.setLine(key, 'description', value);
+  }
+
+  /** Nome mostrato nel campo: quello digitato dall'utente, altrimenti il nome calcolato (il valore inviato non cambia). */
+  protected shownName(line: EditorLine): string {
+    if (this.touched().has(line.key)) return line.description ?? '';
+    return lineExtras(line.source).displayName || line.description || line.source?.rawText || '';
+  }
+
+  protected nameBadge(line: EditorLine): string | null {
+    if (this.touched().has(line.key)) return nameSourceLabels['Manual'] ?? null;
+    return nameSourceLabels[lineExtras(line.source).nameSource ?? ''] ?? null;
+  }
+
+  protected printed(line: EditorLine): string | null { return line.source?.rawText ?? null; }
+
   protected addLine(): void {
     const key = crypto.randomUUID();
     this.lines.update(lines => [...lines, { key, lineIdentityId: null, description: null, kind: 'Product',
@@ -329,6 +383,8 @@ export class ReceiptDetail implements OnInit {
           ({ lineIdentityId, description, kind, quantity: decimal(quantity), saleUnit, unitPrice: decimal(unitPrice), lineAmount: decimal(lineAmount) })) : null,
       };
       const path = { receiptId: this.receiptId(), draftId: draft.data.draftId };
+      const edits = this.editedDescriptions(draft.data);
+      this.similar.set([]);
       const result = await this.client.mutate(undefined, draft.etag,
         headers => editReceiptDraft({ ...this.client.options(), headers, path, body }));
       this.draft.set(result);
@@ -336,9 +392,48 @@ export class ReceiptDetail implements OnInit {
       this.lines.set(result.data.lines.map(editableLine));
       this.review.set(null);
       this.attested.set(false);
+      // Ricarica bozza, quadratura, anomalie ed estrazione: tutto lo stato mostrato viene dal server.
       await this.loadDraft(draft.data.draftId);
-      this.notice.set('Bozza salvata.');
+      this.notice.set(this.afterSave(draft.data, edits));
     });
+  }
+
+  /** Righe di cui l'utente ha cambiato la descrizione in questo salvataggio (sorgenti di una possibile propagazione). */
+  private editedDescriptions(base: ReceiptDraftView): { key: string; description: string; occurrence: string | null }[] {
+    const before = new Map(base.lines.map(line => [line.lineIdentityId, line.description ?? '']));
+    return this.lines().filter(line => line.lineIdentityId && this.touched().has(line.key)
+      && (line.description ?? '') !== (before.get(line.lineIdentityId) ?? ''))
+      .map(line => ({ key: line.key, description: line.description ?? '', occurrence: lineExtras(line.source).occurrenceKey ?? null }));
+  }
+
+  /** Confronta le descrizioni prima/dopo il salvataggio: avvisa delle occorrenze aggiornate dal server e propone le altre. */
+  private afterSave(base: ReceiptDraftView, edits: { key: string; description: string; occurrence: string | null }[]): string {
+    if (!edits.length) return 'Bozza salvata.';
+    const before = new Map(base.lines.map(line => [line.lineIdentityId, line.description ?? '']));
+    const edited = new Set(edits.map(edit => edit.key));
+    const updated = this.lines().filter(line => !edited.has(line.key) && before.has(line.key)
+      && (line.description ?? '') !== (before.get(line.key) ?? ''));
+    const updatedKeys = new Set(updated.map(line => line.key));
+    const suggestions: SimilarSuggestion[] = [];
+    for (const edit of edits.filter(item => item.occurrence)) {
+      const keys = this.lines().filter(line => !edited.has(line.key) && !updatedKeys.has(line.key)
+        && lineExtras(line.source).occurrenceKey === edit.occurrence && (line.description ?? '') !== edit.description
+        && !suggestions.some(item => item.keys.includes(line.key))).map(line => line.key);
+      if (keys.length) suggestions.push({ description: edit.description, keys });
+    }
+    this.similar.set(suggestions);
+    return updated.length
+      ? `Bozza salvata. Descrizione aggiornata su ${updated.length} ${updated.length === 1 ? 'occorrenza' : 'occorrenze'} dello stesso prodotto.`
+      : 'Bozza salvata.';
+  }
+
+  /** Applica la descrizione alle righe simili solo nel modulo (non prezzi né quantità): il salvataggio resta all'utente. */
+  protected applySimilar(index: number): void {
+    const item = this.similar()[index];
+    if (!item) return;
+    this.touched.update(current => new Set([...current, ...item.keys]));
+    this.lines.update(lines => lines.map(line => item.keys.includes(line.key) ? { ...line, description: item.description } : line));
+    this.similar.update(current => current.filter((_, position) => position !== index));
   }
 
   // Owner choices from the resolution panel: set or clear the product/format of one draft line, with the draft version.
@@ -370,20 +465,94 @@ export class ReceiptDetail implements OnInit {
     this.setHeader('storeId', storeId);
   }
 
-  protected async proposeLine(event: ProposeEvent): Promise<void> {
+  protected async proposeLine(event: ProposeEvent): Promise<ProposeOutcome> {
+    const draft = this.draft();
+    if (!draft || this.resolutionLocked()) return { ok: false, message: 'Salva la bozza prima di proporre un prodotto.' };
+    let outcome: ProposeOutcome = { ok: false, message: 'Operazione non riuscita. Puoi riprovare.' };
+    await this.run(async () => {
+      const body = { receiptId: this.receiptId(), draftId: draft.data.draftId, lineIdentityId: event.lineIdentityId,
+        expectedDraftVersion: draft.data.draftVersion, suggestion: event.suggestion, includeEquivalent: true };
+      try {
+        // Stessa chiave di idempotenza finché il contenuto non cambia: un nuovo tentativo dopo un errore non duplica la proposta.
+        await this.client.mutate(['from-line', body], undefined, headers => createProposalFromLine({ ...this.client.options(), headers, body }));
+      } catch (error) {
+        if (!(error instanceof RequestFailed)) throw error;
+        outcome = { ok: false, message: this.proposalFailure(error) };
+        if (error.status === 412 || error.code === 'draft_version_mismatch') {
+          // La bozza è cambiata: si ricarica, il modulo conserva i dati inseriti.
+          try { await this.loadDraft(draft.data.draftId); } catch { /* il messaggio resta valido */ }
+        }
+        return;
+      }
+      outcome = { ok: true };
+      await this.loadDraft(draft.data.draftId);
+      this.notice.set('Proposta creata in bozza e collegata alla riga. Per renderla disponibile al catalogo va inviata ai curatori.');
+      this.proposalCreated.set(true);
+    });
+    return outcome;
+  }
+
+  private proposalFailure(error: RequestFailed): string {
+    if (error.status === 403 || error.code === 'authorization_required') {
+      return 'Per creare e inviare proposte serve l’autorizzazione al contributo «Catalogo». Concedila in Impostazioni › Condivisione contributi, poi riprova.';
+    }
+    if (error.status === 412 || error.code === 'draft_version_mismatch') {
+      return 'La bozza era cambiata e l’ho ricaricata. I dati del modulo sono conservati: controllali e riprova.';
+    }
+    if (error.status === 409) {
+      return 'La proposta è in conflitto con lo stato attuale (la riga è già collegata ad altro, oppure esiste una proposta diversa). Controlla la riga e riprova.';
+    }
+    if (error.status === 422) {
+      return `Dati della proposta non validi. ${explainProblem(error)}`;
+    }
+    return explainProblem(error);
+  }
+
+  // Ricalcolo dei soli suggerimenti di riconoscimento (nessuna nuova estrazione), con il job seguito fino al termine.
+  protected async recomputeSuggestions(): Promise<void> {
     const draft = this.draft();
     if (!draft || this.resolutionLocked()) return;
     await this.run(async () => {
-      const body = { receiptId: this.receiptId(), draftId: draft.data.draftId, lineIdentityId: event.lineIdentityId,
-        expectedDraftVersion: draft.data.draftVersion, suggestion: event.suggestion };
+      const path = { receiptId: this.receiptId(), draftId: draft.data.draftId };
+      const { data } = await this.client.versioned(['recompute', path, draft.etag], draft.etag,
+        headers => recomputeResolution(this.client.options(), path, headers, null));
+      this.notice.set('Ricalcolo dei suggerimenti in corso…');
+      const jobId = data?.jobId ?? null;
+      let status = jobId ? 'Queued' : 'Succeeded';
+      for (let attempt = 0; jobId && !terminalJobs.has(status) && attempt < 90 && !this.destroy.destroyed; attempt++) {
+        await new Promise(resolve => window.setTimeout(resolve, 1500));
+        const job = await this.optional(this.client.read(readReceiptJob({ ...this.client.options(), path: { id: jobId } })));
+        status = job?.data.status ?? 'Failed';
+      }
+      await this.loadDraft(draft.data.draftId);
+      if (status === 'Succeeded') this.notice.set('Suggerimenti AI aggiornati.');
+      else if (terminalJobs.has(status)) this.feedback.set('Il ricalcolo dei suggerimenti non è riuscito. Puoi riprovare.');
+      else this.notice.set('Il ricalcolo richiede più tempo del previsto: aggiorna la pagina tra poco per vedere i nuovi suggerimenti.');
+    });
+  }
+
+  // Invio della proposta in bozza ai curatori (il curatore passa poi alla pagina di revisione, che applica i controlli di sempre).
+  protected async submitProposal(bundleId: string): Promise<void> {
+    const draft = this.draft();
+    if (!draft || this.resolutionLocked()) return;
+    await this.run(async () => {
+      const { data: bundles } = await this.client.read(listProposalBundles({ ...this.client.options(), query: { limit: 50 } }));
+      const bundle = bundles.find(item => item.id === bundleId);
+      if (!bundle) throw new RequestFailed(404);
       try {
-        await this.client.mutate(['from-line', body], undefined, headers => createProposalFromLine({ ...this.client.options(), headers, body }));
+        await this.client.mutate(['submit', bundle.id, bundle.version], undefined, headers => submitProposalBundle({
+          ...this.client.options(), headers, path: { id: bundle.id }, body: { expectedVersion: bundle.version } }));
       } catch (error) {
-        if (error instanceof RequestFailed && error.status !== 412) { this.feedback.set(explainProblem(error)); return; }
+        if (error instanceof RequestFailed && (error.status === 403 || error.code === 'authorization_required')) {
+          this.feedback.set('Per inviare la proposta serve l’autorizzazione al contributo «Catalogo»: concedila in Impostazioni › Condivisione contributi.');
+          return;
+        }
         throw error;
       }
       await this.loadDraft(draft.data.draftId);
-      this.notice.set('Proposta creata in bozza e collegata alla riga. Inviala dalla pagina «Le mie proposte».');
+      this.notice.set(this.curator()
+        ? 'Proposta inviata. Aprila nella revisione del catalogo per approvarla: i controlli restano quelli di sempre.'
+        : 'Proposta inviata ai curatori.');
       this.proposalCreated.set(true);
     });
   }

@@ -22,7 +22,10 @@
 }
 @if (notice()) {
   <p class="receipt-feedback success" role="status">{{ notice() }}
-    @if (proposalCreated()) { <a class="text-button" routerLink="/proposte">Apri le mie proposte</a> }
+    @if (proposalCreated()) {
+      <a class="text-button" routerLink="/proposte">Apri le mie proposte</a>
+      @if (curator()) { <a class="text-button" routerLink="/revisione-catalogo">Apri la revisione del catalogo</a> }
+    }
   </p>
 }
 
@@ -75,18 +78,20 @@
           } @else if (extraction()) {
             <p class="muted">Nessun pagamento letto dalla foto.</p>
           }
-          @if (review()?.issues?.length || extraction()?.review?.warnings?.length || anomalies().length || job()?.status === 'Failed') {
+          @if (hasActiveIssues()) {
             <div class="issues">
               <h3>Anomalie</h3>
               @if (job()?.status === 'Failed') { <p>L’estrazione si è interrotta. Puoi riprovare o compilare la bozza a mano.</p> }
-              @if (anomalies().length) {
-                <p>Queste voci stampate non sono state registrate. Confrontale con la foto e usa «Aggiungi riga» o correggi le righe esistenti.</p>
+              @if (openAnomalies().length) {
+                <p>Queste voci stampate non sono state registrate o richiedono una verifica. Confrontale con la foto e usa «Aggiungi riga» o correggi le righe esistenti.</p>
                 <ul class="anomaly-list">
-                  @for (anomaly of anomalies(); track $index) {
+                  @for (anomaly of openAnomalies(); track $index) {
                     <li>
                       <strong>{{ anomalyTitle(anomaly) }}</strong>
+                      @if (anomalyStatus(anomaly); as status) { <span class="receipt-tag attention">{{ status }}</span> }
                       @if (anomaly.rawText) { <code class="raw-line">{{ anomaly.rawText }}</code> }
                       <small>{{ anomalyDetail(anomaly) }}</small>
+                      @if (anomalyLine(anomaly); as lineId) { <button class="text-button" type="button" (click)="chooseLine(lineId, true)">Vai alla riga</button> }
                     </li>
                   }
                 </ul>
@@ -99,17 +104,38 @@
                     }
                   </li>
                 }
-                @for (warning of extraction()?.review?.warnings; track warning) {
-                  @if (warning !== 'IncompleteCoverage') { <li>{{ label(warning) }}</li> }
-                }
+                @for (warning of activeWarnings(); track warning) { <li>{{ label(warning) }}</li> }
               </ul>
             </div>
+          }
+          @if (resolvedAnomalies().length) {
+            <details class="issues quiet-issues">
+              <summary>Anomalie risolte ({{ resolvedAnomalies().length }})</summary>
+              <ul class="anomaly-list">
+                @for (anomaly of resolvedAnomalies(); track $index) {
+                  <li>
+                    <strong>{{ anomalyTitle(anomaly) }}</strong>
+                    @if (anomalyStatus(anomaly); as status) { <span class="receipt-tag">{{ status }}</span> }
+                    @if (anomaly.rawText) { <code class="raw-line">{{ anomaly.rawText }}</code> }
+                    @if (anomalyLine(anomaly); as lineId) { <button class="text-button" type="button" (click)="chooseLine(lineId, true)">Vai alla riga</button> }
+                  </li>
+                }
+              </ul>
+            </details>
+          }
+          @if (hasActiveWarnings() && originalWarnings().length) {
+            <details class="issues quiet-issues">
+              <summary>Evidenze dell’estrazione originale ({{ originalWarnings().length }})</summary>
+              <p class="muted">Avvisi registrati al momento della lettura della foto: possono riferirsi a problemi già corretti.</p>
+              <ul>@for (warning of originalWarnings(); track warning) { <li>{{ label(warning) }}</li> }</ul>
+            </details>
           }
         </section>
 
         @if (editable() && resolution()) {
           <receipt-resolution [resolution]="resolution()" [lines]="version.data.lines" [locked]="resolutionLocked()"
-            (accept)="acceptProduct($event)" (clear)="unlinkProduct($event)" (propose)="proposeLine($event)" (useStore)="useStore($event)" />
+            [curator]="curator()" [create]="createProposal" (accept)="acceptProduct($event)" (clear)="unlinkProduct($event)"
+            (recompute)="recomputeSuggestions()" (sendBundle)="submitProposal($event)" (useStore)="useStore($event)" />
         }
 
         @if (version.data.duplicate?.pending) {
@@ -180,6 +206,12 @@
             <button class="text-button" type="button" [disabled]="!editable() || busy() || needsReload()" (click)="addLine()">+ Aggiungi riga</button>
           </div>
           @if (!lines().length) { <p class="muted">Aggiungi le voci riportate sullo scontrino.</p> }
+          @for (item of similar(); track $index) {
+            <p class="receipt-feedback" role="status">Altre {{ item.keys.length }} {{ item.keys.length === 1 ? 'riga simile ha' : 'righe simili hanno' }} una descrizione diversa da «{{ item.description }}».
+              <button class="text-button" type="button" [disabled]="!editable() || busy() || needsReload()" (click)="applySimilar($index)">Applica a {{ item.keys.length }} {{ item.keys.length === 1 ? 'riga simile' : 'righe simili' }}</button>
+              <small class="block">Cambia solo la descrizione, non prezzi né quantità. Poi salva la bozza.</small>
+            </p>
+          }
           @if (flagged().length) {
             <h3>Da verificare</h3>
             @for (line of flagged(); track line.key) { <ng-container [ngTemplateOutlet]="lineEditor" [ngTemplateOutletContext]="{ $implicit: line }" /> }
@@ -294,15 +326,19 @@
 <ng-template #lineEditor let-line>
   <article class="editable-line" [id]="'line-' + line.key" tabindex="-1" [class.active-line]="selection()?.id === line.key" (focusin)="chooseLine(line.key)">
     <details [open]="selection()?.id === line.key">
-      <summary (click)="chooseLine(line.key)"><span>{{ line.description || line.source?.rawText || 'Nuova riga' }}</span>
+      <summary (click)="chooseLine(line.key)"><span>{{ shownName(line) || 'Nuova riga' }}</span>
         <strong>{{ amount(line.lineAmount, header()?.currency) }}</strong>
       </summary>
-      @if (line.source?.rawText) {
-        <p class="muted raw-text"><strong>Stampato</strong> {{ line.source.rawText }}</p>
+      @if (printed(line); as original) {
+        <p class="muted raw-text"><strong>Stampato</strong> {{ original }}</p>
       }
       <fieldset [disabled]="!editable() || busy() || needsReload()">
         <div class="fields-grid">
-          <label class="field">Descrizione <input maxlength="400" [ngModel]="line.description" (ngModelChange)="setLine(line.key, 'description', $event)"></label>
+          <label class="field">Descrizione
+            @if (nameBadge(line); as badge) { <span class="receipt-tag name-badge" [class.attention]="badge === 'Suggerito dall’AI'">{{ badge }}</span> }
+            <input maxlength="400" [ngModel]="shownName(line)" (ngModelChange)="setDescription(line.key, $event)">
+            @if (nameBadge(line) === 'Suggerito dall’AI') { <small class="muted">Nome suggerito: non è un collegamento verificato al catalogo.</small> }
+          </label>
           <label class="field">Tipo <select [ngModel]="line.kind" (ngModelChange)="setLine(line.key, 'kind', $event)">
             @for (kind of kinds; track kind[0]) { <option [value]="kind[0]">{{ kind[1] }}</option> }
           </select></label>

@@ -25,11 +25,9 @@
 .receipt-tabs { border-bottom: 1px solid var(--line); margin-bottom: 1.2rem; }
 .receipt-tabs [aria-current] { border-bottom: 2px solid var(--accent); border-radius: 0; }
 
+/* Colori dei pulsanti: design system globale (styles.css). Qui solo ingombri. */
 ion-button {
-  --background: var(--accent);
-  --background-hover: var(--accent);
   --border-radius: .55rem;
-  --color: var(--accent-ink);
   --padding-start: .9rem;
   --padding-end: .9rem;
   min-height: 2.75rem;
@@ -40,7 +38,6 @@ ion-button {
   flex-shrink: 1;
   max-width: 100%;
 }
-ion-button[fill='outline'] { --border-color: var(--accent); --color: var(--ink); }
 ion-progress-bar { --progress-background: var(--accent); --background: var(--line); }
 
 .text-button {
@@ -220,3 +217,12 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 .resolution-line p { margin: .3rem 0; }
 .resolution-option { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin-block: .45rem; }
 .block { display: block; color: var(--muted); }
+
+.full-row { grid-column: 1 / -1; margin: 0; }
+.search-box, .batch-box { margin-block: .5rem; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: .65rem; }
+.format-select { display: block; max-width: 100%; margin-top: .35rem; min-height: 2.75rem; padding: .4rem .5rem;
+  border: 1px solid var(--color-control-border); border-radius: .55rem; background: var(--panel); color: var(--ink); font: inherit; }
+.name-badge { justify-self: start; }
+.quiet-issues { margin-top: .65rem; background: color-mix(in srgb, var(--muted) 10%, var(--panel)); }
+.quiet-issues summary { color: var(--ink); }
+.anomaly-list .receipt-tag { margin-inline-start: .4rem; }

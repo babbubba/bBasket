@@ -5,7 +5,10 @@
       <span class="receipt-tag" [class.attention]="attention().length">{{ attention().length ? attention().length + ' da verificare' : 'Tutto riconosciuto' }}</span>
     </div>
     @if (review.status === 'Partial') { <p class="muted">Alcune righe non sono state analizzate (limite di chiamate o errore): controllale a mano.</p> }
-    <p class="muted">I prodotti proposti dall’AI non sono verificati: diventano collegamenti solo se li accetti tu.</p>
+    <p class="muted">I nomi e i prodotti proposti dall’AI non sono verificati: diventano collegamenti solo se li accetti tu.</p>
+    <div class="receipt-actions">
+      <ion-button fill="outline" [disabled]="locked()" (click)="recompute.emit()">Ricalcola suggerimenti AI</ion-button>
+    </div>
 
     <p>
       @switch (review.store.kind) {
@@ -28,7 +31,34 @@
       </ul>
     }
 
-    @if (locked()) { <p class="muted">Salva la bozza prima di accettare o proporre prodotti.</p> }
+    @if (locked()) { <p class="muted">Salva la bozza prima di accettare, ricalcolare o proporre prodotti.</p> }
+
+    @if (batchRows().length > 1) {
+      <details class="batch-box">
+        <summary>Crea proposte per più righe ({{ batchRows().length }})</summary>
+        <p class="muted">Vengono usati i nomi suggeriti (modificabili poi dalla proposta). Le proposte sono create una alla volta, con l’esito per ciascuna riga.</p>
+        <div class="receipt-actions">
+          <button class="text-button" type="button" (click)="selectAll(true)">Seleziona tutte</button>
+          <button class="text-button" type="button" (click)="selectAll(false)">Deseleziona</button>
+        </div>
+        <ul class="fragment-list">
+          @for (row of batchRows(); track row.line.lineIdentityId) {
+            <li>
+              <label class="checkbox-field">
+                <input type="checkbox" [checked]="selected().has(row.line.lineIdentityId)" [disabled]="locked() || batchBusy()"
+                  (change)="toggleSelected(row.line.lineIdentityId, $any($event.target).checked)">
+                <span>{{ suggestedName(row) }}<small class="block">{{ row.line.rawText || row.line.description }}</small></span>
+              </label>
+              @if (batchResults()[row.line.lineIdentityId]; as outcome) { <small role="status">{{ outcome }}</small> }
+            </li>
+          }
+        </ul>
+        <ion-button [disabled]="locked() || batchBusy() || !selected().size" (click)="createSelected()">
+          Crea proposte selezionate ({{ selected().size }})
+        </ion-button>
+      </details>
+    }
+
     @if (attention().length) {
       <h3>Da verificare</h3>
       @for (row of attention(); track row.line.lineIdentityId) {
@@ -49,17 +79,26 @@
 <ng-template #rowTemplate let-row>
   <article class="resolution-line">
     <div class="section-head">
-      <strong>{{ row.line.description || row.line.rawText || 'Voce' }}</strong>
-      @if (row.line.productId) {
-        <span class="receipt-tag" [class.attention]="row.line.resolutionSource === 'AiProposal'">{{ provenance(row.line) }}</span>
-      } @else {
-        <span class="receipt-tag attention">Non riconosciuto</span>
-      }
+      <strong>{{ title(row) }}</strong>
+      <span class="receipt-tag" [class.attention]="state(row).tone === 'attention'">{{ state(row).label }}</span>
     </div>
     @if (row.line.productId) {
-      <p>{{ directory.name(row.line.productId) }}@if (directory.format(row.line.productId, row.line.formatId)) { · {{ directory.format(row.line.productId, row.line.formatId) }} }</p>
+      <p>{{ directory.name(row.line.productId) }}@if (directory.format(row.line.productId, row.line.formatId)) { · {{ directory.format(row.line.productId, row.line.formatId) }} }
+        @if (provenance(row.line)) { <small class="block">{{ provenance(row.line) }}</small> }</p>
+    } @else if (suggestedName(row)) {
+      <p><strong>Nome commerciale suggerito:</strong> {{ suggestedName(row) }}
+        <small class="block">Suggerimento dell’AI, non verificato: non è un collegamento al catalogo.</small></p>
     }
-    @if (row.entry?.stale) { <p class="muted">Riga modificata: i suggerimenti calcolati non valgono più.</p> }
+    @if (proposalLink(row); as bundle) {
+      <p><a class="text-button" routerLink="/proposte" [queryParams]="{ bundle }">Apri la proposta</a>
+        @if (canSend(row)) {
+          <button class="text-button" type="button" [disabled]="locked()" (click)="sendBundle.emit(bundle)">
+            {{ curator() ? 'Invia e vai alla revisione' : 'Invia ai curatori' }}
+          </button>
+        }
+      </p>
+    }
+    @if (row.entry?.stale) { <p class="muted">Il testo della riga è cambiato: i suggerimenti calcolati potrebbero non valere più. Puoi ricalcolarli.</p> }
     @for (code of row.reasons; track code) { <small class="block">{{ reason(code) }}</small> }
     @for (option of row.options; track option.key) {
       <div class="resolution-option">
@@ -75,21 +114,65 @@
       </div>
     }
     <div class="receipt-actions">
-      @if (!row.line.productId && !row.entry?.stale) {
-        <button class="text-button" type="button" [disabled]="locked()" (click)="openProposal(row)">Proponi al catalogo</button>
+      @if (!row.line.productId) {
+        <button class="text-button" type="button" [disabled]="locked()" (click)="openProposal(row)">Proponi manualmente al catalogo</button>
       }
+      <button class="text-button" type="button" [disabled]="locked()" (click)="openSearch(row)">Cerca prodotto nel catalogo</button>
       @if (row.line.productId) {
         <button class="text-button" type="button" [disabled]="locked()" (click)="clear.emit(row.line.lineIdentityId)">Scollega prodotto</button>
       }
     </div>
+
+    @if (searching() === row.line.lineIdentityId) {
+      <form class="search-box" (submit)="$event.preventDefault(); search()">
+        <label class="field">Cerca nel catalogo
+          <input maxlength="120" [value]="searchText()" (input)="searchText.set($any($event.target).value)" placeholder="Nome, marca o variante">
+        </label>
+        <div class="receipt-actions">
+          <ion-button type="submit" fill="outline" [disabled]="searchBusy() || searchText().trim().length < 2">Cerca</ion-button>
+          <button class="text-button" type="button" (click)="searching.set(null)">Chiudi</button>
+        </div>
+        @if (searchError()) { <p role="alert">{{ searchError() }}</p> }
+        @if (searchBusy()) { <p role="status" class="muted">Ricerca…</p> }
+        @if (searchResults(); as found) {
+          @if (!found.length) { <p class="muted">Nessun prodotto trovato. Puoi proporlo al catalogo.</p> }
+          <ul class="fragment-list">
+            @for (product of found; track product.id) {
+              <li>
+                <span>{{ product.canonicalName }}{{ product.variant ? ' · ' + product.variant : '' }}
+                  @if (formatsOf(product.id).length) {
+                    <select class="format-select" [attr.aria-label]="'Formato di ' + product.canonicalName"
+                      (change)="chooseFormat(product.id, $any($event.target).value)">
+                      <option value="">Formato da scegliere dopo</option>
+                      @for (format of formatsOf(product.id); track format.id) { <option [value]="format.id">{{ directory.format(product.id, format.id) }}</option> }
+                    </select>
+                  }
+                </span>
+                <ion-button [disabled]="locked()" (click)="link(row, product)">Collega</ion-button>
+              </li>
+            }
+          </ul>
+        }
+      </form>
+    }
+
     @if (proposing() === row.line.lineIdentityId) {
       <form class="fields-grid" (submit)="$event.preventDefault(); sendProposal()">
-        <label class="field">Nome del prodotto<input maxlength="240" required [value]="draftName()" (input)="draftName.set($any($event.target).value)"></label>
+        <label class="field">Nome commerciale<input maxlength="240" required [value]="draftName()" (input)="draftName.set($any($event.target).value)"></label>
         <label class="field">Marca<input maxlength="200" [value]="draftBrand()" (input)="draftBrand.set($any($event.target).value)"></label>
+        <label class="field">Variante<input maxlength="120" [value]="draftVariant()" (input)="draftVariant.set($any($event.target).value)"></label>
         <label class="field">Formato (es. 400 g)<input maxlength="60" [value]="draftFormat()" (input)="draftFormat.set($any($event.target).value)"></label>
-        <div class="receipt-actions">
-          <ion-button type="submit" [disabled]="locked() || !draftName().trim()">Crea proposta</ion-button>
-          <button class="text-button" type="button" (click)="proposing.set(null)">Annulla</button>
+        <label class="field">Famiglia merceologica
+          <select [value]="draftFamily()" (change)="draftFamily.set($any($event.target).value)">
+            <option value="" [selected]="!draftFamily()">Nessuna (la sceglie il curatore)</option>
+            @if (draftFamily() && !families().length) { <option [value]="draftFamily()" selected>Famiglia suggerita</option> }
+            @for (family of families(); track family.id) { <option [value]="family.id" [selected]="family.id === draftFamily()">{{ family.canonicalName }}</option> }
+          </select>
+        </label>
+        @if (formError()) { <p class="full-row" role="alert">{{ formError() }}</p> }
+        <div class="receipt-actions full-row">
+          <ion-button type="submit" [disabled]="locked() || formBusy() || !draftName().trim()">{{ formBusy() ? 'Creazione…' : 'Crea proposta' }}</ion-button>
+          <button class="text-button" type="button" [disabled]="formBusy()" (click)="proposing.set(null)">Annulla</button>
         </div>
       </form>
     }

@@ -1,6 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
@@ -47,6 +47,7 @@ const num = (form: FormData, key: string): number | null => {
 })
 export class Proposals {
   private readonly session = inject(Session);
+  private readonly route = inject(ActivatedRoute);
   private readonly client = inject(ReceiptClient);
   protected readonly directory = inject(ProductDirectory);
   protected readonly status = bundleStatus;
@@ -82,6 +83,9 @@ export class Proposals {
       ]);
       this.bundles.set(bundles.data);
       this.authorizations.set(authorizations.data);
+      // Collegamento diretto dalla riga dello scontrino: ?bundle=<id> apre la proposta indicata.
+      const wanted = this.route.snapshot.queryParamMap.get('bundle');
+      if (wanted && bundles.data.some(item => item.id === wanted)) this.open.set(wanted);
     });
   }
 
