@@ -1,0 +1,203 @@
+namespace bBasket.Domain.Pricing;
+
+public enum PriceSourceOutcome { Published, PendingIdentity, PendingAuthorization, PendingReview, Ineligible, Withdrawn }
+
+public enum DiscountOrigin { Unknown, General, Personal }
+
+/// <summary>A counted discount component attached to the line. Inclusion/amount unknown means the line net is not reliable.</summary>
+public sealed record LineDiscountFact(decimal? SignedAmount, DiscountOrigin Origin, bool InclusionKnown = true);
+
+/// <summary>Catalog format (immutable pack description) as stored; units are the catalog strings.</summary>
+public sealed record FormatFact(decimal? NetQuantity, string? NetUnit, decimal? DrainedQuantity, string? DrainedUnit,
+    int? PackCount, decimal? QuantityPerPiece);
+
+/// <summary>
+/// Everything the deterministic publication policy looks at. The caller loads it from one consistent state (locks held),
+/// the policy itself is pure: same facts, same decision.
+/// </summary>
+public sealed record PriceSourceFacts
+{
+    public required bool ReceiptActive { get; init; }
+    public required bool RevisionCurrent { get; init; }
+    public required bool Reconciled { get; init; }
+    public required PriceLineKind LineKind { get; init; }
+    public Guid? ProductId { get; init; }
+    public bool ProductVerified { get; init; }
+    public Guid? StoreId { get; init; }
+    public bool StoreVerified { get; init; }
+    public Guid? FormatId { get; init; }
+    public bool FormatVerified { get; init; }
+    public FormatFact? Format { get; init; }
+    public string? Currency { get; init; }
+    public decimal? Quantity { get; init; }
+    public bool QuantityKnown { get; init; }
+    public string? SaleUnit { get; init; }
+    public decimal? PrintedUnitPrice { get; init; }
+    public decimal? NetAmount { get; init; }
+    public IReadOnlyList<LineDiscountFact> LineDiscounts { get; init; } = [];
+    /// <summary>A counted document-level discount whose attribution is unknown: the line prices may or may not include it.</summary>
+    public bool UnattributedDocumentDiscount { get; init; }
+    public bool Authorized { get; init; }
+}
+
+public sealed record PriceSourceDecision(PriceSourceOutcome Outcome, string Reason, PriceNormalization? Price = null,
+    bool PersonalDiscountSeparated = false)
+{
+    public bool IsPublished => Outcome == PriceSourceOutcome.Published;
+}
+
+public enum PriceQuality { Normalized, PackPrice }
+
+/// <summary>
+/// Deterministic, versioned eligibility of one receipt line to become a shared market price (spec 03 lifecycle point 4,
+/// spec 06). Order: receipt state, identity, derivation, authorization. Pending states say what is missing; nothing is
+/// guessed: an unknown attribution or an unseparable personal discount never yields a market value.
+/// </summary>
+public static class PricePublicationPolicy
+{
+    public const string PolicyVersion = "eligibility-v1";
+    /// <summary>Stored as the source/observation rule version: normalization rule plus eligibility policy.</summary>
+    public const string RuleVersion = PriceNormalizer.RuleVersion + "+" + PolicyVersion;
+    public const decimal MarketNumericExclusiveLimit = 100_000_000_000_000m;
+    public const int NormalizedPriceScale = 10;
+
+    public static PriceSourceDecision Decide(PriceSourceFacts facts)
+    {
+        if (!facts.ReceiptActive) return new(PriceSourceOutcome.Withdrawn, "ReceiptVoided");
+        if (!facts.RevisionCurrent) return new(PriceSourceOutcome.Withdrawn, "ReceiptRevisionSuperseded");
+        if (!facts.Reconciled) return new(PriceSourceOutcome.Ineligible, "ReceiptDiscrepancy");
+        if (facts.LineKind != PriceLineKind.Product) return new(PriceSourceOutcome.Ineligible, "NotAProductLine");
+
+        if (facts.ProductId is null || facts.StoreId is null)
+            return new(PriceSourceOutcome.PendingIdentity, "VerifiedIdentityRequired");
+        if (!facts.ProductVerified) return new(PriceSourceOutcome.PendingIdentity, "IdentitySuspended");
+        if (!facts.StoreVerified) return new(PriceSourceOutcome.PendingIdentity, "IdentitySuspended");
+        if (facts.FormatId is not null && !facts.FormatVerified) return new(PriceSourceOutcome.PendingIdentity, "IdentitySuspended");
+
+        if (facts.Currency is not { Length: 3 } currency || !currency.All(char.IsAsciiLetter))
+            return new(PriceSourceOutcome.PendingReview, "CurrencyUnknown");
+        if (!facts.QuantityKnown || facts.Quantity is not > 0m) return new(PriceSourceOutcome.PendingReview, "QuantityUncertain");
+        if (!PriceUnitParser.TryParse(facts.SaleUnit, out var saleUnit)) return new(PriceSourceOutcome.PendingReview, "SaleUnitUnknown");
+        if (facts.NetAmount is not > 0m) return new(PriceSourceOutcome.PendingReview, "PriceUnknown");
+
+        var attribution = Attribute(facts, out var attributionReason);
+        if (attributionReason is not null)
+            return new(attribution.Kind == PromotionKind.Personal ? PriceSourceOutcome.Ineligible : PriceSourceOutcome.PendingReview,
+                attributionReason);
+
+        PriceFormatSnapshot? format = null;
+        if (facts.FormatId is not null)
+        {
+            if (!TryFormat(facts.Format, out format)) return new(PriceSourceOutcome.PendingReview, "FormatUnitUnknown");
+        }
+        var line = new PriceLineInput(PriceLineKind.Product, facts.Quantity, saleUnit, facts.PrintedUnitPrice, facts.NetAmount, facts.Currency);
+        PriceNormalization price;
+        try
+        {
+            price = PriceNormalizer.Normalize(line, attribution, format);
+            if (price.Basis == PriceBasis.Pack && format is { DrainedQuantity: > 0m, DrainedUnit: PriceUnit.Gram or PriceUnit.Kilogram })
+                price = PriceNormalizer.Normalize(line, attribution, format, PriceBasis.DrainedMass);
+        }
+        catch (OverflowException)
+        {
+            return new(PriceSourceOutcome.PendingReview, "PriceOutsidePrecision");
+        }
+        if (price.Status == NormalizationStatus.Ineligible) return new(PriceSourceOutcome.Ineligible, "NotAProductLine");
+        if (!price.IsKnown) return new(PriceSourceOutcome.PendingReview, "NormalizationUnknown");
+        if (!FitsMarketNumeric(price.Numerator, 4) || !FitsMarketNumeric(price.UnitSalePrice, NormalizedPriceScale) ||
+            !FitsMarketNumeric(price.NormalizedValue, NormalizedPriceScale) || !FitsMarketNumeric(price.Denominator, NormalizedPriceScale))
+            return new(PriceSourceOutcome.PendingReview, "PriceOutsidePrecision");
+
+        if (!facts.Authorized) return new(PriceSourceOutcome.PendingAuthorization, "PriceOptInRequired", price);
+        return new(PriceSourceOutcome.Published, "Eligible", price, attribution.SeparablePersonalDiscount is > 0m);
+    }
+
+    // Both numeric(18,4) and numeric(24,10) have fourteen integer digits. PostgreSQL rounds ties away from zero.
+    private static bool FitsMarketNumeric(decimal? value, int scale) => value is { } amount &&
+        decimal.Round(amount, scale, MidpointRounding.AwayFromZero) is > 0m and < MarketNumericExclusiveLimit;
+
+    public static PriceQuality QualityOf(PriceNormalization price) => price.Basis == PriceBasis.Pack ? PriceQuality.PackPrice : PriceQuality.Normalized;
+
+    /// <summary>
+    /// Maps the line discounts to the engine attribution. A Personal discount with a known amount is separable (the shelf
+    /// price is reconstructed); an unknown origin, unknown inclusion/amount or an unattributed document discount is Unknown.
+    /// Reason is set only when no market value can exist; Kind Personal marks a never-separable personal discount.
+    /// </summary>
+    internal static PriceAttribution Attribute(PriceSourceFacts facts, out string? reason)
+    {
+        reason = null;
+        decimal general = 0m, personal = 0m;
+        var unknownOrigin = facts.UnattributedDocumentDiscount;
+        var personalWithoutAmount = false;
+        foreach (var discount in facts.LineDiscounts)
+        {
+            if (!discount.InclusionKnown) { unknownOrigin = true; continue; }
+            if (discount.Origin == DiscountOrigin.Unknown) { unknownOrigin = true; continue; }
+            if (discount.SignedAmount is not { } amount || amount == 0m)
+            {
+                if (discount.Origin == DiscountOrigin.Personal) personalWithoutAmount = true;
+                else unknownOrigin = true;
+                continue;
+            }
+            if (discount.Origin == DiscountOrigin.Personal) personal += Math.Abs(amount);
+            else general += Math.Abs(amount);
+        }
+        if (personalWithoutAmount)
+        {
+            reason = "PersonalDiscountNotSeparable";
+            return new PriceAttribution(PromotionKind.Personal);
+        }
+        if (unknownOrigin)
+        {
+            reason = "AttributionUnknown";
+            return new PriceAttribution(PromotionKind.Unknown);
+        }
+        if (general > 0m) return new PriceAttribution(PromotionKind.GeneralPromotion, personal > 0m ? personal : null);
+        if (personal > 0m) return new PriceAttribution(PromotionKind.Personal, personal);
+        return new PriceAttribution(PromotionKind.Regular);
+    }
+
+    private static bool TryFormat(FormatFact? fact, out PriceFormatSnapshot? snapshot)
+    {
+        snapshot = null;
+        if (fact is null) return true;
+        if (!TryUnit(fact.NetQuantity, fact.NetUnit, out var net) || !TryUnit(fact.DrainedQuantity, fact.DrainedUnit, out var drained)) return false;
+        // Per-piece quantity is expressed in the net unit of the format.
+        PriceUnit? perPiece = null;
+        if (fact.QuantityPerPiece is not null)
+        {
+            if (!PriceUnitParser.TryParse(fact.NetUnit, out var unit)) return false;
+            perPiece = unit;
+        }
+        snapshot = new PriceFormatSnapshot(fact.NetQuantity, net, fact.DrainedQuantity, drained, fact.PackCount, fact.QuantityPerPiece, perPiece);
+        return true;
+    }
+
+    private static bool TryUnit(decimal? quantity, string? text, out PriceUnit? unit)
+    {
+        unit = null;
+        if (quantity is null) return true;
+        if (!PriceUnitParser.TryParse(text, out var parsed)) return false;
+        unit = parsed;
+        return true;
+    }
+}
+
+public static class PriceUnitParser
+{
+    /// <summary>Printed or catalog unit text (case-insensitive) to a typed unit; anything else is unknown.</summary>
+    public static bool TryParse(string? text, out PriceUnit unit)
+    {
+        unit = default;
+        switch (text?.Trim().ToLowerInvariant())
+        {
+            case "g" or "gr" or "gram" or "grams" or "grammi": unit = PriceUnit.Gram; return true;
+            case "kg" or "kilo" or "kilogram" or "kilograms" or "chilo" or "chilogrammi": unit = PriceUnit.Kilogram; return true;
+            case "ml" or "milliliter" or "millilitri": unit = PriceUnit.Milliliter; return true;
+            case "cl" or "centiliter" or "centilitri": unit = PriceUnit.Centiliter; return true;
+            case "l" or "lt" or "liter" or "litre" or "litri" or "litro": unit = PriceUnit.Liter; return true;
+            case "pz" or "pc" or "pcs" or "piece" or "pieces" or "pezzo" or "pezzi" or "n" or "nr" or "unit" or "unita": unit = PriceUnit.Piece; return true;
+            default: return false;
+        }
+    }
+}

@@ -238,7 +238,8 @@ public sealed class G3AcceptanceTests(IdentityDatabase factory)
     // ---- Helpers -----------------------------------------------------------------------------------------------
 
     /// <summary>
-    /// No market claim: the slice has no market-observation table yet, and every price source of the receipt is still pending.
+    /// No market claim (T28): every price source of the receipt is still pending, none points at a shared observation, and the
+    /// workspace has no active observation derived from it.
     /// </summary>
     private async Task AssertNoMarketClaimAsync(Guid workspace, Guid receipt)
     {
@@ -249,8 +250,7 @@ public sealed class G3AcceptanceTests(IdentityDatabase factory)
         Assert.All(sources, source => Assert.Contains(source.Status, new[] { PriceSourceStatus.PendingIdentity, PriceSourceStatus.PendingAuthorization,
             PriceSourceStatus.PendingReview, PriceSourceStatus.Withdrawn }));
         Assert.Contains(sources, source => source.Status != PriceSourceStatus.Withdrawn);
-        var tables = await db.Database.SqlQuery<string>($"SELECT table_name AS \"Value\" FROM information_schema.tables WHERE table_name ILIKE '%observation%' OR table_name ILIKE '%market%'").ToListAsync();
-        Assert.Equal(["price_observation_sources"], tables);
+        Assert.All(sources, source => Assert.Null(source.ObservationId));
     }
 
     private async Task<Client> LoginAsync(IdentityDatabase.TestAccount account)
