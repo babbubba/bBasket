@@ -296,6 +296,10 @@ public static class ReceiptLedger
         // are still being collected.
         if (due is { } expected && total != expected && (complete || total > expected))
             issues.Add(new(PaymentMismatch, Review, ExpectedAmount: expected, ActualAmount: total));
+        // A shortfall while payments may still be missing is not a mismatch, but it is never silent: the payment reconciliation
+        // is reported as not verifiable, with what is applied against what is due. Nothing is added to make it balance.
+        else if (due is { } owed && total < owed)
+            issues.Add(new(IncompletePayments, Warning, ExpectedAmount: owed, ActualAmount: total));
         return total;
     }
 
