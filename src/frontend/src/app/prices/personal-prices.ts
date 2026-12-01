@@ -1,21 +1,23 @@
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { IonButton } from '@ionic/angular';
 import { listPersonalPrices } from '../api/generated/sdk.gen';
 import type { ListPersonalPricesData, PersonalFormatView, PersonalPriceView } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
 import { explainProblem } from '../shared/problems';
+import { EmptyState } from '../shared/ui/empty-state';
+import { PageHeader } from '../shared/ui/page-header';
+import { StatusBadge } from '../shared/ui/status-badge';
 import { basisUnit, decimal, historicFormat, price } from './price-display';
 
 type Filters = NonNullable<ListPersonalPricesData['query']>;
 
 @Component({
-  imports: [DatePipe, IonButton, RouterLink],
+  imports: [DatePipe, NgTemplateOutlet, RouterLink, EmptyState, PageHeader, StatusBadge],
   providers: [ReceiptClient],
   templateUrl: './personal-prices.html',
-  styleUrls: ['../receipts/receipts.css', '../catalog/catalog.css', './prices.css'],
+  styleUrl: './prices.css',
 })
 export class PersonalPrices {
   private readonly client = inject(ReceiptClient);

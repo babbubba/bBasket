@@ -1,21 +1,14 @@
 @if (sessionActive()) {
-  <nav class="receipt-nav" aria-label="Riepilogo spesa">
-    <a class="text-button" routerLink="/">← Scontrini</a>
-    <a class="text-button" routerLink="/acquisti">Storico acquisti</a>
-    <a class="text-button" routerLink="/mercato">Prezzi osservati</a>
-  </nav>
-  <header class="receipt-hero">
-    <div><h1>La mia spesa</h1><p>Importi dichiarati e pagamenti degli scontrini confermati e attivi.</p></div>
-  </header>
-  <form class="panel cat-form price-filters" aria-label="Filtri della spesa" (submit)="load($event)">
-    <label>Dal <input name="from" type="date"></label>
-    <label>Al <input name="to" type="date"></label>
-    <label>Valuta
+  <bb-page-header heading="La mia spesa" description="Importi dichiarati e pagamenti degli scontrini confermati e attivi." />
+  <form class="card price-filters" aria-label="Filtri della spesa" (submit)="load($event)">
+    <label class="field">Dal <input name="from" type="date"></label>
+    <label class="field">Al <input name="to" type="date"></label>
+    <label class="field">Valuta
       <select #currencyChoice [value]="currency()" (change)="changeCurrency(currencyChoice.value)">
         @for (code of availableCurrencies(); track code) { <option [value]="code">{{ code }}</option> }
       </select>
     </label>
-    <label>Insegna
+    <label class="field">Insegna
       <select #chainChoice [value]="chosenChain()" (change)="changeChain(chainChoice.value)">
         <option value="">Tutte le insegne</option>
         @for (row of current()?.chains ?? []; track row.chainId) {
@@ -25,7 +18,7 @@
     </label>
     @if (chain(); as selectedChain) {
       @if (selectedChain.chainId) {
-        <label>Punto vendita
+        <label class="field">Punto vendita
           <select #storeChoice [value]="chosenStore()" (change)="chosenStore.set(storeChoice.value)">
             <option value="">Tutti i punti vendita</option>
             @for (row of selectedChain.stores; track row.storeId) {
@@ -35,47 +28,68 @@
         </label>
       }
     }
-    <ion-button type="submit" [disabled]="busy()">Aggiorna periodo</ion-button>
+    <button class="btn btn-primary" type="submit" [disabled]="busy()">Aggiorna periodo</button>
   </form>
 
-  @if (busy()) { <p role="status">Caricamento spesa…</p> }
-  @if (feedback()) { <p role="alert">{{ feedback() }}</p> }
-  @if (!busy()) {
+  @if (busy()) {
+    <bb-empty-state kind="loading" heading="Caricamento spesa…" />
+  } @else {
+    @if (feedback()) {
+      <bb-empty-state class="results-state" kind="error" heading="Aggiornamento della spesa non riuscito" [description]="feedback()" />
+    }
     @if (totals(); as total) {
-      <section class="panel" aria-labelledby="spending-total">
-        <h2 id="spending-total">Riepilogo in {{ currency() }}</h2>
+      <section aria-labelledby="spending-total">
+        <div class="price-section-head">
+          <h2 id="spending-total">Riepilogo in {{ currency() }}</h2>
+          <p class="muted results-period">
+            @let range = period();
+            @if (range.from) {
+              Dal {{ range.from | date:'d MMM y' }}@if (range.to) { al {{ range.to | date:'d MMM y' }} }
+            } @else if (range.to) {
+              Fino al {{ range.to | date:'d MMM y' }}
+            } @else { Tutti i periodi }
+          </p>
+        </div>
         <dl class="price-metrics">
-          <div><dt>Dovuto dichiarato</dt><dd>{{ price(total.declaredDue, currency()) }}</dd></div>
-          <div><dt>Scontrini</dt><dd>{{ total.receiptCount }}</dd></div>
-          <div><dt>Dovuto calcolato</dt><dd>{{ price(total.computedDue, currency()) }}</dd></div>
-          <div><dt>Pagamenti registrati</dt><dd>{{ total.appliedPayments === null ? 'Assenti' : price(total.appliedPayments, currency()) }}</dd></div>
+          <div class="card"><dt>Dovuto dichiarato</dt><dd>{{ price(total.declaredDue, currency()) }}</dd></div>
+          <div class="card"><dt>Scontrini confermati</dt><dd>{{ total.receiptCount }}</dd></div>
+          <div class="card"><dt>Dovuto calcolato</dt><dd>{{ price(total.computedDue, currency()) }}</dd></div>
+          <div class="card"><dt>Pagamenti registrati</dt><dd>{{ total.appliedPayments === null ? 'Assenti' : price(total.appliedPayments, currency()) }}</dd></div>
         </dl>
-        @if (total.discrepancyCount) {
-          <p>Eccezioni di quadratura su {{ total.discrepancyCount }} scontrini. Differenza tra calcolato e dichiarato: {{ price(total.difference, currency()) }}.</p>
+        @if (+total.discrepancyCount > 0) {
+          <p class="price-notice warning">Eccezioni di quadratura su {{ total.discrepancyCount }} scontrini.
+            Differenza tra calcolato e dichiarato: <strong class="tabular">{{ price(total.difference, currency()) }}</strong>.</p>
         }
-        <p>Copertura pagamenti: {{ total.coveredPaymentCount }} completi · {{ total.partialPaymentCount }} parziali o discordanti · {{ total.missingPaymentCount }} senza pagamenti registrati.</p>
+        <p class="price-notice tabular">Copertura pagamenti: {{ total.coveredPaymentCount }} completi ·
+          {{ total.partialPaymentCount }} parziali o discordanti · {{ total.missingPaymentCount }} senza pagamenti registrati.</p>
       </section>
       @if (!store()) {
-        <section class="panel" aria-labelledby="spending-by-store">
-          <h2 id="spending-by-store">Spesa per punto vendita</h2>
-          @for (group of chain() ? [chain()!] : (current()?.chains ?? []); track group.chainId) {
+        <section class="card spending-breakdown" aria-labelledby="spending-by-store">
+          <h2 id="spending-by-store">Spesa per insegna e punto vendita</h2>
+          @for (group of spendingGroups(); track group.chainId) {
             <section class="spending-group">
-              <h3>{{ group.chainName ?? 'Punto vendita ignoto' }} · {{ price(group.totals.declaredDue, currency()) }}</h3>
+              <div class="price-section-head">
+                <h3>{{ group.chainName ?? 'Punto vendita ignoto' }}</h3>
+                <strong class="tabular">{{ price(group.totals.declaredDue, currency()) }}</strong>
+              </div>
               @if (group.chainId) {
                 <ul class="price-list">
                   @for (row of group.stores; track row.storeId) {
-                    <li><span>{{ storeLabel(row) }} · {{ row.totals.receiptCount }} scontrini</span><strong>{{ price(row.totals.declaredDue, currency()) }}</strong></li>
+                    <li>
+                      <span>{{ storeLabel(row) }} <small class="muted tabular">· {{ row.totals.receiptCount }} scontrini</small></span>
+                      <span class="tabular">{{ price(row.totals.declaredDue, currency()) }}</span>
+                    </li>
                   }
                 </ul>
               } @else {
-                <p>{{ group.totals.receiptCount }} scontrini</p>
+                <p class="muted tabular">{{ group.totals.receiptCount }} scontrini</p>
               }
             </section>
           }
         </section>
       }
     } @else if (!feedback()) {
-      <p class="muted">Nessuno scontrino confermato per il periodo e la valuta selezionati.</p>
+      <bb-empty-state heading="Nessuno scontrino confermato" description="Prova a cambiare il periodo o la valuta." />
     }
   }
 }
