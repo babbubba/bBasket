@@ -136,7 +136,7 @@ public sealed class AiHarnessTests
         var invented = Guid.NewGuid().ToString();
         var replay = new AiHarness(new Replay($$"""
             {"decisions":[{"lineId":"{{correlation}}","decision":"Candidate","candidateProductId":"{{invented}}",
-            "candidateFormatId":null,"proposedName":null,"proposedBrand":null,"proposedFormat":null,"evidenceRefs":[],"reason":null,"uncertainty":null}]}
+            "candidateFormatId":null,"proposedName":null,"proposedBrand":null,"proposedFormat":null,"proposedVariant":null,"evidenceRefs":[],"reason":null,"uncertainty":null}]}
             """), NullLogger<AiHarness>.Instance);
         var rejected = await replay.RunAsync(AiContracts.Products,
             Pin with { Specialist = AiSpecialist.ProductResolver, Version = AiContracts.Products.Version }, Guid.NewGuid(),

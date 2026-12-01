@@ -3,6 +3,7 @@ using bBasket.Api.Receipts;
 using bBasket.Api.Security;
 using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Resolution;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Api.Catalog;
@@ -37,11 +38,12 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
             var (_, draft) = await LockDraftAsync(receiptId, draftId, expected, ct);
             var line = await db.ReceiptLineVersions.AsNoTracking().SingleOrDefaultAsync(row => row.ReceiptId == receiptId && row.DraftId == draftId &&
                 row.LineIdentityId == lineId, ct) ?? throw new CatalogApiException(404, "unknown_receipt_line");
-            var description = RetailerText.Optional(CatalogLinking.LineText(line), 160);
+            var description = RetailerText.Optional(CatalogLinking.AliasText(line), 160);
             var items = await BuildItemsAsync(draft, line, description, suggestion, ct);
             var (bundle, created) = await proposals.CreateAsync(new ProposalBundleInput(items), ct);
             var productProposal = bundle.Items.First(item => item.Type == nameof(ProposalTargetType.CommercialProduct)).Id;
-            var link = await LinkCoreAsync(receiptId, draftId, lineId, productProposal, expected, "from-line", ct);
+            var link = await LinkCoreAsync(receiptId, draftId, lineId, productProposal, expected, "from-line", ct,
+                includeEquivalent: input.IncludeEquivalent ?? true);
             return (new FromLineView(bundle, link), created);
         }, ct);
     }
@@ -96,7 +98,7 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
     }
 
     internal async Task<LineLinkView> LinkCoreAsync(Guid receiptId, Guid draftId, Guid lineIdentityId, Guid? proposalId, long expected,
-        string how, CancellationToken ct)
+        string how, CancellationToken ct, bool includeEquivalent = false)
     {
         var (_, draft) = await LockDraftAsync(receiptId, draftId, expected, ct);
         var line = await db.ReceiptLineVersions.SingleOrDefaultAsync(row => row.ReceiptId == receiptId && row.DraftId == draftId &&
@@ -112,21 +114,43 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
         }
 
         var now = clock.GetUtcNow();
-        line.ProposalId = proposalId;
+        RelinkTarget? approved = null;
         if (proposal is { Status: ProposalStatus.Approved } &&
             (await CatalogLinking.TargetsAsync(db, writer.Workspace, proposal.BundleId, ct)).SingleOrDefault(row => row.ProposalId == proposal.Id) is
-            { ProductVerified: true } target && (line.ProductId is null || line.ProductId == target.ProductId))
-            CatalogLinking.Apply(line, target, CatalogLinking.FormatFor(target, draft.PurchaseDate, AliasNormalizer.Normalize(CatalogLinking.LineText(line))));
+            { ProductVerified: true } verified) approved = verified;
+
+        void Link(ReceiptLineVersion row, string reason)
+        {
+            row.ProposalId = proposalId;
+            if (approved is not null && (row.ProductId is null || row.ProductId == approved.ProductId))
+                CatalogLinking.Apply(row, approved, CatalogLinking.FormatFor(approved, draft.PurchaseDate, AliasNormalizer.Normalize(CatalogLinking.LineText(row))));
+            db.CatalogLinkEvents.Add(new CatalogLinkEvent
+            {
+                Id = Guid.NewGuid(), WorkspaceId = writer.Workspace, ReceiptId = receiptId, SnapshotId = draftId, IsPublished = false,
+                LineIdentityId = row.LineIdentityId, ProposalId = proposalId, BundleId = proposal?.BundleId,
+                Action = proposalId is null ? CatalogLinkAction.Unlinked : CatalogLinkAction.Linked, ProductId = row.ProductId, FormatId = row.FormatId,
+                Reason = reason, ActorId = actor.UserId, CreatedAt = now
+            });
+        }
+
+        Link(line, proposalId is null ? "manual-unlink" : how == "from-line" ? "proposal-from-line" : "manual-link");
+        // The same printed article on other rows of the draft (same cleaned text, code and kind) without product or proposal of its
+        // own stands for the same proposal: one proposal, never a duplicate. Amounts and quantities are never touched.
+        var equivalent = new List<Guid>();
+        if (includeEquivalent && proposalId is not null && ReceiptLineText.OccurrenceKey(line) is { } key)
+        {
+            var others = await db.ReceiptLineVersions.Where(row => row.ReceiptId == receiptId && row.DraftId == draftId &&
+                row.LineIdentityId != lineIdentityId && row.ProductId == null && row.ProposalId == null).ToListAsync(ct);
+            foreach (var other in others.OrderBy(row => row.Sequence).Where(row => ReceiptLineText.OccurrenceKey(row) == key))
+            {
+                Link(other, "proposal-from-line-equivalent");
+                equivalent.Add(other.LineIdentityId);
+            }
+        }
         draft.Version++;
         draft.UpdatedAt = now;
-        db.CatalogLinkEvents.Add(new CatalogLinkEvent
-        {
-            Id = Guid.NewGuid(), WorkspaceId = writer.Workspace, ReceiptId = receiptId, SnapshotId = draftId, IsPublished = false,
-            LineIdentityId = lineIdentityId, ProposalId = proposalId, BundleId = proposal?.BundleId,
-            Action = proposalId is null ? CatalogLinkAction.Unlinked : CatalogLinkAction.Linked, ProductId = line.ProductId, FormatId = line.FormatId,
-            Reason = proposalId is null ? "manual-unlink" : how == "from-line" ? "proposal-from-line" : "manual-link", ActorId = actor.UserId, CreatedAt = now
-        });
-        return new LineLinkView(receiptId, draftId, draft.Version, lineIdentityId, line.ProposalId, line.ProductId, line.FormatId);
+        return new LineLinkView(receiptId, draftId, draft.Version, lineIdentityId, line.ProposalId, line.ProductId, line.FormatId,
+            equivalent.Count == 0 ? null : equivalent.ToArray());
     }
 
     private async Task<(Receipt Receipt, ReceiptDraft Draft)> LockDraftAsync(Guid receiptId, Guid draftId, long expected, CancellationToken ct)
@@ -272,15 +296,17 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
             var receipt = receipts.Single(row => row.PublishedRevisionId == line.SnapshotId);
             var revision = revisions[receipt.Id];
             Guid? chain = revision.StoreId is { } store && chains.TryGetValue(store, out var found) ? found : null;
-            var normalized = AliasNormalizer.Normalize(CatalogLinking.LineText(line));
+            // Aliases written before line-text-v2 used the legacy text: both are looked up, the cleaned one first.
+            var texts = ReceiptLineText.AliasTexts(line).Select(AliasNormalizer.Normalize).Where(text => text.Length > 0).Distinct().ToArray();
+            var normalized = texts.FirstOrDefault() ?? "";
             var code = line.PrintedCode?.Trim().ToUpperInvariant();
             var matches = new List<(RelinkTarget Target, string Match, string? Pending)>();
             foreach (var target in targets)
             {
                 if (line.ProposalId == target.ProposalId) matches.Add((target, "Linked", null));
-                else if (normalized.Length > 0 && target.Aliases.Any(alias => alias.NormalizedText == normalized))
+                else if (texts.Length > 0 && target.Aliases.Any(alias => texts.Contains(alias.NormalizedText)))
                 {
-                    var exact = chain is { } chainId && target.Aliases.Any(alias => alias.ChainId == chainId && alias.NormalizedText == normalized &&
+                    var exact = chain is { } chainId && target.Aliases.Any(alias => alias.ChainId == chainId && texts.Contains(alias.NormalizedText) &&
                         (alias.StoreId == null || alias.StoreId == revision.StoreId) && (alias.PrintedCode == null || alias.PrintedCode == code) &&
                         alias.ValidFrom <= revision.PurchaseDate && (alias.ValidTo == null || revision.PurchaseDate < alias.ValidTo));
                     matches.Add((target, "AliasMatch", exact ? null : chain is null ? "ChainUnknown" : "AliasScopeMismatch"));

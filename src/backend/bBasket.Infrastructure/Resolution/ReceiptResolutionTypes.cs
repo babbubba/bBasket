@@ -58,15 +58,19 @@ public sealed record ReceiptStoreCandidate(Guid StoreId, string? StoreCode, stri
 
 /// <summary>
 /// Per economic line. <c>Kind</c> is the AliasResolver kind (Gtin, RetailerCode, PrivateOverride, VerifiedAlias, Candidates,
-/// Ambiguous, Conflict, Unresolved). <c>TextHash</c> fingerprints the line text the result was computed for: an edit of the
-/// line makes the entry stale (<c>Stale</c>, suggestions removed). <c>ResolverState</c>/<c>ClassifierState</c> are null when the
+/// Ambiguous, Conflict, Unresolved). <c>TextHash</c> is the legacy fingerprint of the displayed line text; <c>IdentityHash</c>
+/// (line-id-v1, X3) fingerprints the line identity (cleaned description and printed code, never prices, VAT or quantities):
+/// a change of the identity makes the entry stale (<c>Stale</c>, suggestions removed), a correction of an amount or of the
+/// description's economic tail does not. Entries without <c>IdentityHash</c> are legacy and are read through
+/// <see cref="ReceiptLineText.Matches"/>. <c>ResolverState</c>/<c>ClassifierState</c> are null when the
 /// specialist was not needed; otherwise the decision, <c>Unknown:Code</c> when the resolver rejected the item itself (InvalidCandidate,
 /// MissingDecision, DuplicateDecision, ProposalWithoutName, ...), <c>Failed:Code</c>, <c>BudgetExhausted</c>, <c>Timeout</c>.
 /// </summary>
 public sealed record ReceiptLineResolution(Guid LineIdentityId, string TextHash, string Kind, string Provenance,
     Guid? ProductId, Guid? FormatId, string? FormatSource, bool NeedsReview, IReadOnlyList<string> Reasons,
     IReadOnlyList<ReceiptProductSuggestion> Candidates, ReceiptProductSuggestion? Suggestion, ReceiptProductProposal? Proposal,
-    ReceiptMerchandiseSuggestion? Merchandise, string? ResolverState = null, string? ClassifierState = null, bool Stale = false);
+    ReceiptMerchandiseSuggestion? Merchandise, string? ResolverState = null, string? ClassifierState = null, bool Stale = false,
+    string? IdentityHash = null);
 
 /// <summary>A product (and optional verified format) the owner may pick. <c>Source</c> is Identifier, PrivateOverride, Alias,
 /// ProductName or ProductResolver; a ProductResolver suggestion has provenance AiProposal and is never applied.</summary>
@@ -74,7 +78,8 @@ public sealed record ReceiptProductSuggestion(Guid ProductId, Guid? FormatId, st
     string? Reason);
 
 /// <summary>A new commercial product drafted by the ProductResolver; T24 turns it into a private catalog proposal.</summary>
-public sealed record ReceiptProductProposal(string Name, string? BrandHint, string? FormatHint, string Provenance, string? Reason);
+public sealed record ReceiptProductProposal(string Name, string? BrandHint, string? FormatHint, string Provenance, string? Reason,
+    string? VariantHint = null);
 
 /// <summary>A merchandise family suggestion of the classifier for a known unclassified product or a new proposal.</summary>
 public sealed record ReceiptMerchandiseSuggestion(string Decision, Guid? MerchandiseProductId, string? ProposedName,
@@ -86,54 +91,3 @@ public sealed record ReceiptMerchandiseSuggestion(string Decision, Guid? Merchan
 /// </summary>
 public sealed record ReceiptResolutionCalls(int MatchedLines, int KnownClassifiedSkipped, int ResolverLines, int ResolverCalls,
     int ClassifierItems, int ClassifierCalls, int Budget, int Used);
-
-/// <summary>Text of a draft line as the resolution step and the review editor see it.</summary>
-public static class ReceiptLineText
-{
-    /// <summary>Description shown to the owner: the manual description, else the printed fragments joined on one line.</summary>
-    public static string? Display(ReceiptLineVersion line)
-        => line.ManualDescription ?? (line.RawText is { } raw
-            ? string.Join(' ', raw.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)) : null);
-
-    /// <summary>Fingerprint of the display text: changes as soon as the owner edits the description.</summary>
-    public static string Hash(ReceiptLineVersion line)
-        => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(Display(line) ?? ""))).Substring(0, 16);
-
-    /// <summary>
-    /// Product description used for alias lookup: the manual text, else the first printed fragment without the printed
-    /// amounts of the line (the quantity and price fragments of a multi-line item are not part of the product name).
-    /// </summary>
-    public static string? Resolution(ReceiptLineVersion line)
-    {
-        if (line.ManualDescription is { Length: > 0 } manual) return manual;
-        var first = line.RawText?.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (first is null) return null;
-        var tokens = first.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
-        var kept = new List<string>();
-        var afterAmount = false;
-        foreach (var token in tokens)
-        {
-            if (IsPrintedAmount(token, line))
-            {
-                afterAmount = true;
-                continue;
-            }
-            // A VAT letter or rate printed right after the amount is not part of the name either.
-            if (afterAmount && (token.Length == 1 && char.IsLetter(token[0]) || token.EndsWith('%'))) continue;
-            afterAmount = false;
-            kept.Add(token);
-        }
-        var text = string.Join(' ', kept);
-        return text.Length > 0 ? text : first;
-    }
-
-    private static bool IsPrintedAmount(string token, ReceiptLineVersion line)
-    {
-        var text = token.Trim('-', '−', '€');
-        if (text.Length == 0 || !text.Any(character => character is ',' or '.')) return false;
-        if (!decimal.TryParse(text.Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
-                System.Globalization.CultureInfo.InvariantCulture, out var value)) return false;
-        return line.PrintedAmount is { } amount && value == Math.Abs(amount) ||
-               line.PrintedUnitPrice is { } price && value == Math.Abs(price);
-    }
-}

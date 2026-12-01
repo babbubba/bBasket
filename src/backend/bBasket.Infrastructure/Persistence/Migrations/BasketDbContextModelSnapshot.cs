@@ -4077,6 +4077,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("execution_generation");
 
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("Extraction")
+                        .HasColumnName("kind");
+
                     b.Property<string>("LastError")
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
@@ -4089,6 +4097,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ReceiptId")
                         .HasColumnType("uuid")
                         .HasColumnName("receipt_id");
+
+                    b.Property<string>("RequestJson")
+                        .HasColumnType("text")
+                        .HasColumnName("request_json");
 
                     b.Property<Guid>("RequestedByUserId")
                         .HasColumnType("uuid")

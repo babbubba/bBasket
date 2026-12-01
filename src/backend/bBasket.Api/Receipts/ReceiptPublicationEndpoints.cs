@@ -64,7 +64,7 @@ internal static class ReceiptPublicationEndpoints
         => ReceiptEndpoints.Respond(context, await workflow.EndAsync(receiptId, null, input,
             ReceiptStorageEndpoints.ReadEtag(context.Request), ReceiptStorageEndpoints.ReadIdempotencyKey(context.Request), ct));
 
-    private static RouteHandlerBuilder Versioned(this RouteHandlerBuilder route)
+    internal static RouteHandlerBuilder Versioned(this RouteHandlerBuilder route)
         => route.ProducesProblem(403).ProducesProblem(404).ProducesProblem(409)
             .ProducesProblem(412).ProducesProblem(422).ProducesProblem(428)
             .AddOpenApiOperationTransformer((operation, _, _) =>

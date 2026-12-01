@@ -292,6 +292,7 @@ export type FromLineInput = {
     lineIdentityId: null | string;
     expectedDraftVersion: null | number | string;
     suggestion: null | ProductSuggestionInput;
+    includeEquivalent?: null | boolean;
 };
 
 export type FromLineView = {
@@ -319,6 +320,7 @@ export type LineLinkView = {
     proposalId: null | string;
     productId: null | string;
     formatId: null | string;
+    equivalentLineIdentityIds?: null | Array<string>;
 };
 
 export type LoginRequest = {
@@ -790,6 +792,9 @@ export type ReceiptAnomaly = {
     segmentIndex: number | string;
     fragmentIds: Array<string>;
     reason: string;
+    lineIdentityId?: null | string;
+    sourceFragmentIds?: null | Array<string>;
+    status?: null | string;
 };
 
 export type ReceiptCollectionResponse = {
@@ -948,6 +953,7 @@ export type ReceiptLineResolution = {
     resolverState?: null | string;
     classifierState?: null | string;
     stale?: boolean;
+    identityHash?: null | string;
 };
 
 export type ReceiptLineView = {
@@ -967,6 +973,14 @@ export type ReceiptLineView = {
     productId?: null | string;
     formatId?: null | string;
     resolutionSource?: null | string;
+    printedDescription?: null | string;
+    displayName?: null | string;
+    nameSource?: null | string;
+    descriptionEdited?: boolean;
+    occurrenceKey?: null | string;
+    proposalId?: null | string;
+    proposalBundleId?: null | string;
+    proposalStatus?: null | string;
 };
 
 export type ReceiptListItem = {
@@ -1019,6 +1033,7 @@ export type ReceiptProductProposal = {
     formatHint: null | string;
     provenance: string;
     reason: null | string;
+    variantHint?: null | string;
 };
 
 export type ReceiptProductSuggestion = {
@@ -1038,6 +1053,10 @@ export type ReceiptPublishedLine = {
 
 export type ReceiptReasonInput = {
     reason: null | string;
+};
+
+export type ReceiptRecomputeInput = {
+    lineIdentityIds?: null | Array<string>;
 };
 
 export type ReceiptResolutionCalls = {
@@ -1070,6 +1089,7 @@ export type ReceiptReviewDetails = {
     resolution?: null | ReceiptResolutionReview;
     merchantLegalName?: null | string;
     lineAnnotations?: null | Array<ReceiptExtractionLineSource>;
+    activeWarnings?: null | Array<string>;
 };
 
 export type ReceiptReviewResponse = {
@@ -2007,6 +2027,58 @@ export type EditReceiptDraftResponses = {
 };
 
 export type EditReceiptDraftResponse = EditReceiptDraftResponses[keyof EditReceiptDraftResponses];
+
+export type RecomputeReceiptResolutionData = {
+    body?: null | ReceiptRecomputeInput;
+    headers: {
+        'If-Match': string;
+        'Idempotency-Key': string;
+    };
+    path: {
+        receiptId: string;
+        draftId: string;
+    };
+    query?: never;
+    url: '/api/v1/receipts/{receiptId}/drafts/{draftId}/resolution/recompute';
+};
+
+export type RecomputeReceiptResolutionErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type RecomputeReceiptResolutionError = RecomputeReceiptResolutionErrors[keyof RecomputeReceiptResolutionErrors];
+
+export type RecomputeReceiptResolutionResponses = {
+    /**
+     * Accepted
+     */
+    202: ReceiptMutationResponse;
+};
+
+export type RecomputeReceiptResolutionResponse = RecomputeReceiptResolutionResponses[keyof RecomputeReceiptResolutionResponses];
 
 export type DecideReceiptDuplicateData = {
     body: DuplicateDecisionInput;

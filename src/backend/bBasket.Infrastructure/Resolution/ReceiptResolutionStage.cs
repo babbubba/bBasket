@@ -22,7 +22,9 @@ internal sealed class ReceiptPipelineStage(BasketDbContext db, WorkspaceScope sc
     public async Task<ProcessingResult> ExecuteAsync(ProcessingExecution execution, CancellationToken cancellationToken)
     {
         scope.Bind(execution.WorkspaceId);
-        if (!await db.ReceiptDraftExtractions.AsNoTracking().AnyAsync(row => row.JobId == execution.JobId, cancellationToken))
+        // A resolution-only job (X3 recompute) never extracts or transcribes: the extraction of the draft is already there.
+        if (execution.Kind == ProcessingJobKind.Extraction &&
+            !await db.ReceiptDraftExtractions.AsNoTracking().AnyAsync(row => row.JobId == execution.JobId, cancellationToken))
         {
             var result = await extraction.ExecuteAsync(execution, cancellationToken);
             // Failures keep the established path: the job commit applies whatever was observed and ends the job.
@@ -53,7 +55,12 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
     {
         scope.Bind(execution.WorkspaceId);
         var draft = await db.ReceiptDrafts.AsNoTracking().SingleAsync(item => item.Id == execution.DraftId, ct);
-        var stored = await db.ReceiptDraftExtractions.AsNoTracking().SingleAsync(item => item.JobId == execution.JobId, ct);
+        // An extraction job owns its review row; a resolution-only job (X3 recompute) works on the draft's current one.
+        var recompute = execution.Kind == ProcessingJobKind.Resolution;
+        var stored = recompute
+            ? await db.ReceiptDraftExtractions.AsNoTracking().Where(item => item.DraftId == draft.Id)
+                .OrderByDescending(item => item.AppliedDraftVersion).FirstAsync(ct)
+            : await db.ReceiptDraftExtractions.AsNoTracking().SingleAsync(item => item.JobId == execution.JobId, ct);
         var details = JsonSerializer.Deserialize<ReceiptReviewDetails>(stored.ReviewJson, JsonSerializerOptions.Web)
                       ?? throw new InvalidOperationException("Invalid stored extraction review.");
         // A checkpoint is reusable only for the draft version the job is bound to.
@@ -62,12 +69,13 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
         var lines = await db.ReceiptLineVersions.AsNoTracking().Where(item => item.DraftId == draft.Id)
             .OrderBy(item => item.Sequence).ToArrayAsync(ct);
         var work = lines.Where(line => line.Kind is ReceiptLineKind.Product or ReceiptLineKind.Return or ReceiptLineKind.Unknown)
-            .Select(line => new Work(line, ReceiptLineText.Hash(line), ReceiptLineText.Resolution(line))).ToList();
+            .Select(line => new Work(line, ReceiptLineText.Hash(line), ReceiptLineText.IdentityText(line), ReceiptLineText.Resolution(line))).ToList();
         var priorByLine = prior?.Lines.ToDictionary(item => item.LineIdentityId) ?? [];
         foreach (var item in work)
-            if (priorByLine.TryGetValue(item.Line.LineIdentityId, out var carried) && carried.TextHash == item.Hash) item.Restore(carried);
+            if (priorByLine.TryGetValue(item.Line.LineIdentityId, out var carried) && ReceiptLineText.Matches(carried, item.Line)) item.Restore(carried);
 
         var reasons = new SortedSet<string>(prior?.Reasons ?? [], StringComparer.Ordinal);
+        if (recompute && prior is null) await CarryOverAsync(execution, details.Resolution, work, reasons, ct);
         var used0 = (await ReadBudgetAsync(execution, ct)).Used;
         ReceiptStoreResolution store;
         try
@@ -108,6 +116,32 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
         return new ProcessingResult(ProcessingOutcome.Succeeded, Resolution: final);
     }
 
+    /// <summary>
+    /// A recomputation limited to some lines keeps the previous outcome of the others (never a second specialist call for them).
+    /// Without a request every line is computed again. A previous outcome is reused only while it still describes the line.
+    /// </summary>
+    private async Task CarryOverAsync(ProcessingExecution execution, ReceiptResolutionReview? previous, List<Work> work,
+        SortedSet<string> reasons, CancellationToken ct)
+    {
+        var request = await db.ProcessingJobs.AsNoTracking().Where(item => item.Id == execution.JobId)
+            .Select(item => item.RequestJson).SingleAsync(ct);
+        var targets = request is null ? null : JsonSerializer.Deserialize<RecomputeRequest>(request, JsonSerializerOptions.Web)?.LineIdentityIds;
+        if (previous is null || targets is not { Count: > 0 }) return;
+        var wanted = targets.ToHashSet();
+        var byLine = previous.Lines.ToDictionary(item => item.LineIdentityId);
+        foreach (var item in work)
+        {
+            if (wanted.Contains(item.Line.LineIdentityId) || !byLine.TryGetValue(item.Line.LineIdentityId, out var saved) ||
+                !ReceiptLineText.Matches(saved, item.Line)) continue;
+            item.Restore(saved);
+            foreach (var reason in saved.Reasons.Where(code => code is ResolutionReasons.BudgetExhausted or ResolutionReasons.Timeout or
+                         ResolutionReasons.ResolverFailed or ResolutionReasons.ClassifierFailed)) reasons.Add(reason);
+        }
+    }
+
+    /// <summary>Payload of a resolution-only job: the line identities to recompute (null or empty: every line).</summary>
+    internal sealed record RecomputeRequest(IReadOnlyList<Guid>? LineIdentityIds);
+
     private async Task ResolveAliasesAsync(ProcessingExecution execution, ReceiptDraft draft, ReceiptStoreResolution store,
         List<Work> work, SortedSet<string> reasons, CancellationToken ct)
     {
@@ -122,8 +156,15 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
         foreach (var item in work)
         {
             item.Date = date;
+            // Cleaned identity text first; the legacy text (alias written before line-text-v2) only when it differs and the first found nothing.
             item.Alias = await aliases.ResolveAsync(new AliasLine(execution.WorkspaceId, store.ChainId, storeId, date, item.Text,
                 item.Line.PrintedCode, null), ct);
+            if (!item.Applied && item.LegacyText is { } legacy && !string.Equals(legacy, item.Text, StringComparison.Ordinal))
+            {
+                var fallback = await aliases.ResolveAsync(new AliasLine(execution.WorkspaceId, store.ChainId, storeId, date, legacy,
+                    item.Line.PrintedCode, null), ct);
+                if (fallback is { ProductId: not null } && Work.Matches.Contains(fallback.Kind)) item.Alias = fallback;
+            }
         }
     }
 
@@ -258,16 +299,20 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
     }
 
     /// <summary>Mutable routing state of one economic line while the step runs.</summary>
-    private sealed class Work(ReceiptLineVersion line, string hash, string? text)
+    private sealed class Work(ReceiptLineVersion line, string hash, string? text, string? legacyText)
     {
-        private static readonly HashSet<AliasResolutionKind> Matches =
+        internal static readonly HashSet<AliasResolutionKind> Matches =
             [AliasResolutionKind.Gtin, AliasResolutionKind.RetailerCode, AliasResolutionKind.PrivateOverride, AliasResolutionKind.VerifiedAlias];
 
         private readonly SortedSet<string> reasons = new(StringComparer.Ordinal);
 
         public ReceiptLineVersion Line { get; } = line;
         public string Hash { get; } = hash;
+        /// <summary>Cleaned identity text of the line: what the lookups and the resolver receive.</summary>
         public string? Text { get; } = text;
+        /// <summary>Product text of the resolution before line-text-v2; null when it is the same as <see cref="Text"/>.</summary>
+        public string? LegacyText { get; } = legacyText;
+        public string IdentityHash { get; } = ReceiptLineText.IdentityHash(line);
         public DateOnly? Date { get; set; }
         public AliasResolution? Alias { get; set; }
         public ReceiptProductSuggestion? Suggestion { get; private set; }
@@ -332,7 +377,7 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
                     break;
                 case ProductDecisionKind.NewProposal when outcome.Proposal is { } proposal:
                     Proposal = new ReceiptProductProposal(proposal.Name, proposal.BrandHint, proposal.FormatHint,
-                        ResolutionProvenance.AiProposal, reason);
+                        ResolutionProvenance.AiProposal, reason, proposal.Variant);
                     break;
             }
         }
@@ -357,7 +402,8 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
             var all = new SortedSet<string>(reasons, StringComparer.Ordinal);
             if (Alias is null)
                 return new ReceiptLineResolution(Line.LineIdentityId, Hash, nameof(AliasResolutionKind.Unresolved), ResolutionProvenance.None,
-                    null, null, null, true, all.ToArray(), [], Suggestion, Proposal, Merchandise, ResolverState, ClassifierState);
+                    null, null, null, true, all.ToArray(), [], Suggestion, Proposal, Merchandise, ResolverState, ClassifierState,
+                    IdentityHash: IdentityHash);
 
             foreach (var reason in Alias.Reasons) all.Add(reason);
             var applied = Applied;
@@ -374,7 +420,8 @@ internal sealed class ReceiptResolutionStage(BasketDbContext db, WorkspaceScope 
             return new ReceiptLineResolution(Line.LineIdentityId, Hash, Alias.Kind.ToString(),
                 applied ? ResolutionProvenance.VerifiedAlias : Suggestion is not null || Proposal is not null ? ResolutionProvenance.AiProposal : ResolutionProvenance.None,
                 applied ? Alias.ProductId : null, applied ? Alias.FormatId : null, applied ? Alias.FormatSource?.ToString() : null,
-                needsReview, all.ToArray(), candidates, Suggestion, Proposal, Merchandise, ResolverState, ClassifierState);
+                needsReview, all.ToArray(), candidates, Suggestion, Proposal, Merchandise, ResolverState, ClassifierState,
+                IdentityHash: IdentityHash);
         }
     }
 }

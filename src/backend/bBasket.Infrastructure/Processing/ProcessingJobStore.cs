@@ -63,7 +63,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
             job.NextAttemptAt = null;
             job.UpdatedAt = now;
             return new ProcessingExecution(job.Id, job.WorkspaceId, job.DraftId, job.ExecutionGeneration,
-                job.Attempt, job.CallsUsed, job.DeadlineAt.Value, job.ConfigurationVersion, job.Checkpoint, job.CallBudget);
+                job.Attempt, job.CallsUsed, job.DeadlineAt.Value, job.ConfigurationVersion, job.Checkpoint, job.CallBudget, job.Kind);
         }, ct);
 
     /// <summary>Reserves one durable unit of the provider budget before any external call.</summary>
@@ -191,9 +191,17 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
                 case ProcessingOutcome.Succeeded:
                     // The result is bound to the draft version the job started from; ValidateExecution above already rejected
                     // any other version, so a late resolution can neither assign a store nor set a product.
+                    var changedDraft = false;
                     if (result.Resolution is { } resolution && resolution.InputDraftVersion == draft.Version)
-                        ReceiptResolutionApplier.Apply(db, draft, job, resolution);
+                        changedDraft = ReceiptResolutionApplier.Apply(db, draft, job, resolution);
                     Finish(job, draft, ProcessingJobStatus.Succeeded, null, now);
+                    // A resolution-only job leaves the draft editable; its version moves only when the draft content changed
+                    // (a store or a verified product was applied), so the owner's ETag stays valid otherwise.
+                    if (job.Kind == ProcessingJobKind.Resolution && changedDraft)
+                    {
+                        draft.Version++;
+                        draft.UpdatedAt = now;
+                    }
                     break;
                 case ProcessingOutcome.TransientFailure:
                     var error = job.CallsUsed >= job.CallBudget ? ProcessingError.BudgetExceeded : ProcessingError.Transient;
@@ -336,9 +344,13 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
         return true;
     }
 
+    // An Extraction job owns the draft (status Processing). A Resolution job runs on an editable draft: any edit moves the
+    // version and fences the job out (a result for another version is never applied).
     private static bool IsCurrent(ProcessingJob job, Receipt receipt, ReceiptDraft draft)
-        => receipt.Status != ReceiptStatus.Voided && receipt.WorkingDraftId == draft.Id &&
-           draft.Version == job.DraftVersion && draft.Status == ReceiptDraftStatus.Processing;
+        => receipt.Status != ReceiptStatus.Voided && receipt.WorkingDraftId == draft.Id && draft.Version == job.DraftVersion &&
+           (job.Kind == ProcessingJobKind.Resolution
+               ? draft.Status is ReceiptDraftStatus.Draft or ReceiptDraftStatus.NeedsReview or ReceiptDraftStatus.Failed
+               : draft.Status == ReceiptDraftStatus.Processing);
 
     private static bool MatchesExecution(ProcessingJob job, ProcessingExecution execution)
         => job.Status == ProcessingJobStatus.Running && job.ExecutionGeneration == execution.Generation &&
@@ -356,7 +368,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
         job.Checkpoint = ProcessingCheckpoint.Completed;
         job.NextAttemptAt = null;
         job.UpdatedAt = now;
-        if (draft is not null)
+        if (draft is not null && job.Kind == ProcessingJobKind.Extraction)
         {
             // A job that ends after its extraction was applied leaves the draft for review, whatever stopped it.
             draft.Status = status == ProcessingJobStatus.Failed && !review && !job.ExtractionApplied
