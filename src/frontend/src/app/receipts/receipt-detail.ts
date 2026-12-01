@@ -40,6 +40,7 @@ const labels: Record<string, string> = {
   UnknownEconomicClaim: 'Alcune voci estratte richiedono una verifica.', UnverifiedPaymentAmount: 'Alcuni importi dei pagamenti sono da verificare.',
   ManualReviewRequired: 'Completa la bozza confrontandola con l’originale.',
   WidenedReference: 'Alcuni articoli su più righe sono stati ricomposti con l’importo stampato sulla riga adiacente.',
+  AmountFromCitedFragment: 'Per alcune voci è stato usato l’unico importo stampato sulla riga indicata: verifica gli importi.',
   DroppedReference: 'Alcuni riferimenti proposti non erano verificabili sul testo stampato e sono stati ignorati.',
   BudgetExceeded: 'Una parte dello scontrino non è stata letta: limite di chiamate raggiunto.',
 };

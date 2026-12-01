@@ -153,14 +153,12 @@ public sealed class ReceiptReferenceAssemblerTests
     }
 
     [Fact]
-    public void A_discount_whose_amount_token_is_not_printed_in_the_cited_fragment_keeps_its_printed_text_in_an_anomaly()
+    public void A_discount_naming_another_rows_token_takes_the_single_amount_printed_in_its_cited_fragment()
     {
         var value = AssembleSynthetic(new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1),
             item => item.Kind == "Discount" ? item with { Amount = "N1" } : item);
-        Assert.Empty(value.Adjustments);
-        var anomaly = Assert.Single(value.Anomalies!);
-        Assert.Equal((ReceiptAnomalyCodes.DroppedEvent, "SCONTO 1,00-", "1,00-", "TokenOutsideCitedFragments"),
-            (anomaly.Code, anomaly.RawText, anomaly.AmountText, anomaly.Reason));
+        Assert.Equal("-1.00", Assert.Single(value.Adjustments).Amount);
+        Assert.Contains("AmountFromCitedFragment", value.Warnings);
     }
 
     [Fact]
@@ -244,19 +242,29 @@ public sealed class ReceiptReferenceAssemblerTests
     }
 
     [Fact]
-    public void An_item_whose_amount_token_belongs_to_a_later_row_is_dropped_with_an_anomaly_and_never_repaired()
+    public void An_item_whose_amount_token_belongs_to_a_later_row_takes_the_single_amount_printed_in_its_cited_rows()
     {
-        // The interpreter cites the right rows but names the next item's price token: that token is not borrowed (it is cited by
-        // the next item), the first item is reported with its printed rows, and the second item keeps its own amount.
+        // The interpreter cites the right rows but names the next item's price token (observed live). The cited rows print
+        // exactly one unused amount, which becomes the line amount; the named token is not consumed, so the next item keeps it.
         var (evidence, token, fragment) = CodeRows();
         var answer = new AiReceiptReferences([new("Total", [fragment("TOTALE"), fragment("2,65")], token("2,65"))],
             [new("Item", [fragment("LATTE"), fragment("0.99")], token("1,66"), null, null, null, null),
              new("Item", [fragment("PANE"), fragment("1,66")], token("1,66"), null, null, null, null)]);
         var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
-        Assert.Equal("1.66", Assert.Single(value.Lines).LineAmount);
-        var anomaly = Assert.Single(value.Anomalies!);
-        Assert.Equal((ReceiptAnomalyCodes.DroppedEvent, "Item", "TokenOutsideCitedFragments"), (anomaly.Code, anomaly.EventKind, anomaly.Reason));
-        Assert.Equal([fragment("LATTE"), fragment("0.99")], anomaly.FragmentIds);
+        Assert.Equal(["0.99", "1.66"], value.Lines.Select(line => line.LineAmount));
+        Assert.Empty(value.Anomalies!);
+        Assert.Contains("AmountFromCitedFragment", value.Warnings);
+    }
+
+    [Fact]
+    public void A_wrong_amount_token_is_not_repaired_when_the_cited_rows_print_no_single_amount()
+    {
+        var (evidence, token, fragment) = CodeRows();
+        var answer = new AiReceiptReferences([new("Total", [fragment("TOTALE"), fragment("2,65")], token("2,65"))],
+            [new("Item", [fragment("LATTE")], token("1,66"), null, null, null, null),
+             new("Item", [fragment("PANE"), fragment("1,66")], token("1,66"), null, null, null, null)]);
+        var value = ReceiptReferenceAssembler.Assemble(evidence, answer, new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+        Assert.Contains(value.Anomalies!, anomaly => anomaly.Code == ReceiptAnomalyCodes.DroppedEvent && anomaly.Reason is "TokenOutsideCitedFragments" or "TokenAlreadyUsed");
         Assert.True(value.Coverage.Incomplete);
     }
 

@@ -105,7 +105,7 @@ internal static class ReceiptReferenceAssembler
                 if (refs is not null) covered.UnionWith(refs);
                 continue;
             }
-            var amount = refs is null ? null : Resolve(item.Amount, refs, ["money"]);
+            var amount = refs is null ? null : CitedAmount(item, refs) ?? Resolve(item.Amount, refs, ["money"]);
             if (refs is null || (amount is null && item.Kind != "Unknown"))
             {
                 warnings.Add("DroppedReference");
@@ -268,6 +268,22 @@ internal static class ReceiptReferenceAssembler
             if (extra.Length == 0) return refs;
             warnings.Add("WidenedReference");
             return refs.Concat(extra).OrderBy(id => evidence.Fragments[id].Order).ToArray();
+        }
+
+        // The model sometimes cites the right rows of a line or discount but names the amount token of a later row (observed
+        // live on long receipts). When the named token is printed outside the cited fragments and those fragments print exactly
+        // one unused money token, that printed token is the amount: deterministic, never invented, flagged as a warning.
+        // Payments, tender and change are excluded; any other case falls through to Resolve and its anomaly.
+        Token? CitedAmount(AiReceiptEventRef item, string[] refs)
+        {
+            if (item.Kind is not ("Item" or "Service" or "Deposit" or "Return" or "Discount" or "Rounding") ||
+                item.Amount is not { } id || !evidence.Tokens.TryGetValue(Canonical(id), out var named) || refs.Contains(named.FragmentId))
+                return null;
+            var own = evidence.Tokens.Values
+                .Where(token => token.Form == "money" && refs.Contains(token.FragmentId) && !used.Contains(token.Id)).ToArray();
+            if (own.Length != 1 || !used.Add(own[0].Id)) return null;
+            warnings.Add("AmountFromCitedFragment");
+            return own[0];
         }
 
         static bool SameVisualRow(AiBoundingBox? a, AiBoundingBox? b)
