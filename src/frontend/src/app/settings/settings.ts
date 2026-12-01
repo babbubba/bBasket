@@ -1,7 +1,9 @@
 import { DatePipe } from '@angular/common';
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { IonButton } from '@ionic/angular';
+import { EmptyState } from '../shared/ui/empty-state';
+import { PageHeader } from '../shared/ui/page-header';
+import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
 import { decideContributionAuthorization, listContributionAuthorizations, listPriceSources } from '../api/generated/sdk.gen';
 import type { ContributionView, PriceSourceView } from '../api/generated/types.gen';
@@ -32,14 +34,15 @@ const sourceStatuses: Record<string, string> = {
 
 @Component({
   selector: 'basket-settings',
-  imports: [DatePipe, IonButton, RouterLink],
+  imports: [DatePipe, EmptyState, PageHeader, StatusBadge, RouterLink],
   providers: [ReceiptClient],
   templateUrl: './settings.html',
-  styleUrls: ['../receipts/receipts.css', '../catalog/catalog.css'],
+  styleUrls: ['../catalog/catalog-ui.css', './settings.css'],
 })
 export class Settings {
   private readonly session = inject(Session);
   private readonly client = inject(ReceiptClient);
+  protected readonly hasWorkspace = computed(() => !!this.session.principal()?.workspaceId);
   protected readonly settings = settings;
   protected readonly number = Number;
   protected readonly rows = signal<ContributionView[]>([]);
