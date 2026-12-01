@@ -60,7 +60,8 @@ public sealed record ReceiptStoreCandidate(Guid StoreId, string? StoreCode, stri
 /// Per economic line. <c>Kind</c> is the AliasResolver kind (Gtin, RetailerCode, PrivateOverride, VerifiedAlias, Candidates,
 /// Ambiguous, Conflict, Unresolved). <c>TextHash</c> fingerprints the line text the result was computed for: an edit of the
 /// line makes the entry stale (<c>Stale</c>, suggestions removed). <c>ResolverState</c>/<c>ClassifierState</c> are null when the
-/// specialist was not needed; otherwise the decision or <c>Failed:Code</c>, <c>BudgetExhausted</c>, <c>Timeout</c>.
+/// specialist was not needed; otherwise the decision, <c>Unknown:Code</c> when the resolver rejected the item itself (InvalidCandidate,
+/// MissingDecision, DuplicateDecision, ProposalWithoutName, ...), <c>Failed:Code</c>, <c>BudgetExhausted</c>, <c>Timeout</c>.
 /// </summary>
 public sealed record ReceiptLineResolution(Guid LineIdentityId, string TextHash, string Kind, string Provenance,
     Guid? ProductId, Guid? FormatId, string? FormatSource, bool NeedsReview, IReadOnlyList<string> Reasons,
