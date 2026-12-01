@@ -70,6 +70,24 @@ public sealed class AiConfigurationHttpTests(IdentityDatabase factory)
         Assert.Equal("fake-text-v1", (await profiles.ResolvePinAsync(freshPin, AiSpecialist.ProductResolver, default))?.Model);
         Assert.Equal("fake-v1", (await profiles.ResolvePinAsync(execution.ConfigurationVersion, AiSpecialist.ProductResolver, default))?.Model);
 
+        // The contract version is code, not stored choice: a revision saved before a contract bump keeps resolving.
+        var revisionId = Guid.ParseExact(freshPin[3..], "N");
+        var stored = await db.Set<AiConfigurationRevision>().SingleAsync(row => row.Id == revisionId);
+        var storedProfiles = stored.ProfilesJson;
+        Assert.Contains(AiContracts.Products.Version, storedProfiles, StringComparison.Ordinal);
+        stored.ProfilesJson = storedProfiles.Replace(AiContracts.Products.Version, "product-resolve-v0", StringComparison.Ordinal);
+        await db.SaveChangesAsync();
+        try
+        {
+            var legacy = await profiles.ResolvePinAsync(freshPin, AiSpecialist.ProductResolver, default);
+            Assert.Equal((AiContracts.Products.Version, "fake-text-v1"), (legacy?.Version, legacy?.Model));
+        }
+        finally
+        {
+            stored.ProfilesJson = storedProfiles;
+            await db.SaveChangesAsync();
+        }
+
         var harness = scope.ServiceProvider.GetRequiredService<AiHarness>();
         var input = new AiInput("synthetic", [new(new byte[] { 3 }, "image/png")]);
         var succeeded = await harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, input, default);

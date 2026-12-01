@@ -28,6 +28,24 @@ public sealed class AiHarnessTests
     private static readonly AiInput Image = new("", [new(new byte[] { 7, 3, 2 }, "image/png")]);
 
     [Fact]
+    public void Receipt_interpreter_v4_keeps_the_v3_schema_and_the_amount_token_rule_found_by_live_replay()
+    {
+        Assert.Equal("receipt-interpret-v4", AiContracts.Receipt.Version);
+        string Resource(string version)
+        {
+            using var stream = typeof(AiContracts).Assembly.GetManifestResourceStream($"bBasket.Infrastructure.Ai.Schemas.{version}.json")!;
+            return JsonDocument.Parse(stream).RootElement.GetRawText();
+        }
+        // Same contract shape as v3 (Info events included); only the instructions changed.
+        Assert.Equal(Resource("receipt-interpret-v3"), AiContracts.Receipt.Schema.GetRawText());
+        Assert.Contains("Info", AiContracts.Receipt.Schema.GetRawText(), StringComparison.Ordinal);
+        // Without this sentence the v3 wording made the interpreter name amount tokens of later rows (live R3 replay).
+        var instructions = string.Join(' ', AiContracts.Receipt.Instructions.Split('\n', StringSplitOptions.TrimEntries));
+        Assert.Contains("its amount token is listed in one of those two fragments", instructions, StringComparison.Ordinal);
+        Assert.Contains("as an Info event with refs only", instructions, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Pinned_SDK_bridge_sends_strict_text_schema_and_native_layout_prompt_with_image()
     {
         using var transport = new SyntheticTransport();
