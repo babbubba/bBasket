@@ -1,4 +1,5 @@
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Resolution;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Api.Receipts;
@@ -48,16 +49,22 @@ internal static class ReceiptDraftLines
             var quantity = ReceiptInput.ReadDecimal(data.Quantity);
             var unitPrice = ReceiptInput.ReadDecimal(data.UnitPrice);
             var lineAmount = ReceiptInput.ReadDecimal(data.LineAmount);
-            var keepsPrintedPrice = prior is not null && !prior.ManualUnitPrice.HasValue && unitPrice == prior.PrintedUnitPrice;
+            // The identity assigned by the routing step was computed for the old text: an edited description discards it
+            // (a manual identity is kept), and the review drops the suggestions computed for that text.
+            var identityKept = prior is null || prior.ResolutionSource is ValueOrigin.Manual ||
+                               string.Equals(ReceiptLineText.Display(prior), data.Description, StringComparison.Ordinal);
+            var keepsPrintedPrice =prior is not null && !prior.ManualUnitPrice.HasValue && unitPrice == prior.PrintedUnitPrice;
             var keepsPrintedAmount = prior is not null && !prior.ManualLineAmount.HasValue && lineAmount == prior.PrintedAmount;
             db.ReceiptLineVersions.Add(new ReceiptLineVersion
             {
                 Id = prior?.Id ?? Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId,
                 SnapshotId = draft.Id, LineIdentityId = identity, Sequence = sequence, Kind = Enum.Parse<ReceiptLineKind>(data.Kind!),
                 RawText = prior?.RawText, ManualDescription = data.Description, ManualSourceFragmentId = fragment.Id,
-                PrintedCode = prior?.PrintedCode, ProductId = prior?.ProductId, FormatId = prior?.FormatId,
-                ResolutionSource = prior?.ResolutionSource ?? ValueOrigin.Unknown,
-                FormatNetQuantity = prior?.FormatNetQuantity, FormatNetUnit = prior?.FormatNetUnit,
+                PrintedCode = prior?.PrintedCode, ProductId = identityKept ? prior?.ProductId : null,
+                FormatId = identityKept ? prior?.FormatId : null,
+                ResolutionSource = identityKept ? prior?.ResolutionSource ?? ValueOrigin.Unknown : ValueOrigin.Unknown,
+                FormatNetQuantity = identityKept ? prior?.FormatNetQuantity : null,
+                FormatNetUnit = identityKept ? prior?.FormatNetUnit : null,
                 Quantity = quantity, SaleUnit = data.SaleUnit,
                 QuantitySource = prior is not null && quantity == prior.Quantity && data.SaleUnit == prior.SaleUnit
                     ? prior.QuantitySource : quantity.HasValue ? ValueOrigin.Manual : ValueOrigin.Unknown,

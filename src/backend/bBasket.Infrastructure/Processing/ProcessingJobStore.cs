@@ -1,5 +1,6 @@
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Resolution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
@@ -118,6 +119,33 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
             return true;
         }, ct);
 
+    /// <summary>
+    /// First checkpoint of the pipeline: applies the extraction to the draft and keeps the job running for the routing step.
+    /// Rejected (the job is cancelled by the same validation as any other commit) when the draft or job generation changed.
+    /// The extraction review row is the durable marker: a retry or crash recovery after this commit never extracts again.
+    /// </summary>
+    internal Task<bool> ApplyExtractionAsync(ProcessingExecution execution, ReceiptExtractionOutput extraction, CancellationToken ct)
+        => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (db, job, receipt, draft, permitted, now) =>
+        {
+            if (!MatchesExecution(job, execution) || !ValidateExecution(job, receipt, draft, permitted, now)) return false;
+            if (job.ExtractionApplied) return true;
+            ReceiptExtractionMapper.Apply(db, draft, job, extraction, now);
+            job.UpdatedAt = now;
+            return true;
+        }, ct);
+
+    /// <summary>Second checkpoint: the ProductResolver outcome, stored in the review row bound to the draft input version.</summary>
+    internal Task<bool> SaveResolutionCheckpointAsync(ProcessingExecution execution, ReceiptResolutionReview checkpoint,
+        CancellationToken ct)
+        => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (db, job, receipt, draft, permitted, now) =>
+        {
+            if (!MatchesExecution(job, execution) || !ValidateExecution(job, receipt, draft, permitted, now) ||
+                checkpoint.InputDraftVersion != draft.Version) return false;
+            ReceiptResolutionApplier.Store(db, job, checkpoint);
+            job.UpdatedAt = now;
+            return true;
+        }, ct);
+
     // True only when this commit created a retry that Quartz should schedule.
     internal Task<bool> CompleteAsync(ProcessingExecution execution, ProcessingResult result, CancellationToken ct)
         => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (db, job, receipt, draft, permitted, now) =>
@@ -147,13 +175,13 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
                     return true;
                 }
 
-                if (result.Extraction is { } partial)
+                if (result.Extraction is { } partial && !job.ExtractionApplied)
                     ReceiptExtractionMapper.Apply(db, draft, job, partial, now);
                 Finish(job, draft, ProcessingJobStatus.Failed, ProcessingError.DeadlineExpired, now, review: result.Extraction is not null);
                 return false;
             }
 
-            if (result.Extraction is { } extraction)
+            if (result.Extraction is { } extraction && !job.ExtractionApplied)
             {
                 ReceiptExtractionMapper.Apply(db, draft, job, extraction, now);
             }
@@ -161,6 +189,10 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
             switch (result.Outcome)
             {
                 case ProcessingOutcome.Succeeded:
+                    // The result is bound to the draft version the job started from; ValidateExecution above already rejected
+                    // any other version, so a late resolution can neither assign a store nor set a product.
+                    if (result.Resolution is { } resolution && resolution.InputDraftVersion == draft.Version)
+                        ReceiptResolutionApplier.Apply(db, draft, job, resolution);
                     Finish(job, draft, ProcessingJobStatus.Succeeded, null, now);
                     break;
                 case ProcessingOutcome.TransientFailure:
@@ -271,6 +303,7 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
         var job = await db.ProcessingJobs.FromSqlInterpolated(
                 $"SELECT * FROM processing.jobs WHERE workspace_id = {route.WorkspaceId} AND id = {id} FOR UPDATE")
             .SingleAsync(ct);
+        job.ExtractionApplied = await db.ReceiptDraftExtractions.AnyAsync(row => row.JobId == id, ct);
         var result = mutate(db, job, receipt, draft, permitted, clock.GetUtcNow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
@@ -325,7 +358,9 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
         job.UpdatedAt = now;
         if (draft is not null)
         {
-            draft.Status = status == ProcessingJobStatus.Failed && !review ? ReceiptDraftStatus.Failed : ReceiptDraftStatus.NeedsReview;
+            // A job that ends after its extraction was applied leaves the draft for review, whatever stopped it.
+            draft.Status = status == ProcessingJobStatus.Failed && !review && !job.ExtractionApplied
+                ? ReceiptDraftStatus.Failed : ReceiptDraftStatus.NeedsReview;
             draft.UpdatedAt = now;
             draft.Version++;
         }

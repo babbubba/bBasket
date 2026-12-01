@@ -14,21 +14,24 @@ namespace bBasket.Api.Tests;
 public sealed class ReceiptExtractionBudgetUnitTests
 {
     [Theory]
-    [InlineData(1, 4)]
-    [InlineData(4, 10)]
-    [InlineData(6, 14)]
-    [InlineData(11, 24)]
-    [InlineData(12, 24)]
-    [InlineData(1000, 24)]
+    [InlineData(1, 8)]
+    [InlineData(4, 14)]
+    [InlineData(6, 18)]
+    [InlineData(9, 24)]
+    [InlineData(11, 28)]
+    [InlineData(12, 28)]
+    [InlineData(1000, 28)]
     public void Budget_is_proportional_to_segments_and_capped(int segments, int expected)
         => Assert.Equal(expected, ReceiptExtractionBudget.Default.BudgetFor(segments));
 
     [Theory]
-    [InlineData(6, 14, 6)]
-    [InlineData(11, 24, 11)]
-    [InlineData(20, 24, 11)]
-    [InlineData(4, 8, 4)]
-    [InlineData(6, 8, 4)]
+    [InlineData(6, 18, 6)]
+    [InlineData(9, 24, 9)]
+    [InlineData(20, 28, 11)]
+    [InlineData(20, 24, 10)]
+    [InlineData(4, 14, 4)]
+    [InlineData(4, 8, 2)]
+    [InlineData(6, 8, 2)]
     public void Only_segments_the_persisted_budget_pays_for_may_start(int segments, int persisted, int expected)
         => Assert.Equal(expected, ReceiptExtractionBudget.Default.AffordableSegments(segments, persisted));
 
@@ -45,6 +48,10 @@ public sealed class ReceiptExtractionBudgetUnitTests
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("CallsPerSegment", "1"))));
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("MaxCallsPerJob", "65"))));
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("MaxCallsPerJob", "3"))));
+        // The cap must leave room for one segment, the repair reserve and the resolution reserve.
+        Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("MaxCallsPerJob", "7"))));
+        Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("ResolutionCalls", "17"))));
+        Assert.Equal(new ReceiptExtractionBudget(2, 2, 28, 6), ReceiptExtractionBudget.From(Config(("ResolutionCalls", "6"))));
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("RepairReserve", "-1"))));
         Assert.Throws<InvalidOperationException>(() => ReceiptExtractionBudget.From(Config(("RepairReserve", "many"))));
     }

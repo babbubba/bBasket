@@ -3,6 +3,7 @@ using System.Text.Json;
 using bBasket.Api.Security;
 using bBasket.Infrastructure.Extraction;
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Resolution;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Api.Receipts;
@@ -30,18 +31,39 @@ internal static class ReceiptExtractionEndpoints
         var fragments = await db.RawPrintedFragments.AsNoTracking().Where(row => row.DraftId == draftId &&
                 row.ReceiptId == receiptId && row.Origin == FragmentOrigin.Printed)
             .OrderBy(row => row.Sequence).ToArrayAsync(ct);
-        var lines = await db.ReceiptLineVersions.AsNoTracking().Where(row => row.DraftId == draftId && row.ReceiptId == receiptId)
-            .Select(row => new { row.LineIdentityId, row.Id }).ToArrayAsync(ct);
+        var edited = await db.ReceiptLineVersions.AsNoTracking().Where(row => row.DraftId == draftId && row.ReceiptId == receiptId)
+            .ToArrayAsync(ct);
+        var lines = edited.Select(row => new { row.LineIdentityId, row.Id }).ToArray();
         var sourceMap = details.LineSources?.ToLookup(row => row.LineIdentityId, row => row.FragmentIds)
             ?? await ReadLegacyLineSourcesAsync(db, receiptId, draftId, ct);
         var printedIds = fragments.Select(row => row.Id).ToHashSet();
         details = details with { LineSources = lines.Select(row => new ReceiptExtractionLineSource(row.LineIdentityId, row.Id,
             sourceMap[row.LineIdentityId].SelectMany(ids => ids).Where(printedIds.Contains).Distinct().ToArray()))
             .Where(row => row.FragmentIds.Count > 0).ToArray() };
+        details = details with { Resolution = CurrentResolution(details.Resolution, edited) };
         await transaction.CommitAsync(ct);
         return TypedResults.Ok(new ExtractionView(latest.JobId, latest.AppliedDraftVersion, latest.CoverageComplete, details,
             fragments.Select(row => new ExtractionFragment(row.Id, row.Sequence, row.PageIndex, row.SegmentIndex,
                 row.RawText!, row.Kind.ToString())).ToArray()));
+    }
+
+    /// <summary>
+    /// The routing result is valid for the line text it was computed for. A line edited since (or removed) keeps its identity in
+    /// the list but loses its suggestions: the owner's text wins and nothing computed for the old text is offered.
+    /// </summary>
+    internal static ReceiptResolutionReview? CurrentResolution(ReceiptResolutionReview? resolution, IReadOnlyList<ReceiptLineVersion> current)
+    {
+        if (resolution is null) return null;
+        var hashes = current.ToDictionary(row => row.LineIdentityId, ReceiptLineText.Hash);
+        return resolution with
+        {
+            Lines = resolution.Lines.Select(line => hashes.TryGetValue(line.LineIdentityId, out var hash) && hash == line.TextHash ? line
+                : line with
+                {
+                    Stale = true, Provenance = ResolutionProvenance.None, ProductId = null, FormatId = null, FormatSource = null,
+                    NeedsReview = true, Candidates = [], Suggestion = null, Proposal = null, Merchandise = null
+                }).ToArray()
+        };
     }
 
     private static async Task<ILookup<Guid, IReadOnlyList<Guid>>> ReadLegacyLineSourcesAsync(BasketDbContext db,
