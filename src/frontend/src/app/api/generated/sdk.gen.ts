@@ -674,16 +674,6 @@ export const mergeCommercialProduct = <ThrowOnError extends boolean = false>(opt
 });
 
 /**
- * Shared observed prices of one product or merchandise, with store, sale unit and saved format. A basis filter may select pack or documented drained mass from the same observation. Quality describes the source's physical coverage. Counts are observations, never users; ordering by price requires compatible merchandise, currency, basis and promotion policy.
- */
-export const listMarketPrices = <ThrowOnError extends boolean = false>(options?: Options<ListMarketPricesData, ThrowOnError>): RequestResult<ListMarketPricesResponses, ListMarketPricesErrors, ThrowOnError> => (options?.client ?? client).get<ListMarketPricesResponses, ListMarketPricesErrors, ThrowOnError>({ url: '/api/v1/market/prices', ...options });
-
-/**
- * Owner-only status and reason of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn).
- */
-export const listPriceSources = <ThrowOnError extends boolean = false>(options?: Options<ListPriceSourcesData, ThrowOnError>): RequestResult<ListPriceSourcesResponses, ListPriceSourcesErrors, ThrowOnError> => (options?.client ?? client).get<ListPriceSourcesResponses, ListPriceSourcesErrors, ThrowOnError>({ url: '/api/v1/contributions/price-sources', ...options });
-
-/**
  * Approved (Verified) nutrition profiles of a product: current versions by default, every version with includeHistory.
  */
 export const getProductNutrition = <ThrowOnError extends boolean = false>(options: Options<GetProductNutritionData, ThrowOnError>): RequestResult<GetProductNutritionResponses, GetProductNutritionErrors, ThrowOnError> => (options.client ?? client).get<GetProductNutritionResponses, GetProductNutritionErrors, ThrowOnError>({ url: '/api/v1/catalog/products/{id}/nutrition', ...options });
@@ -735,3 +725,13 @@ export const submitNutritionCapture = <ThrowOnError extends boolean = false>(opt
         ...options.headers
     }
 });
+
+/**
+ * Shared observed prices of one product or merchandise, with store, sale unit and saved format. A basis filter may select pack or documented drained mass from the same observation. Quality describes the source's physical coverage. Counts are observations, never users; ordering by price requires compatible merchandise, currency, basis and promotion policy.
+ */
+export const listMarketPrices = <ThrowOnError extends boolean = false>(options?: Options<ListMarketPricesData, ThrowOnError>): RequestResult<ListMarketPricesResponses, ListMarketPricesErrors, ThrowOnError> => (options?.client ?? client).get<ListMarketPricesResponses, ListMarketPricesErrors, ThrowOnError>({ url: '/api/v1/market/prices', ...options });
+
+/**
+ * Owner-only status and reason of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn).
+ */
+export const listPriceSources = <ThrowOnError extends boolean = false>(options?: Options<ListPriceSourcesData, ThrowOnError>): RequestResult<ListPriceSourcesResponses, ListPriceSourcesErrors, ThrowOnError> => (options?.client ?? client).get<ListPriceSourcesResponses, ListPriceSourcesErrors, ThrowOnError>({ url: '/api/v1/contributions/price-sources', ...options });

@@ -412,7 +412,7 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
         await db.SaveChangesAsync();
     }
 
-    private async Task SeedAsync(TestAccount account, AccountCapability? capability = null)
+    internal async Task SeedAsync(TestAccount account, AccountCapability? capability = null)
     {
         await using var scope = Services.CreateAsyncScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<BasketUser>>();
