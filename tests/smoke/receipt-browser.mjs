@@ -6,7 +6,16 @@ import { pathToFileURL } from 'node:url';
 const [origin, accountAPath, accountBPath, playwrightModule] = process.argv.slice(2);
 const { chromium } = await import(pathToFileURL(playwrightModule));
 const [owner, other] = await Promise.all([accountAPath, accountBPath].map(async path => JSON.parse(await readFile(path, 'utf8'))));
-const browser = await chromium.launch({ channel: process.env.BBASKET_SMOKE_CHROME_CHANNEL ?? 'chromium' });
+const chromePath = process.env.BBASKET_SMOKE_CHROME_PATH;
+const chromeSpki = process.env.BBASKET_SMOKE_CHROME_SPKI;
+if (chromeSpki && (!/^[A-Za-z0-9+/]{43}=$/.test(chromeSpki)
+  || Buffer.from(chromeSpki, 'base64').toString('base64') !== chromeSpki)) {
+  throw new Error('BBASKET_SMOKE_CHROME_SPKI must be one base64 SHA-256 SPKI pin.');
+}
+const browser = await chromium.launch({
+  ...(chromePath ? { executablePath: chromePath } : { channel: process.env.BBASKET_SMOKE_CHROME_CHANNEL ?? 'chromium' }),
+  ...(chromeSpki ? { args: [`--ignore-certificate-errors-spki-list=${chromeSpki}`] } : {}),
+});
 const errors = [];
 
 async function signIn(page, account) {
@@ -177,7 +186,11 @@ try {
   assert.equal(foreign, 404, 'other workspace isolation');
   const restricted = await capture.evaluate(async () => (await fetch('/api/v1/admin/ai/specialists', { cache: 'no-store' })).status);
   assert.equal(restricted, 403, 'operator without permission for AI admin');
-  await capture.getByLabel('Tema').selectOption('dark');
+  await capture.getByRole('button', { name: 'Account', exact: true }).click();
+  const accountDialog = capture.getByRole('dialog', { name: 'Account', exact: true });
+  await accountDialog.getByLabel('Tema', { exact: true }).selectOption('dark');
+  await accountDialog.getByRole('button', { name: 'Chiudi account', exact: true }).click();
+  await accountDialog.waitFor({ state: 'hidden' });
   await capture.getByRole('button', { name: 'Acquisisci foto' }).click();
   assert.equal(await capture.locator('input[capture]').getAttribute('capture'), 'environment');
   const first = await syntheticPage(capture, 1);
@@ -228,12 +241,20 @@ try {
     }
     return true;
   }), true, 'only public shell cached');
+  const captureDetailUrl = capture.url();
+  const mobileReceiptsLink = capture.getByRole('navigation', { name: 'Navigazione mobile' })
+    .getByRole('link', { name: 'Scontrini', exact: true });
+  assert.equal(await mobileReceiptsLink.getAttribute('aria-current'), 'page', 'mobile receipts destination active on detail');
+  await mobileReceiptsLink.click();
+  assert.equal(await mobileReceiptsLink.getAttribute('aria-current'), 'page', 'mobile receipts destination active on list');
+  await capture.getByRole('heading', { name: 'I miei scontrini', exact: true }).waitFor();
+  await capture.goto(captureDetailUrl);
   const publishedImage = capture.getByRole('img', { name: 'Originale pagina 1' });
   await publishedImage.waitFor();
   const publishedPreview = await publishedImage.getAttribute('src');
   await mobile.clearCookies({ name: '__Host-bbasket' });
   const unauthorized = response(capture, 401, '/receipts');
-  await capture.getByRole('button', { name: 'Scontrini', exact: false }).first().click();
+  await mobileReceiptsLink.click();
   await unauthorized;
   await capture.getByRole('heading', { name: 'Accedi', exact: true }).waitFor();
   assert.equal(await capture.locator('receipt-evidence').count(), 0);
@@ -241,10 +262,18 @@ try {
     try { await fetch(url); return false; }
     catch { return true; }
   }, publishedPreview), true, 'private object URL revoked');
-  await manual.getByRole('button', { name: 'Esci', exact: true }).click();
+  const desktopReceiptsLink = manual.getByRole('navigation', { name: 'Navigazione principale' })
+    .getByRole('link', { name: 'Scontrini', exact: true });
+  assert.equal(await desktopReceiptsLink.getAttribute('aria-current'), 'page', 'desktop receipts destination active on detail');
+  await desktopReceiptsLink.click();
+  assert.equal(await desktopReceiptsLink.getAttribute('aria-current'), 'page', 'desktop receipts destination active on list');
+  await manual.getByRole('heading', { name: 'I miei scontrini', exact: true }).waitFor();
+  await manual.getByRole('button', { name: 'Account', exact: true }).click();
+  await manual.getByRole('dialog', { name: 'Account', exact: true })
+    .getByRole('button', { name: 'Esci', exact: true }).click();
   await manual.getByRole('heading', { name: 'Accedi', exact: true }).waitFor();
   assert.deepEqual(errors, [], 'uncaught browser errors');
-  console.log(`PASS Chrome ${browser.version()} 360px: acquisizione multipagina riordinata, originale, fake Quartz, retry, copertura, A/B, 403, 401 e cache.`);
+  console.log(`PASS Chrome ${browser.version()} desktop+360px: acquisizione multipagina riordinata, originale, fake Quartz, retry, copertura, A/B, nav, 403, 401 e cache.`);
 } catch (error) {
   console.error(error instanceof Error ? error.message.split('\n', 1)[0] : 'Smoke browser non riuscito.');
   process.exitCode = 1;
