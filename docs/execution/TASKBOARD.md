@@ -23,11 +23,11 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T17](tasks/M2.md#t17) | M2 | DONE | M2-PWA | T06,T13,T15,T16 | [handoff](../handoffs/20261130-T17-pwa-receipts.md) | — | 2026-11-30 | Unknown |
 | [T18](tasks/M2.md#t18) | M2 | DONE | M2-OCR | T14,T15,T16,T17 | [evidenza live](../evidence/20261201-T18-live-two-stage.md), [handoff](../handoffs/20261201-T18-live-coordinator.md) | — | 2026-12-01 | claude-opus-5-5/Unknown |
 | [T19](tasks/M3.md#t19) | M3 | DONE | M3-T19 | T18 | [handoff](../handoffs/20261201-T19-retailers.md) | proposte utente e idempotenza POST catalogo rinviate a T24; match indirizzo solo esatto | 2026-12-01 | Unknown |
-| [T20](tasks/M3.md#t20) | M3 | IN_PROGRESS | M3-T20 | T18 | — | — | 2026-12-01 | richiesto sonnet/medium |
+| [T20](tasks/M3.md#t20) | M3 | DONE | M3-T20 | T18 | [handoff](../handoffs/20261201-T20-catalog.md) | merge `e6c41ae`, 90/90; proposte utente, Idempotency-Key, merge prodotti e unicità nome brand/prodotto rinviati a T24 | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
 | X1 | M3 | IN_PROGRESS | M3-X1 | T18 | — | follow-up T18 approvato (non riapre T18): anomalie consultabili per eventi scartati, budget AI per segmento | 2026-12-01 | richiesto sonnet/high |
-| [T21](tasks/M3.md#t21) | M3 | TODO | — | T19,T20 | — | prerequisiti di milestone/task | — | — |
+| [T21](tasks/M3.md#t21) | M3 | IN_PROGRESS | M3-T21 | T19,T20 | — | — | 2026-12-01 | richiesto sonnet/high |
 | [T22](tasks/M3.md#t22) | M3 | TODO | — | T12,T21 | — | prerequisiti di milestone/task | — | — |
-| [T23](tasks/M3.md#t23) | M3 | TODO | — | T20,T12 | — | prerequisiti di milestone/task | — | — |
+| [T23](tasks/M3.md#t23) | M3 | IN_PROGRESS | M3-T23 | T20,T12 | — | — | 2026-12-01 | richiesto sonnet/medium |
 | [T24](tasks/M3.md#t24) | M3 | TODO | — | T19,T20,T21 | — | prerequisiti di milestone/task | — | — |
 | [T25](tasks/M3.md#t25) | M3 | TODO | — | T16,T21,T22,T23,T24 | — | prerequisiti di milestone/task | — | — |
 | [T26](tasks/M3.md#t26) | M3 | TODO | — | T17,T24,T25 | — | prerequisiti di milestone/task | — | — |
@@ -57,7 +57,8 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| M3-T20 | T20 | subagente backend | `feature/t20-catalog` / `bBasket-t20` | 2026-12-01 | Persistence catalogo, migrazione T20, `Api/Catalog` (prodotti/tassonomia), client OpenAPI | `docs/handoffs/20261201-T20-catalog.md` | sonnet/medium | Unknown |
+| M3-T21 | T21 | subagente backend | `feature/t21-aliases` / `bBasket-t21` | 2026-12-01 | alias globali/override privati, normalizzatore, lookup, migrazione T21, `Api/Catalog` alias | `docs/handoffs/20261201-T21-aliases.md` | sonnet/high | Unknown |
+| M3-T23 | T23 | subagente AI | `feature/t23-classifier` / `bBasket-t23` | 2026-12-01 | `Infrastructure/Ai` classificatore, retrieval tassonomia (sola lettura) | `docs/handoffs/20261201-T23-classifier.md` | sonnet/medium | Unknown |
 | M3-X1 | X1 | subagente backend/AI | `feature/x1-extraction-anomalies` / `bBasket-x1` | 2026-12-01 | `Infrastructure/Extraction`, `Processing/ProcessingJob*`, DTO anomalie bozza, `receipt-detail` | `docs/handoffs/20261201-X1-anomalies.md` | sonnet/high | Unknown |
 
 ## Blockers/decisions
