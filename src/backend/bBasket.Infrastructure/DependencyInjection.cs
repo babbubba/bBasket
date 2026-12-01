@@ -1,6 +1,7 @@
 using bBasket.Infrastructure.Classification;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
+using bBasket.Infrastructure.Resolution;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,6 +27,8 @@ public static class DependencyInjection
         services.AddReceiptProcessing(configuration);
         services.AddScoped<IMerchandiseModelRunner, HarnessMerchandiseRunner>();
         services.AddScoped<IMerchandiseClassifier, MerchandiseClassifier>();
+        services.AddScoped<IProductModelRunner, HarnessProductRunner>();
+        services.AddScoped<IProductResolver, ProductResolver>();
 
         return services;
     }

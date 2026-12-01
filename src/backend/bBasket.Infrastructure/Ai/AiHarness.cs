@@ -118,13 +118,11 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
 
     private static bool HasAllowedReferences<T>(T value, AiInput input) => value switch
     {
-        AiProductResolution response => response.Decisions.All(item => SubjectAllowed(input, item.LineId) &&
-            CandidateAllowed(input, item.CandidateProductId) && CandidateAllowed(input, item.CandidateFormatId)),
-        // Candidate IDs are checked per item by MerchandiseClassifier so one invented ID rejects only that item, not the batch.
+        // Candidate IDs are checked per item by ProductResolver and MerchandiseClassifier so one invented ID rejects only that item, not the batch.
+        AiProductResolution response => response.Decisions.All(item => SubjectAllowed(input, item.LineId)),
         AiMerchandiseClassification response => response.Decisions.All(item => SubjectAllowed(input, item.CorrelationId)),
         _ => true
     };
 
     private static bool SubjectAllowed(AiInput input, string id) => input.AllowedSubjectIds?.Contains(id) == true;
-    private static bool CandidateAllowed(AiInput input, string? id) => id is null || input.AllowedCandidateIds?.Contains(id) == true;
 }

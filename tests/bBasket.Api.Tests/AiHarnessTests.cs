@@ -109,7 +109,7 @@ public sealed class AiHarnessTests
             """), NullLogger<AiHarness>.Instance);
         var rejected = await replay.RunAsync(AiContracts.Products,
             Pin with { Specialist = AiSpecialist.ProductResolver, Version = AiContracts.Products.Version }, Guid.NewGuid(),
-            new AiInput("synthetic", [], new HashSet<string> { correlation }, new HashSet<string>()), default);
+            new AiInput("synthetic", [], new HashSet<string> { Guid.NewGuid().ToString() }, new HashSet<string>()), default);
         Assert.Equal(AiFailureCode.InvalidOutputReference, rejected.Failure?.Code);
         var emptyMerchandise = await fake.RunAsync(AiContracts.Merchandise,
             Pin with { Specialist = AiSpecialist.MerchandiseClassifier, Version = AiContracts.Merchandise.Version },

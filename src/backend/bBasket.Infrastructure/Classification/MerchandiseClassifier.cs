@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
@@ -57,7 +58,12 @@ internal sealed class MerchandiseClassifier(BasketDbContext db, IMerchandiseMode
     internal const int ShortlistSize = 10;
     private const int MaxPromptBytes = 28 * 1024;
     private const int MaxCandidateSet = 180;
-    private const int MaxTaxonomyRows = 5000;
+    private const int RowsPerText = 25;
+    private const int MaxTexts = 100;
+    private const int MaxRootCategories = 50;
+    private const int MaxAncestorRounds = 4;
+    // Far below the pg_trgm default operator threshold: scoring is done afterwards on the loaded rows.
+    private const float RetrievalSimilarity = 0.12f;
 
     public async Task<IReadOnlyList<MerchandiseOutcome>> ClassifyAsync(ProcessingExecution execution,
         IReadOnlyList<MerchandiseItem> items, CancellationToken cancellationToken)
@@ -82,7 +88,7 @@ internal sealed class MerchandiseClassifier(BasketDbContext db, IMerchandiseMode
             Taxonomy? taxonomy = null;
             try
             {
-                taxonomy = await LoadTaxonomyAsync(cancellationToken);
+                taxonomy = await LoadTaxonomyAsync(pending.Select(row => row.Text).ToArray(), cancellationToken);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -192,14 +198,56 @@ internal sealed class MerchandiseClassifier(BasketDbContext db, IMerchandiseMode
         return JsonSerializer.Serialize(new { promptVersion = "merchandise-it-1", items }, JsonSerializerOptions.Web);
     }
 
-    private async Task<Taxonomy> LoadTaxonomyAsync(CancellationToken ct)
+    /// <summary>
+    /// Bounded retrieval: per distinct item text the top rows by pg_trgm similarity of the verified product and category
+    /// names, plus the root categories, their children and the ancestors needed to render category paths. The whole
+    /// taxonomy is never read, so the cost does not grow with the catalog.
+    /// </summary>
+    private async Task<Taxonomy> LoadTaxonomyAsync(IReadOnlyList<string> texts, CancellationToken ct)
     {
         if (TaxonomyLoader is not null) return await TaxonomyLoader(ct);
-        var categories = await db.MerchandiseCategories.AsNoTracking().Where(row => row.Status == CatalogStatus.Verified)
-            .OrderBy(row => row.Name).Take(MaxTaxonomyRows).ToArrayAsync(ct);
-        var products = await db.MerchandiseProducts.AsNoTracking().Where(row => row.Status == CatalogStatus.Verified)
-            .OrderBy(row => row.CanonicalName).Take(MaxTaxonomyRows).ToArrayAsync(ct);
-        return new Taxonomy(categories, products);
+        var names = texts.Select(text => AliasNormalizer.Normalize(text)).Where(name => name.Length > 0).Distinct()
+            .Take(MaxTexts).ToArray();
+        var products = new Dictionary<Guid, MerchandiseProduct>();
+        var categories = new Dictionary<Guid, MerchandiseCategory>();
+        foreach (var name in names)
+        {
+            var foundProducts = await db.MerchandiseProducts.AsNoTracking()
+                .Where(row => row.Status == CatalogStatus.Verified && EF.Functions.TrigramsSimilarity(row.NormalizedName, name) >= RetrievalSimilarity)
+                .OrderByDescending(row => EF.Functions.TrigramsSimilarity(row.NormalizedName, name)).ThenBy(row => row.Id)
+                .Take(RowsPerText).ToArrayAsync(ct);
+            foreach (var row in foundProducts) products[row.Id] = row;
+            var foundCategories = await db.MerchandiseCategories.AsNoTracking()
+                .Where(row => row.Status == CatalogStatus.Verified && EF.Functions.TrigramsSimilarity(row.NormalizedName, name) >= RetrievalSimilarity)
+                .OrderByDescending(row => EF.Functions.TrigramsSimilarity(row.NormalizedName, name)).ThenBy(row => row.Id)
+                .Take(RowsPerText).ToArrayAsync(ct);
+            foreach (var row in foundCategories) categories[row.Id] = row;
+        }
+
+        // Fallback families for unmatched text: roots and their children (the shortlist only uses depth 0 and 1).
+        var roots = await db.MerchandiseCategories.AsNoTracking()
+            .Where(row => row.Status == CatalogStatus.Verified && row.ParentId == null).OrderBy(row => row.Name)
+            .Take(MaxRootCategories).ToArrayAsync(ct);
+        foreach (var row in roots) categories[row.Id] = row;
+        var rootIds = roots.Select(row => row.Id).ToArray();
+        var children = await db.MerchandiseCategories.AsNoTracking()
+            .Where(row => row.Status == CatalogStatus.Verified && row.ParentId != null && rootIds.Contains(row.ParentId.Value))
+            .OrderBy(row => row.Name).Take(MaxRootCategories * 4).ToArrayAsync(ct);
+        foreach (var row in children) categories[row.Id] = row;
+
+        // Categories of matched products and ancestors of every loaded category, so paths and proposals stay coherent.
+        for (var round = 0; round < MaxAncestorRounds; round++)
+        {
+            var missing = products.Values.Select(row => row.CategoryId)
+                .Concat(categories.Values.Where(row => row.ParentId != null).Select(row => row.ParentId!.Value))
+                .Where(id => !categories.ContainsKey(id)).Distinct().ToArray();
+            if (missing.Length == 0) break;
+            foreach (var row in await db.MerchandiseCategories.AsNoTracking()
+                         .Where(row => missing.Contains(row.Id) && row.Status == CatalogStatus.Verified).ToArrayAsync(ct))
+                categories[row.Id] = row;
+            if (!missing.Any(id => categories.ContainsKey(id))) break;
+        }
+        return new Taxonomy(categories.Values.ToArray(), products.Values.ToArray());
     }
 
     private static MerchandiseOutcome Unknown(Guid id, string reason) => new(id, MerchandiseDecisionKind.Unknown, null, null, reason);
