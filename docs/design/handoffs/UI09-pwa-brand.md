@@ -5,7 +5,7 @@
 - Handoff destination: `docs/design/handoffs/UI09-pwa-brand.md` in `C:/source/repos/babbubba/bBasket-ui-b`.
 - Ownership: `src/frontend/public/manifest.webmanifest`, `src/frontend/src/index.html`, `src/frontend/ngsw-config.json` e questo handoff; rilasciata.
 - Role/model/effort: subagente; model/effort Unknown. Nessuna escalation/delega; usage metrics NOT AVAILABLE.
-- Branch/worktree: `feature/ui-redesign-wb`, `C:/source/repos/babbubba/bBasket-ui-b`; start HEAD `39af6bc8281d7ea90db0a847d82642321652b024`; end HEAD da registrare dopo commit.
+- Branch/worktree: `feature/ui-redesign-wb`, `C:/source/repos/babbubba/bBasket-ui-b`; start HEAD `39af6bc8281d7ea90db0a847d82642321652b024`; applicazione e handoff commit `0e1a319ee13945d12ec12a319babcf61743d0c38`.
 - Stato proposto: REVIEW. Controllo statico PASS, build/browser/device NOT RUN come richiesto.
 - Documenti consultati: AGENTS Baseline 3.4, INDEX, TASKBOARD, LATEST, handoff template, redesign §7, UI02-wb, UI02-brand-ripresa e T03 evidence.
 
@@ -20,7 +20,7 @@
 
 - Modificato solo `src/frontend/ngsw-config.json`: `navigationUrls` ora `/**`, con esclusioni `!/**/*.*`, `!/**/*__*`, `!/api/**` per la fallback SPA e la separazione delle richieste API/statiche.
 - Handoff aggiunto; manifest, index, icone e sorgenti Android invariati.
-- Commit SHA da registrare dopo commit.
+- Commit SHA: `0e1a319ee13945d12ec12a319babcf61743d0c38` (`fix(pwa): serve shell for client routes`).
 
 ## Test ed evidenze
 
