@@ -58,9 +58,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| X2-A | X2 analisi trascrizione/OTSL | subagente Sonnet | `feature/x2-acquisition-fixes` (`bBasket-x2`), sola lettura | 2026-12-01 | nessun file (analisi) | `docs/handoffs/20261201-X2-A-transcription.md` | sonnet/high | Unknown |
-| X2-B | X2 analisi semantica/contabile | subagente Sonnet | `feature/x2-acquisition-fixes` (`bBasket-x2`), sola lettura | 2026-12-01 | nessun file (analisi) | `docs/handoffs/20261201-X2-B-semantics.md` | sonnet/high | Unknown |
-| X2-C | X2 analisi geometria/bbox | subagente Sonnet | `feature/x2-acquisition-fixes` (`bBasket-x2`), sola lettura | 2026-12-01 | nessun file (analisi) | `docs/handoffs/20261201-X2-C-geometry.md` | sonnet/high | Unknown |
+| X2-A2 | X2 trascrizione a sotto-tile, parser OTSL a celle | subagente Sonnet | `feature/x2-a-transcription` (`bBasket-x2a`) | 2026-12-01 | `Extraction/ReceiptLayoutReader.cs`, `ReceiptExtractionTiles.cs`, `ReceiptExtractorStage.cs`, `ReceiptExtractionBudget.cs`, `Processing/ProcessingJobStore.cs` (solo budget), test layout/tiles/budget | `docs/handoffs/20261201-X2-A2-transcription.md` | sonnet/high | Unknown |
+| X2-B2 | X2 interpretazione v5, assembler, mapper, ledger, vista bozza | subagente Sonnet | `feature/x2-b-semantics` (`bBasket-x2b`) | 2026-12-01 | `Ai/AiTypes.cs`, contratto `Receipt` in `Ai/AiContracts.cs`, `Ai/Schemas/receipt-interpret-v5.json`, `Ai/AiReceiptWireTypes.cs`, `ReceiptReferenceAssembler.cs`, `ReceiptExtractionWireMapper.cs`, `ReceiptExtractionMapper.cs`, `ReceiptExtractionTypes.cs`, `Domain/Receipts/*`, `Api/Receipts/*`, OpenAPI/client generato, `receipt-detail.*` | `docs/handoffs/20261201-X2-B2-semantics.md` | sonnet/high | Unknown |
+| X2-C2 | X2 raffinatore box, UI evidenze, resolver v3 | subagente Sonnet | `feature/x2-c-geometry-resolver` (`bBasket-x2c`) | 2026-12-01 | `ReceiptBoxRefiner.cs`, `receipt-evidence.*`, `receipts.css`, `Resolution/*`, contratto `ProductResolver` in `Ai/AiContracts.cs`, `Ai/Schemas/product-resolve-v3.json`, `Ai/AiHarness.cs`, `receipt-resolution.*` | `docs/handoffs/20261201-X2-C2-geometry-resolver.md` | sonnet/high | Unknown |
 
 G4/G5 chiusi; lock T28–T32 rilasciati, tutto raggiungibile da `origin/dev`. Checkpoint di recupero Codex `refs/checkpoints/recovery-20261201/*` (solo locali) conservati fino a G6.
 
