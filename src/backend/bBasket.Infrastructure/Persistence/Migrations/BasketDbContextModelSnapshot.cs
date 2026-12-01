@@ -1981,6 +1981,13 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.PrimitiveCollection<string[]>("Aliases")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("text[]")
+                        .HasColumnName("aliases")
+                        .HasDefaultValueSql("'{}'::text[]");
+
                     b.Property<string>("CanonicalName")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -2003,6 +2010,44 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.RetailerLegalEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Country")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("country");
+
+                    b.Property<string>("LegalName")
+                        .IsRequired()
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)")
+                        .HasColumnName("legal_name");
+
+                    b.Property<string>("VatNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("vat_number");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Country", "VatNumber")
+                        .IsUnique()
+                        .HasFilter("vat_number IS NOT NULL");
+
+                    b.ToTable("retailer_legal_entities", "catalog", t =>
+                        {
+                            t.HasCheckConstraint("ck_retailer_legal_entities_country", "country ~ '^[A-Z]{2}$'");
+
+                            t.HasCheckConstraint("ck_retailer_legal_entities_vat", "vat_number IS NULL OR vat_number ~ '^[A-Z0-9]{2,20}$'");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.Store", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2022,9 +2067,24 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("city");
 
+                    b.Property<string>("Country")
+                        .IsRequired()
+                        .HasMaxLength(2)
+                        .HasColumnType("character varying(2)")
+                        .HasColumnName("country");
+
                     b.Property<bool>("IsVerified")
                         .HasColumnType("boolean")
                         .HasColumnName("is_verified");
+
+                    b.Property<Guid?>("LegalEntityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("legal_entity_id");
+
+                    b.Property<string>("NormalizedAddress")
+                        .HasMaxLength(400)
+                        .HasColumnType("character varying(400)")
+                        .HasColumnName("normalized_address");
 
                     b.Property<string>("PostalCode")
                         .HasColumnType("text")
@@ -2044,12 +2104,18 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.HasAlternateKey("ChainId", "Id");
 
+                    b.HasIndex("LegalEntityId");
+
+                    b.HasIndex("ChainId", "NormalizedAddress");
+
                     b.HasIndex("ChainId", "VerifiedStoreCode")
                         .IsUnique()
                         .HasFilter("verified_store_code IS NOT NULL");
 
                     b.ToTable("stores", "catalog", t =>
                         {
+                            t.HasCheckConstraint("ck_stores_country", "country ~ '^[A-Z]{2}$'");
+
                             t.HasCheckConstraint("ck_stores_verified_code", "verified_store_code IS NULL OR (is_verified AND btrim(verified_store_code) <> '')");
                         });
                 });
@@ -2691,6 +2757,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ChainId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.RetailerLegalEntity", null)
+                        .WithMany()
+                        .HasForeignKey("LegalEntityId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.WorkspaceAccess", b =>

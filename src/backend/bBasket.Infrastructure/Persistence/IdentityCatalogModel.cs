@@ -41,20 +41,44 @@ internal static class IdentityCatalogModel
             chain.Property(row => row.Country).HasMaxLength(2);
             chain.Property(row => row.CanonicalName).HasMaxLength(200);
             chain.HasIndex(row => new { row.Country, row.CanonicalName });
+            chain.Property(row => row.Aliases).HasDefaultValueSql("'{}'::text[]");
+        });
+
+        model.Entity<RetailerLegalEntity>(legal =>
+        {
+            legal.ToTable("retailer_legal_entities", Catalog, table =>
+            {
+                table.HasCheckConstraint("ck_retailer_legal_entities_country", "country ~ '^[A-Z]{2}$'");
+                table.HasCheckConstraint("ck_retailer_legal_entities_vat", "vat_number IS NULL OR vat_number ~ '^[A-Z0-9]{2,20}$'");
+            });
+            legal.Property(row => row.LegalName).HasMaxLength(240);
+            legal.Property(row => row.Country).HasMaxLength(2);
+            legal.Property(row => row.VatNumber).HasMaxLength(20);
+            // VAT identifies the legal operator within a country; it is never a store key.
+            legal.HasIndex(row => new { row.Country, row.VatNumber }).IsUnique().HasFilter("vat_number IS NOT NULL");
         });
 
         model.Entity<Store>(store =>
         {
             store.ToTable("stores", Catalog, table =>
+            {
                 table.HasCheckConstraint("ck_stores_verified_code",
-                    "verified_store_code IS NULL OR (is_verified AND btrim(verified_store_code) <> '')"));
+                    "verified_store_code IS NULL OR (is_verified AND btrim(verified_store_code) <> '')");
+                table.HasCheckConstraint("ck_stores_country", "country ~ '^[A-Z]{2}$'");
+            });
             store.HasOne<RetailChain>().WithMany().HasForeignKey(row => row.ChainId)
+                .OnDelete(DeleteBehavior.Restrict);
+            store.HasOne<RetailerLegalEntity>().WithMany().HasForeignKey(row => row.LegalEntityId)
                 .OnDelete(DeleteBehavior.Restrict);
             store.HasAlternateKey(row => new { row.ChainId, row.Id });
             store.Property(row => row.VerifiedStoreCode).HasMaxLength(96);
             store.Property(row => row.TimeZone).HasMaxLength(64);
+            store.Property(row => row.Country).HasMaxLength(2);
+            store.Property(row => row.NormalizedAddress).HasMaxLength(400);
+            // Store codes are internal to a chain: the same code in another chain is a different store.
             store.HasIndex(row => new { row.ChainId, row.VerifiedStoreCode }).IsUnique()
                 .HasFilter("verified_store_code IS NOT NULL");
+            store.HasIndex(row => new { row.ChainId, row.NormalizedAddress });
         });
 
         model.Entity<CommercialProduct>(product =>

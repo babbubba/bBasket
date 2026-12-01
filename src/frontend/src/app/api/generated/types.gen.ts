@@ -346,6 +346,32 @@ export type ReceiptStatusResponse = {
     publishedRevisionId: null | string;
 };
 
+export type RetailChainInput = {
+    canonicalName: null | string;
+    country: null | string;
+    aliases: null | Array<string>;
+};
+
+export type RetailChainView = {
+    id: string;
+    canonicalName: string;
+    country: string;
+    aliases: Array<string>;
+};
+
+export type RetailerLegalEntityInput = {
+    legalName: null | string;
+    country: null | string;
+    vatNumber: null | string;
+};
+
+export type RetailerLegalEntityView = {
+    id: string;
+    legalName: string;
+    country: string;
+    vatNumber: null | string;
+};
+
 export type SaveSelection = {
     model: null | string;
 };
@@ -361,6 +387,48 @@ export type SessionResponse = {
     actorId: string;
     workspaceId: null | string;
     capabilities: Array<string>;
+};
+
+export type StoreCandidateInput = {
+    chainId: null | string;
+    storeCode: null | string;
+    address: null | string;
+    postalCode: null | string;
+    country: null | string;
+    vatNumber: null | string;
+};
+
+export type StoreCandidatesView = {
+    candidates: Array<StoreCandidateView>;
+    legalEntity: null | RetailerLegalEntityView;
+};
+
+export type StoreCandidateView = {
+    store: StoreView;
+    matches: Array<string>;
+};
+
+export type StoreInput = {
+    chainId: string;
+    legalEntityId: null | string;
+    storeCode: null | string;
+    address: null | string;
+    city: null | string;
+    postalCode: null | string;
+    country: null | string;
+    timeZone: null | string;
+};
+
+export type StoreView = {
+    id: string;
+    chainId: string;
+    legalEntityId: null | string;
+    storeCode: null | string;
+    address: null | string;
+    city: null | string;
+    postalCode: null | string;
+    country: string;
+    timeZone: null | string;
 };
 
 export type UploadPageForm = {
@@ -1363,3 +1431,264 @@ export type PutApiV1AdminAiSpecialistsBySpecialistResponses = {
 };
 
 export type PutApiV1AdminAiSpecialistsBySpecialistResponse = PutApiV1AdminAiSpecialistsBySpecialistResponses[keyof PutApiV1AdminAiSpecialistsBySpecialistResponses];
+
+export type ListRetailChainsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        q?: string;
+        country?: string;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/retail-chains';
+};
+
+export type ListRetailChainsResponses = {
+    /**
+     * OK
+     */
+    200: Array<RetailChainView>;
+};
+
+export type ListRetailChainsResponse = ListRetailChainsResponses[keyof ListRetailChainsResponses];
+
+export type CreateRetailChainData = {
+    body: RetailChainInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/retail-chains';
+};
+
+export type CreateRetailChainErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateRetailChainError = CreateRetailChainErrors[keyof CreateRetailChainErrors];
+
+export type CreateRetailChainResponses = {
+    /**
+     * Created
+     */
+    201: RetailChainView;
+};
+
+export type CreateRetailChainResponse = CreateRetailChainResponses[keyof CreateRetailChainResponses];
+
+export type GetRetailChainData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/retail-chains/{id}';
+};
+
+export type GetRetailChainErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetRetailChainError = GetRetailChainErrors[keyof GetRetailChainErrors];
+
+export type GetRetailChainResponses = {
+    /**
+     * OK
+     */
+    200: RetailChainView;
+};
+
+export type GetRetailChainResponse = GetRetailChainResponses[keyof GetRetailChainResponses];
+
+export type ListRetailerLegalEntitiesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        q?: string;
+        country?: string;
+        vatNumber?: string;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/legal-entities';
+};
+
+export type ListRetailerLegalEntitiesResponses = {
+    /**
+     * OK
+     */
+    200: Array<RetailerLegalEntityView>;
+};
+
+export type ListRetailerLegalEntitiesResponse = ListRetailerLegalEntitiesResponses[keyof ListRetailerLegalEntitiesResponses];
+
+export type CreateRetailerLegalEntityData = {
+    body: RetailerLegalEntityInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/legal-entities';
+};
+
+export type CreateRetailerLegalEntityErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateRetailerLegalEntityError = CreateRetailerLegalEntityErrors[keyof CreateRetailerLegalEntityErrors];
+
+export type CreateRetailerLegalEntityResponses = {
+    /**
+     * Created
+     */
+    201: RetailerLegalEntityView;
+};
+
+export type CreateRetailerLegalEntityResponse = CreateRetailerLegalEntityResponses[keyof CreateRetailerLegalEntityResponses];
+
+export type GetRetailerLegalEntityData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/legal-entities/{id}';
+};
+
+export type GetRetailerLegalEntityErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetRetailerLegalEntityError = GetRetailerLegalEntityErrors[keyof GetRetailerLegalEntityErrors];
+
+export type GetRetailerLegalEntityResponses = {
+    /**
+     * OK
+     */
+    200: RetailerLegalEntityView;
+};
+
+export type GetRetailerLegalEntityResponse = GetRetailerLegalEntityResponses[keyof GetRetailerLegalEntityResponses];
+
+export type ListStoresData = {
+    body?: never;
+    path?: never;
+    query: {
+        chainId: string;
+        limit?: number | string;
+    };
+    url: '/api/v1/catalog/stores';
+};
+
+export type ListStoresResponses = {
+    /**
+     * OK
+     */
+    200: Array<StoreView>;
+};
+
+export type ListStoresResponse = ListStoresResponses[keyof ListStoresResponses];
+
+export type CreateStoreData = {
+    body: StoreInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/stores';
+};
+
+export type CreateStoreErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateStoreError = CreateStoreErrors[keyof CreateStoreErrors];
+
+export type CreateStoreResponses = {
+    /**
+     * Created
+     */
+    201: StoreView;
+};
+
+export type CreateStoreResponse = CreateStoreResponses[keyof CreateStoreResponses];
+
+export type GetStoreData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/stores/{id}';
+};
+
+export type GetStoreErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type GetStoreError = GetStoreErrors[keyof GetStoreErrors];
+
+export type GetStoreResponses = {
+    /**
+     * OK
+     */
+    200: StoreView;
+};
+
+export type GetStoreResponse = GetStoreResponses[keyof GetStoreResponses];
+
+export type FindStoreCandidatesData = {
+    body: StoreCandidateInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/stores/candidates';
+};
+
+export type FindStoreCandidatesErrors = {
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type FindStoreCandidatesError = FindStoreCandidatesErrors[keyof FindStoreCandidatesErrors];
+
+export type FindStoreCandidatesResponses = {
+    /**
+     * OK
+     */
+    200: StoreCandidatesView;
+};
+
+export type FindStoreCandidatesResponse = FindStoreCandidatesResponses[keyof FindStoreCandidatesResponses];

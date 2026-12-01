@@ -23,6 +23,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<AccountGrant> AccountGrants => Set<AccountGrant>();
 
     public DbSet<RetailChain> RetailChains => Set<RetailChain>();
+    public DbSet<RetailerLegalEntity> RetailerLegalEntities => Set<RetailerLegalEntity>();
     public DbSet<Store> Stores => Set<Store>();
     public DbSet<CommercialProduct> CommercialProducts => Set<CommercialProduct>();
     public DbSet<ProductFormat> ProductFormats => Set<ProductFormat>();
