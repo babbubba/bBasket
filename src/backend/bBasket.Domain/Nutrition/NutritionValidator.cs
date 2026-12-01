@@ -69,8 +69,14 @@ public static class NutritionValidator
             normalized.Add(data);
         }
 
-        // Stable order so equal tables have equal payloads: 100 g, 100 ml, then portions by denominator and label.
-        var ordered = normalized.OrderBy(basis => basis.Kind)
+        // Keep the 100 g columns together, followed by volume and portions.
+        var ordered = normalized.OrderBy(basis => basis.Kind switch
+            {
+                NutritionBasisKind.Per100g => 0,
+                NutritionBasisKind.Per100gDrained => 1,
+                NutritionBasisKind.Per100ml => 2,
+                _ => 3
+            })
             .ThenBy(basis => basis.BaseQuantity ?? decimal.MaxValue).ThenBy(basis => basis.BaseUnit, StringComparer.Ordinal)
             .ThenBy(basis => basis.Label, StringComparer.Ordinal).ToArray();
         var warnings = ordered.SelectMany(Warnings).ToArray();
@@ -138,8 +144,8 @@ public static class NutritionValidator
         decimal? quantity = input.BaseQuantity;
         switch (kind)
         {
-            case NutritionBasisKind.Per100g or NutritionBasisKind.Per100ml:
-                var expectedUnit = kind == NutritionBasisKind.Per100g ? "g" : "ml";
+            case NutritionBasisKind.Per100g or NutritionBasisKind.Per100ml or NutritionBasisKind.Per100gDrained:
+                var expectedUnit = kind == NutritionBasisKind.Per100ml ? "ml" : "g";
                 if ((quantity is not null && quantity != 100m) || (unit is not null && unit != expectedUnit))
                     throw new NutritionValidationException("invalid_basis_quantity");
                 (quantity, unit) = (100m, expectedUnit);
@@ -246,7 +252,8 @@ public static class NutritionConversion
 {
     /// <summary>Factor that turns a value of <paramref name="from"/> into the same quantity per <paramref name="to"/>, or null.</summary>
     public static decimal? ScaleFactor(NutritionBasisData from, NutritionBasisData to)
-        => from.BaseQuantity is > 0 and { } source && to.BaseQuantity is { } target &&
+        => (from.Kind == to.Kind || (from.Kind != NutritionBasisKind.Per100gDrained && to.Kind != NutritionBasisKind.Per100gDrained)) &&
+           from.BaseQuantity is > 0 and { } source && to.BaseQuantity is { } target &&
            from.BaseUnit is { } sourceUnit && sourceUnit == to.BaseUnit
             ? target / source
             : null;

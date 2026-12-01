@@ -1,13 +1,15 @@
 using System.Text.Json;
 using bBasket.Api.Security;
 using bBasket.Domain.Nutrition;
+using bBasket.Infrastructure.NutritionExtraction;
 using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Processing;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Api.Catalog;
 
 /// <summary>
-/// The owner's side of nutrition: private captures (manual here, photo in T31) holding a validated draft table, and the
+/// The owner's side of nutrition: private captures holding a validated draft table, and the
 /// submission of a finished table as a Nutrition proposal through the shared proposal machinery (current Nutrition
 /// authorization required). Captures and their images are visible to their workspace only; the query filter scopes every
 /// read, so another workspace or a curator gets 404.
@@ -39,30 +41,36 @@ internal sealed class NutritionCaptureService(BasketDbContext db, PrivateWriter 
     // ---- Create / update / discard -----------------------------------------------------------------------------
 
     public Task<NutritionCaptureView> CreateAsync(NutritionCaptureInput input, CancellationToken ct)
-        => CreateAsync(input, NutritionOrigin.Manual, null, ct);
-
-    /// <summary>Also the entry point of the photo path (T31), which passes its origin and extraction job.</summary>
-    internal Task<NutritionCaptureView> CreateAsync(NutritionCaptureInput input, NutritionOrigin origin, Guid? jobId, CancellationToken ct)
     {
-        if ((input.ProductId is null) == (input.ProposalId is null)) throw new CatalogApiException(422, "product_or_proposal_required");
-        if (input.FormatId is not null && input.ProductId is null) throw new CatalogApiException(422, "format_requires_product");
         var draft = ValidateDraft(input.Draft, requireComplete: false);
         return writer.RunAsync(async () =>
         {
-            if (input.ProductId is { } product) await RequireVerifiedTargetAsync(product, input.FormatId, ct);
-            else if (!await db.CatalogProposals.AnyAsync(row => row.Id == input.ProposalId && row.TargetType == ProposalTargetType.CommercialProduct, ct))
-                throw new CatalogApiException(422, "unknown_proposal");
-
-            var now = clock.GetUtcNow();
-            var capture = new NutritionCapture
-            {
-                Id = Guid.NewGuid(), WorkspaceId = writer.Workspace, ProductId = input.ProductId, ProposalId = input.ProposalId,
-                FormatId = input.FormatId, Status = NutritionCaptureStatus.Draft, Origin = origin, JobId = jobId,
-                DraftJson = Serialize(draft.Profile), CreatedByUserId = actor.UserId, CreatedAt = now, UpdatedAt = now
-            };
-            db.NutritionCaptures.Add(capture);
-            return ToView(capture, draft.Profile, draft.Warnings, null, null, 0);
+            var capture = await AddAsync(input, NutritionOrigin.Manual, null, draft.Profile, ct);
+            return ToView(capture, draft.Profile, draft.Warnings, null, null, [], null);
         }, ct);
+    }
+
+    internal async Task<NutritionCapture> AddAsync(NutritionCaptureInput input, NutritionOrigin origin, Guid? jobId,
+        NutritionProfileData? draft, CancellationToken ct)
+    {
+        if (input.ProductId is not null && input.ProposalId is not null ||
+            origin == NutritionOrigin.Manual && input.ProductId is null && input.ProposalId is null)
+            throw new CatalogApiException(422, "product_or_proposal_required");
+        if (input.FormatId is not null && input.ProductId is null) throw new CatalogApiException(422, "format_requires_product");
+        if (input.ProductId is { } product) await RequireVerifiedTargetAsync(product, input.FormatId, ct);
+        if (input.ProposalId is { } proposal && !await db.CatalogProposals.AnyAsync(row => row.Id == proposal &&
+                row.TargetType == ProposalTargetType.CommercialProduct, ct))
+            throw new CatalogApiException(422, "unknown_proposal");
+
+        var now = clock.GetUtcNow();
+        var capture = new NutritionCapture
+        {
+            Id = Guid.NewGuid(), WorkspaceId = writer.Workspace, ProductId = input.ProductId, ProposalId = input.ProposalId,
+            FormatId = input.FormatId, Status = NutritionCaptureStatus.Draft, Origin = origin, JobId = jobId,
+            DraftJson = Serialize(draft ?? Empty), CreatedByUserId = actor.UserId, CreatedAt = now, UpdatedAt = now
+        };
+        db.NutritionCaptures.Add(capture);
+        return capture;
     }
 
     /// <summary>Replaces the draft (and format) of a capture. A capture whose review ended without approval reopens as Draft.</summary>
@@ -75,12 +83,22 @@ internal sealed class NutritionCaptureService(BasketDbContext db, PrivateWriter 
             if (input.ExpectedVersion is { } expected && expected != capture.Version) throw new CatalogApiException(412, "stale_version");
             await ReopenAsync(capture, ct);
             if (capture.Status != NutritionCaptureStatus.Draft) throw new CatalogApiException(409, "capture_not_editable");
-            if (input.FormatId is not null && capture.ProductId is null) throw new CatalogApiException(422, "format_requires_product");
-            if (input.FormatId is { } format && format != capture.FormatId) await RequireVerifiedTargetAsync(capture.ProductId!.Value, format, ct);
+            var target = capture.ProductId;
+            if (input.ProductId is { } product && product != target)
+            {
+                if (capture.Origin != NutritionOrigin.Photo || capture.ProductId is not null || capture.ProposalId is not null)
+                    throw new CatalogApiException(409, "capture_target_fixed");
+                target = product;
+            }
+            if (input.FormatId is not null && target is null) throw new CatalogApiException(422, "format_requires_product");
+            if (target is { } verified && (target != capture.ProductId || input.FormatId is { } format && format != capture.FormatId))
+                await RequireVerifiedTargetAsync(verified, input.FormatId, ct);
 
+            capture.ProductId = target;
             capture.FormatId = input.FormatId;
             capture.DraftJson = Serialize(draft.Profile);
             Touch(capture);
+            if (capture.JobId is not null) await NutritionJobStore.FenceCaptureAsync(db, capture.Id, capture.UpdatedAt, ct);
             return await ViewAsync(capture, ct, draft);
         }, ct);
     }
@@ -93,6 +111,7 @@ internal sealed class NutritionCaptureService(BasketDbContext db, PrivateWriter 
             if (capture.Status == NutritionCaptureStatus.Submitted) throw new CatalogApiException(409, "capture_not_editable");
             capture.Status = NutritionCaptureStatus.Discarded;
             Touch(capture);
+            if (capture.JobId is not null) await NutritionJobStore.FenceCaptureAsync(db, capture.Id, capture.UpdatedAt, ct);
             return true;
         }, ct);
 
@@ -119,11 +138,13 @@ internal sealed class NutritionCaptureService(BasketDbContext db, PrivateWriter 
                 return await ViewAsync(capture, ct);
             }
 
+            var productId = capture.ProductId ?? (capture.ProposalId is { } proposal ? await ApprovedProductAsync(proposal, ct)
+                : throw new CatalogApiException(409, "product_unresolved"));
             var draft = ValidateDraft(JsonSerializer.Deserialize<NutritionProfileData>(capture.DraftJson, ProposalPayloads.Json)!, complete: true);
-            var productId = capture.ProductId ?? await ApprovedProductAsync(capture.ProposalId!.Value, ct);
 
             var payload = new NutritionPayload(new PayloadRef(null, productId),
-                capture.FormatId is { } format ? new PayloadRef(null, format) : null, capture.Origin.ToString(), draft.Profile);
+                capture.FormatId is { } format ? new PayloadRef(null, format) : null, capture.Origin.ToString(),
+                capture.Origin == NutritionOrigin.Photo ? PublicationTable(draft.Profile) : draft.Profile);
             var item = new ParsedProposal("n", ProposalTargetType.NutritionProfile, payload, [], null, null,
                 EvidenceKinds.NutritionCapture, capture.Id);
             var fingerprints = new Dictionary<string, string> { ["n"] = ProposalPayloads.Fingerprint(item.Type, payload, new Dictionary<string, string>()) };
@@ -135,6 +156,7 @@ internal sealed class NutritionCaptureService(BasketDbContext db, PrivateWriter 
             capture.Status = NutritionCaptureStatus.Submitted;
             capture.SubmittedAt = clock.GetUtcNow();
             Touch(capture);
+            if (capture.JobId is not null) await NutritionJobStore.FenceCaptureAsync(db, capture.Id, capture.UpdatedAt, ct);
             return await ViewAsync(capture, ct);
         }, ct);
 
@@ -199,6 +221,17 @@ internal sealed class NutritionCaptureService(BasketDbContext db, PrivateWriter 
 
     private static string Serialize(NutritionProfileData profile) => JsonSerializer.Serialize(profile, ProposalPayloads.Json);
 
+    // The owner retains the label transcription. Curators and global readers receive the structured nutrition values.
+    private static NutritionProfileData PublicationTable(NutritionProfileData profile)
+        => profile with
+        {
+            Bases = profile.Bases.Select(basis => basis with
+            {
+                Label = basis.Kind == NutritionBasisKind.Portion ? basis.Label : null,
+                Values = basis.Values.Select(value => value with { OriginalText = null }).ToArray()
+            }).ToArray()
+        };
+
     private void Touch(NutritionCapture capture)
     {
         capture.Version++;
@@ -207,6 +240,31 @@ internal sealed class NutritionCaptureService(BasketDbContext db, PrivateWriter 
 
     private async Task<NutritionCaptureView> ViewAsync(NutritionCapture capture, CancellationToken ct, NutritionValidationResult? known = null)
     {
+        NutritionExtractionView? extraction = null;
+        if (capture.Origin == NutritionOrigin.Photo)
+        {
+            var job = await db.NutritionJobs.AsNoTracking().SingleOrDefaultAsync(row => row.CaptureId == capture.Id, ct);
+            if (job is not null)
+            {
+                var status = job.Status switch
+                {
+                    ProcessingJobStatus.Succeeded => "NeedsReview",
+                    ProcessingJobStatus.Failed => "Failed",
+                    ProcessingJobStatus.Cancelled => "Cancelled",
+                    _ => "Processing"
+                };
+                var draftVersion = job.Status == ProcessingJobStatus.Succeeded ? (long?)job.CaptureVersion + 1 : null;
+                if (draftVersion > capture.Version)
+                {
+                    // The job completed between the capture read and this status read. Return the draft it wrote.
+                    capture = await db.NutritionCaptures.AsNoTracking().SingleAsync(row => row.Id == capture.Id, ct);
+                    known = null;
+                }
+                var report = job.ReportJson is { } json ? JsonSerializer.Deserialize<NutritionExtractionReport>(json, ProposalPayloads.Json) : null;
+                extraction = new NutritionExtractionView(status, job.LastError?.ToString(), job.CallsUsed, job.CallBudget,
+                    job.UpdatedAt, report, draftVersion);
+            }
+        }
         var draft = known?.Profile ?? JsonSerializer.Deserialize<NutritionProfileData>(capture.DraftJson, ProposalPayloads.Json) ?? Empty;
         var warnings = known?.Warnings ?? NutritionValidator.Check(draft);
         string? bundleStatus = null;
@@ -218,15 +276,17 @@ internal sealed class NutritionCaptureService(BasketDbContext db, PrivateWriter 
             profile = await db.CatalogProposals.AsNoTracking().Where(row => row.BundleId == bundle && row.Status == ProposalStatus.Approved)
                 .Select(row => row.ApprovedCanonicalId).SingleOrDefaultAsync(ct);
         }
-        var images = await db.NutritionImages.AsNoTracking().CountAsync(row => row.CaptureId == capture.Id, ct);
-        return ToView(capture, draft, warnings, bundleStatus, profile, images);
+        var images = await db.NutritionImages.AsNoTracking().Where(row => row.CaptureId == capture.Id)
+            .OrderBy(row => row.PageIndex).Select(row => new NutritionImageView(row.Id, row.PageIndex, row.Data.DerivedWidth, row.Data.DerivedHeight))
+            .ToArrayAsync(ct);
+        return ToView(capture, draft, warnings, bundleStatus, profile, images, extraction);
     }
 
     private static NutritionCaptureView ToView(NutritionCapture capture, NutritionProfileData draft, NutritionWarning[] warnings,
-        string? bundleStatus, Guid? profile, int images)
+        string? bundleStatus, Guid? profile, NutritionImageView[] images, NutritionExtractionView? extraction)
         => new(capture.Id, capture.ProductId, capture.ProposalId, capture.FormatId, capture.Status.ToString(), capture.Origin.ToString(),
-            capture.Version, capture.CreatedAt, capture.UpdatedAt, capture.SubmittedAt, capture.BundleId, bundleStatus, profile, images,
-            draft, warnings);
+            capture.Version, capture.CreatedAt, capture.UpdatedAt, capture.SubmittedAt, capture.BundleId, bundleStatus, profile, images.Length,
+            draft, warnings, extraction, images);
 }
 
 /// <summary>Approved global nutrition of a product (Verified versions only, no private references).</summary>

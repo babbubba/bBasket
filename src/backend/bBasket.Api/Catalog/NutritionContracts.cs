@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using bBasket.Domain.Nutrition;
+using bBasket.Infrastructure.NutritionExtraction;
 
 namespace bBasket.Api.Catalog;
 
@@ -26,9 +27,9 @@ internal sealed record NutritionProfileView(Guid Id, Guid ProductId, Guid? Forma
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record NutritionCaptureInput(Guid? ProductId, Guid? ProposalId, Guid? FormatId, NutritionDraftInput? Draft);
 
-/// <summary>Replaces the draft table and the format of a capture that is not under review (the product cannot change).</summary>
+/// <summary>Replaces the draft table and format, and can link an unassigned photo draft to a verified product.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record NutritionCaptureUpdateInput(long? ExpectedVersion, Guid? FormatId, NutritionDraftInput? Draft);
+internal sealed record NutritionCaptureUpdateInput(long? ExpectedVersion, Guid? FormatId, NutritionDraftInput? Draft, Guid? ProductId = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record NutritionCaptureSubmitInput(long? ExpectedVersion);
@@ -39,4 +40,21 @@ internal sealed record NutritionCaptureSubmitInput(long? ExpectedVersion);
 /// </summary>
 internal sealed record NutritionCaptureView(Guid Id, Guid? ProductId, Guid? ProposalId, Guid? FormatId, string Status, string Origin,
     long Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, DateTimeOffset? SubmittedAt, Guid? BundleId, string? BundleStatus,
-    Guid? ProfileId, int ImageCount, NutritionProfileData Draft, NutritionWarning[] Warnings);
+    Guid? ProfileId, int ImageCount, NutritionProfileData Draft, NutritionWarning[] Warnings, NutritionExtractionView? Extraction,
+    NutritionImageView[] Images);
+
+/// <summary>Owner-only label photo of a capture (the EXIF-free JPEG that was sent to the model); download it with its own route.</summary>
+internal sealed record NutritionImageView(Guid Id, int PageIndex, int Width, int Height);
+
+/// <summary>
+/// State of the extraction job of a photo capture: <c>Processing</c> while queued or running, <c>NeedsReview</c> when the draft
+/// was filled for the owner to check, <c>Failed</c> (with a reason code) when the owner must enter the table by hand, and
+/// <c>Cancelled</c> when the owner edited, submitted or discarded the capture first. The model never approves anything:
+/// a filled draft still goes through the owner's submit and curator review. The report holds codes, coverage and evidence
+/// only (values dropped, rows read partially, where each value was found), never model prose.
+/// </summary>
+internal sealed record NutritionExtractionView(string Status, string? Error, int CallsUsed, int CallBudget, DateTimeOffset UpdatedAt,
+    NutritionExtractionReport? Report, long? DraftVersion);
+
+/// <summary>One to three label photos of a photo capture (multipart <c>file</c> parts, same rules as receipt pages).</summary>
+internal sealed record NutritionPhotoForm(IFormFile[] File, Guid? ProductId, Guid? ProposalId, Guid? FormatId);

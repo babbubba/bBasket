@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.NutritionExtraction;
 using bBasket.Infrastructure.Processing;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -89,6 +90,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<NutritionValue> NutritionValues => Set<NutritionValue>();
     public DbSet<NutritionCapture> NutritionCaptures => Set<NutritionCapture>();
     public DbSet<NutritionImage> NutritionImages => Set<NutritionImage>();
+    public DbSet<NutritionJob> NutritionJobs => Set<NutritionJob>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -113,6 +115,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         model.ConfigureAiModels();
         StorageModel.Configure(model);
         NutritionModel.Configure(model);
+        NutritionJobModel.Configure(model);
         ProcessingModel.Configure(model);
         ReceiptExtractionModel.Configure(model);
 

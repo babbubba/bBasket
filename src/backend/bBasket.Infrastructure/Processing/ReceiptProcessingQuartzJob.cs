@@ -1,3 +1,4 @@
+using bBasket.Infrastructure.NutritionExtraction;
 using Microsoft.Extensions.Logging;
 using Quartz;
 
@@ -49,10 +50,13 @@ internal sealed class ReceiptProcessingQuartzJob(
     }
 }
 
-internal sealed class ProcessingReconciliationQuartzJob(ProcessingJobDispatcher dispatcher) : IJob
+internal sealed class ProcessingReconciliationQuartzJob(ProcessingJobDispatcher dispatcher, NutritionJobDispatcher nutrition) : IJob
 {
     public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken)
-        => await dispatcher.ReconcileAsync(context.Scheduler, cancellationToken);
+    {
+        await dispatcher.ReconcileAsync(context.Scheduler, cancellationToken);
+        await nutrition.ReconcileAsync(context.Scheduler, cancellationToken);
+    }
 }
 
 internal sealed class StubReceiptProcessingStage : IReceiptProcessingStage

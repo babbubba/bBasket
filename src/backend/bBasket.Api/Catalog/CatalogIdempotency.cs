@@ -87,7 +87,7 @@ internal sealed class CatalogIdempotencyFilter(BasketDbContext db, RequestActor 
         => argument is Guid or string or int or long or bool or DateOnly ||
            argument?.GetType().Name.EndsWith("Input", StringComparison.Ordinal) == true;
 
-    private static bool IsValidKey(string? key)
+    internal static bool IsValidKey(string? key)
         => key is { Length: >= 8 and <= 128 } && key.All(character => character is > ' ' and < '\u007f');
 
     private static string Hex(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

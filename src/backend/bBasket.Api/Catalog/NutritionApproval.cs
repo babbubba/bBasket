@@ -30,11 +30,12 @@ internal static class NutritionApproval
             await save(ct);
         }
 
-        db.NutritionProfiles.Add(new NutritionProfile
+        var profile = new NutritionProfile
         {
-            Id = id, ProductId = productId, FormatId = formatId, Version = version, Status = CatalogStatus.Verified,
+            Id = id, ProductId = productId, FormatId = formatId, Version = version, Status = CatalogStatus.Proposed,
             ValidFrom = validFrom, SourceKind = Enum.Parse<NutritionOrigin>(payload.SourceKind)
-        });
+        };
+        db.NutritionProfiles.Add(profile);
         var position = 0;
         foreach (var basis in payload.Profile.Bases)
         {
@@ -50,6 +51,8 @@ internal static class NutritionApproval
                 Unit = value.Unit, Qualifier = value.Qualifier, OriginalText = value.OriginalText
             }));
         }
+        await save(ct);
+        profile.Status = CatalogStatus.Verified;
     }
 
     /// <summary>Curator-facing one-liner: columns and value counts only.</summary>

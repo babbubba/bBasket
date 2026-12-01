@@ -44,13 +44,17 @@ public sealed class AiConfigurationStore
         this.clock = clock;
     }
 
-    public async Task<string> PinCurrentAsync(CancellationToken cancellationToken)
+    // Receipt extraction needs both its specialists on the active provider.
+    public Task<string> PinCurrentAsync(CancellationToken cancellationToken)
+        => PinCurrentAsync([AiSpecialist.ReceiptTranscriber, AiSpecialist.ReceiptExtractor], cancellationToken);
+
+    /// <summary>Pins the current configuration snapshot for work that needs exactly these specialists on the active provider.</summary>
+    public async Task<string> PinCurrentAsync(IReadOnlyCollection<AiSpecialist> required, CancellationToken cancellationToken)
     {
         var current = await CurrentAsync(cancellationToken);
         if (current is null) return providers.Kind == AiProviderKind.Fake ? FakeDefaultPin : UnconfiguredPin;
-        // Receipt extraction needs both its specialists on the active provider.
         var profiles = Profiles(current);
-        var ready = new[] { AiSpecialist.ReceiptTranscriber, AiSpecialist.ReceiptExtractor }.All(specialist =>
+        var ready = required.All(specialist =>
             profiles.SingleOrDefault(row => row.Specialist == specialist)?.Provider == providers.Kind);
         return ready ? $"ai-{current.Id:N}" : UnconfiguredPin;
     }

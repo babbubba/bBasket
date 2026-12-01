@@ -3,7 +3,7 @@ using System.Text.Json.Serialization;
 namespace bBasket.Domain.Nutrition;
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
-public enum NutritionBasisKind { Per100g, Per100ml, Portion }
+public enum NutritionBasisKind { Per100g, Per100ml, Portion, Per100gDrained }
 
 /// <summary>
 /// How a printed number must be read: Exact (a value, zero included), LessThan (only a bound, "&lt; 0.5 g"), Trace and
