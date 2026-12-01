@@ -6,7 +6,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 |---|---|---|---|---|---|---|---|---|
 | [T01](tasks/M0.md#t01) | M0 | DONE | M0-A | — | [audit](../handoffs/20261129-1724Z-M0A-T01-coordinator.md) | — | 2026-11-29 | — |
 | [T02](tasks/M0.md#t02) | M0 | DONE | vision | T01 | [vision e box](../evidence/20261130-T02-T18-bbox.md) | contratto applicativo completo da verificare in T18 | 2026-11-30 | Unknown |
-| [T03](tasks/M6.md#t03) | M6 | TODO | — | T01,T29,T32 | [spike](../evidence/T03-android.md) | differito a M6 | 2026-11-30 | Unknown |
+| [T03](tasks/M6.md#t03) | M6 | BLOCKED | — | T01,T29,T32 | [spike](../evidence/T03-android.md) | dipendenze DONE; nessun dispositivo Android collegato (`adb devices -l` vuoto, 2026-12-01). Serve telefono reale con debug USB autorizzato | 2026-12-01 | — |
 | [T04](tasks/M0.md#t04) | M0 | DONE | contracts | T01 | [contratti](../evidence/T04-M0-contracts.md) | — | 2026-11-29 | Unknown |
 | [T05](tasks/M1.md#t05) | M1 | DONE | M1-B | T04 | [handoff](../handoffs/20261130-T05-backend.md) | — | 2026-11-30 | Unknown |
 | [T06](tasks/M1.md#t06) | M1 | DONE | M1-P | T04 | [handoff](../handoffs/20261130-T06-pwa.md) | — | 2026-11-30 | Unknown |
@@ -37,9 +37,9 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [T30](tasks/M5.md#t30) | M5 | DONE | M5-T30 | T26 | [handoff](../handoffs/20261201-T30-nutrition.md) | merge con 287/287: profili globali versionati multi-base, cattura privata manuale, validatore (qualificatori, sale≠sodio, null≠0), proposta/approvazione/revoca come T24. Limiti: trigger immutabilità solo UPDATE/DELETE (INSERT figli su Verified non bloccato), sospensione non riapre versione precedente, Down migrazione non eseguito | 2026-12-01 | sonnet/medium richiesto; effettivo Unknown |
 | [T31](tasks/M5.md#t31) | M5 | DONE | Rec-T31 | T12,T30 | [recovery](../handoffs/20261201-T31-recovery.md), [G5 live](../evidence/20261201-G5-live-smoke.md) | integrato (`565691a`, catena T30→T28→T31, upgrade da nuovo/T30/T28/fuori ordine OK). Smoke live Qwen 3.5/Sparky su 6 foto reali: 35/35 valori, basi 100 g/100 g sgocciolato corrette, pesi netto/sgocciolato 3/3, tonno 3 foto in 1 chiamata; fix ℮ `833b038` e dedup pesi `00fab86` dallo smoke; 329/329 | 2026-12-01 | sonnet/high |
 | [T32](tasks/M5.md#t32) | M5 | DONE | Rec-T32 | T30,T31 | [manuale](../handoffs/20261201-T32-nutrition-ui.md), [foto](../handoffs/20261201-T32-photo.md), [G5 live](../evidence/20261201-G5-live-smoke.md) | integrato (`8f0811b`); typecheck/lint/build/api:check OK; live: layout 375/1280 chiaro/scuro, immagini solo owner, consenso, curatela, lettura globale peer senza riferimenti foto, revoca. Annulla lettura live non provato (coperto da test fence/discard T31) | 2026-12-01 | sonnet/medium |
-| [T33](tasks/M6.md#t33) | M6 | TODO | — | T29,T32 | — | prerequisiti di milestone/task | — | — |
-| [T34](tasks/M6.md#t34) | M6 | TODO | — | T29,T32 | — | prerequisiti di milestone/task | — | — |
-| [T35](tasks/M6.md#t35) | M6 | TODO | — | T29,T32,T03 | — | prerequisiti di milestone/task | — | — |
+| [T33](tasks/M6.md#t33) | M6 | IN_PROGRESS | M6-T33 | T29,T32 | — | da `1c265ad` | 2026-12-01 | sonnet/high |
+| [T34](tasks/M6.md#t34) | M6 | IN_PROGRESS | M6-T34 | T29,T32 | — | da `1c265ad` | 2026-12-01 | sonnet/high |
+| [T35](tasks/M6.md#t35) | M6 | BLOCKED | — | T29,T32,T03 | — | T03: nessun dispositivo Android collegato (`adb devices -l` vuoto, 2026-12-01); serve telefono con debug USB autorizzato | — | — |
 | [T36](tasks/M6.md#t36) | M6 | TODO | — | T33,T34,T35 | — | prerequisiti di milestone/task | — | — |
 
 ## Gate
@@ -57,9 +57,10 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 ## Active sessions and locks
 | Session ID | Task | Owner | Branch/worktree | Claimed UTC | Owned paths/contracts | Handoff target | Requested model/effort | Actual model/effort |
 |---|---|---|---|---|---|---|---|---|
-| Coord-G4G5 | T29,T31,T32 | coordinatore Claude | `dev` | 2026-12-01 | smoke live G4/G5 (stack privato, foto fuori repo) | `docs/handoffs/LATEST.md` | opus | opus |
+| M6-T33 | T33 | subagente | `feature/t33-specialist-smoke` / `bBasket-t33` | 2026-12-01 | evidenza smoke specialisti, eventuali fix AI mirati | `docs/handoffs/20261201-T33-specialists.md` | sonnet/high | sonnet/high |
+| M6-T34 | T34 | subagente | `feature/t34-security-restore` / `bBasket-t34` | 2026-12-01 | review autorizzazioni, backup/restore, runbook, fix sicurezza | `docs/handoffs/20261201-T34-security.md` | sonnet/high | sonnet/high |
 
-Lock T28/T29/T31/T32 dei subagenti rilasciati: tutto il loro lavoro è raggiungibile da `dev`. Checkpoint di recupero del lavoro non committato Codex conservati fino a chiusura G4/G5: `refs/checkpoints/recovery-20261201/{t28-merge-wip,t29-wip,t32-wip,dev-docs-wip}` (solo locali).
+G4/G5 chiusi; lock T28–T32 rilasciati, tutto raggiungibile da `origin/dev`. Checkpoint di recupero Codex `refs/checkpoints/recovery-20261201/*` (solo locali) conservati fino a G6.
 
 ## Blockers/decisions
 - 2026-12-01 approvazione utente: chiusura T18/G2 e architettura LFM (trascrizione e layout) + Qwen (interpretazione per riferimenti) + .NET (ricostruzione e validazione deterministiche). Decisioni T19 approvate: entità globali create solo da curatori; proposte degli utenti ordinari in T24; match indirizzi esatto. Futuro (non Slice 01 bloccante): normalizzazione generica delle abbreviazioni italiane negli indirizzi e candidati pg_trgm, mai assegnazione automatica se ambigua. T18 non si riapre; nessun nuovo benchmark OCR senza regressioni concrete.
