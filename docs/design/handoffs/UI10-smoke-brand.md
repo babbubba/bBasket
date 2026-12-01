@@ -5,7 +5,7 @@
 - Handoff destination: `docs/design/handoffs/UI10-smoke-brand.md` in `C:/source/repos/babbubba/bBasket-ui-b`.
 - Ownership: `tests/smoke/receipt-browser.mjs` and this handoff only; released at delivery.
 - Role/model/effort: subagent; model and effort Unknown. No escalation or delegation. Usage metrics NOT AVAILABLE.
-- Branch/worktree: `feature/ui-redesign-wb`, `C:/source/repos/babbubba/bBasket-ui-b`; start HEAD `ec0ba32eac1e2cab8082e6d08790ec4f60e6288d`; end HEAD to record after commit.
+- Branch/worktree: `feature/ui-redesign-wb`, `C:/source/repos/babbubba/bBasket-ui-b`; start HEAD `ec0ba32eac1e2cab8082e6d08790ec4f60e6288d`; application commit `fca1030d6e0f4f98205286fd261c74040ef4ddfd`.
 - Assigned scope: mechanical UI10 smoke adaptation; preserve all business assertions and existing 404/403/401 checks.
 - Status proposed: REVIEW; static checks pass, browser smoke was not run.
 - Startup: `docs/INDEX.md`, `docs/execution/TASKBOARD.md`, `docs/handoffs/LATEST.md`, template, redesign §4–5, UI stack README/client and UI05 handoff consulted. Initial worktree clean.
@@ -21,7 +21,7 @@
 
 - `tests/smoke/receipt-browser.mjs`: updated shell locators, mobile/desktop nav assertions, account menu flows, constrained SPKI option and executable path option.
 - Business assertions and API expectations were not changed.
-- Commit SHA: to record after commit.
+- Commit SHA: `fca1030d6e0f4f98205286fd261c74040ef4ddfd` (`test(ui): adapt browser smoke to redesign shell`; includes this handoff).
 
 ## Test ed evidenze
 
