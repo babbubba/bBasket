@@ -1,0 +1,45 @@
+# Linux VPS profile: 2 vCPU / 4 GB shared host. Combine with compose.yaml (the scripts do it with -Profile Vps):
+#   docker compose -f compose.yaml -f vps.compose.yaml ...
+# No local LLM runtime runs here. AI endpoints are external and come only from the private ai.env and ai-api-key files.
+# Every value can still be overridden through the environment (bbasket.env); Quartz already runs a single worker thread.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${BBASKET_LOG_MAX_SIZE:-5m}
+    max-file: ${BBASKET_LOG_MAX_FILE:-3}
+
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - shared_buffers=${BBASKET_PG_SHARED_BUFFERS:-256MB}
+      - -c
+      - effective_cache_size=${BBASKET_PG_EFFECTIVE_CACHE_SIZE:-768MB}
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_connections=${BBASKET_PG_MAX_CONNECTIONS:-30}
+    mem_limit: ${BBASKET_POSTGRES_MEM_LIMIT:-1024m}
+    cpus: ${BBASKET_POSTGRES_CPUS:-1.0}
+    logging: *logging
+
+  migrate:
+    mem_limit: ${BBASKET_MIGRATE_MEM_LIMIT:-768m}
+    logging: *logging
+
+  api:
+    environment:
+      # Workstation GC, trimmed heap; one Quartz worker thread is built in.
+      DOTNET_gcServer: "0"
+      DOTNET_GCConserveMemory: "5"
+    mem_limit: ${BBASKET_API_MEM_LIMIT:-1280m}
+    cpus: ${BBASKET_API_CPUS:-1.5}
+    logging: *logging
+
+  web:
+    mem_limit: ${BBASKET_WEB_MEM_LIMIT:-128m}
+    cpus: ${BBASKET_WEB_CPUS:-0.5}
+    logging: *logging

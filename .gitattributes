@@ -1,1 +1,2 @@
 deploy/local/*.sh text eol=lf
+deploy/release/*.sh text eol=lf

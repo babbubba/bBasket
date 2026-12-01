@@ -1,0 +1,146 @@
+# bBasket - image-only deployment. Use through the scripts in this folder (Install-BBasket.ps1, Update-BBasket.ps1, ...),
+# which pass --project-name and --env-file <private-dir>/bbasket.env. Required variables fail fast when missing.
+#
+#   BBASKET_VERSION      exact image version (for example 0.1.0-beta.1). No default and no "latest".
+#   BBASKET_PRIVATE_DIR  private directory with secrets, certificates, ai.env and ai-api-key.
+name: ${BBASKET_PROJECT_NAME:-bbasket}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${BBASKET_LOG_MAX_SIZE:-10m}
+    max-file: ${BBASKET_LOG_MAX_FILE:-5}
+
+services:
+  postgres:
+    image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+    environment:
+      POSTGRES_DB: basket
+      POSTGRES_USER: basket_migrator
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets: [postgres_password, runtime_password]
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./init-postgres.sh:/docker-entrypoint-initdb.d/01-basket-runtime.sh:ro
+    networks: [database]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${BBASKET_POSTGRES_MEM_LIMIT:-0}
+    cpus: ${BBASKET_POSTGRES_CPUS:-0}
+    logging: *logging
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot schema migration with the owner role. The runtime role has no DDL rights.
+  migrate:
+    image: ${BBASKET_REGISTRY:-ghcr.io/babbubba}/bbasket-api:${BBASKET_VERSION:?Set BBASKET_VERSION to an exact image version}
+    command: [--migrate]
+    environment:
+      BBASKET_CONFIG_DIRECTORY: /run/secrets
+      Logging__LogLevel__Microsoft.EntityFrameworkCore: ${BBASKET_EF_LOG_LEVEL:-Warning}
+    secrets:
+      - source: migration_connection
+        target: ConnectionStrings__Basket
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database]
+    restart: "no"
+    logging: *logging
+
+  api:
+    image: ${BBASKET_REGISTRY:-ghcr.io/babbubba}/bbasket-api:${BBASKET_VERSION:?Set BBASKET_VERSION to an exact image version}
+    # AI endpoint selection (Ai__Mode, Ai__Sparky__*) lives in a private env file; the key is a secret file.
+    env_file:
+      - path: ${BBASKET_AI_ENV_FILE:-${BBASKET_PRIVATE_DIR:?Set BBASKET_PRIVATE_DIR}/ai.env}
+        required: true
+    environment:
+      BBASKET_CONFIG_DIRECTORY: /run/secrets
+      Auth__PublicOrigin: ${BBASKET_PUBLIC_ORIGIN:-https://localhost:${BBASKET_HTTPS_PORT:-8443}}
+      Auth__TrustedProxyAddresses__0: ${BBASKET_PROXY_IP:-172.30.60.10}
+      Auth__DataProtection__KeyDirectory: /app/data-protection
+      Auth__DataProtection__CertificatePath: /run/certificates/data-protection.pfx
+      Storage__RootPath: /app/receipt-storage
+      Processing__Enabled: "true"
+      Logging__LogLevel__Microsoft.EntityFrameworkCore: ${BBASKET_EF_LOG_LEVEL:-Warning}
+    secrets:
+      - source: runtime_connection
+        target: ConnectionStrings__Basket
+      - source: data_protection_password
+        target: Auth__DataProtection__CertificatePassword
+      - source: data_protection_certificate
+        target: /run/certificates/data-protection.pfx
+      - source: ai_api_key
+        target: Ai__Sparky__ApiKey
+    volumes:
+      - data-protection:/app/data-protection
+      - receipt-storage:/app/receipt-storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [database, edge]
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${BBASKET_API_MEM_LIMIT:-0}
+    cpus: ${BBASKET_API_CPUS:-0}
+    logging: *logging
+    # The runtime image has no shell tooling for a probe; readiness is checked end to end by the web healthcheck.
+
+  web:
+    image: ${BBASKET_REGISTRY:-ghcr.io/babbubba}/bbasket-web:${BBASKET_VERSION:?Set BBASKET_VERSION to an exact image version}
+    ports:
+      - "${BBASKET_HTTPS_BIND:-127.0.0.1}:${BBASKET_HTTPS_PORT:-8443}:8443"
+    secrets: [tls_certificate, tls_private_key, tls_root_certificate]
+    depends_on: [api]
+    networks:
+      edge:
+        ipv4_address: ${BBASKET_PROXY_IP:-172.30.60.10}
+    restart: unless-stopped
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${BBASKET_WEB_MEM_LIMIT:-0}
+    cpus: ${BBASKET_WEB_CPUS:-0}
+    logging: *logging
+    healthcheck:
+      test: [CMD, curl, --fail, --silent, --cacert, /run/secrets/tls_root_certificate, "https://localhost:8443/api/v1/ready"]
+      interval: 10s
+      timeout: 4s
+      retries: 20
+      start_period: 20s
+
+secrets:
+  postgres_password:
+    file: ${BBASKET_PRIVATE_DIR:?Set BBASKET_PRIVATE_DIR}/postgres-password
+  runtime_password:
+    file: ${BBASKET_PRIVATE_DIR}/runtime-password
+  migration_connection:
+    file: ${BBASKET_PRIVATE_DIR}/migration-connection
+  runtime_connection:
+    file: ${BBASKET_PRIVATE_DIR}/runtime-connection
+  data_protection_certificate:
+    file: ${BBASKET_PRIVATE_DIR}/data-protection.pfx
+  data_protection_password:
+    file: ${BBASKET_PRIVATE_DIR}/data-protection-password
+  tls_certificate:
+    file: ${BBASKET_PRIVATE_DIR}/tls-certificate.pem
+  tls_private_key:
+    file: ${BBASKET_PRIVATE_DIR}/tls-private-key.pem
+  tls_root_certificate:
+    file: ${BBASKET_PRIVATE_DIR}/tls-root.pem
+  ai_api_key:
+    file: ${BBASKET_AI_KEY_FILE:-${BBASKET_PRIVATE_DIR}/ai-api-key}
+
+volumes:
+  postgres:
+  data-protection:
+  receipt-storage:
+
+networks:
+  database:
+    internal: true
+  edge:
+    ipam:
+      config:
+        - subnet: ${BBASKET_EDGE_SUBNET:-172.30.60.0/24}
