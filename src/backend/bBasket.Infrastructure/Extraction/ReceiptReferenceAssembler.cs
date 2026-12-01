@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using bBasket.Infrastructure.Ai;
 
@@ -22,10 +23,14 @@ internal static class ReceiptReferenceAssembler
     private static readonly string[] Quantities = ["integer", "decimal", "money"];
     private const int MaxTokens = 2000;
 
-    internal sealed record Fragment(string Id, int Order, string Text, AiBoundingBox? Bbox);
+    /// <summary>Role and Cells come from the transcriber's table reading; BoxQuality is an AiBoxQuality name.</summary>
+    internal sealed record Fragment(string Id, int Order, string Text, AiBoundingBox? Bbox,
+        string BoxQuality = nameof(AiBoxQuality.Detected), AiLayoutRole Role = AiLayoutRole.Text, IReadOnlyList<string>? Cells = null);
     internal sealed record Token(string Id, string FragmentId, string Printed, string Form, decimal? Value);
     internal sealed record Evidence(IReadOnlyDictionary<string, Fragment> Fragments, IReadOnlyDictionary<string, Token> Tokens,
         bool LayoutIncomplete);
+
+    private const string CellSeparator = " | ";
 
     public static Evidence? Prepare(AiReceiptLayout layout)
     {
@@ -33,7 +38,8 @@ internal static class ReceiptReferenceAssembler
         var tokens = new Dictionary<string, Token>(StringComparer.Ordinal);
         foreach (var line in layout.Lines)
         {
-            var fragment = new Fragment($"L{fragments.Count + 1}", fragments.Count + 1, line.Text, line.Bbox);
+            var fragment = new Fragment($"L{fragments.Count + 1}", fragments.Count + 1, line.Text, line.Bbox, line.Quality.ToString(),
+                line.Role, line.Cells);
             fragments.Add(fragment.Id, fragment);
             foreach (Match match in PrintedToken.Matches(line.Text))
             {
@@ -52,13 +58,22 @@ internal static class ReceiptReferenceAssembler
         return new Evidence(fragments, tokens, layout.Incomplete);
     }
 
-    public static string Prompt(Evidence evidence) => JsonSerializer.Serialize(evidence.Fragments.Values.Select(fragment => new
-    {
-        id = fragment.Id,
-        text = fragment.Text,
-        tokens = evidence.Tokens.Values.Where(token => token.FragmentId == fragment.Id)
-            .Select(token => new { id = token.Id, printed = token.Printed, form = token.Form })
-    }));
+    /// <summary>
+    /// Table rows are shown cell by cell, separated by " | ", an empty cell kept empty, and marked by a role ("header" for the
+    /// column header row, "row" for a data row), so the interpreter sees the table as printed instead of one run of text.
+    /// Plain text fragments are unchanged. The stored printed text of a fragment is always its Text, never this presentation.
+    /// </summary>
+    public static string Prompt(Evidence evidence) => JsonSerializer.Serialize(evidence.Fragments.Values.Select(fragment => new PromptFragment(
+        fragment.Id, fragment.Role switch { AiLayoutRole.TableHeader => "header", AiLayoutRole.TableRow => "row", _ => null },
+        fragment.Role != AiLayoutRole.Text && fragment.Cells is { Count: > 0 } cells ? string.Join(CellSeparator, cells) : fragment.Text,
+        evidence.Tokens.Values.Where(token => token.FragmentId == fragment.Id)
+            .Select(token => new PromptToken(token.Id, token.Printed, token.Form)).ToArray())));
+
+    private sealed record PromptFragment(string id, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? role,
+        string text, PromptToken[] tokens);
+    private sealed record PromptToken(string id, string printed, string form);
+
+    private static readonly string[] PurchaseKinds = ["Item", "Service", "Deposit", "Return"];
 
     public static AiReceiptWireExtraction Assemble(Evidence evidence, AiReceiptReferences answer, ReceiptSegmentGeometry geometry)
     {
@@ -76,13 +91,14 @@ internal static class ReceiptReferenceAssembler
         foreach (var fact in answer.Facts)
         {
             var refs = Refs(fact.Refs);
-            var token = fact.Kind is "Merchant" or "Address" ? null : Resolve(fact.Token, refs, fact.Kind switch
+            var tokenless = fact.Kind is "Merchant" or "LegalName" or "Address";
+            var token = tokenless ? null : Resolve(fact.Token, refs, fact.Kind switch
             {
                 "Date" => ["date"], "Time" => ["time"], "Number" => ["serial", "integer"], "Currency" => ["currency"],
-                "Total" => ["money"], _ => []
+                "VatNumber" => ["integer"], "Total" => ["money"], _ => []
             });
-            var reason = refs is null ? "InvalidFragmentReference"
-                : fact.Kind is not ("Merchant" or "Address") && token is null ? failure : null;
+            if (token is { } vat && fact.Kind == "VatNumber" && vat.Printed.Length < 8) token = Reject("InvalidPrintedValue");
+            var reason = refs is null ? "InvalidFragmentReference" : !tokenless && token is null ? failure : null;
             if (reason is null && !facts.TryAdd(fact.Kind, (refs!, token))) reason = "DuplicateFact";
             if (reason is null) covered.UnionWith(refs!);
             else
@@ -96,8 +112,17 @@ internal static class ReceiptReferenceAssembler
         var adjustments = new List<AiReceiptWireAdjustment>();
         var applied = new List<(string[] Refs, string Method, decimal Amount)>();
         (string[] Refs, decimal Amount)? tendered = null, change = null;
+        // Accepted events with the tokens they used: the token-level coverage check below runs once every event is known.
+        var accepted = new List<(string Kind, string[] Refs, Token? Amount, Token? Quantity, Token? UnitPrice)>();
+        var notes = new List<AiReceiptEventRef>();
+        // Printed order of every fragment of an accepted fiscal event that is not a purchase row: an annotation never
+        // jumps over one of them to reach an earlier article.
+        var barriers = new List<int>();
+        foreach (var fact in facts.Where(fact => fact.Key == "Total")) barriers.AddRange(fact.Value.Refs.Select(id => evidence.Fragments[id].Order));
         foreach (var item in answer.Events)
         {
+            // Annotation rows are linked to their article once every purchase row is known.
+            if (item.Kind == "Note") { notes.Add(item); continue; }
             var refs = item.Kind == "Info" ? Refs(item.Refs) : Widen(Refs(item.Refs), item.Amount, item.Quantity, item.UnitPrice, item.VatRate);
             // An informational amount line (subtotal, VAT breakdown, points) is acknowledged by reference only.
             if (item.Kind == "Info")
@@ -105,15 +130,21 @@ internal static class ReceiptReferenceAssembler
                 if (refs is not null) covered.UnionWith(refs);
                 continue;
             }
+            var purchase = PurchaseKinds.Contains(item.Kind);
             var amount = refs is null ? null : CitedAmount(item, refs) ?? Resolve(item.Amount, refs, ["money"]);
-            if (refs is null || (amount is null && item.Kind != "Unknown"))
+            // The optional fields below overwrite the shared failure reason: keep the one of the amount.
+            var amountFailure = failure;
+            // A purchase row without a usable amount is kept as a line without amount, unless it cites a fragment an accepted
+            // line already cites (the same row named twice): that is a duplicate citation, not a second row.
+            var repeated = purchase && amount is null && refs is not null && lines.Any(line => line.FragmentIds.Intersect(refs).Any());
+            if (refs is null || repeated || (amount is null && !purchase && item.Kind != "Unknown"))
             {
                 warnings.Add("DroppedReference");
                 Anomaly(ReceiptAnomalyCodes.DroppedEvent, item.Kind, item.Refs, [item.Amount],
-                    refs is null ? "InvalidFragmentReference" : failure, true);
+                    refs is null ? "InvalidFragmentReference" : amountFailure, true);
                 continue;
             }
-            var accepted = true;
+            var ok = true;
             var text = string.Join('\n', refs.Select(id => evidence.Fragments[id].Text));
             switch (item.Kind)
             {
@@ -122,6 +153,13 @@ internal static class ReceiptReferenceAssembler
                     var quantity = Optional(item, refs, "Quantity", item.Quantity, Quantities);
                     var unitPrice = Optional(item, refs, "UnitPrice", item.UnitPrice, Quantities);
                     var rate = Optional(item, refs, "VatRate", item.VatRate, ["rate"]);
+                    // A purchase row whose amount is missing or unreadable is kept as a line without amount: never a silent loss.
+                    if (amount is null && purchase)
+                    {
+                        warnings.Add("LineAmountMissing");
+                        Anomaly(ReceiptAnomalyCodes.UnreadAmount, item.Kind, refs, [item.Amount], item.Amount is null ? "MissingToken" : amountFailure,
+                            false, anyForm: true);
+                    }
                     // Quantity and unit price are kept only when they reproduce the printed line amount.
                     var consistent = quantity?.Value is { } q && q > 0 && unitPrice?.Value is { } u && u >= 0 && amount?.Value is { } a &&
                         decimal.Round(q * u, 2, MidpointRounding.AwayFromZero) == decimal.Abs(a);
@@ -130,107 +168,215 @@ internal static class ReceiptReferenceAssembler
                         consistent ? Format(unitPrice!.Value) : null, consistent ? "Printed" : "Unknown",
                         amount is null ? null : Format(amount.Value), rate?.Value is >= 0 and <= 100 ? rate.Value : null,
                         null, geometry.PageIndex, refs));
+                    accepted.Add((item.Kind, refs, amount, quantity, unitPrice));
+                    break;
+                case "Discount" when amount!.Value is not < 0m:
+                    // A discount reduces the total: an amount that is not negative is a misread or a mislabelled row.
+                    ok = false;
+                    warnings.Add("DroppedReference");
+                    Anomaly(ReceiptAnomalyCodes.DroppedEvent, item.Kind, item.Refs, [item.Amount], "DiscountAmountNotNegative", true);
                     break;
                 case "Discount" or "Rounding":
                     adjustments.Add(new AiReceiptWireAdjustment(refs, text, null, Format(amount!.Value), item.Kind, "Counted", "Unknown"));
+                    accepted.Add((item.Kind, refs, amount, null, null));
+                    barriers.AddRange(refs.Select(id => evidence.Fragments[id].Order));
                     break;
                 case "AppliedPayment":
                     applied.Add((refs, item.Method ?? "Unknown", amount!.Value!.Value));
+                    barriers.AddRange(refs.Select(id => evidence.Fragments[id].Order));
                     break;
                 case "Tendered" when tendered is null:
                     tendered = (refs, amount!.Value!.Value);
+                    barriers.AddRange(refs.Select(id => evidence.Fragments[id].Order));
                     break;
                 case "Change" when change is null:
                     change = (refs, amount!.Value!.Value);
+                    barriers.AddRange(refs.Select(id => evidence.Fragments[id].Order));
                     break;
                 default:
-                    accepted = false;
+                    ok = false;
                     warnings.Add("DroppedReference");
                     Anomaly(ReceiptAnomalyCodes.DroppedEvent, item.Kind, item.Refs, [item.Amount],
                         item.Kind is "Tendered" or "Change" ? "DuplicateEvent" : "UnsupportedEventKind", true);
                     break;
             }
-            if (accepted) covered.UnionWith(refs);
+            if (ok) covered.UnionWith(refs);
         }
 
+        // Cash applied to the receipt is the printed tender less the printed change, never an applied payment of its own: when the
+        // answer also names cash as an applied payment, that payment (often the amount handed over) is ignored.
+        if (tendered is not null && applied.RemoveAll(payment => payment.Method == "Cash") > 0) warnings.Add("CashAppliedPaymentIgnored");
         var payments = applied.Select(payment => new AiReceiptWirePayment(payment.Refs, payment.Method, Format(payment.Amount), null, null,
             string.Join('\n', payment.Refs.Select(id => evidence.Fragments[id].Text)))).ToList();
         if (tendered is { } cash)
         {
-            // Cash applied to the receipt is the printed tender less the printed change.
             var cashRefs = cash.Refs.Concat(change?.Refs ?? []).Distinct(StringComparer.Ordinal).ToArray();
-            var index = payments.FindIndex(payment => payment.Method == "Cash");
-            var appliedCash = cash.Amount - (change?.Amount ?? 0m);
-            var record = new AiReceiptWirePayment(cashRefs, "Cash", Format(appliedCash), Format(cash.Amount),
-                change is null ? null : Format(change.Value.Amount), string.Join('\n', cashRefs.Select(id => evidence.Fragments[id].Text)));
-            if (index < 0) payments.Add(record);
-            else payments[index] = record with
-            {
-                FragmentIds = payments[index].FragmentIds.Concat(cashRefs).Distinct(StringComparer.Ordinal).ToArray(),
-                Amount = payments[index].Amount
-            };
+            payments.Add(new AiReceiptWirePayment(cashRefs, "Cash", Format(cash.Amount - (change?.Amount ?? 0m)), Format(cash.Amount),
+                change is null ? null : Format(change.Value.Amount), string.Join('\n', cashRefs.Select(id => evidence.Fragments[id].Text))));
         }
+        // The same amount applied twice in distinct fragments is usually the payment detail repeated in a footer. It is not
+        // removed (two equal vouchers are legitimate): it is reported, and the ledger compares the applied total with the due.
+        if (applied.GroupBy(payment => payment.Amount).Any(group => group.Count() > 1)) warnings.Add("RepeatedPaymentAmount");
         if (lines.Count == 0 && adjustments.Count == 0)
         {
             incomplete = true;
             warnings.Add("ManualReviewRequired");
         }
 
+        // Token-level coverage: a money amount printed in a fragment an accepted event cites, that the event did not use (two
+        // identical rows cited by one event, a second price on the row) is an uncovered amount. Exempt: a printed unit price that,
+        // with the event's quantity, reproduces the line amount.
+        var flagged = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var (kind, refs, amount, quantity, unitPrice) in accepted)
+        {
+            foreach (var open in evidence.Tokens.Values.Where(token => token.Form == "money" && token.Value is not null and not 0m &&
+                         refs.Contains(token.FragmentId) && !used.Contains(token.Id)))
+            {
+                var isUnitPrice = quantity?.Value is { } count && count > 0 && amount?.Value is { } lineTotal &&
+                    decimal.Round(count * open.Value!.Value, 2, MidpointRounding.AwayFromZero) == decimal.Abs(lineTotal);
+                if (isUnitPrice || !flagged.Add(open.Id)) continue;
+                Anomaly(ReceiptAnomalyCodes.UncoveredAmount, kind, [open.FragmentId], [open.Id], "UnusedAmountInCitedRows", false);
+            }
+        }
+
+        // Annotation rows (promotion labels, offer text) belong to the article they follow. The answer names it; a missing or
+        // implausible parent falls back to the closest accepted line before the annotation in print order, unless a payment,
+        // adjustment or total sits in between. A row with an amount is not an annotation: that amount was misplaced by the
+        // transcription or is a real economic row, and is reported, never attached.
+        var annotations = new Dictionary<int, List<string>>();
+        foreach (var note in notes)
+        {
+            var refs = Refs(note.Refs);
+            if (refs is null)
+            {
+                warnings.Add("DroppedReference");
+                continue;
+            }
+            var fresh = refs.Where(id => !covered.Contains(id)).ToArray();
+            if (fresh.Length < refs.Length) warnings.Add("AnnotationOverlapsEvent");
+            var attachable = new List<string>();
+            foreach (var id in fresh)
+            {
+                if (evidence.Tokens.Values.FirstOrDefault(token => token.FragmentId == id && token.Form == "money" && token.Value is not null and not 0m)
+                    is { } printed)
+                {
+                    Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Note", [id], [printed.Id], "AmountOnAnnotationRow", false);
+                    covered.Add(id);
+                }
+                else attachable.Add(id);
+            }
+            if (attachable.Count == 0) continue;
+            covered.UnionWith(attachable);
+            var firstOrder = attachable.Min(id => evidence.Fragments[id].Order);
+            int LastOrder(AiReceiptWireLine line) => line.FragmentIds.Max(id => evidence.Fragments[id].Order);
+            var parent = note.Parent is { } named && evidence.Fragments.ContainsKey(Canonical(named)) ? Canonical(named) : null;
+            var target = parent is null ? null : lines.LastOrDefault(line => line.FragmentIds.Contains(parent) && LastOrder(line) < firstOrder);
+            if (target is null)
+            {
+                var previous = lines.Where(line => LastOrder(line) < firstOrder).OrderByDescending(LastOrder).FirstOrDefault();
+                if (previous is not null && !barriers.Any(order => order > LastOrder(previous) && order < firstOrder)) target = previous;
+            }
+            if (target is null)
+            {
+                warnings.Add("AnnotationUnlinked");
+                continue;
+            }
+            if (!annotations.TryGetValue(target.Sequence, out var attached)) annotations[target.Sequence] = attached = [];
+            attached.AddRange(attachable);
+        }
+        if (annotations.Count > 0)
+            lines = lines.Select(line => annotations.TryGetValue(line.Sequence, out var attached)
+                ? line with { AnnotationFragmentIds = attached.Distinct(StringComparer.Ordinal)
+                    .OrderBy(id => evidence.Fragments[id].Order).ToArray() } : line).ToList();
+
         // Coverage: a printed line carrying an amount that no accepted fact or event cites, and that no anomaly already
         // names, is an uncovered amount. A line only repeating an amount already settled (printed total, payment, tender,
         // change) adds no economic event; zero amounts are ignored. Informational lines are acknowledged as Info events.
+        // A table row (or a row with a rate and a further number) that nothing cites and whose amount is not a readable money
+        // value is a purchase row the interpreter skipped: reported, never silent.
         var settled = new HashSet<decimal>(applied.Select(payment => payment.Amount));
         if (facts.GetValueOrDefault("Total").Token?.Value is { } printedTotal) settled.Add(printedTotal);
         if (tendered is { } paidCash) settled.Add(paidCash.Amount);
         if (change is { } paidChange) settled.Add(paidChange.Amount);
-        var named = anomalies.SelectMany(anomaly => anomaly.FragmentIds).ToHashSet(StringComparer.Ordinal);
+        var namedByAnomaly = anomalies.SelectMany(anomaly => anomaly.FragmentIds).ToHashSet(StringComparer.Ordinal);
         var moneyByFragment = evidence.Tokens.Values.Where(token => token.Form == "money" && token.Value is not null and not 0m)
             .ToLookup(token => token.FragmentId, StringComparer.Ordinal);
         foreach (var fragment in evidence.Fragments.Values)
         {
-            if (covered.Contains(fragment.Id) || named.Contains(fragment.Id)) continue;
+            if (covered.Contains(fragment.Id) || namedByAnomaly.Contains(fragment.Id)) continue;
             var open = moneyByFragment[fragment.Id].FirstOrDefault(token => !settled.Contains(token.Value!.Value));
             if (open is not null)
                 Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Unknown", [fragment.Id], [open.Id], "UncoveredPrintedAmount", true);
+            else if (!moneyByFragment[fragment.Id].Any() && LooksLikePurchaseRow(fragment, out var numericId))
+                Anomaly(ReceiptAnomalyCodes.UncitedRow, "Unknown", [fragment.Id], [numericId], "UnreadAmountInPrintedRow", false, anyForm: true);
         }
 
-        // Merchant name and address are printed text cited by fragment, never rewritten.
-        string? Printed(string kind, int limit) => facts.GetValueOrDefault(kind).Refs is { } cited &&
-            evidence.Fragments[cited[0]].Text is { } text && text.Length <= limit ? text : null;
+        // Header text is printed text cited by fragment, never rewritten. Several fragments (an address on two rows) are joined
+        // in print order by one space; the VAT number is the printed digits of the cited token, leading zeros kept.
+        string? Printed(string kind, int limit) => facts.GetValueOrDefault(kind).Refs is { Length: > 0 } cited &&
+            string.Join(' ', cited.Select(id => evidence.Fragments[id].Text)) is { } text && text.Length <= limit ? text : null;
         var merchantName = Printed("Merchant", 200);
+        var legalName = Printed("LegalName", 200);
         var address = Printed("Address", 200);
-        string[] merchantEvidence = [.. merchantName is null ? [] : facts["Merchant"].Refs, .. address is null ? [] : facts["Address"].Refs];
+        var vatNumber = facts.GetValueOrDefault("VatNumber").Token?.Printed;
+        string[] merchantEvidence =
+        [
+            .. merchantName is null ? [] : facts["Merchant"].Refs, .. legalName is null ? [] : facts["LegalName"].Refs,
+            .. address is null ? [] : facts["Address"].Refs, .. vatNumber is null ? [] : facts["VatNumber"].Refs
+        ];
         Token? Fact(string kind) => facts.GetValueOrDefault(kind).Token;
         var date = Fact("Date") is { } printedDate && DateOnly.TryParseExact(printedDate.Printed.Replace('.', '/').Replace('-', '/'),
             ["d/M/yyyy", "d/M/yy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate) ? parsedDate : (DateOnly?)null;
         var time = Fact("Time") is { } printedTime && TimeOnly.TryParseExact(printedTime.Printed, TimeFormats,
             CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedTime)
             ? parsedTime.ToString(printedTime.Printed.Length > 5 ? "HH:mm:ss" : "HH:mm", CultureInfo.InvariantCulture) : null;
+        var declaredTotal = Fact("Total") is { Value: { } total } ? Format(total) : null;
+        // An absent merchant, date or total stays absent: it is signalled, never reconstructed (a total rebuilt from the lines
+        // or the payments would make the ledger agree with itself).
+        if (merchantName is null && legalName is null) warnings.Add("MissingFact:Merchant");
+        if (date is null) warnings.Add("MissingFact:Date");
+        if (declaredTotal is null) warnings.Add("MissingFact:Total");
         var document = new AiReceiptWireDocument(date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), time, null,
-            Fact("Number")?.Printed, Fact("Currency") is null ? null : "EUR", Fact("Total") is { Value: { } total } ? Format(total) : null, null,
+            Fact("Number")?.Printed, Fact("Currency") is null ? null : "EUR", declaredTotal, null,
             new AiReceiptWireDocumentEvidence(date is null ? null : Fact("Date")!.FragmentId, Fact("Total")?.FragmentId,
                 Fact("Number")?.FragmentId, time is null ? null : Fact("Time")!.FragmentId, Fact("Currency")?.FragmentId));
         return new AiReceiptWireExtraction(
-            new AiReceiptWireMerchant(merchantName, null, null, address, null, merchantEvidence.Distinct(StringComparer.Ordinal).ToArray()),
+            new AiReceiptWireMerchant(merchantName, legalName, vatNumber, address, null, merchantEvidence.Distinct(StringComparer.Ordinal).ToArray()),
             document, new AiReceiptCoverage([geometry.PageIndex], incomplete),
             evidence.Fragments.Values.Select(fragment => new AiReceiptWireFragment(fragment.Id, geometry.PageIndex, geometry.Id,
-                fragment.Order, fragment.Text, fragment.Bbox)).ToArray(),
+                fragment.Order, fragment.Text, fragment.Bbox, fragment.BoxQuality)).ToArray(),
             lines, adjustments, payments, warnings.ToArray(), anomalies.ToArray());
 
         // Records printed content that was not accepted. The raw printed text is that of the cited IDs that exist, or, when none
         // exists, of the fragments the named tokens are printed in. The amount is the named money token printed in that text,
-        // else (when asked) the last printed amount of it.
-        void Anomaly(string code, string kind, IReadOnlyList<string> cited, IEnumerable<string?> tokenIds, string reason, bool amountFallback)
+        // else (when asked) the last printed amount of it. anyForm: the named token is shown whatever its form (an unreadable
+        // price such as "0,0" is not a money token but is what the owner needs to see).
+        void Anomaly(string code, string kind, IReadOnlyList<string> cited, IEnumerable<string?> tokenIds, string reason, bool amountFallback,
+            bool anyForm = false)
         {
             var tokens = tokenIds.Select(id => id is null ? null : evidence.Tokens.GetValueOrDefault(Canonical(id))).OfType<Token>().ToArray();
             var ids = cited.Select(Canonical).Where(evidence.Fragments.ContainsKey).Distinct(StringComparer.Ordinal).ToArray();
             if (ids.Length == 0) ids = tokens.Select(token => token.FragmentId).Distinct(StringComparer.Ordinal).ToArray();
             ids = ids.OrderBy(id => evidence.Fragments[id].Order).ToArray();
-            var amount = tokens.FirstOrDefault(token => token.Form == "money" && ids.Contains(token.FragmentId)) ??
+            var amount = tokens.FirstOrDefault(token => (anyForm || token.Form == "money") && ids.Contains(token.FragmentId)) ??
                 (amountFallback ? evidence.Tokens.Values.LastOrDefault(token => token.Form == "money" && ids.Contains(token.FragmentId)) : null);
             anomalies.Add(new ReceiptAnomaly(code, kind, ids.Length == 0 ? null : string.Join('\n', ids.Select(id => evidence.Fragments[id].Text)),
                 amount?.Printed, geometry.PageIndex, geometry.SegmentIndex, ids, reason));
             incomplete = true;
+        }
+
+        // A fragment is a skipped purchase row when it is a table data row with a digit beyond its first (description) cell, or,
+        // without table cells (a list region), prints a VAT rate. Column headers and plain text never are. amountToken is the last
+        // non-rate numeric token of the row (the unreadable price as printed), when there is one.
+        bool LooksLikePurchaseRow(Fragment fragment, out string? amountToken)
+        {
+            var numeric = evidence.Tokens.Values.Where(token => token.FragmentId == fragment.Id && token.Form is "money" or "decimal" or "integer" or "rate")
+                .ToArray();
+            amountToken = numeric.LastOrDefault(token => token.Form != "rate")?.Id;
+            if (fragment.Role == AiLayoutRole.TableHeader) return false;
+            if (fragment.Role == AiLayoutRole.TableRow && fragment.Cells is { Count: > 1 } cells)
+                return cells.Skip(1).Any(cell => cell.Any(char.IsAsciiDigit));
+            return numeric.Any(token => token.Form == "rate");
         }
 
         // Quantity, unit price and VAT rate are optional: a rejected token drops only that field of an accepted line.

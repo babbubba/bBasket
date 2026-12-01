@@ -17,7 +17,7 @@ internal sealed record DuplicateDecisionInput(string? Decision, Guid CandidateRe
 
 internal sealed record ReceiptDraftView(Guid ReceiptId, Guid DraftId, long DraftVersion, string Status,
     ReceiptHeaderInput Header, ReceiptLineView[] Lines, ReceiptImageView[] Images, ReceiptDuplicateView? Duplicate,
-    Guid? BasePublishedRevisionId, Guid? PreviousWorkingDraftId);
+    Guid? BasePublishedRevisionId, Guid? PreviousWorkingDraftId, ReceiptPaymentView[]? Payments = null);
 internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, int Sequence, string Kind,
     string? Description, string? RawText, string? Quantity, string? SaleUnit, string? UnitPrice, string? LineAmount,
     string QuantitySource, string UnitPriceSource, Guid? ManualSourceFragmentId,

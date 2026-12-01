@@ -40,6 +40,14 @@ internal static class ReceiptExtractionEndpoints
         details = details with { LineSources = lines.Select(row => new ReceiptExtractionLineSource(row.LineIdentityId, row.Id,
             sourceMap[row.LineIdentityId].SelectMany(ids => ids).Where(printedIds.Contains).Distinct().ToArray()))
             .Where(row => row.FragmentIds.Count > 0).ToArray() };
+        // Annotation rows follow their line the same way: by line identity, only the printed fragments that still exist.
+        if (details.LineAnnotations is { } annotated)
+        {
+            var annotations = annotated.ToLookup(row => row.LineIdentityId, row => row.FragmentIds);
+            details = details with { LineAnnotations = lines.Select(row => new ReceiptExtractionLineSource(row.LineIdentityId, row.Id,
+                annotations[row.LineIdentityId].SelectMany(ids => ids).Where(printedIds.Contains).Distinct().ToArray()))
+                .Where(row => row.FragmentIds.Count > 0).ToArray() };
+        }
         details = details with { Resolution = CurrentResolution(details.Resolution, edited) };
         await transaction.CommitAsync(ct);
         return TypedResults.Ok(new ExtractionView(latest.JobId, latest.AppliedDraftVersion, latest.CoverageComplete, details,

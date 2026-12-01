@@ -81,6 +81,36 @@ public sealed class ReceiptLedgerTests
     }
 
     [Fact]
+    public void Applied_payments_above_the_due_are_a_mismatch_even_while_payments_are_incomplete()
+    {
+        // The payment detail repeated in a footer and counted again: 3 + 1 + 3 + 1 applied against 4 due.
+        var input = Input(4m, Component("purchase", 4m)) with { Payments = [new(3m), new(1m), new(3m), new(1m)] };
+        var result = ReceiptLedger.Evaluate(input);
+        Assert.Equal(LedgerStatus.NeedsReview, result.Status);
+        Assert.Contains(result.Issues, issue => issue.Code == LedgerIssueCode.PaymentMismatch &&
+            issue.ExpectedAmount == 4m && issue.ActualAmount == 8m);
+        Assert.False(result.CanConfirmNormally);
+
+        // The payment detail named once as information: 3 + 1 = 4 reconciles.
+        Assert.Equal(LedgerStatus.Reconciled, ReceiptLedger.Evaluate(input with { Payments = [new(3m), new(1m)] }).Status);
+    }
+
+    [Fact]
+    public void A_purchase_line_without_amount_needs_review_and_never_enters_the_due()
+    {
+        var lineId = Guid.NewGuid();
+        var unreadable = Component("unreadable", null, lineId: lineId) with { Inclusion = LedgerInclusion.Unknown };
+        var result = ReceiptLedger.Evaluate(Input(1.50m, Component("purchase", 1.50m), unreadable) with
+        {
+            Lines = [new(lineId, LedgerLineKind.Product, null, null, null)]
+        });
+        Assert.Equal(LedgerStatus.NeedsReview, result.Status);
+        Assert.Contains(result.Issues, issue => issue.Code == LedgerIssueCode.MissingLineAmount);
+        Assert.Equal(1.50m, result.ComputedDue);
+        Assert.False(result.CanConfirmNormally);
+    }
+
+    [Fact]
     public void Return_has_positive_quantity_and_signed_fiscal_amount_and_cash_change_does_not_enter_due()
     {
         var lineId = Guid.NewGuid();

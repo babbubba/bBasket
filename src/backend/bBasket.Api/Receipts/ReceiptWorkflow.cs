@@ -233,11 +233,15 @@ internal sealed class ReceiptWorkflow(
             .OrderBy(row => row.Sequence).ToArrayAsync(ct);
         var images = await db.ReceiptImages.AsNoTracking().Where(row => row.DraftId == draft.Id)
             .OrderBy(row => row.PageIndex).Select(row => new { row.Id, row.PageIndex, row.Data.MimeType, row.Data.Bytes }).ToArrayAsync(ct);
+        var payments = await db.ReceiptPayments.AsNoTracking().Where(row => row.DraftId == draft.Id)
+            .OrderBy(row => row.Kind).ThenByDescending(row => row.AppliedAmount).ThenBy(row => row.Id).ToArrayAsync(ct);
         return new ReceiptDraftView(draft.ReceiptId, draft.Id, draft.Version, draft.Status.ToString(), header,
             lines.Select(ReceiptDraftLines.View).ToArray(),
             images.Select(row => new ReceiptImageView(row.Id, row.PageIndex, row.MimeType, row.Bytes,
                 $"/api/v1/receipt-images/{row.Id}")).ToArray(), await DuplicateAsync(draft, ct),
-            draft.BasePublishedRevisionId, draft.PreviousWorkingDraftId);
+            draft.BasePublishedRevisionId, draft.PreviousWorkingDraftId,
+            payments.Select(row => new ReceiptPaymentView(row.Kind.ToString(), ReceiptInput.Format(row.AppliedAmount, 2)!,
+                ReceiptInput.Format(row.Tendered, 2), ReceiptInput.Format(row.Change, 2))).ToArray());
     }
 
     private async Task<ReceiptOperationResult<ReceiptMutationResponse>> ResultAsync(Receipt receipt, ReceiptDraft draft,
