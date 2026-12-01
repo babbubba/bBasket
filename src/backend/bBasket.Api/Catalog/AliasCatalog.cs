@@ -33,10 +33,11 @@ internal sealed class AliasCatalog(BasketDbContext db, CatalogWriter writer, Req
             rows = rows.Where(row => EF.Functions.ILike(row.NormalizedText, pattern, "\\"));
         }
 
-        return await rows.OrderBy(row => row.NormalizedText).ThenBy(row => row.ValidFrom).ThenBy(row => row.Id).Take(Limit(limit))
-            .Select(row => new AliasView(row.Id, row.ChainId, row.StoreId, row.PrintedCode, row.RawExample, row.NormalizedText,
-                row.NormalizerVersion, row.ProductId, row.FormatId, row.Status.ToString(), row.ValidFrom, row.ValidTo, row.Version))
-            .ToArrayAsync(ct);
+        var found = await rows.OrderBy(row => row.NormalizedText).ThenBy(row => row.ValidFrom).ThenBy(row => row.Id).Take(Limit(limit)).ToArrayAsync(ct);
+        var redirects = await CatalogRedirects.LoadAsync(db, ct);
+        return found.Select(row => new AliasView(row.Id, row.ChainId, row.StoreId, row.PrintedCode, row.RawExample, row.NormalizedText,
+            row.NormalizerVersion, redirects.Terminal(row.ProductId), redirects.MapFormat(row.ProductId, row.FormatId), row.Status.ToString(),
+            row.ValidFrom, row.ValidTo, row.Version)).ToArray();
     }
 
     public async Task<AliasView> CreateAliasAsync(AliasInput input, CancellationToken ct)

@@ -62,6 +62,8 @@ internal static class ReceiptDraftLines
                 RawText = prior?.RawText, ManualDescription = data.Description, ManualSourceFragmentId = fragment.Id,
                 PrintedCode = prior?.PrintedCode, ProductId = identityKept ? prior?.ProductId : null,
                 FormatId = identityKept ? prior?.FormatId : null,
+                // A proposal link describes the line's old text too: it goes with the identity when the description changes.
+                ProposalId = identityKept ? prior?.ProposalId : null,
                 ResolutionSource = identityKept ? prior?.ResolutionSource ?? ValueOrigin.Unknown : ValueOrigin.Unknown,
                 FormatNetQuantity = identityKept ? prior?.FormatNetQuantity : null,
                 FormatNetUnit = identityKept ? prior?.FormatNetUnit : null,

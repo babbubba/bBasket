@@ -291,7 +291,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
         }).OrderBy(row => row.OldLineIdentityId).ThenBy(row => row.NewLineIdentityId).ToArray();
     }
 
-    private async Task RecordSourcesAsync(ReceiptRevision revision, ReceiptLineVersion[] lines, DateTimeOffset now, CancellationToken ct)
+    internal async Task RecordSourcesAsync(ReceiptRevision revision, ReceiptLineVersion[] lines, DateTimeOffset now, CancellationToken ct)
     {
         var ids = lines.Where(row => row.ProductId.HasValue).Select(row => row.ProductId!.Value).Distinct().ToArray();
         var products = await db.CommercialProducts.Where(row => ids.Contains(row.Id) && row.Status == CatalogStatus.Verified)
@@ -318,7 +318,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
         }
     }
 
-    private Task<int> WithdrawSourcesAsync(Guid receiptId, string reason, DateTimeOffset now, CancellationToken ct)
+    internal Task<int> WithdrawSourcesAsync(Guid receiptId, string reason, DateTimeOffset now, CancellationToken ct)
         => db.PriceObservationSources.Where(row => row.ReceiptId == receiptId && row.Status != PriceSourceStatus.Withdrawn)
             .ExecuteUpdateAsync(update => update.SetProperty(row => row.Status, PriceSourceStatus.Withdrawn)
                 .SetProperty(row => row.Reason, reason).SetProperty(row => row.UpdatedAt, now), ct);

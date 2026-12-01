@@ -196,6 +196,7 @@ export type CommercialProductDetailView = {
     status: string;
     formats: Array<ProductFormatView>;
     identifiers: Array<ProductIdentifierView>;
+    redirectedFromId?: null | string;
 };
 
 export type CommercialProductInput = {
@@ -284,9 +285,40 @@ export type ExtractionView = {
     fragments: Array<ExtractionFragment>;
 };
 
+export type FromLineInput = {
+    receiptId: null | string;
+    draftId: null | string;
+    lineIdentityId: null | string;
+    expectedDraftVersion: null | number | string;
+    suggestion: null | ProductSuggestionInput;
+};
+
+export type FromLineView = {
+    bundle: ProposalBundleView;
+    link: LineLinkView;
+};
+
 export type IFormFile = Blob | File;
 
 export type JsonElement = unknown;
+
+export type LineLinkInput = {
+    receiptId: null | string;
+    draftId: null | string;
+    lineIdentityId: null | string;
+    proposalId: null | string;
+    expectedDraftVersion: null | number | string;
+};
+
+export type LineLinkView = {
+    receiptId: string;
+    draftId: string;
+    draftVersion: number | string;
+    lineIdentityId: string;
+    proposalId: null | string;
+    productId: null | string;
+    formatId: null | string;
+};
 
 export type LoginRequest = {
     email: null | string;
@@ -373,6 +405,29 @@ export type ProductIdentifierView = {
     validTo: null | string;
 };
 
+export type ProductMergeInput = {
+    intoProductId: null | string;
+    expectedVersion: null | number | string;
+    expectedIntoVersion: null | number | string;
+};
+
+export type ProductMergeView = {
+    productId: string;
+    redirectId: string;
+    terminalId: string;
+    status: string;
+    version: number | string;
+};
+
+export type ProductSuggestionInput = {
+    name: null | string;
+    brandHint: null | string;
+    formatHint: null | string;
+    variant: null | string;
+    merchandiseProductId: null | string;
+    brandId: null | string;
+};
+
 export type ProposalBundleInput = {
     items: null | Array<ProposalItemInput>;
 };
@@ -396,39 +451,39 @@ export type ProposalEvidenceInput = {
 export type ProposalItemInput = {
     key: null | string;
     type: null | string;
-    name: null | string;
-    country: null | string;
-    aliases: null | Array<string>;
-    synonyms: null | Array<string>;
-    preferredComparisonBasis: null | string;
-    categoryId: null | string;
-    variant: null | string;
-    brandKey: null | string;
-    brandId: null | string;
-    merchandiseKey: null | string;
-    merchandiseProductId: null | string;
-    productKey: null | string;
-    productId: null | string;
-    formatKey: null | string;
-    formatId: null | string;
-    netQuantity: null | number | string;
-    netUnit: null | string;
-    drainedQuantity: null | number | string;
-    drainedUnit: null | string;
-    packCount: null | number | string;
-    quantityPerPiece: null | number | string;
-    saleUnit: null | string;
-    validFrom: null | string;
-    validTo: null | string;
-    supersedesFormatId: null | string;
-    gtin: null | string;
-    chainId: null | string;
-    storeId: null | string;
-    printedCode: null | string;
-    rawExample: null | string;
-    targetCanonicalId: null | string;
-    expectedGlobalVersion: null | number | string;
-    evidence: null | ProposalEvidenceInput;
+    name?: null | string;
+    country?: null | string;
+    aliases?: null | Array<string>;
+    synonyms?: null | Array<string>;
+    preferredComparisonBasis?: null | string;
+    categoryId?: null | string;
+    variant?: null | string;
+    brandKey?: null | string;
+    brandId?: null | string;
+    merchandiseKey?: null | string;
+    merchandiseProductId?: null | string;
+    productKey?: null | string;
+    productId?: null | string;
+    formatKey?: null | string;
+    formatId?: null | string;
+    netQuantity?: null | number | string;
+    netUnit?: null | string;
+    drainedQuantity?: null | number | string;
+    drainedUnit?: null | string;
+    packCount?: null | number | string;
+    quantityPerPiece?: null | number | string;
+    saleUnit?: null | string;
+    validFrom?: null | string;
+    validTo?: null | string;
+    supersedesFormatId?: null | string;
+    gtin?: null | string;
+    chainId?: null | string;
+    storeId?: null | string;
+    printedCode?: null | string;
+    rawExample?: null | string;
+    targetCanonicalId?: null | string;
+    expectedGlobalVersion?: null | number | string;
+    evidence?: null | ProposalEvidenceInput;
 };
 
 export type ProposalItemView = {
@@ -793,6 +848,60 @@ export type ReceiptStatusResponse = {
     version: number | string;
     workingDraftId: null | string;
     publishedRevisionId: null | string;
+};
+
+export type RelinkInput = {
+    selections: null | Array<RelinkSelectionInput>;
+};
+
+export type RelinkLineView = {
+    receiptId: string;
+    revisionId: string;
+    revisionNumber: number | string;
+    purchaseDate: string;
+    lineIdentityId: string;
+    sequence: number | string;
+    description: null | string;
+    currentProductId: null | string;
+    currentFormatId: null | string;
+    targetProductId: string;
+    targetFormatId: null | string;
+    match: string;
+    state: string;
+    pendingReason: null | string;
+    selectable: boolean;
+};
+
+export type RelinkPreviewView = {
+    bundleId: string;
+    targets: Array<RelinkTargetView>;
+    lines: Array<RelinkLineView>;
+};
+
+export type RelinkReceiptResult = {
+    receiptId: string;
+    revisionId: string;
+    revisionNumber: number | string;
+    relinkedLineIdentityIds: Array<string>;
+    noOp: boolean;
+};
+
+export type RelinkResultView = {
+    bundleId: string;
+    receipts: Array<RelinkReceiptResult>;
+};
+
+export type RelinkSelectionInput = {
+    receiptId: null | string;
+    lineIdentityId: null | string;
+    expectedRevisionId: null | string;
+};
+
+export type RelinkTargetView = {
+    proposalId: string;
+    key: string;
+    productId: string;
+    formatId: null | string;
 };
 
 export type ReceiptStoreCandidate = {
@@ -3406,3 +3515,206 @@ export type ProposeAndApproveContextuallyResponses = {
 };
 
 export type ProposeAndApproveContextuallyResponse = ProposeAndApproveContextuallyResponses[keyof ProposeAndApproveContextuallyResponses];
+
+export type LinkDraftLineToProposalData = {
+    body: LineLinkInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/proposals/line-links';
+};
+
+export type LinkDraftLineToProposalErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type LinkDraftLineToProposalError = LinkDraftLineToProposalErrors[keyof LinkDraftLineToProposalErrors];
+
+export type LinkDraftLineToProposalResponses = {
+    /**
+     * OK
+     */
+    200: LineLinkView;
+};
+
+export type LinkDraftLineToProposalResponse = LinkDraftLineToProposalResponses[keyof LinkDraftLineToProposalResponses];
+
+export type CreateProposalFromLineData = {
+    body: FromLineInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/proposals/from-line';
+};
+
+export type CreateProposalFromLineErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type CreateProposalFromLineError = CreateProposalFromLineErrors[keyof CreateProposalFromLineErrors];
+
+export type CreateProposalFromLineResponses = {
+    /**
+     * OK
+     */
+    200: FromLineView;
+    /**
+     * Created
+     */
+    201: FromLineView;
+};
+
+export type CreateProposalFromLineResponse = CreateProposalFromLineResponses[keyof CreateProposalFromLineResponses];
+
+export type PreviewProposalRelinkData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/proposal-bundles/{id}/relink-preview';
+};
+
+export type PreviewProposalRelinkErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type PreviewProposalRelinkError = PreviewProposalRelinkErrors[keyof PreviewProposalRelinkErrors];
+
+export type PreviewProposalRelinkResponses = {
+    /**
+     * OK
+     */
+    200: RelinkPreviewView;
+};
+
+export type PreviewProposalRelinkResponse = PreviewProposalRelinkResponses[keyof PreviewProposalRelinkResponses];
+
+export type RelinkPublishedRevisionsData = {
+    body: RelinkInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/proposal-bundles/{id}/relink';
+};
+
+export type RelinkPublishedRevisionsErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type RelinkPublishedRevisionsError = RelinkPublishedRevisionsErrors[keyof RelinkPublishedRevisionsErrors];
+
+export type RelinkPublishedRevisionsResponses = {
+    /**
+     * OK
+     */
+    200: RelinkResultView;
+};
+
+export type RelinkPublishedRevisionsResponse = RelinkPublishedRevisionsResponses[keyof RelinkPublishedRevisionsResponses];
+
+export type MergeCommercialProductData = {
+    body: ProductMergeInput;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/products/{id}/merge';
+};
+
+export type MergeCommercialProductErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type MergeCommercialProductError = MergeCommercialProductErrors[keyof MergeCommercialProductErrors];
+
+export type MergeCommercialProductResponses = {
+    /**
+     * OK
+     */
+    200: ProductMergeView;
+};
+
+export type MergeCommercialProductResponse = MergeCommercialProductResponses[keyof MergeCommercialProductResponses];

@@ -1,4 +1,5 @@
 using bBasket.Api.Security;
+using bBasket.Infrastructure.Aliases;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -174,6 +175,9 @@ internal sealed class CommercialCatalog(BasketDbContext db, CatalogWriter writer
 
     public async Task<CommercialProductDetailView?> GetProductAsync(Guid id, bool includeProposed, CancellationToken ct)
     {
+        // A merged product answers with its survivor (the terminal record of the redirect chain).
+        var requested = id;
+        id = (await CatalogRedirects.LoadAsync(db, ct)).Terminal(id);
         var product = await db.CommercialProducts.AsNoTracking().Where(Visible<CommercialProduct>(includeProposed))
             .Where(row => row.Id == id).SingleOrDefaultAsync(ct);
         if (product is null) return null;
@@ -182,7 +186,8 @@ internal sealed class CommercialCatalog(BasketDbContext db, CatalogWriter writer
         var identifiers = await db.ProductIdentifiers.AsNoTracking().Where(Visible<ProductIdentifier>(includeProposed))
             .Where(row => row.ProductId == id).OrderBy(row => row.Gtin).ThenBy(row => row.Id).ToArrayAsync(ct);
         return new CommercialProductDetailView(product.Id, product.CanonicalName, product.MerchandiseProductId, product.BrandId,
-            product.Variant, product.Status.ToString(), formats.Select(ToView).ToArray(), identifiers.Select(ToView).ToArray());
+            product.Variant, product.Status.ToString(), formats.Select(ToView).ToArray(), identifiers.Select(ToView).ToArray(),
+            requested == id ? null : requested);
     }
 
     public async Task<CommercialProductView> CreateProductAsync(CommercialProductInput input, CancellationToken ct)
@@ -254,6 +259,8 @@ internal sealed class CommercialCatalog(BasketDbContext db, CatalogWriter writer
                 previous.ValidTo = format.ValidFrom;
             }
             db.ProductFormats.Add(format);
+            if (input.SupersedesFormatId is { } superseded && format.Status == CatalogStatus.Verified)
+                await FormatSupersession.ApplyAsync(db, productId, superseded, format.ValidFrom, null, writer.SaveAsync, ct);
         }, ct);
         return ToView(format);
     }
@@ -279,10 +286,11 @@ internal sealed class CommercialCatalog(BasketDbContext db, CatalogWriter writer
     {
         if (gtin is null) throw new CatalogApiException(422, "invalid_gtin");
         var normalized = CatalogText.Gtin(gtin);
-        return await db.ProductIdentifiers.AsNoTracking().Where(Visible<ProductIdentifier>(includeProposed))
-            .Where(row => row.Gtin == normalized).OrderBy(row => row.ValidFrom).ThenBy(row => row.Id).Take(20)
-            .Select(row => new ProductIdentifierView(row.Id, row.ProductId, row.FormatId, row.Gtin, row.Status.ToString(),
-                row.ValidFrom, row.ValidTo)).ToArrayAsync(ct);
+        var rows = await db.ProductIdentifiers.AsNoTracking().Where(Visible<ProductIdentifier>(includeProposed))
+            .Where(row => row.Gtin == normalized).OrderBy(row => row.ValidFrom).ThenBy(row => row.Id).Take(20).ToArrayAsync(ct);
+        var redirects = await CatalogRedirects.LoadAsync(db, ct);
+        return rows.Select(row => new ProductIdentifierView(row.Id, redirects.Terminal(row.ProductId),
+            redirects.MapFormat(row.ProductId, row.FormatId), row.Gtin, row.Status.ToString(), row.ValidFrom, row.ValidTo)).ToArray();
     }
 
     // ---- Retailer product codes ------------------------------------------------------------------------------
@@ -300,9 +308,11 @@ internal sealed class CommercialCatalog(BasketDbContext db, CatalogWriter writer
             var printed = PrintedCode(code);
             rows = rows.Where(row => row.PrintedCode == printed);
         }
-        return await rows.OrderBy(row => row.PrintedCode).ThenBy(row => row.ValidFrom).ThenBy(row => row.Id).Take(Limit(limit))
-            .Select(row => new RetailerProductCodeView(row.Id, row.ChainId, row.StoreId, row.PrintedCode, row.ProductId,
-                row.FormatId, row.Status.ToString(), row.ValidFrom, row.ValidTo)).ToArrayAsync(ct);
+        var found = await rows.OrderBy(row => row.PrintedCode).ThenBy(row => row.ValidFrom).ThenBy(row => row.Id).Take(Limit(limit)).ToArrayAsync(ct);
+        var redirects = await CatalogRedirects.LoadAsync(db, ct);
+        return found.Select(row => new RetailerProductCodeView(row.Id, row.ChainId, row.StoreId, row.PrintedCode,
+            redirects.Terminal(row.ProductId), redirects.MapFormat(row.ProductId, row.FormatId), row.Status.ToString(), row.ValidFrom,
+            row.ValidTo)).ToArray();
     }
 
     public async Task<RetailerProductCodeView> CreateRetailerCodeAsync(RetailerProductCodeInput input, CancellationToken ct)

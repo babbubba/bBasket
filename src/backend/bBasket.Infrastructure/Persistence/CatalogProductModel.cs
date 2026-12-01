@@ -60,7 +60,12 @@ internal static class CatalogProductModel
         model.Entity<CommercialProduct>(product =>
         {
             product.ToTable("commercial_products", Catalog, table =>
-                table.HasCheckConstraint("ck_commercial_products_status", StatusCheck));
+            {
+                table.HasCheckConstraint("ck_commercial_products_status", StatusCheck);
+                // A redirect exists only on a merged (Deprecated) product and never points at itself.
+                table.HasCheckConstraint("ck_commercial_products_redirect",
+                    "redirect_id IS NULL OR (status = 'Deprecated' AND redirect_id <> id)");
+            });
             product.Ignore(row => row.IsVerified);
             product.Property(row => row.CanonicalName).HasMaxLength(240);
             product.Property(row => row.NormalizedName).HasMaxLength(240);
@@ -74,6 +79,7 @@ internal static class CatalogProductModel
             product.HasIndex(row => row.NormalizedName);
             product.HasIndex(row => row.NormalizedName).HasMethod("gin").HasOperators("gin_trgm_ops")
                 .HasDatabaseName("ix_commercial_products_normalized_name_trgm");
+            product.HasIndex(row => row.RedirectId).HasFilter("redirect_id IS NOT NULL").HasDatabaseName("ix_commercial_products_redirect");
             product.HasIndex(row => row.BrandId);
             product.HasIndex(row => row.MerchandiseProductId);
         });

@@ -89,6 +89,8 @@ public sealed class ReceiptLineVersion : IReceiptSnapshotChild
     public string? PrintedCode { get; set; }
     public Guid? ProductId { get; set; }
     public Guid? FormatId { get; set; }
+    /// <summary>Private proposal this line stands for (same-workspace foreign key); set by the owner, never shared.</summary>
+    public Guid? ProposalId { get; set; }
     public decimal? Quantity { get; set; }
     public string? SaleUnit { get; set; }
     public decimal? PrintedUnitPrice { get; set; }

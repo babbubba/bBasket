@@ -80,6 +80,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<CatalogReviewItem> CatalogReviewItems => Set<CatalogReviewItem>();
     public DbSet<CatalogAuditEvent> CatalogAuditEvents => Set<CatalogAuditEvent>();
     public DbSet<CatalogOperation> CatalogOperations => Set<CatalogOperation>();
+    public DbSet<CatalogLinkEvent> CatalogLinkEvents => Set<CatalogLinkEvent>();
     public DbSet<ReceiptUpload> ReceiptUploads => Set<ReceiptUpload>();
     public DbSet<ReceiptUploadPage> ReceiptUploadPages => Set<ReceiptUploadPage>();
     public DbSet<ReceiptImage> ReceiptImages => Set<ReceiptImage>();

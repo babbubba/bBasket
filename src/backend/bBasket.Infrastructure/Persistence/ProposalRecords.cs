@@ -12,6 +12,8 @@ public enum CatalogOrigin { Curator, Contribution }
 
 public enum ReviewItemStatus { Open, Resolved }
 
+public enum CatalogLinkAction { Linked, Unlinked, AutoLinked, Relinked }
+
 public static class ProposalTargetTypes
 {
     /// <summary>Alias items need the Alias authorization; every other item needs the Catalog one.</summary>
@@ -94,6 +96,29 @@ public sealed class CatalogContributionSource : IWorkspaceOwned
     public Guid? EvidenceId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? RevokedAt { get; set; }
+}
+
+/// <summary>
+/// Private audit of a receipt line's catalog link: a manual (un)link on a draft, the automatic link after an approval, or
+/// a relink of a published revision. The actor may be a curator from another workspace, so there is no access FK.
+/// </summary>
+public sealed class CatalogLinkEvent : IWorkspaceOwned
+{
+    public Guid Id { get; set; }
+    public Guid WorkspaceId { get; set; }
+    public Guid ReceiptId { get; set; }
+    /// <summary>The draft or published revision the change was made in.</summary>
+    public Guid SnapshotId { get; set; }
+    public bool IsPublished { get; set; }
+    public Guid LineIdentityId { get; set; }
+    public Guid? ProposalId { get; set; }
+    public Guid? BundleId { get; set; }
+    public CatalogLinkAction Action { get; set; }
+    public Guid? ProductId { get; set; }
+    public Guid? FormatId { get; set; }
+    public required string Reason { get; set; }
+    public Guid ActorId { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
 }
 
 /// <summary>Global (no workspace) provenance and state version of a record; absent means curator-made, version 1.</summary>
