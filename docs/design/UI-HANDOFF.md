@@ -16,7 +16,30 @@ Conservati esplicitamente: contratto X3 di `receipt-resolution` (`curator`, `cre
 
 **Limiti residui.** La disambiguazione del mercato ricade sul prefisso dell'id quando due famiglie condividono nome, base di confronto e stato: con i soli campi esposti dall'API non c'e' altro da mostrare, e un'etichetta migliore richiederebbe un dato in piu' dal backend. Installazione PWA standalone, avvio da launcher e verifica su dispositivo Android non eseguiti. Monogramma non ispezionato alle taglie 16/24/32 px. Smoke di salvataggio, conferma, rettifica e annullamento non rieseguito in questa sessione: le catture coprono navigazione, revisione, catalogo e autorizzazioni, non il ciclo completo di mutazione.
 
-**Non fatto, in attesa di autorizzazione.** Il commit del merge riconciliato e' stato rifiutato due volte dal classificatore dei permessi della sessione. Le modifiche restano nel working tree di `bBasket-ui-integration`, con i file del merge gia' in stage e `MERGE_HEAD` presente: nulla e' andato perso, ma branch pubblicato e push non esistono ancora e l'aggiornamento della demo `bbasket-personal` non e' stato tentato.
+**Integrazione pubblicata.** Commit di merge `2229267` con due genitori (`cb3b652` e `313a7e3`). `origin/dev` verificato immutato subito prima del push e portato in fast-forward da `cb3b652` a `2229267`. Pubblicato anche il ramo `feature/ui-redesign-integ`. Nessun force push, `main` non toccato.
+
+**Demo personale aggiornata.** La versione realmente installata era `0.1.0-preview.743eaf5` per web e API, non la `0.1.0-preview.3f72c36` riportata nell'handoff precedente. Verificato che fra `743eaf5` e `2229267` non cambiano `src/backend`, `openapi/api-v1.json`, il client generato, `deploy/` e il Dockerfile del web: il contratto API e' identico, quindi e' stata sostituita la sola immagine frontend.
+
+Immagine `ghcr.io/babbubba/bbasket-web:0.1.0-preview.2229267` costruita dalla seconda fase di `deploy/local/Web.Dockerfile` (stesso nginx e stesso `deploy/local/nginx.conf`) sul bundle compilato sull'host dal commit `2229267`, con `npm run api:check` e `npm run build` a exit 0. Applicata con un override Compose esterno contenente solo `services.web.image` e `up -d --no-deps --force-recreate --pull never --wait web`: nessuna migrazione eseguita, `postgres` e `api` non ricreati, nessun volume, account, scontrino o segreto toccato.
+
+Verifiche dopo il riavvio: `web` healthy sull'immagine nuova, `api` ancora su `743eaf5`, `/api/v1/ready` risponde `{"status":"ready"}`, `/`, `/accedi`, `/mercato`, `/ngsw.json` e `/manifest.webmanifest` rispondono 200 (il 200 su `/mercato` conferma la fallback shell per le route client), `/api/v1/receipts` senza sessione risponde 401. Login e navigazione autenticata non provati da questa sessione: nessuna credenziale dell'utente e' disponibile qui.
+
+**Rollback del solo web.** `bbasket.env` e `installed-version` sono rimasti a `0.1.0-preview.743eaf5` di proposito, perche' `BBASKET_VERSION` governa sia web sia API e non esiste un'immagine API con il nuovo tag. Basta quindi rieseguire il comando senza override per tornare all'immagine precedente, che resta locale:
+
+```powershell
+$p = "$env:LOCALAPPDATA\bBasket\personal"
+docker compose --project-name bbasket-personal --env-file "$p\bbasket.env" -f <repo>/deploy/release/compose.yaml up -d --no-deps --force-recreate --pull never --wait web
+```
+
+Per riapplicare il redesign, ricreare un file fuori dal repository con sole tre righe e aggiungerlo come secondo `-f`:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/babbubba/bbasket-web:0.1.0-preview.2229267
+```
+
+**Limiti dell'aggiornamento.** L'override e' esterno al progetto installato: un `up` eseguito senza di esso riporta il web a `743eaf5`. Per rendere persistente il redesign serve una preview completa con immagine API dello stesso tag, fuori dalla portata di questa sessione.
 
 ---
 
