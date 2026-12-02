@@ -93,7 +93,7 @@ Il backup contiene: `db.dump` (`pg_dump` formato custom con `--create`), `receip
 
 Sequenza: legge la versione installata, scarica le immagini target (se il tag non esiste non cambia nulla e la versione attuale resta attiva), esegue un backup consistente e tiene l'app ferma, applica le migrazioni con la versione target, avvia, verifica pagina di login e `/api/v1/ready` (HTTP 200). Se un passo dopo il backup fallisce, **rollback automatico**: ripristina database e file dal backup pre-aggiornamento, riavvia la versione precedente e la verifica. Exit code: 0 aggiornato, 1 fallito con rollback (o interrotto prima di modifiche), 2 rollback fallito (viene stampato il comando di ripristino manuale). Le migrazioni vanno solo in avanti: il ritorno a una versione precedente avviene sempre dal backup.
 
-Non esiste un riferimento `latest`: ogni aggiornamento indica la versione esatta.
+Non esiste un riferimento `latest`: ogni aggiornamento indica la versione esatta. Con immagini già presenti nel Docker locale (non pubblicate su GHCR) aggiungere `-SkipPull`. Checklist operativa completa (pre-check, backup, update, verifica, rollback) per un'installazione esistente: [RUNBOOK-aggiornamento.md](RUNBOOK-aggiornamento.md).
 
 ## 6. PC e smartphone Android
 
