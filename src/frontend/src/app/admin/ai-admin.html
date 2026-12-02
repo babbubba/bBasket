@@ -21,8 +21,9 @@
             <h3>{{ provider.kind }}</h3>
             <span class="badge" [class.badge-success]="provider.enabled" >{{ provider.enabled ? 'Attivo' : 'Disattivato' }}</span>
             <span class="badge" [class.badge-success]="provider.configured">{{ provider.configured ? 'Configurato' : 'Non configurato' }}</span>
-            <span class="badge" [class.badge-success]="provider.available" [class.badge-error]="!provider.available">
-              {{ provider.available ? 'Disponibile' : 'Non disponibile' }}</span>
+            @if (discoveryDown(provider.kind)) { <span class="badge badge-warning">Catalogo non raggiungibile</span> }
+            @else { <span class="badge" [class.badge-success]="provider.available" [class.badge-error]="!provider.available">
+              {{ provider.available ? 'Disponibile' : 'Non disponibile' }}</span> }
             @if (provider.stale) { <span class="badge badge-warning">Catalogo non aggiornato</span> }
           </div>
           <p class="muted">
@@ -84,7 +85,7 @@
               <label [attr.for]="'model-' + selection.specialist">Modello consentito</label>
               <select [id]="'model-' + selection.specialist" [value]="model" [disabled]="loading() || !!saving() || !options.length"
                 #choice (change)="chooseModel(selection, choice.value)">
-                @if (!model) { <option value="">{{ options.length ? 'Scegli un modello' : 'Nessun modello compatibile' }}</option> }
+                @if (!model) { <option value="">{{ options.length ? 'Scegli un modello' : discoveryDown(provider) ? 'Catalogo modelli non raggiungibile: verifica URL e test connessione nella sezione Provider' : 'Nessun modello compatibile' }}</option> }
                 @for (option of options; track option.model) {
                   <option [value]="option.model" [selected]="option.model === model">
                     {{ option.model }}{{ option.visionVerified ? ' · visione' : '' }}
