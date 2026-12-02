@@ -79,7 +79,7 @@ public sealed class AiProviderSettingsStore
     {
         EnsureConfigurable(kind);
         EnsureApplicable(kind);
-        var uri = AiProviderUrl.TryNormalize(kind, change.Url, settings.AllowedHosts(kind), out var error)
+        var uri = AiProviderUrl.TryNormalize(kind, change.Url, settings.AllowedHosts(kind), settings.AllowPrivateHttp(kind), out var error)
             ?? throw new AiConfigurationException(400, error);
         if (change.Enabled is not { } enabled) throw new AiConfigurationException(400, "invalid_settings");
         var apiKey = ValidateKey(change);
@@ -99,13 +99,22 @@ public sealed class AiProviderSettingsStore
         var before = settings.Resolve(kind, row);
         // Keep: the key stays with the host it was entrusted to. UseDeployment: the deployment key is only meant for the deployment's own
         // destination.
+        // "A key exists" comes from where the key is kept (stored ciphertext or deployment key), never from the decrypted value: a
+        // stored key that can no longer be read must not follow a host change either. An unknown previous destination counts as
+        // different.
+        var keyExists = before.KeySource switch
+        {
+            AiKeySource.Database => true,
+            AiKeySource.Deployment => settings.DeploymentKey(kind) is not null,
+            _ => false
+        };
+        var newAuthority = AiProviderUrl.Authority(url);
         var keyMovesHost = change.KeyAction switch
         {
-            AiApiKeyAction.Keep => before.ApiKey is not null && before.BaseUrl is not null &&
-                                   AiProviderUrl.Authority(before.BaseUrl) != AiProviderUrl.Authority(url),
+            AiApiKeyAction.Keep => keyExists && (before.BaseUrl is null || AiProviderUrl.Authority(before.BaseUrl) != newAuthority),
             AiApiKeyAction.UseDeployment => settings.DeploymentKey(kind) is not null &&
                                             (settings.DeploymentUrl(kind) is not { } deploymentUrl ||
-                                             AiProviderUrl.Authority(deploymentUrl) != AiProviderUrl.Authority(url)),
+                                             AiProviderUrl.Authority(deploymentUrl) != newAuthority),
             _ => false
         };
         if (keyMovesHost) throw new AiConfigurationException(422, "api_key_required");
@@ -264,7 +273,7 @@ public sealed class AiProviderConnectionTester
         var candidate = candidateUrl is not null || candidateApiKey is not null;
         if (candidateUrl is not null)
         {
-            var uri = AiProviderUrl.TryNormalize(kind, candidateUrl, settings.AllowedHosts(kind), out var error)
+            var uri = AiProviderUrl.TryNormalize(kind, candidateUrl, settings.AllowedHosts(kind), settings.AllowPrivateHttp(kind), out var error)
                 ?? throw new AiConfigurationException(400, error);
             url = uri.AbsoluteUri.TrimEnd('/');
             // The stored key is never sent to a host the admin has not saved it for.

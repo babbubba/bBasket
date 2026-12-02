@@ -38,6 +38,9 @@ internal sealed class OpenRouterProvider : IAiProvider
     {
         // Not configured (disabled, no key): an explicit failure before anything is built or sent, never a fallback.
         if (connection() is not { } current) return AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable));
+        // Version fence on the very connection used below: URL and key come from this snapshot only.
+        if (request.SettingsVersion is { } pinned && pinned != current.Version)
+            return AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Detail: AiHarness.SettingsChangedDetail));
         try
         {
             using var message = new HttpRequestMessage(HttpMethod.Post, current.BaseUrl + "/chat/completions")

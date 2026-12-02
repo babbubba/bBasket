@@ -82,6 +82,7 @@ internal sealed class AiDeployment
         DisableThinking = section.GetValue<bool>("Sparky:DisableThinking");
         SparkyKey = string.IsNullOrWhiteSpace(section["Sparky:ApiKey"]) ? null : section["Sparky:ApiKey"];
         SparkyAllowedHosts = ParseHosts(section, "Sparky:AllowedHosts");
+        SparkyAllowPrivateHttp = section.GetValue<bool>("Sparky:AllowPrivateHttp");
 
         Models = section.GetSection("Sparky:Models").GetChildren().Select(ParseModel).ToArray();
         if (Models.Count == 0 || Models.Select(model => model.Alias).Distinct(StringComparer.Ordinal).Count() != Models.Count)
@@ -104,6 +105,9 @@ internal sealed class AiDeployment
     /// what the connect-time check enforces anyway. The deployment's own endpoint is never restricted by it.
     /// </summary>
     public IReadOnlyList<string> SparkyAllowedHosts { get; } = [];
+
+    /// <summary>Plain http for Sparky URLs (Ai:Sparky:AllowPrivateHttp); applies to the deployment URL and to panel URLs alike.</summary>
+    public bool SparkyAllowPrivateHttp { get; }
     /// <summary>
     /// Extra hosts an admin-panel OpenRouter URL may use besides openrouter.ai (Ai:OpenRouter:AllowedHosts): trusted
     /// destinations decided by the deployment, not editable from the panel.
@@ -166,6 +170,19 @@ internal sealed class AiDeployment
         => ConnectAsync(context, IsPrivate, "The configured AI endpoint is not reachable on a private address.", token);
 
     /// <summary>
+    /// Connect callback of the Sparky transports: private addresses only, and loopback only for the host of the deployment's own
+    /// endpoint (<paramref name="loopbackHost"/>), so a URL typed in the panel can never reach services on the API host itself.
+    /// </summary>
+    public static Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>> PrivateConnector(string? loopbackHost)
+        => (context, token) => ConnectAsync(context,
+            address => IsPrivate(address) && (!IsLoopbackAddress(address) ||
+                                              loopbackHost is not null &&
+                                              string.Equals(context.DnsEndPoint.Host.TrimEnd('.'), loopbackHost, StringComparison.OrdinalIgnoreCase)),
+            "The configured AI endpoint is not reachable on a private address.", token);
+
+    private static bool IsLoopbackAddress(IPAddress address) => IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
+
+    /// <summary>
     /// Connect callback of the OpenRouter transports (ADR-34): the admin-chosen URL may only resolve to public addresses, so the
     /// key and the request can never be steered to the loopback, the LAN or a cloud metadata endpoint.
     /// </summary>
@@ -200,6 +217,20 @@ internal sealed class AiDeployment
             bytes[0] == 192 && bytes[1] == 168 || bytes[0] == 100 && bytes[1] is >= 64 and <= 127;
     }
 
+    /// <summary>
+    /// IPv6 prefixes that embed or tunnel an IPv4 address (an address that looks public could reach a private or metadata target) or are
+    /// not globally routable: ::/96, 64:ff9b::/96, 64:ff9b:1::/48 (NAT64), 2002::/16 (6to4), 2001::/32 (Teredo), 2001:db8::/32, 100::/64.
+    /// </summary>
+    private static bool IsTransitionOrReserved(byte[] b)
+    {
+        bool Zero(int from, int to) { for (var i = from; i < to; i++) if (b[i] != 0) return false; return true; }
+        if (Zero(0, 12)) return true;
+        if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && (Zero(4, 12) || b[4] == 0x00 && b[5] == 0x01)) return true;
+        if (b[0] == 0x20 && b[1] == 0x02) return true;
+        if (b[0] == 0x20 && b[1] == 0x01 && (b[2] == 0x00 && b[3] == 0x00 || b[2] == 0x0d && b[3] == 0xb8)) return true;
+        return b[0] == 0x01 && b[1] == 0x00 && Zero(2, 8);
+    }
+
     /// <summary>Globally routable unicast only: no loopback, private, CGNAT, link-local, unspecified, multicast or reserved ranges.</summary>
     internal static bool IsPublic(IPAddress address)
     {
@@ -207,7 +238,7 @@ internal sealed class AiDeployment
         if (IPAddress.IsLoopback(address) || IsPrivate(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) ||
             address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast) return false;
         var bytes = address.GetAddressBytes();
-        if (bytes.Length == 16) return true;
+        if (bytes.Length == 16) return !IsTransitionOrReserved(bytes);
         return !(bytes[0] == 0 || bytes[0] == 169 && bytes[1] == 254 || bytes[0] >= 224 ||
                  bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 0 || bytes[0] == 198 && bytes[1] is 18 or 19);
     }

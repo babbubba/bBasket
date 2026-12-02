@@ -117,6 +117,14 @@ public sealed class AiConfigurationStore
     /// False when the settings (URL, key, switch) of the pin's provider changed since the snapshot was pinned: a queued or running
     /// job must not silently continue against another endpoint or with another key. Fake pins and plain snapshots are unaffected.
     /// </summary>
+    /// <summary>The settings version of the pin's provider recorded in the snapshot, handed to the provider as the fence; null when none applies.</summary>
+    public long? RecordedSettingsVersion(string snapshot, AiModelPin pin)
+    {
+        if (!AiProviderSettings.IsConfigurable(pin.Provider)) return null;
+        if (!TryParseSnapshot(snapshot, out _, out var openRouter, out var sparky)) return null;
+        return pin.Provider == AiProviderKind.OpenRouter ? openRouter : sparky;
+    }
+
     public bool ProviderSettingsCurrent(string snapshot, AiModelPin pin)
     {
         if (!AiProviderSettings.IsConfigurable(pin.Provider)) return true;

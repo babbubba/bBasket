@@ -27,7 +27,7 @@ public static class AiRegistration
             provider.GetRequiredService<AiProviderSettings>(), provider.GetRequiredService<AiProviderKeyProtector>(),
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<AiProviderSettingsStore>>()));
         services.AddSingleton(provider => new AiProviderConnectionTester(provider.GetRequiredService<AiProviderSettings>(),
-            AiProviderTransports.ForConnectionTest(), provider.GetRequiredService<TimeProvider>(),
+            AiProviderTransports.ForConnectionTest(provider.GetRequiredService<AiDeployment>()), provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<ILogger<AiProviderConnectionTester>>()));
         services.AddScoped(provider => new AiConfigurationStore(provider.GetRequiredService<BasketDbContext>(),
             provider.GetRequiredService<AiProviderRouter>(), provider.GetRequiredService<TimeProvider>()));
@@ -97,14 +97,14 @@ internal static class AiProviderTransports
         => new() { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = AiDeployment.ConnectPublicAsync };
 
     /// <summary>Sparky: private addresses only, as before.</summary>
-    public static SocketsHttpHandler SparkyHandler()
-        => new() { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = AiDeployment.ConnectPrivateAsync };
+    public static SocketsHttpHandler SparkyHandler(string? loopbackHost = null)
+        => new() { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = AiDeployment.PrivateConnector(loopbackHost).Invoke };
 
     /// <summary>Clients of the free connection test: headers only, short timeout, same address rules as the real traffic.</summary>
-    public static Func<AiProviderKind, HttpClient> ForConnectionTest()
+    public static Func<AiProviderKind, HttpClient> ForConnectionTest(AiDeployment deployment)
     {
         var openRouter = new Lazy<HttpClient>(() => new HttpClient(OpenRouterHandler()) { Timeout = TimeSpan.FromSeconds(15) });
-        var sparky = new Lazy<HttpClient>(() => new HttpClient(SparkyHandler()) { Timeout = TimeSpan.FromSeconds(15) });
+        var sparky = new Lazy<HttpClient>(() => new HttpClient(SparkyHandler(deployment.Endpoint?.IdnHost)) { Timeout = TimeSpan.FromSeconds(15) });
         return kind => kind == AiProviderKind.OpenRouter ? openRouter.Value : sparky.Value;
     }
 }
@@ -129,7 +129,7 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
         if (deployment.DefaultKind == AiProviderKind.Sparky)
         {
             // The URL and key are resolved per call from the current settings; only the transport is fixed here.
-            HttpMessageHandler socket = AiProviderTransports.SparkyHandler();
+            HttpMessageHandler socket = AiProviderTransports.SparkyHandler(deployment.Endpoint?.IdnHost);
             if (deployment.DisableThinking) socket = new DisableThinkingHandler(socket);
             // llama.cpp may run without authentication: the SDK always wants a credential, so the placeholder it is given is
             // removed again before the request leaves (no Authorization header without a configured key).
@@ -189,9 +189,13 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
     }
 
     /// <summary>The Sparky client for the current settings, rebuilt when they change; null when Sparky is not usable.</summary>
-    private OpenAiCompatibleProvider? Sparky()
+    private OpenAiCompatibleProvider? Sparky() => Sparky(out _);
+
+    private OpenAiCompatibleProvider? Sparky(out long settingsVersion)
     {
+        settingsVersion = 0;
         if (sparkyTransport is null || settings.Connection(AiProviderKind.Sparky) is not { } connection) return null;
+        settingsVersion = connection.Version;
         lock (sparkyGate)
         {
             if (sparkyCache is { } cached && cached.Revision == connection.Revision) return cached.Provider;
@@ -220,10 +224,15 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
                 // Only explicitly pinned fake jobs use the fake provider, including after a runtime mode change.
                 return fake.InvokeAsync(request, cancellationToken);
             case AiProviderKind.Sparky:
-                if (Sparky() is not { } sparky || !Models.Any(model => model.Supports(request.Pin.Specialist) &&
+                if (Sparky(out var sparkyVersion) is not { } sparky || !Models.Any(model => model.Supports(request.Pin.Specialist) &&
                         model.Pin(request.Pin.Specialist, AiProviderKind.Sparky) == request.Pin))
                 {
                     return Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable)));
+                }
+                // Version fence on the client (URL and key) that is about to be used.
+                if (request.SettingsVersion is { } pinnedVersion && pinnedVersion != sparkyVersion)
+                {
+                    return Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Detail: AiHarness.SettingsChangedDetail)));
                 }
                 return sparky.InvokeAsync(request, cancellationToken);
             case AiProviderKind.OpenRouter:
