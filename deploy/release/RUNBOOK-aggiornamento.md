@@ -1,0 +1,55 @@
+# Runbook: aggiornamento in-place dell'ambiente personale
+
+Vale per un'installazione esistente (progetto Compose con volumi `postgres`, `receipt-storage`, `data-protection` e cartella privata con segreti) che passa a una nuova versione **senza reinstallare**. Provato in drill isolato il 2026-12-02 (`docs/evidence/20261202-OR-upgrade-drill.md`): da `0.1.0-preview.743eaf5` a `0.1.0-preview.d39764a` (epic OpenRouter), con rollback automatico e manuale.
+
+Cosa viene preservato: database PostgreSQL (account, autorizzazioni, catalogo, storico, scontrini, selezioni AI), originali e immagini (`receipt-storage`), key ring Data Protection (le sessioni restano valide), segreti e certificati TLS (la cartella privata non viene mai rigenerata né sovrascritta), `ai.env`/`ai-api-key`. I volumi Docker non vengono mai eliminati.
+
+## 0. Pre-check (prima di toccare qualcosa, sola lettura)
+
+1. Identificare l'installazione: `docker ps --filter name=<progetto>` e `docker inspect <container> --format '{{index .Config.Labels "com.docker.compose.project.environment_file"}}'` danno cartella privata e progetto. Annotare versione attuale: `<privata>/installed-version` e immagini (`docker ps --format '{{.Names}} {{.Image}}'`).
+2. Aprire `<privata>/bbasket.env` e controllare che **non** contenga `BBASKET_COMPOSE_OVERRIDES` con override di immagine (un override che fissa il tag di `api`/`web` vincerebbe sulla nuova versione). Se la installazione è stata avviata a mano con file compose diversi dal bundle (verificare `com.docker.compose.project.config_files` sul container), prima allinearla: gli script usano solo `compose.yaml` del bundle + `BBASKET_COMPOSE_OVERRIDES`.
+3. Le immagini target devono esistere: o sono pubblicate su GHCR (`docker pull` ok) oppure sono già nel Docker locale con il tag esatto `ghcr.io/babbubba/bbasket-{api,web}:<versione>` (in tal caso usare `-SkipPull`). `docker image inspect ghcr.io/babbubba/bbasket-api:<versione>` e lo stesso per `web`.
+4. Spazio disco per il backup (dump + archivi dei volumi + segreti) sul disco di `<privata>/../backups-<progetto>`.
+5. Usare il bundle della **versione target** (cartella `deploy/release` del commit/tag da installare), non quello vecchio: porta il compose con il segreto opzionale `openrouter-api-key`.
+6. `Get-BBasketStatus.ps1` (bundle target, con `-PrivateDirectory`/`-ProjectName`) deve dire sano (exit 0). Non aggiornare uno stack già degradato.
+
+## 1. Backup (fatto da Update, ma prenderne uno esplicito è consigliato)
+
+```powershell
+./Backup-BBasket.ps1 -PrivateDirectory <privata> -ProjectName <progetto>
+```
+
+Copiare la cartella di backup su un altro disco: contiene segreti e key ring. `Update-BBasket.ps1` esegue comunque un backup verificato (manifest + SHA-256) e tiene l'app ferma finché la migrazione non è finita.
+
+## 2. Aggiornamento
+
+```powershell
+cd <bundle-versione-target>/deploy/release
+./Update-BBasket.ps1 -Version <versione-esatta> -PrivateDirectory <privata> -ProjectName <progetto> [-SkipPull]
+```
+
+Attesa di indisponibilità: durata di backup + migrazione + riavvio (pochi minuti per dati piccoli). Exit code: `0` aggiornato; `1` fallito e **già riportato automaticamente** alla versione precedente (o interrotto prima di qualsiasi modifica se il pull fallisce); `2` rollback fallito: eseguire il ripristino manuale stampato (sezione 4).
+
+Note: sul passo di migrazione può comparire `libgssapi_krb5.so.2 ... cannot open shared object file`: è il probe Kerberos di Npgsql, innocuo (la migrazione termina con `Database migrations applied`).
+
+Per la versione `0.1.0-preview.d39764a` (OR) l'unica migrazione EF nuova rispetto a `743eaf5` è `20261202042759_OrAiUsageLedger`: solo `CREATE TABLE processing.ai_usage_budget`, `processing.ai_usage_calls` e 5 indici, nessun `DROP`/`ALTER`/`UPDATE` su tabelle esistenti. Il job Quartz aggiunto viene registrato all'avvio. `openrouter-api-key` viene creato **vuoto solo se manca**; se contiene già una chiave non viene toccato. OpenRouter resta spento finché `Ai__OpenRouter__Enabled=true` non è in `ai.env`.
+
+## 3. Verifica post-aggiornamento
+
+1. `./Get-BBasketStatus.ps1 ...` exit 0; versione installata e immagini = target; `https://<origin>/accedi` e `/api/v1/ready` 200.
+2. Migrazioni: `docker exec <progetto>-postgres-1 psql -U basket_migrator -d basket -t -A -c 'select "MigrationId" from public.__ef_migrations_history order by 1 desc limit 3'` mostra `20261202042759_OrAiUsageLedger`.
+3. Dati: login con un account esistente (senza reinserire password), elenco scontrini e almeno un originale apribile, catalogo e storico presenti; pannello admin AI: selezioni per specialista invariate; nuova pagina uso AI raggiungibile (budget disabilitato, 0 chiamate).
+4. Segreti: `<privata>` invariata (stessi file; `openrouter-api-key` presente), certificato TLS valido (`Get-BBasketStatus.ps1` mostra la scadenza), nessuna reinstallazione della CA sui dispositivi.
+5. Conservare la cartella di backup pre-aggiornamento almeno finché la nuova versione non è stata usata per qualche giorno.
+
+## 4. Rollback
+
+Automatico: lo fa `Update-BBasket.ps1` se qualcosa fallisce dopo il backup (exit 1). Manuale (anche giorni dopo, per tornare allo stato pre-aggiornamento):
+
+```powershell
+./Restore-BBasket.ps1 -BackupPath <backups-progetto/progetto-<UTC>-v<versione-precedente>> -PrivateDirectory <privata> -ProjectName <progetto> -Confirm [-SkipPull]
+```
+
+Verifica manifest, esegue un backup di sicurezza dello stato corrente, ripristina database e volumi (contenuto, non i volumi), reimposta la versione del backup (immagini precedenti) e attende la readiness. Le migrazioni vanno solo in avanti: le tabelle OR spariscono con il ripristino del database. **I dati creati dopo il backup (nuovi scontrini, chiamate AI) si perdono**: sono recuperabili solo dal backup di sicurezza. La cartella privata esistente non viene sovrascritta (segreti correnti, incluso `openrouter-api-key`, restano). Dopo il rollback riverificare come in sezione 3 (con la versione precedente).
+
+Riprovare l'aggiornamento dopo un rollback è sicuro: la migrazione è basata sulla cronologia EF e si riapplica da zero (provato).
