@@ -11,6 +11,24 @@ export type AiBoundingBox = {
     height: number | string;
 };
 
+export type AiProbeCheck = {
+    name: string;
+    passed: boolean;
+};
+
+export type AiProbeResult = {
+    passed: boolean;
+    failureCode: null | string;
+    checks: Array<AiProbeCheck>;
+    contractVersion: string;
+    actualModel: null | string;
+    inputTokens: null | number | string;
+    outputTokens: null | number | string;
+    costUsd: null | number | string;
+    latencyMs: number | string;
+    generationId: null | string;
+};
+
 export type AliasCandidateView = {
     productId: string;
     formatId: null | string;
@@ -190,6 +208,8 @@ export type CallDto = {
     startedAt: string;
     completedAt: null | string;
     latencyMs: null | number | string;
+    reconciledCostUsd?: null | number | string;
+    costDiscrepancyUsd?: null | number | string;
 };
 
 export type CallsPage = {
@@ -362,6 +382,15 @@ export type FromLineView = {
 export type IFormFile = Blob | File;
 
 export type JsonElement = unknown;
+
+export type KeyStatusDto = {
+    usageUsd: null | number | string;
+    usageDailyUsd: null | number | string;
+    usageMonthlyUsd: null | number | string;
+    limitUsd: null | number | string;
+    limitRemainingUsd: null | number | string;
+    isFreeTier: null | boolean;
+};
 
 export type LineLinkInput = {
     receiptId: null | string;
@@ -718,6 +747,12 @@ export type PricingDto = {
     inputCacheReadPerMillion: null | number | string;
     imageUsd: null | number | string;
     requestUsd: null | number | string;
+};
+
+export type ProbeRequest = {
+    specialist: null | string;
+    provider: null | string;
+    model: null | string;
 };
 
 export type ProblemDetails = {
@@ -1273,6 +1308,15 @@ export type ReceiptStoreResolution = {
     storeId: null | string;
     candidates: Array<ReceiptStoreCandidate>;
     reasons: Array<string>;
+};
+
+export type ReconcileDto = {
+    examined: number | string;
+    filled: number | string;
+    confirmed: number | string;
+    mismatched: number | string;
+    notFound: number | string;
+    unavailable: number | string;
 };
 
 export type RelinkInput = {
@@ -2657,7 +2701,7 @@ export type PostApiV1AdminAiModelsRefreshResponses = {
 };
 
 export type PostApiV1AdminAiModelsProbeData = {
-    body?: never;
+    body?: null | ProbeRequest;
     path?: never;
     query?: never;
     url: '/api/v1/admin/ai/models/probe';
@@ -2667,8 +2711,10 @@ export type PostApiV1AdminAiModelsProbeResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: AiProbeResult;
 };
+
+export type PostApiV1AdminAiModelsProbeResponse = PostApiV1AdminAiModelsProbeResponses[keyof PostApiV1AdminAiModelsProbeResponses];
 
 export type GetApiV1AdminAiSpecialistsData = {
     body?: never;
@@ -3107,6 +3153,68 @@ export type PutApiV1AdminAiUsageBudgetResponses = {
 };
 
 export type PutApiV1AdminAiUsageBudgetResponse = PutApiV1AdminAiUsageBudgetResponses[keyof PutApiV1AdminAiUsageBudgetResponses];
+
+export type PostApiV1AdminAiUsageReconcileData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/reconcile';
+};
+
+export type PostApiV1AdminAiUsageReconcileErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type PostApiV1AdminAiUsageReconcileError = PostApiV1AdminAiUsageReconcileErrors[keyof PostApiV1AdminAiUsageReconcileErrors];
+
+export type PostApiV1AdminAiUsageReconcileResponses = {
+    /**
+     * OK
+     */
+    200: ReconcileDto;
+};
+
+export type PostApiV1AdminAiUsageReconcileResponse = PostApiV1AdminAiUsageReconcileResponses[keyof PostApiV1AdminAiUsageReconcileResponses];
+
+export type GetApiV1AdminAiUsageOpenrouterKeyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/openrouter-key';
+};
+
+export type GetApiV1AdminAiUsageOpenrouterKeyErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Service Unavailable
+     */
+    503: ProblemDetails;
+};
+
+export type GetApiV1AdminAiUsageOpenrouterKeyError = GetApiV1AdminAiUsageOpenrouterKeyErrors[keyof GetApiV1AdminAiUsageOpenrouterKeyErrors];
+
+export type GetApiV1AdminAiUsageOpenrouterKeyResponses = {
+    /**
+     * OK
+     */
+    200: KeyStatusDto;
+};
+
+export type GetApiV1AdminAiUsageOpenrouterKeyResponse = GetApiV1AdminAiUsageOpenrouterKeyResponses[keyof GetApiV1AdminAiUsageOpenrouterKeyResponses];
 
 export type ListRetailChainsData = {
     body?: never;
