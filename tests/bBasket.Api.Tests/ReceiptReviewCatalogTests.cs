@@ -267,6 +267,16 @@ public sealed class ReceiptReviewCatalogTests(IdentityDatabase factory)
             Assert.DoesNotContain("10,0%", aliasJson, StringComparison.Ordinal);
         }
 
+        // The owner's reads point each receipt-line proposal back to its receipt (list and single bundle).
+        var listed = await owner.Http.GetFromJsonAsync<JsonElement>("/api/v1/catalog/proposals?limit=100");
+        var listedItems = listed.EnumerateArray().Single(row => row.GetProperty("id").GetGuid() == bundle).GetProperty("items").EnumerateArray().ToArray();
+        Assert.All(listedItems.Where(row => row.GetProperty("evidenceKind").GetString() == "ReceiptLine"),
+            row => Assert.Equal(run.ReceiptId, row.GetProperty("evidenceReceiptId").GetGuid()));
+        Assert.Contains(listedItems, row => row.GetProperty("evidenceKind").GetString() == "ReceiptLine");
+        var single = await owner.Http.GetFromJsonAsync<JsonElement>($"/api/v1/catalog/proposal-bundles/{bundle}");
+        Assert.Contains(single.GetProperty("items").EnumerateArray(), row =>
+            row.TryGetProperty("evidenceReceiptId", out var receipt) && receipt.ValueKind == JsonValueKind.String && receipt.GetGuid() == run.ReceiptId);
+
         // The same key replays the answer without a second link (the version moved once); an old version is refused; a missing name is refused.
         using var replay = await Send(owner, HttpMethod.Post, "/api/v1/catalog/proposals/from-line", body, key);
         Assert.Equal(created.StatusCode, replay.StatusCode);

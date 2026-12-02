@@ -781,6 +781,7 @@ export type ProposalItemView = {
     evidenceKind: null | string;
     evidenceId: null | string;
     reason: null | string;
+    evidenceReceiptId?: null | string;
 };
 
 export type ReceiptAnomaly = {

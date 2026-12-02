@@ -61,6 +61,8 @@ internal static class ReceiptLayoutReader
             }
             var printed = label == "table" ? TableRows(rows.Skip(1)) : PlainRows(rows.Skip(1));
             if (printed.Count == 0 || !valid) incomplete = true;
+            var slots = Slots(printed);
+            var slotCount = printed.Count == 0 ? 0 : slots[^1] + 1;
             for (var index = 0; index < printed.Count; index++)
             {
                 var row = printed[index];
@@ -68,7 +70,7 @@ internal static class ReceiptLayoutReader
                 if (rowText.Length > MaxLineLength || rowText.Any(character => char.IsControl(character)) || lines.Count == MaxLines)
                     return AiResult<AiReceiptLayout>.Fail(new AiFailure(AiFailureCode.ContextLimit));
                 // A single printed row of its own region is a detected box; a share of a taller region is an estimate.
-                lines.Add(new AiLayoutLine(rowText, valid ? Share(corner, index, printed.Count) : null,
+                lines.Add(new AiLayoutLine(rowText, valid ? Share(corner, slots[index], slotCount) : null,
                     printed.Count > 1 ? AiBoxQuality.Estimated : AiBoxQuality.Detected, row.Role, row.Cells));
             }
         }
@@ -164,6 +166,25 @@ internal static class ReceiptLayoutReader
         rows[first] = candidate with { Cells = remaining };
         rows.Insert(first, new TableRowCells(AiLayoutRole.TableHeader, heading, heading.Select(_ => "ched").ToArray()));
     }
+
+    /// <summary>
+    /// Vertical slot of each row in its region. A row that is only a multiplication sign («x», «×», «*») is a piece of the
+    /// next printed row split by the transcriber (for example «6 x 0,24» read as «x» and «6 0,24»): it shares that row's slot,
+    /// so it does not push every following row down by one. The row itself is kept as transcribed.
+    /// </summary>
+    private static int[] Slots(List<Row> printed)
+    {
+        var slots = new int[printed.Count];
+        var slot = 0;
+        for (var index = 0; index < printed.Count; index++)
+        {
+            slots[index] = slot;
+            if (!(index + 1 < printed.Count && IsMultiplicationSign(printed[index].Text))) slot++;
+        }
+        return slots;
+    }
+
+    internal static bool IsMultiplicationSign(string text) => text.Trim() is "x" or "X" or "×" or "*";
 
     private static AiBoundingBox Share(int[] corner, int index, int count)
     {

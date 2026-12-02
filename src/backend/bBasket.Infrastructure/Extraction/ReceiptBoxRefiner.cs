@@ -6,14 +6,21 @@ namespace bBasket.Infrastructure.Extraction;
 /// <summary>
 /// Deterministic refinement of Estimated layout boxes against the image actually sent to the transcriber (bands of printed
 /// ink). Contract: returns a layout with the same lines in the same order and the same text; a line may only change from
-/// Estimated to Refined, and only when the refinement is coherent. Detected boxes and lines without a box are never changed.
+/// Estimated to Refined, and only when the refinement is coherent, or keep Estimated with a better estimate (partial snapping,
+/// below). Detected boxes and lines without a box are never changed.
 /// Coordinates are normalized to the given image.
 ///
 /// A group is a run of contiguous Estimated lines sharing one region (same left edge and width, same share height, each
 /// line starting where the previous one ends): the even split of one region by <see cref="ReceiptLayoutReader"/>. The group
-/// is refined only when the region contains exactly as many ink bands as lines (small vertical tolerance) and every line
+/// is refined only when the region contains exactly as many ink bands as rows (small vertical tolerance) and every line
 /// moves by at most half a line pitch; otherwise it is left Estimated, because a wrong region or fused bands (crumpled
 /// paper) would otherwise silently snap lines onto the wrong row.
+///
+/// Consecutive lines with the same box are pieces of one printed row (the reader gives a lone «x» the share of its row) and
+/// count as one row. When the ink has fewer bands than rows because rows are fused further down (a band taller than a row),
+/// the regular run of bands from the top of the region is snapped row by row and the rest of the region is shared again
+/// among the remaining rows: those lines move but stay Estimated, because the row count was not confirmed by the ink. A run
+/// that ends without a fused band (an extra or missing transcribed line) changes nothing.
 /// </summary>
 internal static class ReceiptBoxRefiner
 {
@@ -76,7 +83,7 @@ internal static class ReceiptBoxRefiner
         for (var index = 0; index <= lines.Count; index++)
         {
             var continues = index < lines.Count && IsEstimated(lines[index]) &&
-                (start < 0 || SameRegion(lines[index - 1].Bbox!, lines[index].Bbox!));
+                (start < 0 || SameRegion(lines[index - 1].Bbox!, lines[index].Bbox!) || SameBox(lines[index - 1].Bbox!, lines[index].Bbox!));
             if (continues)
             {
                 if (start < 0) start = index;
@@ -95,6 +102,11 @@ internal static class ReceiptBoxRefiner
         Math.Abs(previous.X - next.X) <= Epsilon && Math.Abs(previous.Width - next.Width) <= Epsilon &&
         Math.Abs(previous.Height - next.Height) <= Epsilon && Math.Abs(previous.Y + previous.Height - next.Y) <= Epsilon;
 
+    /// <summary>Two lines with the same share of the region: pieces of one printed row (see <see cref="ReceiptLayoutReader"/>).</summary>
+    private static bool SameBox(AiBoundingBox previous, AiBoundingBox next) =>
+        Math.Abs(previous.X - next.X) <= Epsilon && Math.Abs(previous.Width - next.Width) <= Epsilon &&
+        Math.Abs(previous.Height - next.Height) <= Epsilon && Math.Abs(previous.Y - next.Y) <= Epsilon;
+
     private static AiLayoutLine[]? RefineGroup(Gray gray, List<AiLayoutLine> lines, Group group)
     {
         var first = lines[group.Start].Bbox!;
@@ -104,7 +116,12 @@ internal static class ReceiptBoxRefiner
         var right = (int)Math.Ceiling((double)(first.X + first.Width) * width);
         var pitch = (double)first.Height * height;
         var regionTop = (double)first.Y * height;
-        var regionBottom = regionTop + pitch * group.Count;
+        // Printed rows of the region: consecutive lines with the same box are one row.
+        var rowOf = new int[group.Count];
+        for (var index = 1; index < group.Count; index++)
+            rowOf[index] = rowOf[index - 1] + (SameBox(lines[group.Start + index - 1].Bbox!, lines[group.Start + index].Bbox!) ? 0 : 1);
+        var rows = rowOf[^1] + 1;
+        var regionBottom = regionTop + pitch * rows;
         left = Math.Clamp(left, 0, width - 1);
         right = Math.Clamp(right, left + 1, width);
         if (pitch < 6 || regionTop < 0 || regionBottom > height + pitch || right - left < 8) return null;
@@ -119,33 +136,94 @@ internal static class ReceiptBoxRefiner
             .Where(band => (band.Y0 + band.Y1 + 1) / 2.0 >= regionTop - EdgeTolerancePitch * pitch &&
                 (band.Y0 + band.Y1 + 1) / 2.0 <= regionBottom + EdgeTolerancePitch * pitch)
             .ToList();
-        if (bands.Count != group.Count) return null;
-
-        var result = new AiLayoutLine[group.Count];
-        var padding = Math.Max(1, (int)Math.Round(pitch * 0.03));
-        for (var index = 0; index < group.Count; index++)
+        // Every row on its own band: refined. Otherwise only the regular rows at the top are snapped, and the rest of the region
+        // is shared again among the remaining rows; both stay Estimated, because the row count was not confirmed by the ink.
+        var exact = SnapAll(bands, rows, regionTop, pitch);
+        Band[] snapped;
+        if (exact is not null) snapped = exact;
+        else
         {
-            var band = bands[index];
-            var bandHeight = band.Y1 - band.Y0 + 1;
-            var lineCenter = regionTop + pitch * (index + 0.5);
-            var bandCenter = (band.Y0 + band.Y1 + 1) / 2.0;
-            if (Math.Abs(bandCenter - lineCenter) > MaxShiftPitch * pitch || bandHeight > MaxBandHeightPitch * pitch ||
-                bandHeight < MinBandHeightPitch * pitch) return null;
+            // Partial snapping only explains fewer bands than rows by fused rows: the regular run must end on a band too tall
+            // for one row. A run that simply uses up the bands (an extra or missing transcribed line) is not trusted.
+            if (bands.Count >= rows) return null;
+            var prefix = RegularPrefix(bands, rows, regionTop, pitch);
+            if (prefix.Count == 0 || prefix.Count >= bands.Count) return null;
+            var next = bands[prefix.Count];
+            if (next.Y1 - next.Y0 + 1 <= MaxBandHeightPitch * pitch) return null;
+            snapped = [.. prefix];
+        }
+        var quality = exact is null ? AiBoxQuality.Estimated : AiBoxQuality.Refined;
+
+        var padding = Math.Max(1, (int)Math.Round(pitch * 0.03));
+        var rowBoxes = new AiBoundingBox[rows];
+        for (var row = 0; row < snapped.Length; row++)
+        {
+            var band = snapped[row];
             var extent = InkExtent(mask, right - left, band.Y0 - top, band.Y1 - top);
             if (extent is null) return null;
             var x0 = Math.Max(0, left + extent.Value.Min - padding);
             var x1 = Math.Min(width, left + extent.Value.Max + 1 + padding);
             var y0 = Math.Max(0, band.Y0 - padding);
             var y1 = Math.Min(height, band.Y1 + 1 + padding);
-            var source = lines[group.Start + index];
-            result[index] = source with
-            {
-                Bbox = new AiBoundingBox((decimal)x0 / width, (decimal)y0 / height, (decimal)(x1 - x0) / width, (decimal)(y1 - y0) / height),
-                Quality = AiBoxQuality.Refined
-            };
+            rowBoxes[row] = new AiBoundingBox((decimal)x0 / width, (decimal)y0 / height, (decimal)(x1 - x0) / width, (decimal)(y1 - y0) / height);
         }
+        if (snapped.Length < rows)
+        {
+            // Remaining rows: an even share of what is left of the declared region below the last snapped row.
+            var restTop = Math.Min(regionBottom, snapped[^1].Y1 + 1.0);
+            var share = (regionBottom - restTop) / (rows - snapped.Length);
+            if (share < MinBandHeightPitch * pitch) return null;
+            for (var row = snapped.Length; row < rows; row++)
+                rowBoxes[row] = new AiBoundingBox(first.X, (decimal)((restTop + share * (row - snapped.Length)) / height), first.Width,
+                    (decimal)(share / height));
+        }
+
+        var result = new AiLayoutLine[group.Count];
+        for (var index = 0; index < group.Count; index++)
+            result[index] = lines[group.Start + index] with { Bbox = rowBoxes[rowOf[index]], Quality = quality };
         return result;
     }
+
+    /// <summary>
+    /// Every band, in order, when there are exactly as many bands as rows and each is within half a pitch of the even share
+    /// of its row; otherwise null.
+    /// </summary>
+    private static Band[]? SnapAll(List<Band> bands, int rows, double regionTop, double pitch)
+    {
+        if (bands.Count != rows) return null;
+        for (var index = 0; index < rows; index++)
+            if (!Plausible(bands[index], pitch) || Math.Abs(Center(bands[index]) - (regionTop + pitch * (index + 0.5))) > MaxShiftPitch * pitch)
+                return null;
+        return [.. bands];
+    }
+
+    /// <summary>
+    /// The longest run of regular bands from the top of the region: the first within half a pitch of the first row, each next
+    /// one about a pitch below the previous one (row spacing between 0.6 and 1.4 pitches). Stops at the first fused, missing
+    /// or irregular band, and never covers more bands than rows.
+    /// </summary>
+    private static List<Band> RegularPrefix(List<Band> bands, int rows, double regionTop, double pitch)
+    {
+        var prefix = new List<Band>();
+        foreach (var band in bands)
+        {
+            if (prefix.Count == rows || !Plausible(band, pitch)) break;
+            var expected = prefix.Count == 0 ? regionTop + pitch / 2 : Center(prefix[^1]) + pitch;
+            if (Math.Abs(Center(band) - expected) > (prefix.Count == 0 ? MaxShiftPitch : MaxStepDeviationPitch) * pitch) break;
+            prefix.Add(band);
+        }
+        return prefix;
+    }
+
+    private const double MaxStepDeviationPitch = 0.4;
+
+    private static bool Plausible(Band band, double pitch)
+    {
+        var bandHeight = band.Y1 - band.Y0 + 1;
+        return bandHeight <= MaxBandHeightPitch * pitch && bandHeight >= MinBandHeightPitch * pitch;
+    }
+
+    private static double Center(Band band) => (band.Y0 + band.Y1 + 1) / 2.0;
 
     private readonly record struct Band(int Y0, int Y1);
 

@@ -49,27 +49,50 @@
 
 <section class="card feature-card" aria-labelledby="proposal-list">
   <h2 id="proposal-list">Proposte</h2>
+  <div class="toolbar feature-tabs" role="group" aria-label="Filtra per stato">
+    @for (item of filters; track item.id) {
+      <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="filter() === item.id" (click)="filter.set(item.id)">
+        {{ item.label }} ({{ count(item.id) }})</button>
+    }
+  </div>
   @if (busy() && !bundles().length) { <p role="status" class="muted">Caricamento…</p> }
   @if (!busy() && !bundles().length && !feedback()) { <p class="muted">Nessuna proposta. Puoi crearne una qui o da una riga dello scontrino.</p> }
+  @if (!busy() && bundles().length && !visible().length) { <p class="muted">Nessuna proposta in questo stato.</p> }
   <ul class="cat-list">
-    @for (bundle of bundles(); track bundle.id) {
+    @for (bundle of visible(); track bundle.id) {
       <li>
         <button class="btn btn-tertiary cat-row" type="button" [attr.aria-expanded]="open() === bundle.id" (click)="toggle(bundle.id)">
           <span><strong>{{ summary(bundle) }}</strong>
-            <small>{{ bundle.createdAt | date:'d MMM y' }} · {{ bundle.items.length }} {{ bundle.items.length === 1 ? 'voce' : 'voci' }}</small></span>
-          <bb-status-badge [label]="status[bundle.status] ?? bundle.status" [tone]="bundle.status !== 'Approved' ? 'warning' : 'success'" />
+            @if (subtitle(bundle); as sub) { <small>{{ sub }}</small> }
+            <small>Creata il {{ bundle.createdAt | date:'d MMM y' }}@if (bundle.submittedAt) { · inviata il {{ bundle.submittedAt | date:'d MMM y' }} }
+              · {{ bundle.items.length }} {{ bundle.items.length === 1 ? 'voce' : 'voci' }}@if (origin(bundle)) { · da uno scontrino }</small></span>
+          <bb-status-badge [label]="status[bundle.status] ?? bundle.status" [tone]="tone(bundle.status)" />
         </button>
         @if (open() === bundle.id) {
-          <ul class="cat-sub">
+          <div class="proposal-items">
             @for (item of bundle.items; track item.id) {
-              <li><strong>{{ types[item.type] ?? item.type }}</strong> {{ title(item) }}
-                @if (item.approvedCanonicalId) { <small>{{ item.approvedAsReuse ? 'Riuso di un record esistente' : 'Aggiunto al catalogo' }}</small> }
-                @if (item.reason) { <small>{{ item.reason }}</small> }
-              </li>
+              <section class="proposal-item" [attr.aria-label]="(types[item.type] ?? item.type) + ' ' + title(item)">
+                <header>
+                  <strong>{{ types[item.type] ?? item.type }}</strong>
+                  @if (item.status !== bundle.status) { <bb-status-badge [label]="itemState(item.status)" [tone]="tone(item.status)" /> }
+                </header>
+                <dl>
+                  @for (field of fields(bundle, item); track field.label) { <dt>{{ field.label }}</dt><dd>{{ field.value }}</dd> }
+                </dl>
+                @if (item.targetCanonicalId) { <small>Aggiorna un record già presente nel catalogo.</small> }
+                @if (item.approvedCanonicalId) { <small>{{ item.approvedAsReuse ? 'Il curatore ha riusato un record esistente.' : 'Aggiunto al catalogo.' }}</small> }
+                @if (item.reason) { <small>Nota: {{ item.reason }}</small> }
+              </section>
             }
-          </ul>
+          </div>
           @if (bundle.decisionReason) { <p class="muted">Motivo del curatore: {{ bundle.decisionReason }}</p> }
           <div class="toolbar">
+            @if (origin(bundle); as receiptId) {
+              <a class="btn btn-secondary" routerLink="/" [queryParams]="{ scontrino: receiptId }">Apri lo scontrino di origine</a>
+            }
+            @if (curator() && bundle.status === 'Submitted') {
+              <a class="btn btn-secondary" routerLink="/revisione-catalogo" [queryParams]="{ bundle: bundle.id }">Rivedi come curatore</a>
+            }
             @if (bundle.status === 'Draft') {
               <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="submit(bundle)">Invia ai curatori</button>
             }

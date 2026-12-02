@@ -159,16 +159,44 @@ public sealed class ReceiptBoxRefinerTests
     }
 
     [Fact]
-    public void Fused_bands_on_crumpled_paper_are_not_refined()
+    public void Fused_bands_on_crumpled_paper_snap_only_the_regular_rows_above_and_stay_estimated()
     {
-        // Rows 3 and 4 touch (no paper between them): the projection has five bands for six lines, so nothing may snap.
+        // Rows 3 and 4 touch (no paper between them): fewer bands than lines. The regular rows above the fused band snap onto
+        // their ink; the rows from the fused band down share the rest of the region. Nothing becomes Refined.
         var rows = SixRows();
         rows[2] = rows[2] with { Top = 358, Bottom = 400 };
         rows[3] = rows[3] with { Top = 401, Bottom = 440 };
         var layout = new AiReceiptLayout(Share(300, 40, 6), false);
-        AssertUnchanged(layout, ReceiptBoxRefiner.Refine(Image(rows), layout));
+
+        var result = ReceiptBoxRefiner.Refine(Image(rows), layout);
+
+        AssertSameShape(layout, result);
+        Assert.All(result.Lines, line => Assert.Equal(AiBoxQuality.Estimated, line.Quality));
+        // Row 2 as drawn (358..400) also overlaps row 1 (352..378): rows 1..3 make one fused band, so only row 0 is regular.
+        Assert.True(Iou(result.Lines[0].Bbox!, rows[0]) >= 0.75);
+        var restTop = (double)(result.Lines[0].Bbox!.Y + result.Lines[0].Bbox!.Height) * Height;
+        // The snapped box carries a small padding below its band; the shared rest starts right under the band.
+        Assert.All(result.Lines.Skip(1), line => Assert.True((double)line.Bbox!.Y * Height >= restTop - 4));
+        Assert.All(result.Lines.Skip(1), line => Assert.Equal(result.Lines[1].Bbox!.Height, line.Bbox!.Height));
+        Assert.Equal(540, (double)(result.Lines[5].Bbox!.Y + result.Lines[5].Bbox!.Height) * Height, 1);
     }
 
+    [Fact]
+    public void Pieces_of_one_printed_row_with_the_same_box_snap_together_onto_that_row()
+    {
+        // Seven transcribed lines, six printed rows: the first two lines are pieces of row 0 and share its share of the region.
+        var rows = SixRows();
+        var shares = Share(300, 40, 6);
+        var layout = new AiReceiptLayout([shares[0] with { Text = "x" }, shares[0] with { Text = "6 0,24" }, .. shares.Skip(1)], false);
+
+        var refined = ReceiptBoxRefiner.Refine(Image(rows), layout);
+
+        AssertSameShape(layout, refined);
+        Assert.All(refined.Lines, line => Assert.Equal(AiBoxQuality.Refined, line.Quality));
+        Assert.Equal(refined.Lines[0].Bbox, refined.Lines[1].Bbox);
+        Assert.True(Iou(refined.Lines[1].Bbox!, rows[0]) >= 0.75);
+        for (var i = 1; i < rows.Count; i++) Assert.True(Iou(refined.Lines[i + 1].Bbox!, rows[i]) >= 0.75, $"row {i}");
+    }
     [Fact]
     public void Detected_boxes_and_lines_without_a_box_are_never_touched_and_groups_are_independent()
     {

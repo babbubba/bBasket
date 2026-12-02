@@ -184,6 +184,25 @@ export class ReceiptDetail implements OnInit {
     return review.canConfirmNormally || (this.attested() && review.computedDue !== null
       && review.issues.every(issue => issue.code === 'IncompleteCoverage' || issue.severity === 'Warning'));
   });
+  /** Perché «Conferma scontrino» è disattivato: motivi leggibili, senza duplicati. */
+  protected readonly confirmBlockers = computed(() => {
+    const review = this.review();
+    if (!review || !this.editable() || this.canConfirm() || this.canDiscrepancy()) return [];
+    const reasons: string[] = [];
+    if (this.dirty()) reasons.push('Salva le modifiche alla bozza.');
+    if (this.needsReload()) reasons.push('Ricarica lo scontrino: è cambiato nel frattempo.');
+    if (this.draft()?.data.duplicate?.pending) reasons.push('Decidi sul possibile duplicato.');
+    for (const issue of review.issues) {
+      if (issue.severity === 'Warning') continue;
+      if (issue.code === 'IncompleteCoverage') {
+        if (!this.attested()) reasons.push('Spunta «Ho verificato tutte le pagine e le voci».');
+        continue;
+      }
+      reasons.push(this.label(issue.code));
+    }
+    if (review.computedDue === null && this.attested()) reasons.push('Il totale calcolato non è disponibile: controlla gli importi delle righe.');
+    return [...new Set(reasons)];
+  });
   protected readonly canDiscrepancy = computed(() => {
     const review = this.review();
     return !!review?.canConfirmWithException && review.mayConfirmDiscrepancy && !this.canConfirm() && !this.dirty()
@@ -317,6 +336,16 @@ export class ReceiptDetail implements OnInit {
 
   protected setHeader<K extends keyof ReceiptHeaderInput>(key: K, value: ReceiptHeaderInput[K]): void {
     this.header.update(header => header ? { ...header, [key]: value || null } : null);
+  }
+
+  /** Valuta in maiuscolo; il simbolo € diventa EUR, che è il codice atteso dal server. */
+  protected setCurrency(value: string | null): void {
+    const text = (value ?? '').trim().toUpperCase();
+    this.setHeader('currency', text === '€' ? 'EUR' : text);
+  }
+
+  protected validCurrency(value: string | null | undefined): boolean {
+    return !!value && /^[A-Z]{3}$/.test(value);
   }
 
   protected setLine<K extends keyof ReceiptLineInput>(key: string, field: K, value: ReceiptLineInput[K]): void {

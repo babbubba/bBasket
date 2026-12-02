@@ -29,6 +29,34 @@ public sealed class ReceiptLayoutReaderTests
     }
 
     [Fact]
+    public void A_lone_multiplication_sign_shares_the_box_of_the_next_row_and_does_not_shift_the_rows_below()
+    {
+        // «6 x 0,24» transcribed as two rows «x» and «6 0,24»: three printed rows, four transcribed rows.
+        var layout = Read("""
+            image_index=0 table [100, 200, 900, 320]
+            <ecel><fcel>x<ecel><nl>
+            <fcel>6<ecel><fcel>0,24<nl>
+            <fcel>ARTICOLO UNO<fcel>22,0%<fcel>1,44<nl>
+            <fcel>ARTICOLO DUE<fcel>22,0%<fcel>2,25<nl>
+            """);
+        Assert.Equal(["x", "6 0,24", "ARTICOLO UNO 22,0% 1,44", "ARTICOLO DUE 22,0% 2,25"], layout.Lines.Select(line => line.Text));
+        Assert.Equal([.2m, .2m, .24m, .28m], layout.Lines.Select(line => line.Bbox!.Y));
+        Assert.All(layout.Lines, line => Assert.Equal(.04m, line.Bbox!.Height));
+        Assert.All(layout.Lines, line => Assert.Equal(AiBoxQuality.Estimated, line.Quality));
+    }
+
+    [Fact]
+    public void A_multiplication_sign_on_the_last_row_keeps_its_own_share()
+    {
+        var layout = Read("""
+            image_index=0 table [100, 200, 900, 280]
+            <fcel>ARTICOLO UNO<fcel>22,0%<fcel>1,44<nl>
+            <fcel>x<nl>
+            """);
+        Assert.Equal([.2m, .24m], layout.Lines.Select(line => line.Bbox!.Y));
+    }
+
+    [Fact]
     public void Identical_rows_separated_by_annotations_without_amounts_keep_every_row()
     {
         var layout = Read("""
