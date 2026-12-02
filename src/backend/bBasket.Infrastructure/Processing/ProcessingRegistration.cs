@@ -1,3 +1,4 @@
+using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.NutritionExtraction;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.Extensions.Configuration;
@@ -52,6 +53,13 @@ internal static class ProcessingRegistration
                 .WithIdentity("reconcile-periodic", "processing-maintenance")
                 .ForJob(ProcessingJobDispatcher.ReconciliationKey)
                 .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromMinutes(1)).RepeatForever()
+                    .WithMisfireInstruction(SimpleTriggerMisfireInstruction.NowWithRemainingCount)));
+            quartz.AddJob<AiUsageReconciliationQuartzJob>(job => job
+                .WithIdentity(AiUsageReconciliationQuartzJob.Key).StoreDurably());
+            quartz.AddTrigger(trigger => trigger
+                .WithIdentity("ai-usage-reconcile-periodic", "processing-maintenance")
+                .ForJob(AiUsageReconciliationQuartzJob.Key)
+                .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromMinutes(5)).RepeatForever()
                     .WithMisfireInstruction(SimpleTriggerMisfireInstruction.NowWithRemainingCount)));
         });
         services.AddQuartzHostedService(options => options.WaitForJobsToComplete = true);

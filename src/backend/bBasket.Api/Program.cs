@@ -105,6 +105,7 @@ api.MapReceiptIntake();
 api.MapSpending();
 api.MapPersonalPrices();
 api.MapAiConfiguration();
+api.MapAiUsage();
 api.MapReceiptExtraction();
 api.MapRetailerCatalog();
 api.MapCommercialCatalog();

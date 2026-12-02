@@ -51,7 +51,8 @@ internal sealed class NutritionExtractionStage(BasketDbContext db, WorkspaceScop
                 return Fail(invalid ? NutritionJobError.InvalidOutput : NutritionJobError.BudgetExceeded);
 
             var result = await harness.RunReservedAsync(AiContracts.Nutrition, execution.ConfigurationVersion, execution.JobId,
-                execution.DeadlineAt, input, token => jobs.ReserveCallAsync(execution, token), ct);
+                execution.DeadlineAt, input, token => jobs.ReserveCallAsync(execution, token), ct,
+                execution.WorkspaceId, execution.Attempt, execution.Generation, execution.CallsUsed + made + 1);
             if (result.Value is { } extraction)
             {
                 try
