@@ -58,6 +58,7 @@ const labels: Record<string, string> = {
   AmountFromCitedFragment: 'Per alcune voci è stato usato l’unico importo stampato sulla riga indicata: verifica gli importi.',
   DroppedReference: 'Alcuni riferimenti proposti non erano verificabili sul testo stampato e sono stati ignorati.',
   BudgetExceeded: 'Una parte dello scontrino non è stata letta: limite di chiamate raggiunto.',
+  NoCompliantEndpoint: 'Una parte dello scontrino non è stata letta: il modello configurato non ha endpoint conformi alla policy dati.',
   LineAmountMissing: 'Una o più righe hanno l’importo illeggibile o mancante: completa l’importo dalla foto.',
   CashAppliedPaymentIgnored: 'Il contante è stato calcolato come consegnato meno resto.',
   RepeatedPaymentAmount: 'Due pagamenti hanno lo stesso importo: controlla che il dettaglio dei pagamenti non sia contato due volte.',

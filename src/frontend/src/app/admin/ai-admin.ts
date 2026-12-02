@@ -191,6 +191,19 @@ export class AiAdmin {
     }
   }
 
+  /** Advisory (issue #2): the model has no OpenRouter endpoint compatible with the fixed data policy (ZDR). Never blocks saving. */
+  protected policyWarning(model: ModelDto | undefined): string | null {
+    if (model?.dataPolicy?.status !== 'NoCompliantEndpoint') return null;
+    switch (model.dataPolicy.reason) {
+      case 'no_zdr_endpoint_free_variant':
+        return 'La variante gratuita (:free) non ha endpoint a conservazione zero dei dati: le chiamate verrebbero rifiutate. Usa la variante senza «:free».';
+      case 'zdr_endpoint_parameters_unsupported':
+        return 'Gli endpoint a conservazione zero dei dati di questo modello non supportano l’output JSON richiesto: le chiamate verrebbero rifiutate.';
+      default:
+        return 'Nessun endpoint di questo modello rispetta la policy dati (conservazione zero): le chiamate verrebbero rifiutate.';
+    }
+  }
+
   protected isFree(model: ModelDto): boolean {
     const prompt = toNumber(model.pricing?.promptPerMillion);
     const completion = toNumber(model.pricing?.completionPerMillion);

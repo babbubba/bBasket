@@ -80,7 +80,11 @@
           <section class="card review-anomalies" aria-labelledby="anomalies-title">
             <h2 id="anomalies-title">Anomalie da verificare</h2>
             @if (anomalyCount()) {
-              @if (job()?.status === 'Failed') { <p>L’estrazione si è interrotta. Puoi riprovare o compilare la bozza a mano.</p> }
+              @if (job()?.status === 'Failed') {
+                @if (job()?.errorCode === 'NoCompliantEndpoint') {
+                  <p>L’estrazione è stata rifiutata: il modello configurato non ha endpoint conformi alla policy dati (conservazione zero). Chiedi all’amministratore di scegliere un altro modello, poi riprova o compila la bozza a mano.</p>
+                } @else { <p>L’estrazione si è interrotta. Puoi riprovare o compilare la bozza a mano.</p> }
+              }
               @if (openAnomalies().length) {
                 <p>Queste voci stampate non sono state registrate o richiedono una verifica. Confrontale con la foto e usa «Aggiungi riga» o correggi le righe esistenti.</p>
                 <button class="btn btn-secondary" type="button" [disabled]="!editable() || busy() || needsReload()"

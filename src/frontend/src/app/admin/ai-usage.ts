@@ -309,6 +309,7 @@ export class AiUsage {
     if (this.callOk(call)) return 'OK';
     if (call.providerOutcome === 'Pending') return 'In corso';
     if (call.providerOutcome === 'NotDispatched') return 'Non inviata';
+    if (call.errorCode === 'NoCompliantEndpoint') return 'Nessun endpoint conforme alla policy dati';
     return call.errorCode ?? [call.providerOutcome, call.validationOutcome].filter(Boolean).join(' / ');
   }
 
