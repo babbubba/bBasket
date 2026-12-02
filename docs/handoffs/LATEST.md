@@ -1,4 +1,10 @@
-# Ultimo checkpoint — epic OR (OpenRouter): OR-G1 PASS, OpenRouter sperimentale
+# Ultimo checkpoint — X4 in corso (issue #1), sessione chiusa a checkpoint B1
+
+**X4 (IN_PROGRESS, 2026-12-02):** branch `feature/x4-stores-prices` (da `dev` `36009fa`, pushato, NON mergiato su dev). Ripresa: leggere [handoff coordinatore X4](20261202-X4-coordinator.md) → [packet con decisioni](20261202-X4-packet.md) → [B1](20261202-X4-B1-backend.md). Diagnosi [X4.01](20261202-X4.01-diagnosis.md) fatta (non ripetere): catalogo retailer vuoto → `UnknownChain`; «Prezzi osservati» solo mercato e catalog-first; nessun difetto di proiezione. Prossimo task: completare/verificare B1, poi B2.
+
+---
+
+# Checkpoint precedente — epic OR (OpenRouter): OR-G1 PASS, OpenRouter sperimentale
 
 **Stato OR (2026-12-02):** OR-G1 PASS: upgrade drill su 6aa763e, regressione 629/629, smoke live Sparky post ADR-34 su 4b7440a PASS ([evidenza](../evidence/20261202-OR-sparky-regression-2.md), commit e07ab54). OR-G2, OR-G3, OR-G4 BLOCKED (OpenRouter live, serve chiave dedicata con limite di spesa e autorizzazione scritta); G6 PENDING. OpenRouter è funzionalità **sperimentale** fino alla chiusura di OR-G2/G3/G4 (avviso in [deploy/release/README.md](../../deploy/release/README.md)).
 
