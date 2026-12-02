@@ -1,8 +1,10 @@
-# Ultimo checkpoint — epic OR (OpenRouter) integrata su dev, live bloccato
+# Ultimo checkpoint — epic OR (OpenRouter): ADR-34 e dashboard verificate, live bloccato
 
-**Epic OR ([handoff coordinatore](20261202-OR-coordinator.md)):** OpenRouter è un provider opzionale per specialista, accanto a Sparky/Fake (ADR-33), con catalogo dinamico, filtri e prezzi, ledger dei consumi `processing.ai_usage_calls`, budget locale, dashboard `/admin/ai/consumi` e contratto cloud del trascrittore `receipt-layout-json-v1`. Test backend 536/536, frontend build/lint/typecheck verdi. Gate OR-G1 PENDING; OR-G2, OR-G3 e OR-G4 BLOCKED per mancanza di chiave e di autorizzazione alla spesa. Ambiente personale NON aggiornato.
+**Epic OR ([handoff coordinatore 2](20261202-OR-coordinator-2.md), [handoff coordinatore 1](20261202-OR-coordinator.md)):** OpenRouter è un provider opzionale per specialista, accanto a Sparky/Fake (ADR-33). Con ADR-34 provider URL e API key si configurano dal pannello admin (chiave cifrata con key ring, mai restituita in chiaro). Ledger `processing.ai_usage_calls`, budget locale, dashboard `/admin/ai/consumi` verificata in browser (totali riconciliati), OpenAPI usage tipizzato. Test backend 629/629 su 71faf9b, frontend api:check/typecheck/lint/build verdi, smoke offline `tests/smoke/live-openrouter` 10/10.
 
-**Prossimo task eseguibile:** con chiave OpenRouter dedicata (tetto basso) e autorizzazione esplicita, OR08 live (smoke sintetico su 5 specialisti e pipeline mista, confronto dei costi). Senza autorizzazione: tipizzazione OpenAPI di `/admin/ai/usage/*`, verifica UI nel browser su stack isolato, smoke Sparky di regressione (OR-G1).
+**Gate:** OR-G1 PENDING (smoke Sparky live da ripetere dopo ADR-34); OR-G2, OR-G3, OR-G4 BLOCKED. OR04 DONE, OR06 DONE, OR05 REVIEW (ricerca modelli non verificabile senza catalogo), OR08 BLOCKED, OR09 DONE. Ambiente personale NON aggiornato.
+
+**Prossimi passi:** (1) ripetere smoke live Sparky sul dev attuale per OR-G1; (2) con chiave dedicata e autorizzazione scritta di spesa (modelli, MaxCalls, MaxSpendUsd): OR08 live sui 5 specialisti e pipeline mista; (3) aggiornamento ambiente personale previa autorizzazione (RUNBOOK-aggiornamento.md); (4) rimozione stack di test `bbasket-orui` con `docker compose -p bbasket-orui down --volumes`.
 
 ## Checkpoint precedente — X3 con correzioni dal collaudo, preview personale 0.1.0-preview.743eaf5
 
