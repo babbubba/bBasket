@@ -737,16 +737,60 @@ export type PersonalPriceView = {
     recordedUnitPrice: null | string;
     prices: Array<PersonalUnitPriceView>;
     format: PersonalFormatView;
+    revisionId: string;
+    productId: null | string;
+    productName: null | string;
+    formatId: null | string;
+    storeId: null | string;
+    chainId: null | string;
+    printedDescription: null | string;
+    identity: string;
+    matchedOn: null | string;
+    promotion: string;
+    quantityOrigin: string;
+    comparable: boolean;
+    comparableReason: null | string;
 };
 
 export type PersonalUnitPriceView = {
     basis: string;
     amount: string;
+    unit: string;
+};
+
+export type PriceSourceReasonCount = {
+    status: string;
+    reason: string;
+    suggestedAction: string;
+    count: number | string;
+};
+
+export type PriceSourcesReevaluateInput = {
+    receiptIds: null | Array<string>;
+};
+
+export type PriceSourcesReevaluateView = {
+    evaluated: number | string;
+    changed: number | string;
+    summary: PriceSourcesSummaryView;
+};
+
+export type PriceSourcesSummaryView = {
+    sharingEnabled: boolean;
+    total: number | string;
+    byStatus: Array<PriceSourceStatusCount>;
+    byReason: Array<PriceSourceReasonCount>;
+};
+
+export type PriceSourceStatusCount = {
+    status: string;
+    count: number | string;
 };
 
 export type PriceSourcesView = {
     items: Array<PriceSourceView>;
     nextCursor: null | string;
+    summary: PriceSourcesSummaryView;
 };
 
 export type PriceSourceView = {
@@ -760,6 +804,16 @@ export type PriceSourceView = {
     authorizationVersion: null | number | string;
     published: boolean;
     updatedAt: string;
+    receiptDate: null | string;
+    printedDescription: null | string;
+    lineKind: null | string;
+    productId: null | string;
+    productName: null | string;
+    storeId: null | string;
+    missingProduct: boolean;
+    missingStore: boolean;
+    suggestedAction: string;
+    suggestedActions: Array<string>;
 };
 
 export type PricingDto = {
@@ -1582,6 +1636,7 @@ export type SpecialistRow = {
 export type SpendingChainView = {
     chainId: null | string;
     chainName: null | string;
+    identity: string;
     totals: SpendingTotalsView;
     stores: Array<SpendingStoreView>;
 };
@@ -1592,12 +1647,48 @@ export type SpendingCurrencyView = {
     chains: Array<SpendingChainView>;
 };
 
+export type SpendingReceiptsView = {
+    items: Array<SpendingReceiptView>;
+    nextCursor: null | string;
+};
+
+export type SpendingReceiptView = {
+    receiptId: string;
+    revisionId: string;
+    revisionNumber: number | string;
+    purchaseDate: string;
+    currency: string;
+    declaredDue: string;
+    computedDue: string;
+    reconciliationStatus: string;
+    identity: string;
+    storeId: null | string;
+    chainId: null | string;
+    chainName: null | string;
+    storeAddress: null | string;
+    storeCity: null | string;
+    printedKey: null | string;
+    printedMerchant: null | string;
+    printedAddress: null | string;
+    storeLink: SpendingStoreLinkView;
+};
+
+export type SpendingStoreLinkView = {
+    possible: boolean;
+    blockedReason: null | string;
+    workingDraftId: null | string;
+};
+
 export type SpendingStoreView = {
     storeId: null | string;
     address: null | string;
     city: null | string;
     storeCode: null | string;
     totals: SpendingTotalsView;
+    identity: string;
+    printedKey: null | string;
+    printedName: null | string;
+    printedAddress: null | string;
 };
 
 export type SpendingSummaryView = {
@@ -1997,6 +2088,50 @@ export type GetSpendingSummaryResponses = {
 
 export type GetSpendingSummaryResponse = GetSpendingSummaryResponses[keyof GetSpendingSummaryResponses];
 
+export type ListSpendingReceiptsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        from?: string;
+        to?: string;
+        currency?: string;
+        chainId?: string;
+        storeId?: string;
+        unknownStore?: boolean;
+        printedGroup?: string;
+        unknownGroup?: boolean;
+        limit?: number | string;
+        cursor?: string;
+    };
+    url: '/api/v1/spending/receipts';
+};
+
+export type ListSpendingReceiptsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type ListSpendingReceiptsError = ListSpendingReceiptsErrors[keyof ListSpendingReceiptsErrors];
+
+export type ListSpendingReceiptsResponses = {
+    /**
+     * OK
+     */
+    200: SpendingReceiptsView;
+};
+
+export type ListSpendingReceiptsResponse = ListSpendingReceiptsResponses[keyof ListSpendingReceiptsResponses];
+
 export type ListPersonalPricesData = {
     body?: never;
     path?: never;
@@ -2010,6 +2145,8 @@ export type ListPersonalPricesData = {
         chainId?: string;
         limit?: number | string;
         cursor?: string;
+        identity?: string;
+        promo?: string;
     };
     url: '/api/v1/prices/personal';
 };
@@ -5840,6 +5977,10 @@ export type ListPriceSourcesData = {
     path?: never;
     query?: {
         status?: string;
+        reason?: string;
+        receiptId?: string;
+        lineIdentityId?: string;
+        current?: boolean;
         limit?: number | string;
         cursor?: string;
     };
@@ -5863,3 +6004,36 @@ export type ListPriceSourcesResponses = {
 };
 
 export type ListPriceSourcesResponse = ListPriceSourcesResponses[keyof ListPriceSourcesResponses];
+
+export type ReevaluatePriceSourcesData = {
+    body: PriceSourcesReevaluateInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/contributions/price-sources/reevaluate';
+};
+
+export type ReevaluatePriceSourcesErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ReevaluatePriceSourcesError = ReevaluatePriceSourcesErrors[keyof ReevaluatePriceSourcesErrors];
+
+export type ReevaluatePriceSourcesResponses = {
+    /**
+     * OK
+     */
+    200: PriceSourcesReevaluateView;
+};
+
+export type ReevaluatePriceSourcesResponse = ReevaluatePriceSourcesResponses[keyof ReevaluatePriceSourcesResponses];
