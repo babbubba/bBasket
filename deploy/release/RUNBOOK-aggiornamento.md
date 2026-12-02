@@ -61,4 +61,6 @@ Automatico: lo fa `Update-BBasket.ps1` se qualcosa fallisce dopo il backup (exit
 
 Verifica manifest, esegue un backup di sicurezza dello stato corrente, ripristina database e volumi (contenuto, non i volumi), reimposta la versione del backup (immagini precedenti) e attende la readiness. Le migrazioni vanno solo in avanti: le tabelle OR spariscono con il ripristino del database. **I dati creati dopo il backup (nuovi scontrini, chiamate AI) si perdono**: sono recuperabili solo dal backup di sicurezza. La cartella privata esistente non viene sovrascritta (segreti correnti, incluso `openrouter-api-key`, restano). Dopo il rollback riverificare come in sezione 3 (con la versione precedente).
 
+**Stack distrutto (volumi assenti):** `Restore-BBasket.ps1` richiede che i volumi esistano. Eseguire prima `Install-BBasket.ps1` con la **cartella privata originale** (stesso PFX e password), poi il Restore. Con un PFX/cartella privata nuovi le chiavi API salvate dal pannello (ADR-34) risultano illeggibili (`apiKeyUnreadable=true`, nessun fallback) e vanno reinserite. Evidenza: `docs/evidence/20261202-OR09-keyring-drill.md`.
+
 Riprovare l'aggiornamento dopo un rollback è sicuro: la migrazione è basata sulla cronologia EF e si riapplica da zero (provato).
