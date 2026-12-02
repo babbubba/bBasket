@@ -157,11 +157,12 @@ try {
   }
 
   // Quadratura as shown by the UI.
-  const tag = (await page.locator('.totals .receipt-tag').innerText()).trim();
-  result.ui = { quadraturaTag: tag, issueCount: await page.locator('.issues li').count() };
+  const tag = (await page.locator('.review-quadrature .badge').innerText()).trim();
+  result.ui = { quadraturaTag: tag, issueCount: await page.locator('.review-anomalies li').count() };
   console.log('UI-QUAD', JSON.stringify(result.ui));
 
-  // Row-by-row selection check on the photo.
+  // Row-by-row selection check on the photo (lines live in the "Articoli" tab of the review).
+  await page.getByRole('tab', { name: 'Articoli' }).click();
   const otherRows = page.locator('details > summary:has-text("Altre voci")');
   if (await otherRows.count()) await otherRows.click();
   const articles = page.locator('article.editable-line');
@@ -191,6 +192,7 @@ try {
   });
   if (auto && result.api.duplicatePending) {
     stage = 'duplicate decision';
+    await page.getByRole('tab', { name: /^Anomalie/ }).click(); // the duplicate panel lives in the anomalies tab
     const panel = page.locator('section[aria-labelledby="duplicate-title"]');
     // Second select of the panel: the first chooses the matching receipt.
     await panel.locator('select').nth(1).selectOption('DiscardDuplicate');
@@ -217,9 +219,9 @@ try {
       enabled = await normalConfirm.isEnabled();
       if (!enabled) await page.waitForTimeout(250);
     }
-    const tagAfterEdit = (await page.locator('.totals .receipt-tag').innerText()).trim();
+    const tagAfterEdit = (await page.locator('.review-quadrature .badge').innerText()).trim();
     step('normal confirmation available after review', enabled, { quadraturaTag: tagAfterEdit,
-      issues: await page.locator('.issues li').count() });
+      issues: await page.locator('.review-anomalies li').count() });
     if (!enabled) throw new Error('Normal confirmation unavailable after review.');
     await normalConfirm.click();
     await page.getByRole('heading', { name: /^Revisione 1$/ }).waitFor();
@@ -234,7 +236,7 @@ try {
     step('published revision exists', published.hasPublished, published);
     await page.getByRole('button', { name: '← Scontrini' }).click();
     await page.getByRole('heading', { name: 'I miei scontrini' }).waitFor();
-    const confirmed = page.locator('.receipt-inbox .receipt-tag', { hasText: 'Confermato' });
+    const confirmed = page.locator('.receipt-table .badge', { hasText: 'Confermato' });
     await confirmed.first().waitFor({ timeout: 15_000 }).catch(() => {});
     const confirmedTags = await confirmed.count();
     step('personal history lists confirmed receipt', confirmedTags >= 1, { confirmedTags });
@@ -262,8 +264,8 @@ try {
     // History personal list via UI.
     await page.getByRole('button', { name: '← Scontrini' }).click();
     await page.getByRole('heading', { name: 'I miei scontrini' }).waitFor();
-    const listed = await page.locator('.receipt-inbox .receipt-list li').count();
-    const confirmedTags = await page.locator('.receipt-inbox .receipt-tag', { hasText: 'Confermato' }).count();
+    const listed = await page.locator('.receipt-table tbody tr').count();
+    const confirmedTags = await page.locator('.receipt-table .badge', { hasText: 'Confermato' }).count();
     step('personal history lists confirmed receipt', listed >= 1 && confirmedTags >= 1, { listed, confirmedTags });
   }
   step('no uncaught browser errors', pageErrors === 0, { count: pageErrors });
