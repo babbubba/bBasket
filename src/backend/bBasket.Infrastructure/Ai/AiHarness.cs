@@ -30,10 +30,12 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             var pin = await configuration.ResolvePinAsync(execution.ConfigurationVersion, contract.Specialist, cancellationToken);
             if (pin is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable));
+            if (SettingsChanged(execution.ConfigurationVersion, pin)) return AiResult<T>.Fail(SettingsChangedFailure);
             return await RunAsync(contract, pin, execution.JobId, input, execution.DeadlineAt - time.GetUtcNow(),
                 token => jobs.ReserveCallAsync(execution, token), cancellationToken,
                 new AiUsageOperation(AiOperationKind.ReceiptJob, execution.JobId, execution.WorkspaceId, execution.Attempt,
-                    execution.Generation, null, execution.ConfigurationVersion));
+                    execution.Generation, null, execution.ConfigurationVersion),
+                configuration.RecordedSettingsVersion(execution.ConfigurationVersion, pin));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -57,14 +59,28 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             var pin = await configuration.ResolvePinAsync(configurationVersion, contract.Specialist, cancellationToken);
             if (pin is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable));
+            if (SettingsChanged(configurationVersion, pin)) return AiResult<T>.Fail(SettingsChangedFailure);
             return await RunAsync(contract, pin, correlationId, input, deadlineAt - time.GetUtcNow(), reserve, cancellationToken,
                 new AiUsageOperation(AiOperationKind.NutritionJob, correlationId, workspaceId, attempt,
-                    generation, callOrdinal, configurationVersion));
+                    generation, callOrdinal, configurationVersion),
+                configuration.RecordedSettingsVersion(configurationVersion, pin));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             return AiResult<T>.Fail(new AiFailure(AiFailureCode.Cancelled));
         }
+    }
+
+    /// <summary>Detail of the failure of a call refused because the provider settings changed after the job was pinned (ADR-34).</summary>
+    internal const string SettingsChangedDetail = "provider_settings_changed";
+    private static AiFailure SettingsChangedFailure => new(AiFailureCode.Unavailable, Detail: SettingsChangedDetail);
+
+    /// <summary>Version fence: the provider's URL, key or switch changed since the job was pinned. Nothing is sent and nothing falls back.</summary>
+    private bool SettingsChanged(string snapshot, AiModelPin pin)
+    {
+        if (configuration!.ProviderSettingsCurrent(snapshot, pin)) return false;
+        logger.LogWarning("AI call refused: the {Provider} settings changed after the job was pinned ({Detail}).", pin.Provider, SettingsChangedDetail);
+        return true;
     }
 
     // Callers outside receipt processing must supply their own quota boundary; receipt work uses RunForJobAsync.
@@ -75,7 +91,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
 
     private async Task<AiResult<T>> RunAsync<T>(AiContract<T> contract, AiModelPin pin, Guid correlationId, AiInput input,
         TimeSpan deadline, Func<CancellationToken, Task<bool>> reserve, CancellationToken cancellationToken,
-        AiUsageOperation operation) where T : class
+        AiUsageOperation operation, long? settingsVersion = null) where T : class
     {
         var inputBytes = Encoding.UTF8.GetByteCount(input.Text) + input.Images.Sum(image => (long)image.Bytes.Length);
         if (correlationId == Guid.Empty || pin.Specialist != contract.Specialist || pin.Version != contract.Version ||
@@ -117,7 +133,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
             providerDuration.Start();
             dispatched = true;
             response = await provider.InvokeAsync(new AiRequest(pin, correlationId, contract.Instructions,
-                contract.Schema, input, contract.MaxOutputTokens), timeout.Token);
+                contract.Schema, input, contract.MaxOutputTokens, settingsVersion), timeout.Token);
             providerDuration.Stop();
             var (result, discarded) = Map(contract, input, response);
             if (handle is { } finished) await usage!.CompleteAsync(finished, response, result.Failure, providerDuration.ElapsedMilliseconds);

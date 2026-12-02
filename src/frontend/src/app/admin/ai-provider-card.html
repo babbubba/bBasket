@@ -1,0 +1,114 @@
+<section class="card feature-card" [attr.aria-labelledby]="'prov-' + provider()" [attr.aria-busy]="loading() || !!busy()">
+  @let s = settings();
+  <div class="provider-head">
+    <h2 [id]="'prov-' + provider()">{{ title() }}</h2>
+    @if (s) {
+      <span class="badge" [class.badge-success]="s.state === 'configured'" [class.badge-warning]="s.state === 'notConfigured'">{{ stateLabel(s.state) }}</span>
+    }
+  </div>
+
+  @if (loadError()) {
+    <p class="feature-feedback" role="alert">Impostazioni non disponibili. {{ loadError() }}</p>
+    <button class="btn btn-secondary" type="button" [disabled]="loading()" (click)="load()">Riprova</button>
+  } @else if (!s) {
+    <p class="muted" role="status">Caricamento…</p>
+  } @else {
+    <p class="muted">{{ stateHelp(s.state) }}
+      @if (!s.applicable) { Questo provider non è applicabile nella modalità del deploy corrente (non è Sparky). }
+    </p>
+
+    <dl class="status-grid">
+      <div><dt>URL</dt><dd>{{ s.url ?? 'Non impostato' }} <span class="muted">· {{ sourceLabel(s.urlSource) }}</span></dd></div>
+      <div><dt>Abilitazione</dt><dd>{{ s.enabled ? 'Abilitato' : 'Disabilitato' }} <span class="muted">· {{ sourceLabel(s.enabledSource) }}</span></dd></div>
+      <div><dt>Chiave API</dt><dd>{{ s.hasApiKey ? 'Presente' : 'Assente' }} <span class="muted">· {{ sourceLabel(s.apiKeySource) }}</span></dd></div>
+      <div><dt>Ultimo test</dt><dd>
+        @if (s.lastTest; as last) {
+          <span class="badge" [class.badge-success]="last.ok" [class.badge-error]="!last.ok">{{ last.ok ? 'Riuscito' : 'Non riuscito' }}</span>
+          {{ testLabel(last.status) }} {{ toNumber(last.latencyMs) }} ms · {{ dateTime(last.at) }}
+        } @else { Nessuno }
+      </dd></div>
+    </dl>
+
+    @if (s.apiKeyUnreadable) {
+      <p class="feature-feedback" role="alert">La chiave salvata non è più leggibile (portachiavi cambiato). Reinseriscila con “Sostituisci” oppure usa “Ripristina impostazioni del deploy”.</p>
+    }
+    @if (feedback()) { <p class="feature-feedback" role="alert">{{ feedback() }}</p> }
+    @if (notice()) {
+      <p class="feature-feedback success" role="status">{{ notice() }}
+        <a routerLink="/admin/ai">Vai a Specialisti</a></p>
+    }
+
+    <form class="provider-form" (submit)="$event.preventDefault(); save()" autocomplete="off">
+      <div class="checkbox-field field">
+        <input type="checkbox" [id]="'enabled-' + provider()" [checked]="enabled()" [disabled]="!!busy()"
+          #enabledBox (change)="enabled.set(enabledBox.checked)" />
+        <label [attr.for]="'enabled-' + provider()">Provider abilitato</label>
+      </div>
+
+      <div class="field">
+        <label [attr.for]="'url-' + provider()">URL</label>
+        <input type="url" [id]="'url-' + provider()" [value]="url()" [disabled]="!!busy()" inputmode="url" autocomplete="off"
+          [attr.aria-invalid]="!!fieldError().url" [attr.aria-describedby]="'url-help-' + provider()"
+          #urlInput (input)="url.set(urlInput.value)" />
+        <p class="muted hint" [id]="'url-help-' + provider()">
+          @if (isCloud()) {
+            Predefinito: {{ s.defaultUrl }}. Solo https.
+            @if (s.allowedHosts.length) { Host aggiuntivi consentiti dal deploy: {{ s.allowedHosts.join(', ') }}. }
+            @if (s.defaultUrl && url() !== s.defaultUrl) { <button class="btn btn-tertiary" type="button" (click)="useDefaultUrl()">Usa il predefinito</button> }
+          } @else {
+            Indirizzo del server llama.cpp con percorso /v1 (http o https).
+          }
+        </p>
+        @if (fieldError().url) { <p class="field-error" role="alert">{{ fieldError().url }}</p> }
+      </div>
+
+      <fieldset class="field key-field">
+        <legend>Chiave API</legend>
+        <p class="muted hint">
+          Stato: <strong>{{ s.hasApiKey ? 'chiave presente' : 'chiave assente' }}</strong>. Il valore non viene mai mostrato.
+          @if (!isCloud()) { llama.cpp può funzionare senza autenticazione: “Rimuovi” non invia alcun header Authorization. }
+          @else { OpenRouter richiede una chiave: senza, il provider risulta non configurato. }
+        </p>
+        <div class="radio-row">
+          <label><input type="radio" [name]="'action-' + provider()" value="keep" [checked]="action() === 'keep'" [disabled]="!!busy()" (change)="setAction('keep')" /> Mantieni corrente</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="replace" [checked]="action() === 'replace'" [disabled]="!!busy()" (change)="setAction('replace')" /> Sostituisci</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="remove" [checked]="action() === 'remove'" [disabled]="!!busy()" (change)="setAction('remove')" /> Rimuovi</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="useDeployment" [checked]="action() === 'useDeployment'" [disabled]="!!busy()" (change)="setAction('useDeployment')" /> Usa quella del deploy</label>
+        </div>
+        @if (action() === 'replace') {
+          <label [attr.for]="'key-' + provider()">Nuova chiave</label>
+          <input type="password" [id]="'key-' + provider()" [value]="apiKey()" [disabled]="!!busy()"
+            autocomplete="new-password" spellcheck="false" [attr.aria-invalid]="!!fieldError().apiKey"
+            #keyInput (input)="apiKey.set(keyInput.value)" />
+        }
+        @if (fieldError().apiKey) { <p class="field-error" role="alert">{{ fieldError().apiKey }}</p> }
+        @if (hostChanged()) {
+          <p class="feature-feedback" role="note">Hai cambiato host: la chiave corrente non viene portata sul nuovo host. Scegli “Sostituisci” con una nuova chiave oppure “Rimuovi”.</p>
+        }
+      </fieldset>
+
+      <div class="actions">
+        <button class="btn btn-primary" type="submit" [disabled]="!!busy() || loading()">{{ busy() === 'save' ? 'Salvataggio…' : 'Salva' }}</button>
+        <button class="btn btn-secondary" type="button" [disabled]="!!busy() || loading()" (click)="test()">
+          {{ busy() === 'test' ? 'Prova in corso…' : 'Test connessione' }}</button>
+        <button class="btn btn-danger" type="button" [disabled]="!!busy() || loading()" (click)="confirmReset.set(true)">Ripristina impostazioni del deploy</button>
+      </div>
+      <p class="muted hint">Il test contatta solo l’elenco modelli o lo stato della chiave: nessuna inferenza, nessun costo. Se hai modificato il modulo, prova i valori inseriti senza salvarli.</p>
+    </form>
+
+    @if (confirmReset()) {
+      <div class="feature-inset" role="alertdialog" [attr.aria-labelledby]="'reset-' + provider()">
+        <p [id]="'reset-' + provider()">Eliminare le impostazioni salvate nel database? Torneranno URL, chiave e abilitazione del deploy.</p>
+        <button class="btn btn-danger" type="button" [disabled]="!!busy()" (click)="reset()">{{ busy() === 'reset' ? 'Ripristino…' : 'Conferma ripristino' }}</button>
+        <button class="btn btn-secondary" type="button" [disabled]="!!busy()" (click)="confirmReset.set(false)">Annulla</button>
+      </div>
+    }
+
+    @if (testResult(); as t) {
+      <p class="feature-feedback" [class.success]="t.result.ok" [attr.role]="t.result.ok ? 'status' : 'alert'">
+        {{ testLabel(t.result.status) }}
+        @if (t.result.httpStatus !== null) { HTTP {{ t.result.httpStatus }}. }
+        Latenza {{ toNumber(t.result.latencyMs) }} ms. {{ t.saved ? '(impostazioni salvate)' : '(valori del modulo, non salvati)' }}</p>
+    }
+  }
+</section>

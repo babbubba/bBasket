@@ -34,6 +34,15 @@ Note: sul passo di migrazione può comparire `libgssapi_krb5.so.2 ... cannot ope
 
 Per la versione `0.1.0-preview.d39764a` (OR) l'unica migrazione EF nuova rispetto a `743eaf5` è `20261202042759_OrAiUsageLedger`: solo `CREATE TABLE processing.ai_usage_budget`, `processing.ai_usage_calls` e 5 indici, nessun `DROP`/`ALTER`/`UPDATE` su tabelle esistenti. Il job Quartz aggiunto viene registrato all'avvio. `openrouter-api-key` viene creato **vuoto solo se manca**; se contiene già una chiave non viene toccato. OpenRouter resta spento finché `Ai__OpenRouter__Enabled=true` non è in `ai.env`.
 
+### Versioni con le impostazioni provider da pannello (ADR-34)
+
+La migrazione `20261202103805_OrProviderSettings` è additiva: crea soltanto `processing.ai_provider_settings` (una riga per provider, vuota dopo l'aggiornamento), nessun `DROP`/`ALTER`/`UPDATE` su tabelle esistenti. A tabella vuota il comportamento è identico al deploy precedente (Fake, Sparky da `ai.env`, Sparky+OpenRouter, OpenRouter solo da deploy). Dopo l'aggiornamento l'API non rifiuta più l'avvio se OpenRouter è abilitato senza chiave: il provider risulta «non configurato».
+
+- **Rollback applicativo senza ripristino dati**: dal pannello «Ripristina deploy» per ciascun provider, oppure `UPDATE processing.ai_provider_settings SET overridden=false, base_url=NULL, enabled=false, api_key_mode='deployment', api_key_protected=NULL, version=version+1` (con SQL diretto riavviare l'API: il pannello invece applica subito; la versione deve solo crescere). Ripristino da backup: elimina la tabella con il database, come per la migrazione OR precedente.
+- **Sparky: impostare `Ai__Sparky__AllowedHosts`.** Dopo l'aggiornamento aggiungere in `ai.env` l'host del server llama.cpp (`Ai__Sparky__AllowedHosts=<host>`): è la protezione che impedisce di inviare la chiave a un altro host della LAN dal pannello. Il pannello non accetta mai loopback/`localhost`, e `http` solo con `Ai__Sparky__AllowPrivateHttp=true`. Se il database delle impostazioni non è leggibile i provider configurabili risultano non configurati (non si ricade sui valori del deploy); solo la tabella mancante (prima della migrazione) usa il deploy.
+- **Key ring e PFX.** Le chiavi salvate dal pannello sono cifrate con il key ring (`data-protection`) protetto dal PFX. Update, Backup e Restore li conservano insieme al database; non rigenerare PFX/volume (le chiavi diventerebbero illeggibili e si dovrebbero reinserire).
+- **Verifica key ring dopo l'aggiornamento** (drill): 1) dal pannello salvare per OpenRouter una chiave di prova (URL predefinito, abilitato) e controllare `hasApiKey=true`; 2) `docker compose restart api` e ricontrollare `hasApiKey=true`, `apiKeyUnreadable=false`; 3) `Backup-BBasket.ps1`, poi `Restore-BBasket.ps1 -Confirm` su un progetto separato e rifare il controllo; 4) `Update-BBasket.ps1 -SkipPull` alla stessa versione e rifare il controllo; 5) chiudere con «Ripristina deploy» (e rimuovere la chiave di prova se non voluta).
+
 ## 3. Verifica post-aggiornamento
 
 1. `./Get-BBasketStatus.ps1 ...` exit 0; versione installata e immagini = target; `https://<origin>/accedi` e `/api/v1/ready` 200.
@@ -51,5 +60,7 @@ Automatico: lo fa `Update-BBasket.ps1` se qualcosa fallisce dopo il backup (exit
 ```
 
 Verifica manifest, esegue un backup di sicurezza dello stato corrente, ripristina database e volumi (contenuto, non i volumi), reimposta la versione del backup (immagini precedenti) e attende la readiness. Le migrazioni vanno solo in avanti: le tabelle OR spariscono con il ripristino del database. **I dati creati dopo il backup (nuovi scontrini, chiamate AI) si perdono**: sono recuperabili solo dal backup di sicurezza. La cartella privata esistente non viene sovrascritta (segreti correnti, incluso `openrouter-api-key`, restano). Dopo il rollback riverificare come in sezione 3 (con la versione precedente).
+
+**Stack distrutto (volumi assenti):** `Restore-BBasket.ps1` richiede che i volumi esistano. Eseguire prima `Install-BBasket.ps1` con la **cartella privata originale** (stesso PFX e password), poi il Restore. Con un PFX/cartella privata nuovi le chiavi API salvate dal pannello (ADR-34) risultano illeggibili (`apiKeyUnreadable=true`, nessun fallback) e vanno reinserite. Evidenza: `docs/evidence/20261202-OR09-keyring-drill.md`.
 
 Riprovare l'aggiornamento dopo un rollback è sicuro: la migrazione è basata sulla cronologia EF e si riapplica da zero (provato).

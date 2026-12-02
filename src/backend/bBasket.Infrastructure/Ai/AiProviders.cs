@@ -144,6 +144,16 @@ public sealed class DisableThinkingHandler(HttpMessageHandler inner) : Delegatin
     }
 }
 
+/// <summary>Removes the Authorization header that carries the "no key" placeholder, so a keyless llama.cpp gets no credential at all.</summary>
+internal sealed class NoPlaceholderAuthHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        if (request.Headers.Authorization is { Parameter: AiDeployment.SparkyNoAuthPlaceholder }) request.Headers.Authorization = null;
+        return base.SendAsync(request, cancellationToken);
+    }
+}
+
 internal sealed class BoundedAiResponseHandler(HttpMessageHandler inner, long maxBytes = 1024 * 1024) : DelegatingHandler(inner)
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)

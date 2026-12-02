@@ -48,13 +48,26 @@ internal sealed class NoopAiGenerationCostLookup : IAiGenerationCostLookup
 /// Real lookup against the fixed OpenRouter endpoint. Read-only GETs, never billed, never retried here (the Quartz job retries
 /// later). The key is only sent as the Authorization header; bodies and key are never logged.
 /// </summary>
-internal sealed partial class OpenRouterGenerationLookup(HttpClient http, string apiKey) : IAiGenerationCostLookup, IDisposable
+internal sealed partial class OpenRouterGenerationLookup : IAiGenerationCostLookup, IDisposable
 {
-    public bool Available => true;
-    public void Dispose() => http.Dispose();
+    private readonly HttpClient http;
+    private readonly Func<AiProviderConnection?> connection;
 
-    private static readonly Uri GenerationUri = new(OpenRouterProvider.BaseUrl + "/generation");
-    private static readonly Uri KeyUri = new(OpenRouterProvider.BaseUrl + "/key");
+    public OpenRouterGenerationLookup(HttpClient http, string apiKey)
+        : this(http, () => new AiProviderConnection(OpenRouterProvider.BaseUrl, apiKey, 0))
+    {
+    }
+
+    /// <param name="connection">Resolved at every call from the current settings (ADR-34); null = not configured.</param>
+    public OpenRouterGenerationLookup(HttpClient http, Func<AiProviderConnection?> connection)
+    {
+        this.http = http;
+        this.connection = connection;
+    }
+
+    /// <summary>True while the provider is enabled and has a key: a change in the admin panel applies to the next call.</summary>
+    public bool Available => connection() is not null;
+    public void Dispose() => http.Dispose();
 
     [GeneratedRegex("^[A-Za-z0-9._:-]{1,128}$", RegexOptions.CultureInvariant)]
     private static partial Regex GenerationIdPattern();
@@ -63,7 +76,7 @@ internal sealed partial class OpenRouterGenerationLookup(HttpClient http, string
     {
         // The id is data that came from a provider response: never put an unvalidated value into a URL.
         if (!GenerationIdPattern().IsMatch(generationId)) return AiGenerationLookupResult.NotFound;
-        var (status, body) = await GetAsync(new Uri($"{GenerationUri}?id={Uri.EscapeDataString(generationId)}"), cancellationToken);
+        var (status, body) = await GetAsync("/generation?id=" + Uri.EscapeDataString(generationId), cancellationToken);
         if (status == HttpStatusCode.NotFound) return AiGenerationLookupResult.NotFound;
         if (status != HttpStatusCode.OK || body is null) return AiGenerationLookupResult.Unavailable;
         try
@@ -76,7 +89,7 @@ internal sealed partial class OpenRouterGenerationLookup(HttpClient http, string
 
     public async Task<AiKeyStatus?> GetKeyStatusAsync(CancellationToken cancellationToken)
     {
-        var (status, body) = await GetAsync(KeyUri, cancellationToken);
+        var (status, body) = await GetAsync("/key", cancellationToken);
         if (status != HttpStatusCode.OK || body is null) return null;
         try
         {
@@ -104,12 +117,13 @@ internal sealed partial class OpenRouterGenerationLookup(HttpClient http, string
         return details.CostUsd is null ? AiGenerationLookupResult.Unavailable : new AiGenerationLookupResult(AiLookupStatus.Found, details);
     }
 
-    private async Task<(HttpStatusCode? Status, byte[]? Body)> GetAsync(Uri uri, CancellationToken cancellationToken)
+    private async Task<(HttpStatusCode? Status, byte[]? Body)> GetAsync(string pathAndQuery, CancellationToken cancellationToken)
     {
+        if (connection() is not { } current) return (null, null);
         try
         {
-            using var message = new HttpRequestMessage(HttpMethod.Get, uri);
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            using var message = new HttpRequestMessage(HttpMethod.Get, current.BaseUrl + pathAndQuery);
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.ApiKey!);
             message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var response = await http.SendAsync(message, HttpCompletionOption.ResponseContentRead, cancellationToken);
             return (response.StatusCode, await response.Content.ReadAsByteArrayAsync(cancellationToken));

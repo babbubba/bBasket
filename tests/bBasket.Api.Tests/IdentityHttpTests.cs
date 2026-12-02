@@ -352,8 +352,8 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
         File.WriteAllBytes(CertificatePath, certificate.Export(X509ContentType.Pkcs12, CertificatePassword));
     }
 
-    private string CertificatePath => Path.Combine(state.FullName, "keys.pfx");
-    private string CertificatePassword { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
+    internal string CertificatePath => Path.Combine(state.FullName, "keys.pfx");
+    internal string CertificatePassword { get; } = Convert.ToHexString(RandomNumberGenerator.GetBytes(16));
 
     protected override IHost CreateHost(IHostBuilder builder)
     {

@@ -14,31 +14,41 @@ namespace bBasket.Infrastructure.Ai;
 /// </summary>
 internal sealed class OpenRouterProvider : IAiProvider
 {
-    internal const string BaseUrl = "https://openrouter.ai/api/v1";
-    private static readonly Uri ChatUri = new(BaseUrl + "/chat/completions");
+    internal const string BaseUrl = AiProviderUrl.OpenRouterDefault;
 
     private readonly HttpClient http;
-    private readonly string apiKey;
+    private readonly Func<AiProviderConnection?> connection;
     private readonly Func<string, bool> supportsTemperature;
 
     /// <param name="supportsTemperature">True only when the catalog declares the temperature parameter for the model; unknown omits it.</param>
     public OpenRouterProvider(HttpClient http, string apiKey, Func<string, bool>? supportsTemperature = null)
+        : this(http, () => new AiProviderConnection(BaseUrl, apiKey, 0), supportsTemperature)
+    {
+    }
+
+    /// <param name="connection">Resolved at every call from the current settings (ADR-34); null = not configured.</param>
+    internal OpenRouterProvider(HttpClient http, Func<AiProviderConnection?> connection, Func<string, bool>? supportsTemperature = null)
     {
         this.http = http;
-        this.apiKey = apiKey;
+        this.connection = connection;
         this.supportsTemperature = supportsTemperature ?? (_ => false);
     }
 
     public async Task<AiProviderResult> InvokeAsync(AiRequest request, CancellationToken cancellationToken)
     {
+        // Not configured (disabled, no key): an explicit failure before anything is built or sent, never a fallback.
+        if (connection() is not { } current) return AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable));
+        // Version fence on the very connection used below: URL and key come from this snapshot only.
+        if (request.SettingsVersion is { } pinned && pinned != current.Version)
+            return AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Detail: AiHarness.SettingsChangedDetail));
         try
         {
-            using var message = new HttpRequestMessage(HttpMethod.Post, ChatUri)
+            using var message = new HttpRequestMessage(HttpMethod.Post, current.BaseUrl + "/chat/completions")
             {
                 Content = new ByteArrayContent(Encoding.UTF8.GetBytes(BuildBody(request).ToJsonString()))
             };
             message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
-            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.ApiKey!);
             message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var response = await http.SendAsync(message, HttpCompletionOption.ResponseContentRead, cancellationToken);
             var body = await response.Content.ReadAsByteArrayAsync(cancellationToken);

@@ -70,7 +70,66 @@ public sealed class AiConfigurationStore
         var profiles = Profiles(current);
         var ready = required.All(specialist =>
             profiles.SingleOrDefault(row => row.Specialist == specialist) is { } pin && providers.IsAvailable(pin.Provider));
-        return ready ? $"ai-{current.Id:N}" : UnconfiguredPin;
+        return ready ? $"ai-{current.Id:N}{ProviderFence(required.Select(specialist => profiles.Single(row => row.Specialist == specialist).Provider))}"
+            : UnconfiguredPin;
+    }
+
+    /// <summary>
+    /// Version fence of the provider settings (ADR-34): ".o{n}" / ".s{n}" with the version of the OpenRouter / Sparky settings
+    /// at pin time, omitted while 0 (never overridden), so pins of unchanged installs keep their plain form. A call whose pin's
+    /// provider has a different version now is refused (see <see cref="ProviderSettingsCurrent"/>). Only providers used by the pinned
+    /// specialists are recorded.
+    /// </summary>
+    private string ProviderFence(IEnumerable<AiProviderKind> used)
+    {
+        var fence = "";
+        var kinds = used.ToHashSet();
+        if (kinds.Contains(AiProviderKind.OpenRouter) && providers.Settings.Version(AiProviderKind.OpenRouter) is > 0 and var openRouter)
+            fence += $".o{openRouter}";
+        if (kinds.Contains(AiProviderKind.Sparky) && providers.Settings.Version(AiProviderKind.Sparky) is > 0 and var sparky)
+            fence += $".s{sparky}";
+        return fence;
+    }
+
+    /// <summary>Splits a snapshot into its revision id and the recorded provider settings versions; false when malformed.</summary>
+    private static bool TryParseSnapshot(string snapshot, out Guid id, out long openRouter, out long sparky)
+    {
+        id = default;
+        openRouter = sparky = 0;
+        if (!snapshot.StartsWith("ai-", StringComparison.Ordinal)) return false;
+        var parts = snapshot[3..].Split('.');
+        if (!Guid.TryParseExact(parts[0], "N", out id)) return false;
+        foreach (var part in parts.Skip(1))
+        {
+            if (part.Length < 2 || !long.TryParse(part.AsSpan(1), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var version)) return false;
+            switch (part[0])
+            {
+                case 'o' when openRouter == 0: openRouter = version; break;
+                case 's' when sparky == 0: sparky = version; break;
+                default: return false;
+            }
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// False when the settings (URL, key, switch) of the pin's provider changed since the snapshot was pinned: a queued or running
+    /// job must not silently continue against another endpoint or with another key. Fake pins and plain snapshots are unaffected.
+    /// </summary>
+    /// <summary>The settings version of the pin's provider recorded in the snapshot, handed to the provider as the fence; null when none applies.</summary>
+    public long? RecordedSettingsVersion(string snapshot, AiModelPin pin)
+    {
+        if (!AiProviderSettings.IsConfigurable(pin.Provider)) return null;
+        if (!TryParseSnapshot(snapshot, out _, out var openRouter, out var sparky)) return null;
+        return pin.Provider == AiProviderKind.OpenRouter ? openRouter : sparky;
+    }
+
+    public bool ProviderSettingsCurrent(string snapshot, AiModelPin pin)
+    {
+        if (!AiProviderSettings.IsConfigurable(pin.Provider)) return true;
+        if (!TryParseSnapshot(snapshot, out _, out var openRouter, out var sparky)) return true;
+        return (pin.Provider == AiProviderKind.OpenRouter ? openRouter : sparky) == providers.Settings.Version(pin.Provider);
     }
 
     public async Task<AiModelPin?> ResolvePinAsync(string snapshot, AiSpecialist specialist, CancellationToken cancellationToken)
@@ -80,8 +139,7 @@ public sealed class AiConfigurationStore
             return AiDeployment.BuiltInFakeProfiles().Single(row => row.Specialist == specialist);
         }
 
-        if (!snapshot.StartsWith("ai-", StringComparison.Ordinal) || !Guid.TryParseExact(snapshot.AsSpan(3), "N", out var id))
-            return null;
+        if (!TryParseSnapshot(snapshot, out var id, out _, out _)) return null;
         var revision = await db.Set<AiConfigurationRevision>().AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, cancellationToken);
         // A revision stores the model choice; the contract version is code. A revision saved before a contract bump
         // (v3 to v4) would otherwise fail every call as invalid input until an administrator saved it again.
@@ -109,9 +167,16 @@ public sealed class AiConfigurationStore
     {
         var available = providers.IsAvailable(kind);
         var snapshot = kind == AiProviderKind.OpenRouter ? providers.OpenRouterCatalog?.Current : null;
-        var reason = !available ? (kind == AiProviderKind.OpenRouter ? "disabled" : "not_configured")
-            : snapshot?.ErrorCode ?? providers.DiscoveryError(kind);
-        return new AiProviderStatus(kind, available, available, available, reason, snapshot?.FetchedAt, snapshot?.Stale ?? false);
+        if (!AiProviderSettings.IsConfigurable(kind))
+            return new AiProviderStatus(kind, available, available, available, providers.DiscoveryError(kind), null, false);
+
+        // Enabled = switched on (deployment or admin panel); Configured = URL and key are known; Available = both. A switched-on
+        // provider without a key is "not_configured": its calls fail explicitly and nothing falls back (ADR-34).
+        var effective = providers.Settings.Get(kind);
+        var enabled = effective.Applicable && effective.Enabled;
+        var reason = !effective.Applicable ? "not_configured" : !effective.Enabled ? "disabled"
+            : !effective.Configured ? "not_configured" : snapshot?.ErrorCode ?? providers.DiscoveryError(kind);
+        return new AiProviderStatus(kind, enabled, effective.Configured, available, reason, snapshot?.FetchedAt, snapshot?.Stale ?? false);
     }
 
     /// <summary>
@@ -162,14 +227,8 @@ public sealed class AiConfigurationStore
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ConfigurationLock})", cancellationToken);
-        var authorized = await db.Database.SqlQuery<bool>($"""
-            SELECT true AS "Value" FROM personal.account_grants AS g
-            JOIN personal.asp_net_users AS u ON u.id = g.user_id
-            WHERE g.user_id = {actorId} AND u.security_stamp = {securityStamp}
-            AND g.capability = 'AiConfigurationAdmin' AND u.is_active AND g.is_active
-            FOR SHARE OF g, u
-            """).SingleOrDefaultAsync(cancellationToken);
-        if (!authorized) throw new AiConfigurationException(403, "forbidden");
+        if (!await AiAdminGuard.IsAuthorizedAsync(db, actorId, securityStamp, cancellationToken))
+            throw new AiConfigurationException(403, "forbidden");
 
         var current = await CurrentAsync(cancellationToken);
         var currentVersion = current?.Version ?? 0;
