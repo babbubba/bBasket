@@ -2,6 +2,7 @@ using bBasket.Api.Security;
 using System.Globalization;
 using bBasket.Infrastructure.Aliases;
 using bBasket.Infrastructure.Resolution;
+using Microsoft.OpenApi;
 
 namespace bBasket.Api.Catalog;
 
@@ -48,7 +49,8 @@ internal static class RetailerEndpoints
             })
             .WithName("AddRetailChainAlias")
             .WithSummary("Curator only: add a banner alias to a chain (If-Match with the chain version, audited). The same alias on another chain of the country is a 409.")
-            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428);
+            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428)
+            .IfMatchRequired();
         curate.MapDelete("/retail-chains/{id:guid}/aliases", async (Guid id, string? alias, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
             {
                 var chain = await service.RemoveChainAliasAsync(id, alias, ReadIfMatch(http), ct);
@@ -57,7 +59,8 @@ internal static class RetailerEndpoints
             })
             .WithName("RemoveRetailChainAlias")
             .WithSummary("Curator only: remove a banner alias (query alias; If-Match with the chain version, audited). Removing an absent alias changes nothing.")
-            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428);
+            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428)
+            .IfMatchRequired();
         curate.MapPost("/retail-chains", async (RetailChainInput input, RetailerCatalog service, CancellationToken ct) =>
             {
                 var chain = await service.CreateChainAsync(input, ct);
@@ -99,7 +102,8 @@ internal static class RetailerEndpoints
             })
             .WithName("UpdateStore")
             .WithSummary("Curator only: replace the editable fields of a verified store (If-Match with the store version, audited, address key recomputed). Another store with the same code or address key is a 409.")
-            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428);
+            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428)
+            .IfMatchRequired();
         curate.MapPost("/stores", async (StoreInput input, RetailerCatalog service, CancellationToken ct) =>
             {
                 var store = await service.CreateStoreAsync(input, ct);
@@ -114,6 +118,15 @@ internal static class RetailerEndpoints
             .WithSummary("Deterministic store candidates by chain and verified code or normalized address; VAT alone never resolves a store.")
             .ProducesProblem(422);
     }
+
+    /// <summary>Documents the required strong <c>If-Match</c> header (the version of the record, as read in its ETag).</summary>
+    internal static RouteHandlerBuilder IfMatchRequired(this RouteHandlerBuilder route)
+        => route.AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            operation.Parameters ??= [];
+            operation.Parameters.Add(new OpenApiParameter { Name = "If-Match", In = ParameterLocation.Header, Required = true, Schema = new OpenApiSchema { Type = JsonSchemaType.String } });
+            return Task.CompletedTask;
+        });
 
     internal static void WriteEtag(HttpContext http, long? version)
     {

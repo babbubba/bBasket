@@ -251,6 +251,10 @@ export type CategoryNodeView = {
     children: Array<CategoryNodeView>;
 };
 
+export type ChainAliasInput = {
+    alias: null | string;
+};
+
 export type CommercialProductDetailView = {
     id: string;
     canonicalName: string;
@@ -766,6 +770,17 @@ export type PricingDto = {
     requestUsd: null | number | string;
 };
 
+export type PrintedMerchantView = {
+    name: null | string;
+    legalName: null | string;
+    vatNumber: null | string;
+    storeCode: null | string;
+    address: null | string;
+    city: null | string;
+    postalCode: null | string;
+    country: null | string;
+};
+
 export type ProbeRequest = {
     specialist: null | string;
     provider: null | string;
@@ -906,6 +921,15 @@ export type ProposalItemInput = {
     targetCanonicalId?: null | string;
     expectedGlobalVersion?: null | number | string;
     evidence?: null | ProposalEvidenceInput;
+    chainKey?: null | string;
+    legalEntityKey?: null | string;
+    legalEntityId?: null | string;
+    vatNumber?: null | string;
+    storeCode?: null | string;
+    address?: null | string;
+    city?: null | string;
+    postalCode?: null | string;
+    timeZone?: null | string;
 };
 
 export type ProposalItemView = {
@@ -1339,6 +1363,10 @@ export type ReceiptStoreCandidate = {
     address: null | string;
     city: null | string;
     matches: Array<string>;
+    postalCode?: null | string;
+    chainId?: null | string;
+    similarity?: null | number | string;
+    evidence?: null | StoreEvidence;
 };
 
 export type ReceiptStoreResolution = {
@@ -1423,6 +1451,7 @@ export type RetailChainView = {
     canonicalName: string;
     country: string;
     aliases: Array<string>;
+    version?: null | number | string;
 };
 
 export type RetailerLegalEntityInput = {
@@ -1436,6 +1465,17 @@ export type RetailerLegalEntityView = {
     legalName: string;
     country: string;
     vatNumber: null | string;
+};
+
+export type RetailerPrefillView = {
+    receiptId: string;
+    draftId: null | string;
+    draftVersion: null | number | string;
+    currentStoreId: null | string;
+    printed: PrintedMerchantView;
+    chain: null | RetailChainView;
+    legalEntity: null | RetailerLegalEntityView;
+    resolution: ReceiptStoreResolution;
 };
 
 export type RetailerProductCodeInput = {
@@ -1595,6 +1635,24 @@ export type StoreCandidateView = {
     matches: Array<string>;
 };
 
+export type StoreEditInput = {
+    legalEntityId: null | string;
+    storeCode: null | string;
+    address: null | string;
+    city: null | string;
+    postalCode: null | string;
+    timeZone: null | string;
+};
+
+export type StoreEvidence = {
+    sameChain: boolean;
+    postalCode: null | boolean;
+    city: null | boolean;
+    civic: null | boolean;
+    storeCode: null | boolean;
+    vat: null | boolean;
+};
+
 export type StoreInput = {
     chainId: string;
     legalEntityId: null | string;
@@ -1604,6 +1662,49 @@ export type StoreInput = {
     postalCode: null | string;
     country: null | string;
     timeZone: null | string;
+};
+
+export type StoreRelinkInput = {
+    storeId: null | string;
+    selections: null | Array<StoreRelinkSelectionInput>;
+};
+
+export type StoreRelinkPreviewItem = {
+    receiptId: string;
+    revisionId: string;
+    revisionNumber: number | string;
+    purchaseDate: string;
+    merchantName: null | string;
+    currentStoreId: null | string;
+    currentChainId: null | string;
+    chainChanges: boolean;
+    productLines: number | string;
+    state: string;
+    pendingReason: null | string;
+    selectable: boolean;
+};
+
+export type StoreRelinkPreviewView = {
+    storeId: string;
+    chainId: string;
+    receipts: Array<StoreRelinkPreviewItem>;
+};
+
+export type StoreRelinkReceiptResult = {
+    receiptId: string;
+    revisionId: string;
+    revisionNumber: number | string;
+    noOp: boolean;
+};
+
+export type StoreRelinkResultView = {
+    storeId: string;
+    receipts: Array<StoreRelinkReceiptResult>;
+};
+
+export type StoreRelinkSelectionInput = {
+    receiptId: null | string;
+    expectedRevisionId: null | string;
 };
 
 export type StoreView = {
@@ -1616,6 +1717,7 @@ export type StoreView = {
     postalCode: null | string;
     country: string;
     timeZone: null | string;
+    version?: null | number | string;
 };
 
 export type SummaryDto = {
@@ -3667,6 +3769,56 @@ export type GetStoreResponses = {
 
 export type GetStoreResponse = GetStoreResponses[keyof GetStoreResponses];
 
+export type UpdateStoreData = {
+    body: StoreEditInput;
+    headers: {
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/stores/{id}';
+};
+
+export type UpdateStoreErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type UpdateStoreError = UpdateStoreErrors[keyof UpdateStoreErrors];
+
+export type UpdateStoreResponses = {
+    /**
+     * OK
+     */
+    200: StoreView;
+};
+
+export type UpdateStoreResponse = UpdateStoreResponses[keyof UpdateStoreResponses];
+
 export type FindStoreCandidatesData = {
     body: StoreCandidateInput;
     path?: never;
@@ -3691,6 +3843,104 @@ export type FindStoreCandidatesResponses = {
 };
 
 export type FindStoreCandidatesResponse = FindStoreCandidatesResponses[keyof FindStoreCandidatesResponses];
+
+export type RemoveRetailChainAliasData = {
+    body?: never;
+    headers: {
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        alias?: string;
+    };
+    url: '/api/v1/catalog/retail-chains/{id}/aliases';
+};
+
+export type RemoveRetailChainAliasErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type RemoveRetailChainAliasError = RemoveRetailChainAliasErrors[keyof RemoveRetailChainAliasErrors];
+
+export type RemoveRetailChainAliasResponses = {
+    /**
+     * OK
+     */
+    200: RetailChainView;
+};
+
+export type RemoveRetailChainAliasResponse = RemoveRetailChainAliasResponses[keyof RemoveRetailChainAliasResponses];
+
+export type AddRetailChainAliasData = {
+    body: ChainAliasInput;
+    headers: {
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/retail-chains/{id}/aliases';
+};
+
+export type AddRetailChainAliasErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type AddRetailChainAliasError = AddRetailChainAliasErrors[keyof AddRetailChainAliasErrors];
+
+export type AddRetailChainAliasResponses = {
+    /**
+     * OK
+     */
+    200: RetailChainView;
+};
+
+export type AddRetailChainAliasResponse = AddRetailChainAliasResponses[keyof AddRetailChainAliasResponses];
 
 export type ListBrandsData = {
     body?: never;
@@ -5077,6 +5327,111 @@ export type RelinkPublishedRevisionsResponses = {
 };
 
 export type RelinkPublishedRevisionsResponse = RelinkPublishedRevisionsResponses[keyof RelinkPublishedRevisionsResponses];
+
+export type ReadRetailerProposalPrefillData = {
+    body?: never;
+    path?: never;
+    query: {
+        receiptId: string;
+        draftId?: string;
+    };
+    url: '/api/v1/catalog/retailer-proposals/prefill';
+};
+
+export type ReadRetailerProposalPrefillErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type ReadRetailerProposalPrefillError = ReadRetailerProposalPrefillErrors[keyof ReadRetailerProposalPrefillErrors];
+
+export type ReadRetailerProposalPrefillResponses = {
+    /**
+     * OK
+     */
+    200: RetailerPrefillView;
+};
+
+export type ReadRetailerProposalPrefillResponse = ReadRetailerProposalPrefillResponses[keyof ReadRetailerProposalPrefillResponses];
+
+export type PreviewStoreRelinkData = {
+    body?: never;
+    path?: never;
+    query: {
+        storeId: string;
+        receiptId: Array<string>;
+    };
+    url: '/api/v1/catalog/store-relink-preview';
+};
+
+export type PreviewStoreRelinkErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type PreviewStoreRelinkError = PreviewStoreRelinkErrors[keyof PreviewStoreRelinkErrors];
+
+export type PreviewStoreRelinkResponses = {
+    /**
+     * OK
+     */
+    200: StoreRelinkPreviewView;
+};
+
+export type PreviewStoreRelinkResponse = PreviewStoreRelinkResponses[keyof PreviewStoreRelinkResponses];
+
+export type RelinkPublishedReceiptsToStoreData = {
+    body: StoreRelinkInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/store-relink';
+};
+
+export type RelinkPublishedReceiptsToStoreErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type RelinkPublishedReceiptsToStoreError = RelinkPublishedReceiptsToStoreErrors[keyof RelinkPublishedReceiptsToStoreErrors];
+
+export type RelinkPublishedReceiptsToStoreResponses = {
+    /**
+     * OK
+     */
+    200: StoreRelinkResultView;
+};
+
+export type RelinkPublishedReceiptsToStoreResponse = RelinkPublishedReceiptsToStoreResponses[keyof RelinkPublishedReceiptsToStoreResponses];
 
 export type MergeCommercialProductData = {
     body: ProductMergeInput;
