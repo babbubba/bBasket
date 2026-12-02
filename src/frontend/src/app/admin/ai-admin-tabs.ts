@@ -6,9 +6,10 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   imports: [RouterLink, RouterLinkActive],
   template: `
     <nav class="ai-tabs" aria-label="Sezioni amministrazione AI">
+      <a class="btn btn-secondary" routerLink="/admin/ai/provider" routerLinkActive="active" ariaCurrentWhenActive="page">Provider</a>
       <a class="btn btn-secondary" routerLink="/admin/ai" routerLinkActive="active" ariaCurrentWhenActive="page"
-        [routerLinkActiveOptions]="{ exact: true }">Configurazione</a>
-      <a class="btn btn-secondary" routerLink="/admin/ai/consumi" routerLinkActive="active" ariaCurrentWhenActive="page">Consumi AI</a>
+        [routerLinkActiveOptions]="{ exact: true }">Specialisti</a>
+      <a class="btn btn-secondary" routerLink="/admin/ai/consumi" routerLinkActive="active" ariaCurrentWhenActive="page">Consumi</a>
     </nav>
   `,
   styles: `
