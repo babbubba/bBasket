@@ -6,6 +6,8 @@
 
 **Epic OR — storico precedente:** ADR-34 e dashboard verificate, live bloccato.
 
+**OR10 / issue #2 punti 1-2 (DONE candidate, 2026-12-02):** motivo del rifiuto OpenRouter nel log, codice `NoCompliantEndpoint` fino a ledger/job/UI, avviso ZDR non bloccante nel pannello ([handoff](20261202-OR10-issue2-error-reason.md)). Punto 3 (flag `data_collection`, ADR-35 + migrazione) pianificato per il 2026-12-03 04:30 Europe/Rome se X4 è su `dev`.
+
 **Epic OR ([handoff coordinatore 2](20261202-OR-coordinator-2.md), [handoff coordinatore 1](20261202-OR-coordinator.md)):** OpenRouter è un provider opzionale per specialista, accanto a Sparky/Fake (ADR-33). Con ADR-34 provider URL e API key si configurano dal pannello admin (chiave cifrata con key ring, mai restituita in chiaro). Ledger `processing.ai_usage_calls`, budget locale, dashboard `/admin/ai/consumi` verificata in browser (totali riconciliati), OpenAPI usage tipizzato. Test backend 629/629 su 71faf9b, frontend api:check/typecheck/lint/build verdi, smoke offline `tests/smoke/live-openrouter` 10/10.
 
 **Gate:** OR-G1 PENDING (smoke Sparky live da ripetere dopo ADR-34); OR-G2, OR-G3, OR-G4 BLOCKED. OR04 DONE, OR06 DONE, OR05 REVIEW (ricerca modelli non verificabile senza catalogo), OR08 BLOCKED, OR09 DONE. Ambiente personale NON aggiornato.
