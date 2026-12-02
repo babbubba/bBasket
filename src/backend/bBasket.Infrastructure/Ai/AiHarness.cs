@@ -8,7 +8,8 @@ using Microsoft.Extensions.Logging;
 namespace bBasket.Infrastructure.Ai;
 
 public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
-    AiConfigurationStore? configuration = null, ProcessingJobStore? jobs = null, TimeProvider? clock = null)
+    AiConfigurationStore? configuration = null, ProcessingJobStore? jobs = null, TimeProvider? clock = null,
+    AiUsageRecorder? usage = null)
 {
     // Whole-page vision extraction on the private Sparky model measures 60-120 s; transport limits sit just above this budget.
     internal static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(180);
@@ -30,7 +31,9 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
             var pin = await configuration.ResolvePinAsync(execution.ConfigurationVersion, contract.Specialist, cancellationToken);
             if (pin is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable));
             return await RunAsync(contract, pin, execution.JobId, input, execution.DeadlineAt - time.GetUtcNow(),
-                token => jobs.ReserveCallAsync(execution, token), cancellationToken);
+                token => jobs.ReserveCallAsync(execution, token), cancellationToken,
+                new AiUsageOperation(AiOperationKind.ReceiptJob, execution.JobId, execution.WorkspaceId, execution.Attempt,
+                    execution.Generation, null, execution.ConfigurationVersion));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -43,8 +46,8 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
     /// configuration snapshot, the job deadline and a caller-owned durable reservation of one budget unit before the call.
     /// </summary>
     internal async Task<AiResult<T>> RunReservedAsync<T>(AiContract<T> contract, string configurationVersion, Guid correlationId,
-        DateTimeOffset deadlineAt, AiInput input, Func<CancellationToken, Task<bool>> reserve, CancellationToken cancellationToken)
-        where T : class
+        DateTimeOffset deadlineAt, AiInput input, Func<CancellationToken, Task<bool>> reserve, CancellationToken cancellationToken,
+        Guid? workspaceId = null, int? attempt = null, long? generation = null, int? callOrdinal = null) where T : class
     {
         if (configuration is null) throw new InvalidOperationException("The AI configuration is not available.");
         if (cancellationToken.IsCancellationRequested) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Cancelled));
@@ -54,7 +57,9 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             var pin = await configuration.ResolvePinAsync(configurationVersion, contract.Specialist, cancellationToken);
             if (pin is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable));
-            return await RunAsync(contract, pin, correlationId, input, deadlineAt - time.GetUtcNow(), reserve, cancellationToken);
+            return await RunAsync(contract, pin, correlationId, input, deadlineAt - time.GetUtcNow(), reserve, cancellationToken,
+                new AiUsageOperation(AiOperationKind.NutritionJob, correlationId, workspaceId, attempt,
+                    generation, callOrdinal, configurationVersion));
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -65,10 +70,12 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
     // Callers outside receipt processing must supply their own quota boundary; receipt work uses RunForJobAsync.
     public Task<AiResult<T>> RunAsync<T>(AiContract<T> contract, AiModelPin pin, Guid correlationId, AiInput input,
         CancellationToken cancellationToken) where T : class
-        => RunAsync(contract, pin, correlationId, input, ProviderTimeout, _ => Task.FromResult(true), cancellationToken);
+        => RunAsync(contract, pin, correlationId, input, ProviderTimeout, _ => Task.FromResult(true), cancellationToken,
+            new AiUsageOperation(AiOperationKind.Direct, correlationId));
 
     private async Task<AiResult<T>> RunAsync<T>(AiContract<T> contract, AiModelPin pin, Guid correlationId, AiInput input,
-        TimeSpan deadline, Func<CancellationToken, Task<bool>> reserve, CancellationToken cancellationToken) where T : class
+        TimeSpan deadline, Func<CancellationToken, Task<bool>> reserve, CancellationToken cancellationToken,
+        AiUsageOperation operation) where T : class
     {
         var inputBytes = Encoding.UTF8.GetByteCount(input.Text) + input.Images.Sum(image => (long)image.Bytes.Length);
         if (correlationId == Guid.Empty || pin.Specialist != contract.Specialist || pin.Version != contract.Version ||
@@ -86,16 +93,34 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(deadline < ProviderTimeout ? deadline : ProviderTimeout);
         var elapsed = Stopwatch.StartNew();
+        AiUsageHandle? handle = null;
+        AiProviderResult? response = null;
+        var dispatched = false;
+        var providerDuration = new Stopwatch();
         try
         {
             timeout.Token.ThrowIfCancellationRequested();
+            // Local monthly budget applies to cloud calls only; the refusal is audited and consumes no call budget.
+            if (usage is not null && await usage.IsBudgetExhaustedAsync(pin.Provider))
+            {
+                await usage.RecordNotDispatchedAsync(operation, contract.Specialist, pin, contract.Version, AiFailureCode.BudgetExceeded);
+                return AiResult<T>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
+            }
             if (!await reserve(timeout.Token)) return AiResult<T>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
             timeout.Token.ThrowIfCancellationRequested();
-            var providerDuration = Stopwatch.StartNew();
-            var response = await provider.InvokeAsync(new AiRequest(pin, correlationId, contract.Instructions,
+            if (usage is not null)
+            {
+                // Never dispatch without a durable ledger row.
+                handle = await usage.BeginAsync(operation, contract.Specialist, pin, contract.Version);
+                if (handle is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable, true));
+            }
+            providerDuration.Start();
+            dispatched = true;
+            response = await provider.InvokeAsync(new AiRequest(pin, correlationId, contract.Instructions,
                 contract.Schema, input, contract.MaxOutputTokens), timeout.Token);
             providerDuration.Stop();
             var (result, discarded) = Map(contract, input, response);
+            if (handle is { } finished) await usage!.CompleteAsync(finished, response, result.Failure, providerDuration.ElapsedMilliseconds);
             logger.LogInformation("AI {Specialist} {Provider} {Outcome}. Provider {ProviderMs} ms; total {ElapsedMs} ms; input {InputBytes} bytes; output {OutputBytes} bytes; tokens {InputTokens}/{OutputTokens}; discarded items {Discarded}. {Detail}",
                 contract.Specialist, pin.Provider, result.Failure?.Code.ToString() ?? "Validated", providerDuration.ElapsedMilliseconds,
                 elapsed.ElapsedMilliseconds, inputBytes, response.Text is null ? 0 : Encoding.UTF8.GetByteCount(response.Text),
@@ -104,9 +129,16 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         }
         catch (OperationCanceledException)
         {
-            return AiResult<T>.Fail(cancellationToken.IsCancellationRequested
+            var code = cancellationToken.IsCancellationRequested ? AiFailureCode.Cancelled : AiFailureCode.Timeout;
+            if (handle is { } aborted) await usage!.AbortAsync(aborted, dispatched, response, code, providerDuration.ElapsedMilliseconds);
+            return AiResult<T>.Fail(code == AiFailureCode.Cancelled
                 ? new AiFailure(AiFailureCode.Cancelled)
                 : new AiFailure(AiFailureCode.Timeout, true));
+        }
+        catch (Exception) when (handle is not null)
+        {
+            await usage!.AbortAsync(handle.Value, dispatched, response, AiFailureCode.ProviderFailure, providerDuration.ElapsedMilliseconds);
+            throw;
         }
     }
 

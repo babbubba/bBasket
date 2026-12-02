@@ -21,11 +21,15 @@ public static class AiRegistration
         services.TryAddSingleton<ProcessingJobStore>();
         services.AddScoped(provider => new AiHarness(provider.GetRequiredService<AiProviderRouter>(),
             provider.GetRequiredService<ILogger<AiHarness>>(), provider.GetRequiredService<AiConfigurationStore>(),
-            provider.GetRequiredService<ProcessingJobStore>(), provider.GetRequiredService<TimeProvider>()));
+            provider.GetRequiredService<ProcessingJobStore>(), provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<AiUsageRecorder>()));
+        services.AddSingleton<AiUsageRecorder>();
+        services.TryAddSingleton<IAiGenerationCostLookup, NoopAiGenerationCostLookup>();
     }
 
     internal static void ConfigureAiModels(this ModelBuilder model)
     {
+        AiUsageModel.Configure(model);
         model.Entity<AiConfigurationRevision>(revision =>
         {
             revision.ToTable("ai_configuration_revisions", "processing", table =>
