@@ -5,6 +5,7 @@ using bBasket.Api.Security;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.OpenApi;
 
 namespace bBasket.Api.Ai;
 
@@ -21,15 +22,60 @@ internal static class AiUsageEndpoints
     {
         var usage = api.MapGroup("/admin/ai/usage").RequireAuthorization(BasketPolicies.AiConfigurationAdmin)
             .WithTags("AI usage").AddEndpointFilter(HandleErrorAsync);
-        usage.MapGet("/summary", SummaryAsync).WithSummary("KPIs and cost coverage for the period.");
-        usage.MapGet("/by-model", ByModelAsync).WithSummary("Breakdown by provider and actual (else requested) model.");
-        usage.MapGet("/by-specialist", BySpecialistAsync).WithSummary("Breakdown by specialist (phase).");
-        usage.MapGet("/timeseries", TimeSeriesAsync).WithSummary("Daily series (granularity=day) in the requested timezone.");
-        usage.MapGet("/calls", CallsAsync).WithSummary("Sanitized call detail, keyset-paginated by StartedAt desc, Id desc.");
-        usage.MapGet("/budget", GetBudgetAsync).WithSummary("Local monthly budget status.");
-        usage.MapPut("/budget", PutBudgetAsync).WithSummary("Replace the local monthly budget; If-Match with the current version.");
+        usage.MapGet("/summary", SummaryAsync).WithSummary("KPIs and cost coverage for the period.")
+            .Produces<SummaryDto>().ProducesProblem(400).ProducesProblem(403).WithFilterQuery();
+        usage.MapGet("/by-model", ByModelAsync).WithSummary("Breakdown by provider and actual (else requested) model.")
+            .Produces<ModelRow[]>().ProducesProblem(400).ProducesProblem(403).WithFilterQuery();
+        usage.MapGet("/by-specialist", BySpecialistAsync).WithSummary("Breakdown by specialist (phase).")
+            .Produces<SpecialistRow[]>().ProducesProblem(400).ProducesProblem(403).WithFilterQuery();
+        usage.MapGet("/timeseries", TimeSeriesAsync).WithSummary("Daily series (granularity=day) in the requested timezone.")
+            .Produces<DayRow[]>().ProducesProblem(400).ProducesProblem(403)
+            .WithFilterQuery(Query("granularity", "Only \"day\" is supported (default day).", ["day"]));
+        usage.MapGet("/calls", CallsAsync).WithSummary("Sanitized call detail, keyset-paginated by StartedAt desc, Id desc.")
+            .Produces<CallsPage>().ProducesProblem(400).ProducesProblem(403)
+            .WithFilterQuery(Query("limit", "Page size 1-200 (default 50).", null, JsonSchemaType.Integer),
+                Query("cursor", "Opaque cursor from the previous page's nextCursor."));
+        usage.MapGet("/budget", GetBudgetAsync).WithSummary("Local monthly budget status.")
+            .Produces<BudgetDto>().ProducesProblem(403);
+        usage.MapPut("/budget", PutBudgetAsync).WithSummary("Replace the local monthly budget; If-Match with the current version.")
+            .Produces<BudgetDto>().Accepts<SaveBudget>("application/json")
+            .ProducesProblem(400).ProducesProblem(403).ProducesProblem(412).ProducesProblem(428);
     }
 
+    private sealed record QueryDoc(string Name, string Description, string[]? Values, JsonSchemaType Type);
+
+    private static QueryDoc Query(string name, string description, string[]? values = null, JsonSchemaType type = JsonSchemaType.String)
+        => new(name, description, values, type);
+
+    private static readonly QueryDoc[] FilterQuery =
+    [
+        Query("from", "Inclusive start: yyyy-MM-dd (midnight in tz) or ISO instant. Default: to minus 30 days."),
+        Query("to", "Exclusive end: yyyy-MM-dd (midnight in tz) or ISO instant. Default: now. Range max 366 days."),
+        Query("tz", "IANA/Windows time zone id (default UTC)."),
+        Query("provider", "Provider kind (case-insensitive)."),
+        Query("model", "Actual or requested model, max 128 characters."),
+        Query("specialist", "Specialist (phase), case-insensitive."),
+        Query("outcome", "Call outcome filter.", ["succeeded", "failed", "pending", "notdispatched"]),
+        Query("costStatus", "Cost status, case-insensitive."),
+        Query("includeFake", "Include fake-provider calls (default false).", null, JsonSchemaType.Boolean)
+    ];
+
+    private static RouteHandlerBuilder WithFilterQuery(this RouteHandlerBuilder builder, params QueryDoc[] extra)
+        => builder.AddOpenApiOperationTransformer((operation, _, _) =>
+        {
+            operation.Parameters ??= [];
+            foreach (var doc in FilterQuery.Concat(extra))
+                operation.Parameters.Add(new OpenApiParameter
+                {
+                    Name = doc.Name, In = ParameterLocation.Query, Description = doc.Description,
+                    Schema = new OpenApiSchema
+                    {
+                        Type = doc.Type,
+                        Enum = doc.Values?.Select(value => (System.Text.Json.Nodes.JsonNode)System.Text.Json.Nodes.JsonValue.Create(value)!).ToList()
+                    }
+                });
+            return Task.CompletedTask;
+        });
     // ---- filters -------------------------------------------------------------------------------------------------
 
     private sealed record Filter(DateTimeOffset From, DateTimeOffset To, TimeZoneInfo Zone, string ZoneId, AiProviderKind? Provider,

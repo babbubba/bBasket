@@ -66,9 +66,9 @@
     @if (!hasData()) { <p class="muted">Nessuna chiamata AI registrata nel periodo selezionato.</p> }
     <dl class="kpis">
       <div class="kpi">
-        <dt>{{ s.unknownCostCalls > 0 || s.pendingCalls > 0 ? 'Costo noto (totale noto)' : 'Costo noto' }}</dt>
+        <dt>{{ positive(s.unknownCostCalls) || positive(s.pendingCalls) ? 'Costo noto (totale noto)' : 'Costo noto' }}</dt>
         <dd>{{ s.knownCostUsd === null ? 'N/D' : usd(s.knownCostUsd) }}</dd>
-        @if (s.unknownCostCalls > 0 || s.pendingCalls > 0) {
+        @if (positive(s.unknownCostCalls) || positive(s.pendingCalls)) {
           <dd class="sub warn">Parziale: {{ count(s.unknownCostCalls) }} chiamate senza costo, {{ count(s.pendingCalls) }} in attesa</dd>
         } @else if (s.knownCostUsd === 0) { <dd class="sub">Nessun costo riportato (gratuito o solo modelli locali)</dd> }
       </div>
@@ -129,7 +129,7 @@
     <div class="bars" role="list" [attr.aria-label]="'Andamento giornaliero: ' + (metric() === 'cost' ? 'costo noto' : 'chiamate')">
       @for (day of series(); track day.day) {
         <div class="bar-slot" role="listitem" [attr.aria-label]="barLabel(day)" [title]="barLabel(day)">
-          <div class="bar" [class.partial]="day.unknownCostCalls > 0" [style.height.%]="barHeight(day)"></div>
+          <div class="bar" [class.partial]="positive(day.unknownCostCalls)" [style.height.%]="barHeight(day)"></div>
         </div>
       }
     </div>
