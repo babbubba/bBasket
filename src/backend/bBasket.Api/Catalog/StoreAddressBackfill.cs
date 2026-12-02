@@ -9,7 +9,7 @@ namespace bBasket.Api.Catalog;
 /// whose version is current is not touched. Run by the <c>--migrate</c> command right after the migrations (the key cannot be
 /// computed in SQL), so existing exact lookups keep working after a normalizer change.
 /// </summary>
-internal static class StoreAddressBackfill
+public static class StoreAddressBackfill
 {
     public static async Task<int> RunAsync(BasketDbContext db, CancellationToken ct)
     {
