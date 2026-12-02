@@ -47,7 +47,7 @@ I file vengono copiati nella cartella privata. L'endpoint e la chiave non entran
 
 OpenRouter è un secondo provider, **spento di default**: senza configurazione l'installazione si comporta esattamente come prima. Per usarlo:
 
-1. mettere la sola chiave (una riga, dedicata a bBasket) nel file `openrouter-api-key` della cartella privata (l'installer ne crea uno vuoto; `BBASKET_OPENROUTER_KEY_FILE` indica un percorso alternativo);
+1. mettere la sola chiave (una riga, dedicata a bBasket) nel file `openrouter-api-key` della cartella privata (installer, update e start ne creano uno vuoto se manca, quindi le installazioni esistenti non vanno reinstallate; `BBASKET_OPENROUTER_KEY_FILE` indica un percorso alternativo);
 2. aggiungere a `ai.env` la riga `Ai__OpenRouter__Enabled=true` e riavviare l'API. Per un'installazione solo cloud usare invece `Ai__Mode=OpenRouter` (Sparky non è richiesto); con `Ai__Mode=Sparky` + `Ai__OpenRouter__Enabled=true` entrambi i provider sono disponibili;
 3. dal pannello admin AI scegliere provider e modello per ciascuno dei cinque specialisti.
 

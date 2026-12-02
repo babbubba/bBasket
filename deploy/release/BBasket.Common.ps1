@@ -72,6 +72,11 @@ function Get-InstalledContext([string]$PrivateDirectory, [string]$ProjectName) {
     if (-not (Test-Path -LiteralPath $context.EnvFile)) {
         throw "No installation found: '$($context.EnvFile)' is missing. Pass -PrivateDirectory (and -ProjectName) or run Install-BBasket.ps1."
     }
+    # Installs made before the OpenRouter epic have no OpenRouter secret file; Compose needs it to exist. An empty file
+    # keeps OpenRouter disabled, so upgrades and restarts work without reinstalling.
+    if (-not $env:BBASKET_OPENROUTER_KEY_FILE -and -not (Test-Path -LiteralPath (Join-Path $context.Private 'openrouter-api-key'))) {
+        Save-PrivateText $context.Private 'openrouter-api-key' ''
+    }
     return $context
 }
 

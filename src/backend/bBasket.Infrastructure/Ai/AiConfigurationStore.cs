@@ -86,7 +86,7 @@ public sealed class AiConfigurationStore
         // A revision stores the model choice; the contract version is code. A revision saved before a contract bump
         // (v3 to v4) would otherwise fail every call as invalid input until an administrator saved it again.
         return revision is null ? null : Profiles(revision).SingleOrDefault(row => row.Specialist == specialist) is { } pin
-            ? pin with { Version = AiContracts.VersionFor(specialist) } : null;
+            ? pin with { Version = AiContracts.VersionFor(specialist, pin.Provider) } : null;
     }
 
     public async Task<AiConfigurationView> GetAsync(CancellationToken cancellationToken)
@@ -208,9 +208,9 @@ public sealed class AiConfigurationStore
         if (entry is null) throw new AiConfigurationException(409, "model_unavailable");
         if (OpenRouterCompatibility.Evaluate(entry, specialist, clock.GetUtcNow()).Status == AiCompatibilityStatus.Incompatible)
             throw new AiConfigurationException(422, "model_incompatible");
-        // The transcriber answers plain text (no schema), so it never carries the structured-output flag (OR07).
+        // On OpenRouter the transcriber uses the JSON contract receipt-layout-json-v1 (OR07), so it can use structured output too.
         return new AiModelPin(specialist, AiProviderKind.OpenRouter, entry.Id, entry.Id,
-            specialist != AiSpecialist.ReceiptTranscriber && entry.Supports("structured_outputs"), AiContracts.VersionFor(specialist));
+            entry.Supports("structured_outputs"), AiContracts.VersionFor(specialist, AiProviderKind.OpenRouter));
     }
 
     private async Task<IEnumerable<AiModelEntry>> DiscoverLocalAsync(AiProviderKind kind, CancellationToken cancellationToken)

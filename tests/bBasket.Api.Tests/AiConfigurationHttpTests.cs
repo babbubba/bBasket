@@ -202,7 +202,7 @@ public sealed class AiConfigurationHttpTests(IdentityDatabase factory)
             var snapshot = await store.PinCurrentAsync(default);
             Assert.StartsWith("ai-", snapshot, StringComparison.Ordinal);
             var transcriber = await store.ResolvePinAsync(snapshot, AiSpecialist.ReceiptTranscriber, default);
-            Assert.Equal((AiProviderKind.OpenRouter, "acme/vision-model", "acme/vision-model", false, AiContracts.ReceiptLayout.Version),
+            Assert.Equal((AiProviderKind.OpenRouter, "acme/vision-model", "acme/vision-model", false, AiContracts.ReceiptLayoutJson.Version),
                 (transcriber!.Provider, transcriber.Model, transcriber.ServerModelId, transcriber.StructuredOutput, transcriber.Version));
             // Without the cloud provider the same stored configuration is not usable and nothing falls back.
             Assert.Equal("ai-unconfigured-v1", await fakeOnly.PinCurrentAsync(default));
