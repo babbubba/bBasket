@@ -30,13 +30,32 @@ internal sealed class AiDeployment
     {
         var section = configuration.GetSection("Ai");
         var mode = section["Mode"] ?? "Fake";
-        Kind = mode switch
+        DefaultKind = mode switch
         {
             "Fake" => AiProviderKind.Fake,
             "Sparky" => AiProviderKind.Sparky,
-            _ => throw new InvalidOperationException("Ai:Mode must select Fake or Sparky.")
+            "OpenRouter" => AiProviderKind.OpenRouter,
+            _ => throw new InvalidOperationException("Ai:Mode must select Fake, Sparky or OpenRouter.")
         };
-        if (Kind == AiProviderKind.Fake)
+
+        // OpenRouter is independent of the local provider: Mode=OpenRouter is a cloud-only install and implies Enabled.
+        OpenRouterEnabled = DefaultKind == AiProviderKind.OpenRouter || section.GetValue<bool>("OpenRouter:Enabled");
+        if (OpenRouterEnabled)
+        {
+            var key = section["OpenRouter:ApiKey"]?.Trim();
+            if (string.IsNullOrEmpty(key) || key.Length > 512 || key.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
+            {
+                throw new InvalidOperationException("OpenRouter requires a valid private API key.");
+            }
+            OpenRouterKey = key;
+        }
+
+        if (DefaultKind == AiProviderKind.OpenRouter)
+        {
+            Models = [];
+            return;
+        }
+        if (DefaultKind == AiProviderKind.Fake)
         {
             Models = FakeModels;
             return;
@@ -66,11 +85,29 @@ internal sealed class AiDeployment
         }
     }
 
-    public AiProviderKind Kind { get; }
+    /// <summary>
+    /// The provider of the legacy built-in profiles and of legacy selections that name no provider. Never used for routing:
+    /// requests are dispatched by the provider of their pin.
+    /// </summary>
+    public AiProviderKind DefaultKind { get; }
     public Uri? Endpoint { get; }
     public string? Key { get; }
     public bool DisableThinking { get; }
+    public bool OpenRouterEnabled { get; }
+    public string? OpenRouterKey { get; }
+    /// <summary>Server allowlist of the local provider (Fake or Sparky). Empty in a cloud-only install.</summary>
     public IReadOnlyList<AiModelDefinition> Models { get; }
+
+    /// <summary>The local provider that owns <see cref="Models"/>; null in a cloud-only install.</summary>
+    public AiProviderKind? LocalKind => DefaultKind is AiProviderKind.Fake or AiProviderKind.Sparky ? DefaultKind : null;
+
+    public bool IsAvailable(AiProviderKind kind) => kind switch
+    {
+        AiProviderKind.Fake => DefaultKind == AiProviderKind.Fake,
+        AiProviderKind.Sparky => Endpoint is not null,
+        AiProviderKind.OpenRouter => OpenRouterEnabled,
+        _ => false
+    };
 
     public static AiModelPin[] BuiltInFakeProfiles()
         => Enum.GetValues<AiSpecialist>().Select(specialist => FakeModels[0].Pin(specialist, AiProviderKind.Fake)).ToArray();

@@ -111,6 +111,8 @@ elseif (-not (Test-Path -LiteralPath $aiEnv)) {
 }
 if ($AiKeyFile) { Copy-Item -LiteralPath $AiKeyFile -Destination $aiKey -Force }
 elseif (-not (Test-Path -LiteralPath $aiKey)) { Save-PrivateText $Context.Private 'ai-api-key' '' }
+# Optional OpenRouter key: an empty placeholder keeps Compose valid; the provider stays off unless Ai__OpenRouter__Enabled=true.
+if (-not (Test-Path -LiteralPath (Join-Path $Context.Private 'openrouter-api-key'))) { Save-PrivateText $Context.Private 'openrouter-api-key' '' }
 
 # ---- Environment file ----------------------------------------------------------------------------------------------------------
 if (-not $existing.Contains('BBASKET_EDGE_SUBNET') -or $EdgeSubnet) { Assert-SubnetFree $subnet }

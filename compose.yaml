@@ -42,6 +42,8 @@ services:
       Auth__DataProtection__CertificatePath: /run/certificates/data-protection.pfx
       Storage__RootPath: /app/receipt-storage
       Processing__Enabled: "true"
+      # OpenRouter (cloud) is opt-in and needs its API key; local development leaves it off.
+      Ai__OpenRouter__Enabled: ${BBASKET_OPENROUTER_ENABLED:-false}
     secrets:
       - source: runtime_connection
         target: ConnectionStrings__Basket

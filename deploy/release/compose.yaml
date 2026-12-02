@@ -75,6 +75,9 @@ services:
         target: /run/certificates/data-protection.pfx
       - source: ai_api_key
         target: Ai__Sparky__ApiKey
+      # Optional OpenRouter key (empty file = not configured). Enable with Ai__OpenRouter__Enabled=true in ai.env (default false).
+      - source: openrouter_api_key
+        target: Ai__OpenRouter__ApiKey
     volumes:
       - data-protection:/app/data-protection
       - receipt-storage:/app/receipt-storage
@@ -131,6 +134,8 @@ secrets:
     file: ${BBASKET_PRIVATE_DIR}/tls-root.pem
   ai_api_key:
     file: ${BBASKET_AI_KEY_FILE:-${BBASKET_PRIVATE_DIR}/ai-api-key}
+  openrouter_api_key:
+    file: ${BBASKET_OPENROUTER_KEY_FILE:-${BBASKET_PRIVATE_DIR}/openrouter-api-key}
 
 volumes:
   postgres:
