@@ -29,17 +29,27 @@ public interface IReceiptExtractor
 /// than wide, merged deterministically), then one interpreter call assigns roles to printed fragments and tokens by ID.
 /// Values, reconstruction and validation are deterministic in ReceiptReferenceAssembler.
 /// </summary>
-internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtractionBudget? budget = null) : IReceiptExtractor
+internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtractionBudget? budget = null,
+    AiConfigurationStore? configuration = null) : IReceiptExtractor
 {
     private readonly ReceiptTranscriptionOptions transcription = (budget ?? ReceiptExtractionBudget.Default).Transcription;
+
+    private async Task<AiContract<AiReceiptLayout>> TranscriberContractAsync(ProcessingExecution execution, CancellationToken ct)
+    {
+        var pin = configuration is null ? null
+            : await configuration.ResolvePinAsync(execution.ConfigurationVersion, AiSpecialist.ReceiptTranscriber, ct);
+        return ReceiptTranscriberContract.For(pin?.Provider);
+    }
 
     public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
         AiInput input, CancellationToken ct)
     {
+        // The protocol follows the pinned provider (pin metadata), not the model name; one format per job, no retry with the other.
+        var contract = await TranscriberContractAsync(execution, ct);
         var layout = input.Images.Count == 1
             ? await ReceiptTranscription.ReadAsync(input.Images[0], transcription,
-                (image, token) => harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, new AiInput("", [image]), token), ct)
-            : await harness.RunForJobAsync(execution, AiContracts.ReceiptLayout, new AiInput("", input.Images), ct);
+                (image, token) => harness.RunForJobAsync(execution, contract, new AiInput("", [image]), token), ct)
+            : await harness.RunForJobAsync(execution, contract, new AiInput("", input.Images), ct);
         if (layout.Value is null) return AiResult<AiReceiptExtraction>.Fail(layout.Failure!);
         if (ReceiptReferenceAssembler.Prepare(layout.Value) is not { } evidence)
             return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.ContextLimit));
@@ -49,6 +59,14 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
         return AiResult<AiReceiptExtraction>.Success(ReceiptExtractionWireMapper.ToCheckpoint(
             ReceiptReferenceAssembler.Assemble(evidence, roles.Value, geometry)));
     }
+}
+
+internal static class ReceiptTranscriberContract
+{
+    /// <summary>Layout contract for a pinned provider; the native plain-text one unless the provider selects the JSON layout.</summary>
+    internal static AiContract<AiReceiptLayout> For(AiProviderKind? provider)
+        => provider is { } kind && AiContracts.VersionFor(AiSpecialist.ReceiptTranscriber, kind) == AiContracts.ReceiptLayoutJson.Version
+            ? AiContracts.ReceiptLayoutJson : AiContracts.ReceiptLayout;
 }
 
 internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope scope, IObjectStorage objects,

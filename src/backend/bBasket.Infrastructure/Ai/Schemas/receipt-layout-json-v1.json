@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["lines", "incomplete"],
+  "properties": {
+    "lines": {
+      "type": "array",
+      "maxItems": 400,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["text", "role", "cells", "bbox"],
+        "properties": {
+          "text": { "type": "string", "maxLength": 512 },
+          "role": { "enum": ["Text", "TableHeader", "TableRow"] },
+          "cells": {
+            "type": ["array", "null"],
+            "maxItems": 24,
+            "items": { "type": "string", "maxLength": 256 }
+          },
+          "bbox": {
+            "type": ["array", "null"],
+            "minItems": 4,
+            "maxItems": 4,
+            "items": { "type": "integer", "minimum": 0, "maximum": 1005 }
+          }
+        }
+      }
+    },
+    "incomplete": { "type": "boolean" }
+  }
+}
