@@ -64,21 +64,37 @@ internal sealed partial class OpenRouterCatalog
 {
     public static readonly TimeSpan Ttl = TimeSpan.FromMinutes(15);
     public static readonly TimeSpan MinRefreshInterval = TimeSpan.FromSeconds(60);
-    internal static readonly Uri ModelsUri = new(OpenRouterProvider.BaseUrl + "/models");
-
     private readonly HttpClient http;
-    private readonly string apiKey;
+    private readonly Func<AiProviderConnection?> connection;
     private readonly TimeProvider clock;
     private readonly SemaphoreSlim gate = new(1, 1);
     private volatile OpenRouterCatalogSnapshot? cache;
     private DateTimeOffset? lastAttempt;
     private string? lastError;
+    private long generation;
 
     public OpenRouterCatalog(HttpClient http, string apiKey, TimeProvider clock)
+        : this(http, () => new AiProviderConnection(OpenRouterProvider.BaseUrl, apiKey, 0), clock)
+    {
+    }
+
+    /// <param name="connection">Resolved at every fetch from the current settings (ADR-34); null = not configured.</param>
+    internal OpenRouterCatalog(HttpClient http, Func<AiProviderConnection?> connection, TimeProvider clock)
     {
         this.http = http;
-        this.apiKey = apiKey;
+        this.connection = connection;
         this.clock = clock;
+    }
+
+    /// <summary>Forgets the cached list and the last outcome: the URL or the key changed, so the old answer no longer applies.</summary>
+    public void Reset()
+    {
+        // No gate: an in-flight fetch may hold it for the whole HTTP timeout. A fetch that started before the reset must not
+        // repopulate the cache with an answer obtained with the old URL or key, hence the generation check in FetchAsync.
+        Interlocked.Increment(ref generation);
+        cache = null;
+        lastAttempt = null;
+        lastError = null;
     }
 
     /// <summary>The last known state without any network call (null before the first fetch).</summary>
@@ -124,10 +140,13 @@ internal sealed partial class OpenRouterCatalog
     private async Task<OpenRouterCatalogSnapshot> FetchAsync(CancellationToken cancellationToken)
     {
         lastAttempt = clock.GetUtcNow();
+        var started = Interlocked.Read(ref generation);
         try
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, ModelsUri);
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+            // Not configured (no key, disabled): an explicit error, never a request without credentials.
+            var current = connection() ?? throw new OpenRouterCatalogException("provider_not_configured");
+            using var request = new HttpRequestMessage(HttpMethod.Get, current.BaseUrl + "/models");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.ApiKey!);
             request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
             if (!response.IsSuccessStatusCode)
@@ -141,8 +160,12 @@ internal sealed partial class OpenRouterCatalog
             }
             var snapshot = new OpenRouterCatalogSnapshot(Parse(await response.Content.ReadAsByteArrayAsync(cancellationToken)),
                 clock.GetUtcNow(), false, null);
-            cache = snapshot;
-            lastError = null;
+            // A reset while this fetch was in flight means the answer belongs to a previous URL or key.
+            if (Interlocked.Read(ref generation) == started)
+            {
+                cache = snapshot;
+                lastError = null;
+            }
             return snapshot;
         }
         catch (OpenRouterCatalogException exception)

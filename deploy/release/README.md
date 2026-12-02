@@ -35,13 +35,13 @@ Origin e certificato devono coincidere con l'indirizzo con cui si apre la PWA: I
 
 ### Configurazione AI (privata)
 
-Per default `ai.env` contiene `Ai__Mode=Fake` (provider di prova integrato, solo per valutare l'interfaccia). Per usare un endpoint privato OpenAI-compatibile (Sparky) preparare fuori da Git un file di variabili con `Ai__Mode=Sparky`, `Ai__Sparky__BaseUrl`, ecc. e un file con la sola chiave su una riga:
+Per default `ai.env` contiene `Ai__Mode=Fake` (provider di prova integrato, solo per valutare l'interfaccia). Per usare un endpoint privato OpenAI-compatibile (Sparky) preparare fuori da Git un file di variabili con `Ai__Mode=Sparky`, `Ai__Sparky__BaseUrl`, ecc. e, se l'endpoint la richiede, un file con la sola chiave su una riga (llama.cpp senza autenticazione funziona senza chiave: nessun header `Authorization`):
 
 ```powershell
 ./Install-BBasket.ps1 -Version 0.1.0-beta.1 -AiEnvFile <sparky.env> -AiKeyFile <sparky-api-key>
 ```
 
-I file vengono copiati nella cartella privata. L'endpoint e la chiave non entrano mai in immagini, compose o log. Le immagini non includono alcun runtime LLM. La scelta del modello per specialista avviene dal pannello admin AI (account con `AiConfigurationAdmin`).
+I file vengono copiati nella cartella privata. L'endpoint e la chiave non entrano mai in immagini, compose o log. Le immagini non includono alcun runtime LLM. La scelta del modello per specialista avviene dal pannello admin AI (account con `AiConfigurationAdmin`). Dallo stesso pannello (ADR-34) si possono modificare URL, abilitazione e chiave di Sparky/llama.cpp e di OpenRouter; vedi sotto.
 
 ### OpenRouter (cloud, opzionale)
 
@@ -51,7 +51,17 @@ OpenRouter è un secondo provider, **spento di default**: senza configurazione l
 2. aggiungere a `ai.env` la riga `Ai__OpenRouter__Enabled=true` e riavviare l'API. Per un'installazione solo cloud usare invece `Ai__Mode=OpenRouter` (Sparky non è richiesto); con `Ai__Mode=Sparky` + `Ai__OpenRouter__Enabled=true` entrambi i provider sono disponibili;
 3. dal pannello admin AI scegliere provider e modello per ciascuno dei cinque specialisti.
 
-Abilitato senza chiave l'API non parte (messaggio senza segreti). Il traffico verso OpenRouter parte solo per gli specialisti assegnati esplicitamente a OpenRouter, mai come fallback; le richieste impostano `data_collection=deny`, `zdr=true` e `require_parameters=true`, quindi alcuni modelli (anche gratuiti) possono risultare non disponibili. La chiave non è mai mostrata da UI, log o immagini.
+#### URL, abilitazione e chiave dal pannello admin (ADR-34)
+
+Per ciascun provider il pannello (`/api/v1/admin/ai/providers/{OpenRouter|Sparky}/settings`) può impostare URL, abilitazione e chiave senza riavviare. **Precedenza per ogni valore**: impostazione salvata dal pannello (database), altrimenti `ai.env`/file chiave del deploy, altrimenti default (OpenRouter spento su `https://openrouter.ai/api/v1`). «Ripristina deploy» (`DELETE`) elimina l'override del provider e fa tornare i valori del deploy. La chiave si inserisce ma non si rilegge (write-only): è salvata cifrata nel database con ASP.NET Core Data Protection.
+
+- **Il key ring deve restare quello dell'installazione.** Le chiavi salvate sono leggibili solo con il volume `data-protection` **e** il PFX con la sua password (cartella privata: `data-protection.pfx`, `data-protection-password`). Backup, ripristino e aggiornamento li conservano; se si perdono o si sostituisce il PFX, la chiave salvata risulta illeggibile (`apiKeyUnreadable`): reinserirla dal pannello oppure «Ripristina deploy». Mai usare `docker compose down --volumes`.
+- **Host consentiti.** OpenRouter accetta solo `openrouter.ai`; per un proxy/gateway compatibile elencarne i nomi host nel deploy, ad esempio `Ai__OpenRouter__AllowedHosts=gateway.example.net` in `ai.env` (anche separati da virgola). Non sono mai ammessi indirizzi privati, loopback o link-local per il cloud. Per Sparky/llama.cpp `Ai__Sparky__AllowedHosts` (opzionale) restringe gli host ammessi; senza, valgono i controlli già previsti (rete privata, `/v1`). L'indirizzo è verificato al momento della connessione e i redirect non vengono seguiti, così la chiave va solo all'host approvato. Cambiare host dal pannello richiede di reinserire (o rimuovere) la chiave.
+- **Senza chiave.** Con OpenRouter abilitato e nessuna chiave l'API **parte** e il provider risulta «non configurato» con errore esplicito; nessun fallback ad altri provider o modelli. Sparky senza `Ai__Sparky__BaseUrl` nel deploy parte e resta non configurato finché l'URL non è inserito dal pannello.
+- **Effetto.** Dopo un salvataggio i job già accodati o in corso per quel provider falliscono con `provider_settings_changed` (stato di errore/retry esistente) e vanno rielaborati con le nuove impostazioni.
+- **Test di connessione.** Gratuito (`GET /key` per OpenRouter, `GET /models` per llama.cpp), limitato a 6 al minuto per utente.
+
+Il traffico verso OpenRouter parte solo per gli specialisti assegnati esplicitamente a OpenRouter, mai come fallback; le richieste impostano `data_collection=deny`, `zdr=true` e `require_parameters=true`, quindi alcuni modelli (anche gratuiti) possono risultare non disponibili. La chiave non è mai mostrata da UI, log o immagini (il pannello mostra solo se esiste e da dove proviene).
 ## 2. Primo account
 
 Nessun account è creato in automatico. Con un JSON privato (`email`, `password`, `workspaceId`, `workspaceName`) oppure in modo interattivo:

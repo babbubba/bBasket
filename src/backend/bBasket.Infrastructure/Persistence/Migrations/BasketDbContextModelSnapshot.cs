@@ -214,6 +214,68 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Ai.AiProviderSettingsRow", b =>
+                {
+                    b.Property<string>("Provider")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("ApiKeyMode")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("api_key_mode");
+
+                    b.Property<string>("ApiKeyProtected")
+                        .HasMaxLength(2048)
+                        .HasColumnType("character varying(2048)")
+                        .HasColumnName("api_key_protected");
+
+                    b.Property<string>("BaseUrl")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("base_url");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<bool>("Overridden")
+                        .HasColumnType("boolean")
+                        .HasColumnName("overridden");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Provider");
+
+                    b.HasIndex("UpdatedBy");
+
+                    b.ToTable("ai_provider_settings", "processing", t =>
+                        {
+                            t.HasCheckConstraint("ck_ai_provider_settings_key", "(api_key_mode = 'database') = (api_key_protected IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_ai_provider_settings_key_mode", "api_key_mode IN ('deployment', 'database', 'none')");
+
+                            t.HasCheckConstraint("ck_ai_provider_settings_override", "overridden = (base_url IS NOT NULL)");
+
+                            t.HasCheckConstraint("ck_ai_provider_settings_provider", "provider IN ('OpenRouter', 'Sparky')");
+
+                            t.HasCheckConstraint("ck_ai_provider_settings_version", "version > 0");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Ai.AiUsageBudgetRow", b =>
                 {
                     b.Property<short>("Id")
@@ -4410,6 +4472,15 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasOne("bBasket.Infrastructure.Persistence.BasketUser", null)
                         .WithMany()
                         .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Ai.AiProviderSettingsRow", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.BasketUser", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

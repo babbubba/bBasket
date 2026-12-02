@@ -69,6 +69,7 @@ builder.Services.AddRetailerCatalog();
 builder.Services.AddBasketIdentity(builder.Configuration);
 builder.Services.AddReceiptStorage(builder.Configuration);
 builder.Services.AddAiHarness(builder.Configuration);
+builder.Services.AddAiProviderSettingsRateLimit();
 builder.Services.AddReceiptExtraction(builder.Configuration);
 
 var app = builder.Build();
@@ -105,6 +106,7 @@ api.MapReceiptIntake();
 api.MapSpending();
 api.MapPersonalPrices();
 api.MapAiConfiguration();
+api.MapAiProviderSettings();
 api.MapAiUsage();
 api.MapReceiptExtraction();
 api.MapRetailerCatalog();

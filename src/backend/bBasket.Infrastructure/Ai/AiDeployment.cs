@@ -38,16 +38,19 @@ internal sealed class AiDeployment
             _ => throw new InvalidOperationException("Ai:Mode must select Fake, Sparky or OpenRouter.")
         };
 
-        // OpenRouter is independent of the local provider: Mode=OpenRouter is a cloud-only install and implies Enabled.
+        // OpenRouter is independent of the local provider: Mode=OpenRouter is a cloud-only install and implies Enabled. A missing key
+        // is not a startup error (ADR-34): the provider is then "not configured" until a key arrives from the deployment or the
+        // admin panel. A key that is present but malformed is still a configuration error.
         OpenRouterEnabled = DefaultKind == AiProviderKind.OpenRouter || section.GetValue<bool>("OpenRouter:Enabled");
-        if (OpenRouterEnabled)
+        OpenRouterAllowedHosts = ParseHosts(section, "OpenRouter:AllowedHosts");
+        var configuredKey = section["OpenRouter:ApiKey"]?.Trim();
+        if (!string.IsNullOrEmpty(configuredKey))
         {
-            var key = section["OpenRouter:ApiKey"]?.Trim();
-            if (string.IsNullOrEmpty(key) || key.Length > 512 || key.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
+            if (configuredKey.Length > 512 || configuredKey.Any(character => char.IsWhiteSpace(character) || char.IsControl(character)))
             {
                 throw new InvalidOperationException("OpenRouter requires a valid private API key.");
             }
-            OpenRouterKey = key;
+            OpenRouterKey = configuredKey;
         }
 
         if (DefaultKind == AiProviderKind.OpenRouter)
@@ -61,22 +64,24 @@ internal sealed class AiDeployment
             return;
         }
 
-        if (!Uri.TryCreate(section["Sparky:BaseUrl"], UriKind.Absolute, out var endpoint) ||
-            (endpoint.Scheme != Uri.UriSchemeHttps &&
-             !(endpoint.Scheme == Uri.UriSchemeHttp && section.GetValue<bool>("Sparky:AllowPrivateHttp"))) ||
-            endpoint.UserInfo.Length > 0 || endpoint.Query.Length > 0 || endpoint.Fragment.Length > 0 ||
-            !endpoint.AbsolutePath.TrimEnd('/').EndsWith("/v1", StringComparison.Ordinal))
+        // Sparky: URL and key may also arrive from the admin panel (ADR-34), so absent values leave the provider unconfigured;
+        // values that are present must still be well-formed.
+        var baseUrl = section["Sparky:BaseUrl"];
+        if (!string.IsNullOrWhiteSpace(baseUrl))
         {
-            throw new InvalidOperationException("Sparky requires a private OpenAI-compatible /v1 endpoint.");
+            if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var endpoint) ||
+                (endpoint.Scheme != Uri.UriSchemeHttps &&
+                 !(endpoint.Scheme == Uri.UriSchemeHttp && section.GetValue<bool>("Sparky:AllowPrivateHttp"))) ||
+                endpoint.UserInfo.Length > 0 || endpoint.Query.Length > 0 || endpoint.Fragment.Length > 0 ||
+                !endpoint.AbsolutePath.TrimEnd('/').EndsWith("/v1", StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException("Sparky requires a private OpenAI-compatible /v1 endpoint.");
+            }
+            Endpoint = new Uri(endpoint.AbsoluteUri.TrimEnd('/'));
         }
-        Endpoint = new Uri(endpoint.AbsoluteUri.TrimEnd('/'));
         DisableThinking = section.GetValue<bool>("Sparky:DisableThinking");
-        Key = section["Sparky:ApiKey"];
-        if (string.IsNullOrWhiteSpace(Key))
-        {
-            if (!section.GetValue<bool>("Sparky:NoAuth")) throw new InvalidOperationException("Sparky requires private credentials.");
-            Key = "configured-private-no-auth";
-        }
+        SparkyKey = string.IsNullOrWhiteSpace(section["Sparky:ApiKey"]) ? null : section["Sparky:ApiKey"];
+        SparkyAllowedHosts = ParseHosts(section, "Sparky:AllowedHosts");
 
         Models = section.GetSection("Sparky:Models").GetChildren().Select(ParseModel).ToArray();
         if (Models.Count == 0 || Models.Select(model => model.Alias).Distinct(StringComparer.Ordinal).Count() != Models.Count)
@@ -90,27 +95,57 @@ internal sealed class AiDeployment
     /// requests are dispatched by the provider of their pin.
     /// </summary>
     public AiProviderKind DefaultKind { get; }
+    /// <summary>Sparky endpoint from the deployment configuration; null when not configured there (it may come from the admin panel).</summary>
     public Uri? Endpoint { get; }
-    public string? Key { get; }
+    /// <summary>Sparky key from the deployment configuration (null when absent).</summary>
+    public string? SparkyKey { get; }
+    /// <summary>
+    /// Hosts an admin-panel Sparky URL may use (Ai:Sparky:AllowedHosts). Empty = any host that resolves to a private address, which is
+    /// what the connect-time check enforces anyway. The deployment's own endpoint is never restricted by it.
+    /// </summary>
+    public IReadOnlyList<string> SparkyAllowedHosts { get; } = [];
+    /// <summary>
+    /// Extra hosts an admin-panel OpenRouter URL may use besides openrouter.ai (Ai:OpenRouter:AllowedHosts): trusted
+    /// destinations decided by the deployment, not editable from the panel.
+    /// </summary>
+    public IReadOnlyList<string> OpenRouterAllowedHosts { get; private set; } = [];
     public bool DisableThinking { get; }
+    /// <summary>OpenRouter enabled by the deployment configuration (the admin panel may override it, see <see cref="AiProviderSettings"/>).</summary>
     public bool OpenRouterEnabled { get; }
+    /// <summary>OpenRouter key of the deployment configuration (null when absent).</summary>
     public string? OpenRouterKey { get; }
+    /// <summary>Credential handed to the OpenAI SDK when Sparky has no key; the transport removes the Authorization header again.</summary>
+    internal const string SparkyNoAuthPlaceholder = "configured-private-no-auth";
     /// <summary>Server allowlist of the local provider (Fake or Sparky). Empty in a cloud-only install.</summary>
     public IReadOnlyList<AiModelDefinition> Models { get; }
 
     /// <summary>The local provider that owns <see cref="Models"/>; null in a cloud-only install.</summary>
     public AiProviderKind? LocalKind => DefaultKind is AiProviderKind.Fake or AiProviderKind.Sparky ? DefaultKind : null;
 
+    /// <summary>Availability by the deployment configuration alone. The runtime view, which includes admin-panel overrides, is <see cref="AiProviderSettings"/>.</summary>
     public bool IsAvailable(AiProviderKind kind) => kind switch
     {
         AiProviderKind.Fake => DefaultKind == AiProviderKind.Fake,
         AiProviderKind.Sparky => Endpoint is not null,
-        AiProviderKind.OpenRouter => OpenRouterEnabled,
+        AiProviderKind.OpenRouter => OpenRouterEnabled && OpenRouterKey is not null,
         _ => false
     };
 
     public static AiModelPin[] BuiltInFakeProfiles()
         => Enum.GetValues<AiSpecialist>().Select(specialist => FakeModels[0].Pin(specialist, AiProviderKind.Fake)).ToArray();
+
+    /// <summary>Host names from indexed entries (Ai__X__AllowedHosts__0) or one comma-separated value; lowercase, validated.</summary>
+    private static IReadOnlyList<string> ParseHosts(IConfigurationSection section, string path)
+    {
+        var node = section.GetSection(path);
+        var values = node.GetChildren().Select(child => child.Value).Append(node.Value)
+            .Where(value => !string.IsNullOrWhiteSpace(value))
+            .SelectMany(value => value!.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Select(value => value.ToLowerInvariant()).Distinct(StringComparer.Ordinal).ToArray();
+        if (values.Any(value => Uri.CheckHostName(value) == UriHostNameType.Unknown || value.Contains('/', StringComparison.Ordinal)))
+            throw new InvalidOperationException($"Ai:{path} must list plain host names.");
+        return values;
+    }
 
     private static AiModelDefinition ParseModel(IConfigurationSection section)
     {
@@ -127,10 +162,21 @@ internal sealed class AiDeployment
             section.GetValue<bool>("VisionVerified"), section.GetValue("StructuredOutput", true));
     }
 
-    public static async ValueTask<Stream> ConnectPrivateAsync(SocketsHttpConnectionContext context, CancellationToken token)
+    public static ValueTask<Stream> ConnectPrivateAsync(SocketsHttpConnectionContext context, CancellationToken token)
+        => ConnectAsync(context, IsPrivate, "The configured AI endpoint is not reachable on a private address.", token);
+
+    /// <summary>
+    /// Connect callback of the OpenRouter transports (ADR-34): the admin-chosen URL may only resolve to public addresses, so the
+    /// key and the request can never be steered to the loopback, the LAN or a cloud metadata endpoint.
+    /// </summary>
+    public static ValueTask<Stream> ConnectPublicAsync(SocketsHttpConnectionContext context, CancellationToken token)
+        => ConnectAsync(context, IsPublic, "The configured AI endpoint does not resolve to a public address.", token);
+
+    private static async ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, Func<IPAddress, bool> allowed,
+        string refusal, CancellationToken token)
     {
         var addresses = await Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token);
-        foreach (var address in addresses.Where(IsPrivate))
+        foreach (var address in addresses.Where(allowed))
         {
             var socket = new Socket(address.AddressFamily, SocketType.Stream, ProtocolType.Tcp);
             try
@@ -141,7 +187,7 @@ internal sealed class AiDeployment
             catch (SocketException) { socket.Dispose(); }
             catch { socket.Dispose(); throw; }
         }
-        throw new HttpRequestException("The configured AI endpoint is not reachable on a private address.");
+        throw new HttpRequestException(refusal);
     }
 
     private static bool IsPrivate(IPAddress address)
@@ -152,5 +198,17 @@ internal sealed class AiDeployment
         if (bytes.Length == 16) return (bytes[0] & 0xfe) == 0xfc;
         return bytes[0] is 10 || bytes[0] == 172 && bytes[1] is >= 16 and <= 31 ||
             bytes[0] == 192 && bytes[1] == 168 || bytes[0] == 100 && bytes[1] is >= 64 and <= 127;
+    }
+
+    /// <summary>Globally routable unicast only: no loopback, private, CGNAT, link-local, unspecified, multicast or reserved ranges.</summary>
+    internal static bool IsPublic(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (IPAddress.IsLoopback(address) || IsPrivate(address) || address.Equals(IPAddress.Any) || address.Equals(IPAddress.IPv6Any) ||
+            address.IsIPv6LinkLocal || address.IsIPv6SiteLocal || address.IsIPv6Multicast) return false;
+        var bytes = address.GetAddressBytes();
+        if (bytes.Length == 16) return true;
+        return !(bytes[0] == 0 || bytes[0] == 169 && bytes[1] == 254 || bytes[0] >= 224 ||
+                 bytes[0] == 192 && bytes[1] == 0 && bytes[2] == 0 || bytes[0] == 198 && bytes[1] is 18 or 19);
     }
 }

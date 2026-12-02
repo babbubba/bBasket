@@ -321,8 +321,10 @@ public sealed class OpenRouterTests
         Assert.Equal(AiProviderKind.Fake, fake.DefaultKind);
         Assert.True(fake.IsAvailable(AiProviderKind.Fake));
         Assert.False(fake.IsAvailable(AiProviderKind.OpenRouter));
-        Assert.Throws<InvalidOperationException>(() => Deployment(("Ai:OpenRouter:Enabled", "true")));
-        Assert.Throws<InvalidOperationException>(() => Deployment(("Ai:Mode", "OpenRouter")));
+        // ADR-34: enabled without a key is not a startup error; the provider is simply not configured (no fallback).
+        Assert.False(Deployment(("Ai:OpenRouter:Enabled", "true")).IsAvailable(AiProviderKind.OpenRouter));
+        Assert.False(Deployment(("Ai:Mode", "OpenRouter")).IsAvailable(AiProviderKind.OpenRouter));
+        Assert.Throws<InvalidOperationException>(() => Deployment(("Ai:OpenRouter:Enabled", "true"), ("Ai:OpenRouter:ApiKey", "bad key")));
 
         var cloud = Deployment(("Ai:Mode", "OpenRouter"), ("Ai:OpenRouter:ApiKey", "k-not-real"));
         Assert.True(cloud.IsAvailable(AiProviderKind.OpenRouter));

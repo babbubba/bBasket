@@ -30,6 +30,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             var pin = await configuration.ResolvePinAsync(execution.ConfigurationVersion, contract.Specialist, cancellationToken);
             if (pin is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable));
+            if (SettingsChanged(execution.ConfigurationVersion, pin)) return AiResult<T>.Fail(SettingsChangedFailure);
             return await RunAsync(contract, pin, execution.JobId, input, execution.DeadlineAt - time.GetUtcNow(),
                 token => jobs.ReserveCallAsync(execution, token), cancellationToken,
                 new AiUsageOperation(AiOperationKind.ReceiptJob, execution.JobId, execution.WorkspaceId, execution.Attempt,
@@ -57,6 +58,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             var pin = await configuration.ResolvePinAsync(configurationVersion, contract.Specialist, cancellationToken);
             if (pin is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable));
+            if (SettingsChanged(configurationVersion, pin)) return AiResult<T>.Fail(SettingsChangedFailure);
             return await RunAsync(contract, pin, correlationId, input, deadlineAt - time.GetUtcNow(), reserve, cancellationToken,
                 new AiUsageOperation(AiOperationKind.NutritionJob, correlationId, workspaceId, attempt,
                     generation, callOrdinal, configurationVersion));
@@ -65,6 +67,18 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             return AiResult<T>.Fail(new AiFailure(AiFailureCode.Cancelled));
         }
+    }
+
+    /// <summary>Detail of the failure of a call refused because the provider settings changed after the job was pinned (ADR-34).</summary>
+    internal const string SettingsChangedDetail = "provider_settings_changed";
+    private static AiFailure SettingsChangedFailure => new(AiFailureCode.Unavailable, Detail: SettingsChangedDetail);
+
+    /// <summary>Version fence: the provider's URL, key or switch changed since the job was pinned. Nothing is sent and nothing falls back.</summary>
+    private bool SettingsChanged(string snapshot, AiModelPin pin)
+    {
+        if (configuration!.ProviderSettingsCurrent(snapshot, pin)) return false;
+        logger.LogWarning("AI call refused: the {Provider} settings changed after the job was pinned ({Detail}).", pin.Provider, SettingsChangedDetail);
+        return true;
     }
 
     // Callers outside receipt processing must supply their own quota boundary; receipt work uses RunForJobAsync.

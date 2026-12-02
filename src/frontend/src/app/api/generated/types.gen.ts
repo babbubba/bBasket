@@ -123,6 +123,8 @@ export type AliasView = {
     version: number | string;
 };
 
+export type ApiKeyActionDto = 'keep' | 'replace' | 'remove' | 'useDeployment';
+
 export type ApprovedMappingView = {
     key: string;
     type: string;
@@ -294,6 +296,21 @@ export type CompleteReceiptUploadInput = {
 export type ConfigurationDto = {
     version: number | string;
     selections: Array<SelectionDto>;
+};
+
+export type ConnectionTestDto = {
+    ok: boolean;
+    status: string;
+    httpStatus: null | number | string;
+    latencyMs: number | string;
+};
+
+export type ConnectionTestRecordDto = {
+    at: string;
+    ok: boolean;
+    status: string;
+    httpStatus: null | number | string;
+    latencyMs: number | string;
 };
 
 export type ContextualApproveInput = {
@@ -919,6 +936,28 @@ export type ProviderDto = {
     stale: boolean;
 };
 
+export type ProviderSettingsDto = {
+    provider: string;
+    applicable: boolean;
+    url: null | string;
+    defaultUrl: null | string;
+    enabled: boolean;
+    state: string;
+    source: string;
+    urlSource: string;
+    enabledSource: string;
+    apiKeySource: string;
+    hasApiKey: boolean;
+    apiKeyUnreadable: boolean;
+    configured: boolean;
+    available: boolean;
+    allowedHosts: Array<string>;
+    version: number | string;
+    updatedAt: null | string;
+    updatedBy: null | string;
+    lastTest: null | ConnectionTestRecordDto;
+};
+
 export type ReceiptAnomaly = {
     code: string;
     eventKind: string;
@@ -1463,6 +1502,13 @@ export type SaveBudget = {
     enabled: null | boolean;
 };
 
+export type SaveProviderSettings = {
+    url: null | string;
+    enabled: null | boolean;
+    apiKeyAction: null | ApiKeyActionDto;
+    apiKey: null | string;
+};
+
 export type SaveSelection = {
     provider: null | string;
     model: null | string;
@@ -1597,6 +1643,11 @@ export type SummaryDto = {
     nutritionJobs: number | string;
     avgKnownCostPerNutritionJobUsd: null | number | string;
     budget: BudgetDto;
+};
+
+export type TestProviderConnection = {
+    url: null | string;
+    apiKey: null | string;
 };
 
 export type UploadPageForm = {
@@ -2749,6 +2800,170 @@ export type PutApiV1AdminAiSpecialistsBySpecialistResponses = {
 };
 
 export type PutApiV1AdminAiSpecialistsBySpecialistResponse = PutApiV1AdminAiSpecialistsBySpecialistResponses[keyof PutApiV1AdminAiSpecialistsBySpecialistResponses];
+
+export type DeleteApiV1AdminAiProvidersByProviderSettingsData = {
+    body?: never;
+    path: {
+        provider: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/ai/providers/{provider}/settings';
+};
+
+export type DeleteApiV1AdminAiProvidersByProviderSettingsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type DeleteApiV1AdminAiProvidersByProviderSettingsError = DeleteApiV1AdminAiProvidersByProviderSettingsErrors[keyof DeleteApiV1AdminAiProvidersByProviderSettingsErrors];
+
+export type DeleteApiV1AdminAiProvidersByProviderSettingsResponses = {
+    /**
+     * OK
+     */
+    200: ProviderSettingsDto;
+};
+
+export type DeleteApiV1AdminAiProvidersByProviderSettingsResponse = DeleteApiV1AdminAiProvidersByProviderSettingsResponses[keyof DeleteApiV1AdminAiProvidersByProviderSettingsResponses];
+
+export type GetApiV1AdminAiProvidersByProviderSettingsData = {
+    body?: never;
+    path: {
+        provider: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/ai/providers/{provider}/settings';
+};
+
+export type GetApiV1AdminAiProvidersByProviderSettingsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type GetApiV1AdminAiProvidersByProviderSettingsError = GetApiV1AdminAiProvidersByProviderSettingsErrors[keyof GetApiV1AdminAiProvidersByProviderSettingsErrors];
+
+export type GetApiV1AdminAiProvidersByProviderSettingsResponses = {
+    /**
+     * OK
+     */
+    200: ProviderSettingsDto;
+};
+
+export type GetApiV1AdminAiProvidersByProviderSettingsResponse = GetApiV1AdminAiProvidersByProviderSettingsResponses[keyof GetApiV1AdminAiProvidersByProviderSettingsResponses];
+
+export type PutApiV1AdminAiProvidersByProviderSettingsData = {
+    body: SaveProviderSettings;
+    path: {
+        provider: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/ai/providers/{provider}/settings';
+};
+
+export type PutApiV1AdminAiProvidersByProviderSettingsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type PutApiV1AdminAiProvidersByProviderSettingsError = PutApiV1AdminAiProvidersByProviderSettingsErrors[keyof PutApiV1AdminAiProvidersByProviderSettingsErrors];
+
+export type PutApiV1AdminAiProvidersByProviderSettingsResponses = {
+    /**
+     * OK
+     */
+    200: ProviderSettingsDto;
+};
+
+export type PutApiV1AdminAiProvidersByProviderSettingsResponse = PutApiV1AdminAiProvidersByProviderSettingsResponses[keyof PutApiV1AdminAiProvidersByProviderSettingsResponses];
+
+export type PostApiV1AdminAiProvidersByProviderSettingsTestData = {
+    body: TestProviderConnection;
+    path: {
+        provider: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/ai/providers/{provider}/settings/test';
+};
+
+export type PostApiV1AdminAiProvidersByProviderSettingsTestErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+};
+
+export type PostApiV1AdminAiProvidersByProviderSettingsTestError = PostApiV1AdminAiProvidersByProviderSettingsTestErrors[keyof PostApiV1AdminAiProvidersByProviderSettingsTestErrors];
+
+export type PostApiV1AdminAiProvidersByProviderSettingsTestResponses = {
+    /**
+     * OK
+     */
+    200: ConnectionTestDto;
+};
+
+export type PostApiV1AdminAiProvidersByProviderSettingsTestResponse = PostApiV1AdminAiProvidersByProviderSettingsTestResponses[keyof PostApiV1AdminAiProvidersByProviderSettingsTestResponses];
 
 export type GetApiV1AdminAiUsageSummaryData = {
     body?: never;

@@ -1,5 +1,6 @@
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -14,8 +15,20 @@ public static class AiRegistration
     {
         services.AddSingleton(new AiDeployment(configuration));
         services.AddSingleton<FakeAiProvider>();
+        // Admin-panel settings of the providers (ADR-34): URL and key protected with the application key ring.
+        services.AddSingleton(provider => new AiProviderKeyProtector(provider.GetRequiredService<IDataProtectionProvider>()));
+        services.AddSingleton(provider => new AiProviderSettings(provider.GetRequiredService<AiDeployment>(),
+            provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<AiProviderKeyProtector>(),
+            provider.GetRequiredService<ILogger<AiProviderSettings>>()));
         services.AddSingleton(provider => new AiProviderRouter(provider.GetRequiredService<AiDeployment>(),
-            provider.GetRequiredService<FakeAiProvider>(), provider.GetRequiredService<TimeProvider>()));
+            provider.GetRequiredService<FakeAiProvider>(), provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<AiProviderSettings>()));
+        services.AddScoped(provider => new AiProviderSettingsStore(provider.GetRequiredService<BasketDbContext>(),
+            provider.GetRequiredService<AiProviderSettings>(), provider.GetRequiredService<AiProviderKeyProtector>(),
+            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<AiProviderSettingsStore>>()));
+        services.AddSingleton(provider => new AiProviderConnectionTester(provider.GetRequiredService<AiProviderSettings>(),
+            AiProviderTransports.ForConnectionTest(), provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<ILogger<AiProviderConnectionTester>>()));
         services.AddScoped(provider => new AiConfigurationStore(provider.GetRequiredService<BasketDbContext>(),
             provider.GetRequiredService<AiProviderRouter>(), provider.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton(TimeProvider.System);
@@ -30,20 +43,41 @@ public static class AiRegistration
             provider.GetRequiredService<AiProviderRouter>(), provider.GetRequiredService<AiUsageRecorder>(),
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<AiProbeThrottle>(),
             provider.GetRequiredService<ILogger<AiModelProbe>>()));
+        // Always the real lookup: it reads the current settings at every call and reports Available=false while OpenRouter is
+        // disabled or has no key (ADR-34). Own transport like the chat and catalog ones: verified TLS, public addresses only,
+        // no redirects, no proxy, bounded body.
         services.TryAddSingleton<IAiGenerationCostLookup>(provider =>
         {
-            var deployment = provider.GetRequiredService<AiDeployment>();
-            if (!deployment.OpenRouterEnabled) return new NoopAiGenerationCostLookup();
-            // Own transport like the chat and catalog ones: fixed public endpoint, verified TLS, no redirects, no proxy, bounded body.
-            var client = new HttpClient(new BoundedAiResponseHandler(
-                new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }, 256 * 1024)) { Timeout = TimeSpan.FromSeconds(20) };
-            return new OpenRouterGenerationLookup(client, deployment.OpenRouterKey!);
+            var settings = provider.GetRequiredService<AiProviderSettings>();
+            var client = new HttpClient(new BoundedAiResponseHandler(AiProviderTransports.OpenRouterHandler(), 256 * 1024))
+            {
+                Timeout = TimeSpan.FromSeconds(20)
+            };
+            return new OpenRouterGenerationLookup(client, () => settings.Connection(AiProviderKind.OpenRouter));
         });
     }
 
     internal static void ConfigureAiModels(this ModelBuilder model)
     {
         AiUsageModel.Configure(model);
+        model.Entity<AiProviderSettingsRow>(row =>
+        {
+            row.ToTable("ai_provider_settings", "processing", table =>
+            {
+                table.HasCheckConstraint("ck_ai_provider_settings_provider", "provider IN ('OpenRouter', 'Sparky')");
+                table.HasCheckConstraint("ck_ai_provider_settings_key_mode", "api_key_mode IN ('deployment', 'database', 'none')");
+                table.HasCheckConstraint("ck_ai_provider_settings_key", "(api_key_mode = 'database') = (api_key_protected IS NOT NULL)");
+                table.HasCheckConstraint("ck_ai_provider_settings_override", "overridden = (base_url IS NOT NULL)");
+                table.HasCheckConstraint("ck_ai_provider_settings_version", "version > 0");
+            });
+            row.HasKey(item => item.Provider);
+            row.Property(item => item.Provider).HasMaxLength(16);
+            row.Property(item => item.BaseUrl).HasMaxLength(AiProviderUrl.MaxLength);
+            row.Property(item => item.ApiKeyMode).HasMaxLength(16);
+            row.Property(item => item.ApiKeyProtected).HasMaxLength(2048);
+            row.Property(item => item.Version).IsConcurrencyToken();
+            row.HasOne<BasketUser>().WithMany().HasForeignKey(item => item.UpdatedBy).OnDelete(DeleteBehavior.Restrict);
+        });
         model.Entity<AiConfigurationRevision>(revision =>
         {
             revision.ToTable("ai_configuration_revisions", "processing", table =>
@@ -55,65 +89,94 @@ public static class AiRegistration
     }
 }
 
+/// <summary>Transports of the providers (ADR-34): no redirects, no implicit proxy, and a connect callback that fixes the address class.</summary>
+internal static class AiProviderTransports
+{
+    /// <summary>OpenRouter: the admin-chosen URL may only resolve to public addresses (the key never goes to the LAN or metadata endpoints).</summary>
+    public static SocketsHttpHandler OpenRouterHandler()
+        => new() { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = AiDeployment.ConnectPublicAsync };
+
+    /// <summary>Sparky: private addresses only, as before.</summary>
+    public static SocketsHttpHandler SparkyHandler()
+        => new() { AllowAutoRedirect = false, UseProxy = false, ConnectCallback = AiDeployment.ConnectPrivateAsync };
+
+    /// <summary>Clients of the free connection test: headers only, short timeout, same address rules as the real traffic.</summary>
+    public static Func<AiProviderKind, HttpClient> ForConnectionTest()
+    {
+        var openRouter = new Lazy<HttpClient>(() => new HttpClient(OpenRouterHandler()) { Timeout = TimeSpan.FromSeconds(15) });
+        var sparky = new Lazy<HttpClient>(() => new HttpClient(SparkyHandler()) { Timeout = TimeSpan.FromSeconds(15) });
+        return kind => kind == AiProviderKind.OpenRouter ? openRouter.Value : sparky.Value;
+    }
+}
+
 internal sealed class AiProviderRouter : IAiProvider, IDisposable
 {
     private readonly AiDeployment deployment;
     private readonly FakeAiProvider fake;
-    private readonly HttpClient? transport;
-    private readonly OpenAiCompatibleProvider? sparky;
+    private readonly AiProviderSettings settings;
+    private readonly HttpClient? sparkyTransport;
     private readonly List<HttpClient> openRouterTransports = [];
     private readonly OpenRouterProvider? openRouter;
+    private readonly object sparkyGate = new();
+    private (long Revision, OpenAiCompatibleProvider Provider)? sparkyCache;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<AiProviderKind, string> discoveryErrors = new();
 
-    public AiProviderRouter(AiDeployment deployment, FakeAiProvider fake, TimeProvider? clock = null)
+    public AiProviderRouter(AiDeployment deployment, FakeAiProvider fake, TimeProvider? clock = null, AiProviderSettings? settings = null)
     {
         this.deployment = deployment;
         this.fake = fake;
-        if (deployment.Endpoint is not null)
+        this.settings = settings ?? AiProviderSettings.ForDeployment(deployment);
+        if (deployment.DefaultKind == AiProviderKind.Sparky)
         {
-            HttpMessageHandler socket = new SocketsHttpHandler
-            {
-                AllowAutoRedirect = false,
-                UseProxy = false,
-                ConnectCallback = AiDeployment.ConnectPrivateAsync
-            };
+            // The URL and key are resolved per call from the current settings; only the transport is fixed here.
+            HttpMessageHandler socket = AiProviderTransports.SparkyHandler();
             if (deployment.DisableThinking) socket = new DisableThinkingHandler(socket);
-            transport = new HttpClient(new BoundedAiResponseHandler(socket)) { Timeout = AiHarness.ProviderTimeout + TimeSpan.FromSeconds(15) };
-            sparky = OpenAiCompatibleProvider.Create(deployment.Endpoint, deployment.Key!, transport);
+            // llama.cpp may run without authentication: the SDK always wants a credential, so the placeholder it is given is
+            // removed again before the request leaves (no Authorization header without a configured key).
+            socket = new NoPlaceholderAuthHandler(socket);
+            sparkyTransport = new HttpClient(new BoundedAiResponseHandler(socket)) { Timeout = AiHarness.ProviderTimeout + TimeSpan.FromSeconds(15) };
         }
-        if (deployment.OpenRouterEnabled)
-        {
-            // Own transports: fixed public endpoint over verified TLS, no redirects, no implicit proxy, bounded bodies. They
-            // never share the private-address connect callback or the Sparky chat-template handler.
-            var chat = CreateOpenRouterTransport(1024 * 1024, AiHarness.ProviderTimeout + TimeSpan.FromSeconds(15));
-            var models = CreateOpenRouterTransport(16 * 1024 * 1024, TimeSpan.FromSeconds(30));
-            OpenRouterCatalog = new OpenRouterCatalog(models, deployment.OpenRouterKey!, clock ?? TimeProvider.System);
-            openRouter = new OpenRouterProvider(chat, deployment.OpenRouterKey!, OpenRouterCatalog.SupportsTemperature);
-        }
+        // Own transports: verified TLS, public addresses only, no redirects, no implicit proxy, bounded bodies. They never share
+        // the private-address connect callback or the Sparky chat-template handler. Sockets are only opened when a call is made.
+        var chat = CreateOpenRouterTransport(1024 * 1024, AiHarness.ProviderTimeout + TimeSpan.FromSeconds(15));
+        var models = CreateOpenRouterTransport(16 * 1024 * 1024, TimeSpan.FromSeconds(30));
+        Func<AiProviderConnection?> connection = () => this.settings.Connection(AiProviderKind.OpenRouter);
+        OpenRouterCatalog = new OpenRouterCatalog(models, connection, clock ?? TimeProvider.System);
+        openRouter = new OpenRouterProvider(chat, connection, OpenRouterCatalog.SupportsTemperature);
+        this.settings.Changed += OnSettingsChanged;
     }
 
     /// <summary>Test seam: routes OpenRouter through caller-provided components instead of the real transports.</summary>
-    internal AiProviderRouter(AiDeployment deployment, FakeAiProvider fake, OpenRouterProvider? openRouter, OpenRouterCatalog? catalog)
+    internal AiProviderRouter(AiDeployment deployment, FakeAiProvider fake, OpenRouterProvider? openRouter, OpenRouterCatalog? catalog,
+        AiProviderSettings? settings = null)
     {
         this.deployment = deployment;
         this.fake = fake;
+        this.settings = settings ?? AiProviderSettings.ForDeployment(deployment);
         this.openRouter = openRouter;
         OpenRouterCatalog = catalog;
     }
 
     private HttpClient CreateOpenRouterTransport(long maxBytes, TimeSpan timeout)
     {
-        var client = new HttpClient(new BoundedAiResponseHandler(
-            new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }, maxBytes)) { Timeout = timeout };
+        var client = new HttpClient(new BoundedAiResponseHandler(AiProviderTransports.OpenRouterHandler(), maxBytes)) { Timeout = timeout };
         openRouterTransports.Add(client);
         return client;
+    }
+
+    private void OnSettingsChanged(AiProviderKind kind)
+    {
+        // A new URL or key invalidates what was learned with the old one (the model list); the Sparky client is rebuilt by revision.
+        if (kind == AiProviderKind.OpenRouter) OpenRouterCatalog?.Reset();
+        discoveryErrors.TryRemove(kind, out _);
     }
 
     /// <summary>Provider of legacy default profiles and of legacy selections without a provider. Not used for routing.</summary>
     public AiProviderKind DefaultKind => deployment.DefaultKind;
     public IReadOnlyList<AiModelDefinition> Models => deployment.Models;
     public OpenRouterCatalog? OpenRouterCatalog { get; }
-    public bool IsAvailable(AiProviderKind kind) => deployment.IsAvailable(kind);
+    public AiProviderSettings Settings => settings;
+    public bool IsAvailable(AiProviderKind kind) => settings.IsAvailable(kind);
     /// <summary>The provider that owns the server allowlist <see cref="Models"/>; null in a cloud-only install.</summary>
     public AiProviderKind? LocalKind => deployment.LocalKind;
 
@@ -125,10 +188,25 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
         else discoveryErrors[kind] = error;
     }
 
+    /// <summary>The Sparky client for the current settings, rebuilt when they change; null when Sparky is not usable.</summary>
+    private OpenAiCompatibleProvider? Sparky()
+    {
+        if (sparkyTransport is null || settings.Connection(AiProviderKind.Sparky) is not { } connection) return null;
+        lock (sparkyGate)
+        {
+            if (sparkyCache is { } cached && cached.Revision == connection.Revision) return cached.Provider;
+            var created = OpenAiCompatibleProvider.Create(new Uri(connection.BaseUrl),
+                connection.ApiKey ?? AiDeployment.SparkyNoAuthPlaceholder, sparkyTransport);
+            sparkyCache = (connection.Revision, created);
+            return created;
+        }
+    }
+
     /// <summary>Allowlisted models of the local provider (Fake/Sparky) that the server currently exposes.</summary>
     public async Task<AiModelDefinition[]> DiscoverAvailableAsync(CancellationToken cancellationToken)
     {
-        if (sparky is null) return Models.ToArray();
+        if (deployment.DefaultKind != AiProviderKind.Sparky) return Models.ToArray();
+        if (Sparky() is not { } sparky) return [];
         var modelIds = await sparky.DiscoverAsync(cancellationToken);
         return Models.Where(model => modelIds.Contains(model.ServerModel)).ToArray();
     }
@@ -142,14 +220,14 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
                 // Only explicitly pinned fake jobs use the fake provider, including after a runtime mode change.
                 return fake.InvokeAsync(request, cancellationToken);
             case AiProviderKind.Sparky:
-                if (sparky is null || !Models.Any(model => model.Supports(request.Pin.Specialist) &&
+                if (Sparky() is not { } sparky || !Models.Any(model => model.Supports(request.Pin.Specialist) &&
                         model.Pin(request.Pin.Specialist, AiProviderKind.Sparky) == request.Pin))
                 {
                     return Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable)));
                 }
                 return sparky.InvokeAsync(request, cancellationToken);
             case AiProviderKind.OpenRouter:
-                if (openRouter is null || !deployment.OpenRouterEnabled || request.Pin.Model != request.Pin.ServerModelId ||
+                if (openRouter is null || !settings.IsAvailable(AiProviderKind.OpenRouter) || request.Pin.Model != request.Pin.ServerModelId ||
                     !OpenRouterCatalog.IsValidSlug(request.Pin.ServerModelId))
                 {
                     return Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable)));
@@ -162,7 +240,8 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
 
     public void Dispose()
     {
-        transport?.Dispose();
+        settings.Changed -= OnSettingsChanged;
+        sparkyTransport?.Dispose();
         foreach (var client in openRouterTransports) client.Dispose();
     }
 }

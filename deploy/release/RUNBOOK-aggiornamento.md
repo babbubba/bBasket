@@ -34,6 +34,14 @@ Note: sul passo di migrazione può comparire `libgssapi_krb5.so.2 ... cannot ope
 
 Per la versione `0.1.0-preview.d39764a` (OR) l'unica migrazione EF nuova rispetto a `743eaf5` è `20261202042759_OrAiUsageLedger`: solo `CREATE TABLE processing.ai_usage_budget`, `processing.ai_usage_calls` e 5 indici, nessun `DROP`/`ALTER`/`UPDATE` su tabelle esistenti. Il job Quartz aggiunto viene registrato all'avvio. `openrouter-api-key` viene creato **vuoto solo se manca**; se contiene già una chiave non viene toccato. OpenRouter resta spento finché `Ai__OpenRouter__Enabled=true` non è in `ai.env`.
 
+### Versioni con le impostazioni provider da pannello (ADR-34)
+
+La migrazione `20261202103805_OrProviderSettings` è additiva: crea soltanto `processing.ai_provider_settings` (una riga per provider, vuota dopo l'aggiornamento), nessun `DROP`/`ALTER`/`UPDATE` su tabelle esistenti. A tabella vuota il comportamento è identico al deploy precedente (Fake, Sparky da `ai.env`, Sparky+OpenRouter, OpenRouter solo da deploy). Dopo l'aggiornamento l'API non rifiuta più l'avvio se OpenRouter è abilitato senza chiave: il provider risulta «non configurato».
+
+- **Rollback applicativo senza ripristino dati**: dal pannello «Ripristina deploy» per ciascun provider, oppure `UPDATE processing.ai_provider_settings SET overridden=false, base_url=NULL, enabled=false, api_key_mode='deployment', api_key_protected=NULL, version=version+1` (con SQL diretto riavviare l'API: il pannello invece applica subito; la versione deve solo crescere). Ripristino da backup: elimina la tabella con il database, come per la migrazione OR precedente.
+- **Key ring e PFX.** Le chiavi salvate dal pannello sono cifrate con il key ring (`data-protection`) protetto dal PFX. Update, Backup e Restore li conservano insieme al database; non rigenerare PFX/volume (le chiavi diventerebbero illeggibili e si dovrebbero reinserire).
+- **Verifica key ring dopo l'aggiornamento** (drill): 1) dal pannello salvare per OpenRouter una chiave di prova (URL predefinito, abilitato) e controllare `hasApiKey=true`; 2) `docker compose restart api` e ricontrollare `hasApiKey=true`, `apiKeyUnreadable=false`; 3) `Backup-BBasket.ps1`, poi `Restore-BBasket.ps1 -Confirm` su un progetto separato e rifare il controllo; 4) `Update-BBasket.ps1 -SkipPull` alla stessa versione e rifare il controllo; 5) chiudere con «Ripristina deploy» (e rimuovere la chiave di prova se non voluta).
+
 ## 3. Verifica post-aggiornamento
 
 1. `./Get-BBasketStatus.ps1 ...` exit 0; versione installata e immagini = target; `https://<origin>/accedi` e `/api/v1/ready` 200.
