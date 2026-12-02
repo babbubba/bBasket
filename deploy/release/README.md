@@ -43,6 +43,15 @@ Per default `ai.env` contiene `Ai__Mode=Fake` (provider di prova integrato, solo
 
 I file vengono copiati nella cartella privata. L'endpoint e la chiave non entrano mai in immagini, compose o log. Le immagini non includono alcun runtime LLM. La scelta del modello per specialista avviene dal pannello admin AI (account con `AiConfigurationAdmin`).
 
+### OpenRouter (cloud, opzionale)
+
+OpenRouter è un secondo provider, **spento di default**: senza configurazione l'installazione si comporta esattamente come prima. Per usarlo:
+
+1. mettere la sola chiave (una riga, dedicata a bBasket) nel file `openrouter-api-key` della cartella privata (l'installer ne crea uno vuoto; `BBASKET_OPENROUTER_KEY_FILE` indica un percorso alternativo);
+2. aggiungere a `ai.env` la riga `Ai__OpenRouter__Enabled=true` e riavviare l'API. Per un'installazione solo cloud usare invece `Ai__Mode=OpenRouter` (Sparky non è richiesto); con `Ai__Mode=Sparky` + `Ai__OpenRouter__Enabled=true` entrambi i provider sono disponibili;
+3. dal pannello admin AI scegliere provider e modello per ciascuno dei cinque specialisti.
+
+Abilitato senza chiave l'API non parte (messaggio senza segreti). Il traffico verso OpenRouter parte solo per gli specialisti assegnati esplicitamente a OpenRouter, mai come fallback; le richieste impostano `data_collection=deny`, `zdr=true` e `require_parameters=true`, quindi alcuni modelli (anche gratuiti) possono risultare non disponibili. La chiave non è mai mostrata da UI, log o immagini.
 ## 2. Primo account
 
 Nessun account è creato in automatico. Con un JSON privato (`email`, `password`, `workspaceId`, `workspaceName`) oppure in modo interattivo:
