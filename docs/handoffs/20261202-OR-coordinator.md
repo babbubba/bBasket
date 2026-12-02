@@ -24,7 +24,7 @@
 4. UI non verificata nel browser (servono account pre-provisionati); l'evidenziazione della nav sulla route consumi non è verificata.
 5. L'opt-in cloud per workspace multiutente è differito (ADR-33): nell'installazione personale vale l'abilitazione del deploy più l'assegnazione dell'admin.
 6. Modelli senza `response_format` ricevono comunque `json_object` e possono essere rifiutati da OpenRouter (`require_parameters`): sono visibili come errore, nessun fallback.
-7. Ambiente personale **non** aggiornato. Container di test `bbasket-or-testpg{,2,3}` da rimuovere a fine lavori.
+7. Ambiente personale **non** aggiornato. I container di test `bbasket-or-testpg{,2,3}` erano già stati rimossi a fine sessione (verificato con `docker ps -a` il 2026-12-02: assenti); l'indicazione precedente «da rimuovere» era imprecisa.
 
 ## Consumi sessione
 Subagenti (Sonnet, effort medium): provider ~224k token, ledger ~225k, trascrittore ~148k, UI ~171k (dal runtime). Il consumo del coordinatore (Opus) non è esposto dal runtime.
