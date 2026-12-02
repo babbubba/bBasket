@@ -85,6 +85,9 @@ export class AiAdmin {
   protected readonly count = count;
   protected readonly dateTime = dateTime;
   protected readonly providerReason = providerReason;
+  protected discoveryDown(kind: string): boolean {
+    return this.providers().some(item => item.kind === kind && item.reason === 'model_discovery_unavailable');
+  }
 
   protected readonly localProvider = computed(() =>
     this.providers().find(provider => provider.kind !== CLOUD && provider.available)?.kind ?? '');

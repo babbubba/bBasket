@@ -70,10 +70,10 @@
           @else { OpenRouter richiede una chiave: senza, il provider risulta non configurato. }
         </p>
         <div class="radio-row">
-          <label><input type="radio" [name]="'action-' + provider()" value="keep" [checked]="action() === 'keep'" [disabled]="!!busy()" (change)="setAction('keep')" /> Mantieni corrente</label>
-          <label><input type="radio" [name]="'action-' + provider()" value="replace" [checked]="action() === 'replace'" [disabled]="!!busy()" (change)="setAction('replace')" /> Sostituisci</label>
-          <label><input type="radio" [name]="'action-' + provider()" value="remove" [checked]="action() === 'remove'" [disabled]="!!busy()" (change)="setAction('remove')" /> Rimuovi</label>
-          <label><input type="radio" [name]="'action-' + provider()" value="useDeployment" [checked]="action() === 'useDeployment'" [disabled]="!!busy()" (change)="setAction('useDeployment')" /> Usa quella del deploy</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="keep" aria-label="Mantieni corrente" [checked]="action() === 'keep'" [disabled]="!!busy()" (change)="setAction('keep')" /> Mantieni corrente</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="replace" aria-label="Sostituisci" [checked]="action() === 'replace'" [disabled]="!!busy()" (change)="setAction('replace')" /> Sostituisci</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="remove" aria-label="Rimuovi" [checked]="action() === 'remove'" [disabled]="!!busy()" (change)="setAction('remove')" /> Rimuovi</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="useDeployment" aria-label="Usa quella del deploy" [checked]="action() === 'useDeployment'" [disabled]="!!busy()" (change)="setAction('useDeployment')" /> Usa quella del deploy</label>
         </div>
         @if (action() === 'replace') {
           <label [attr.for]="'key-' + provider()">Nuova chiave</label>

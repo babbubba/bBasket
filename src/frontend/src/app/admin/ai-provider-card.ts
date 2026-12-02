@@ -21,7 +21,7 @@ const TEST: Record<string, string> = {
   unreachable: 'Servizio non raggiungibile.', timeout: 'Tempo scaduto.', not_configured: 'Nulla da provare: provider disabilitato o non configurato.',
 };
 
-function explainProvider(error: unknown): { message: string; field: 'url' | 'apiKey' | '' } {
+function explainProvider(error: unknown, hosts: { cloud: boolean; allowed: string[] } = { cloud: true, allowed: [] }): { message: string; field: 'url' | 'apiKey' | '' } {
   if (!(error instanceof RequestFailed)) return { message: 'Operazione non riuscita. Puoi riprovare.', field: '' };
   const url = (message: string) => ({ message, field: 'url' as const });
   switch (error.code) {
@@ -31,7 +31,8 @@ function explainProvider(error: unknown): { message: string; field: 'url' | 'api
     case 'url_credentials_not_allowed': return url('L’URL non deve contenere utente o password.');
     case 'url_query_not_allowed': return url('L’URL non deve contenere parametri o frammenti.');
     case 'url_path_invalid': return url('Percorso non valido (llama.cpp usa il percorso /v1).');
-    case 'url_host_not_allowed': return url('Host non consentito. Usa uno degli host elencati.');
+    case 'url_host_not_allowed': return url(hosts.allowed.length ? `Host non consentito. Usa uno degli host elencati: ${hosts.allowed.join(', ')}.`
+      : hosts.cloud ? 'Solo l’host predefinito (openrouter.ai) o gli host autorizzati dal deploy.' : 'Host non consentito dalla configurazione del deploy (es. loopback).');
     case 'invalid_api_key': return { message: 'Chiave non valida: niente spazi o caratteri di controllo.', field: 'apiKey' };
     case 'api_key_required': return { message: 'L’URL punta a un host diverso: la chiave corrente non viene trasferita. Inserisci una nuova chiave oppure scegli “Rimuovi”.', field: 'apiKey' };
     case 'provider_not_applicable': return { message: 'Questo provider non è applicabile nella modalità del deploy.', field: '' };
@@ -93,7 +94,8 @@ export class AiProviderCard {
     const current = this.settings();
     const before = hostOf(current?.url);
     const after = hostOf(this.url().trim());
-    return !!before && !!after && before !== after && this.action() !== 'replace' && this.action() !== 'remove';
+    const hasKey = !!current?.hasApiKey || current?.apiKeySource === 'deployment';
+    return hasKey && !!before && !!after && before !== after && this.action() !== 'replace' && this.action() !== 'remove';
   });
 
   protected readonly dirty = computed(() => {
@@ -159,6 +161,7 @@ export class AiProviderCard {
         putApiV1AdminAiProvidersByProviderSettings({ ...this.client.options(), headers,
           path: { provider: this.provider() }, body }));
       this.apply(data, etag);
+      this.testResult.set(null);
       this.notice.set('Impostazioni salvate e già attive. I job in coda o in corso per questo provider falliscono con “provider_settings_changed”: rielaborali. Controlla gli specialisti per il catalogo modelli aggiornato.');
     } catch (error) {
       await this.fail(error);
@@ -219,7 +222,7 @@ export class AiProviderCard {
   }
 
   private async fail(error: unknown): Promise<void> {
-    const { message, field } = explainProvider(error);
+    const { message, field } = explainProvider(error, { cloud: this.isCloud(), allowed: this.settings()?.allowedHosts ?? [] });
     if (field) this.fieldError.set({ url: field === 'url' ? message : '', apiKey: field === 'apiKey' ? message : '' });
     else this.feedback.set(message);
     if (error instanceof RequestFailed && error.status === 412) {
