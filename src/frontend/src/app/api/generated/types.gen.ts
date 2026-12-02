@@ -217,6 +217,12 @@ export type CommercialProductView = {
     status: string;
 };
 
+export type CompatibilityDto = {
+    specialist: string;
+    status: string;
+    reason: null | string;
+};
+
 export type CompleteReceiptUploadInput = {
     mode: null | string;
     pageHashes: null | Array<string>;
@@ -392,9 +398,16 @@ export type MerchandiseProductView = {
 export type ModelDto = {
     model: string;
     provider: string;
+    name: null | string;
     specialists: Array<string>;
     visionVerified: boolean;
     structuredOutput: boolean;
+    inputModalities: Array<string>;
+    outputModalities: Array<string>;
+    contextLength: null | number | string;
+    maxCompletionTokens: null | number | string;
+    pricing: null | PricingDto;
+    compatibility: Array<CompatibilityDto>;
 };
 
 export type NutritionBasisData = {
@@ -630,6 +643,14 @@ export type PriceSourceView = {
     updatedAt: string;
 };
 
+export type PricingDto = {
+    promptPerMillion: null | number | string;
+    completionPerMillion: null | number | string;
+    inputCacheReadPerMillion: null | number | string;
+    imageUsd: null | number | string;
+    requestUsd: null | number | string;
+};
+
 export type ProblemDetails = {
     type?: null | string;
     title?: null | string;
@@ -782,6 +803,16 @@ export type ProposalItemView = {
     evidenceId: null | string;
     reason: null | string;
     evidenceReceiptId?: null | string;
+};
+
+export type ProviderDto = {
+    kind: string;
+    enabled: boolean;
+    configured: boolean;
+    available: boolean;
+    reason: null | string;
+    catalogFetchedAt: null | string;
+    stale: boolean;
 };
 
 export type ReceiptAnomaly = {
@@ -1313,7 +1344,14 @@ export type ReviewResolveInput = {
     resolution: null | string;
 };
 
+export type SaveBudget = {
+    limitUsd: null | number | string;
+    warnPercent: null | number | string;
+    enabled: null | boolean;
+};
+
 export type SaveSelection = {
+    provider: null | string;
     model: null | string;
 };
 
@@ -2460,10 +2498,28 @@ export type CancelReceiptDraftResponses = {
 
 export type CancelReceiptDraftResponse = CancelReceiptDraftResponses[keyof CancelReceiptDraftResponses];
 
-export type GetApiV1AdminAiModelsData = {
+export type GetApiV1AdminAiProvidersData = {
     body?: never;
     path?: never;
     query?: never;
+    url: '/api/v1/admin/ai/providers';
+};
+
+export type GetApiV1AdminAiProvidersResponses = {
+    /**
+     * OK
+     */
+    200: Array<ProviderDto>;
+};
+
+export type GetApiV1AdminAiProvidersResponse = GetApiV1AdminAiProvidersResponses[keyof GetApiV1AdminAiProvidersResponses];
+
+export type GetApiV1AdminAiModelsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        provider?: string;
+    };
     url: '/api/v1/admin/ai/models';
 };
 
@@ -2475,6 +2531,36 @@ export type GetApiV1AdminAiModelsResponses = {
 };
 
 export type GetApiV1AdminAiModelsResponse = GetApiV1AdminAiModelsResponses[keyof GetApiV1AdminAiModelsResponses];
+
+export type PostApiV1AdminAiModelsRefreshData = {
+    body?: never;
+    path?: never;
+    query?: {
+        provider?: string;
+    };
+    url: '/api/v1/admin/ai/models/refresh';
+};
+
+export type PostApiV1AdminAiModelsRefreshResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type PostApiV1AdminAiModelsProbeData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/models/probe';
+};
+
+export type PostApiV1AdminAiModelsProbeResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
 
 export type GetApiV1AdminAiSpecialistsData = {
     body?: never;
@@ -2509,6 +2595,104 @@ export type PutApiV1AdminAiSpecialistsBySpecialistResponses = {
 };
 
 export type PutApiV1AdminAiSpecialistsBySpecialistResponse = PutApiV1AdminAiSpecialistsBySpecialistResponses[keyof PutApiV1AdminAiSpecialistsBySpecialistResponses];
+
+export type GetApiV1AdminAiUsageSummaryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/summary';
+};
+
+export type GetApiV1AdminAiUsageSummaryResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1AdminAiUsageByModelData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/by-model';
+};
+
+export type GetApiV1AdminAiUsageByModelResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1AdminAiUsageBySpecialistData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/by-specialist';
+};
+
+export type GetApiV1AdminAiUsageBySpecialistResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1AdminAiUsageTimeseriesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/timeseries';
+};
+
+export type GetApiV1AdminAiUsageTimeseriesResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1AdminAiUsageCallsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/calls';
+};
+
+export type GetApiV1AdminAiUsageCallsResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1AdminAiUsageBudgetData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/budget';
+};
+
+export type GetApiV1AdminAiUsageBudgetResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type PutApiV1AdminAiUsageBudgetData = {
+    body?: null | SaveBudget;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/usage/budget';
+};
+
+export type PutApiV1AdminAiUsageBudgetResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
 
 export type ListRetailChainsData = {
     body?: never;

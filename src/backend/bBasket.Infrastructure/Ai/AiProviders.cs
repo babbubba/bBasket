@@ -144,14 +144,14 @@ public sealed class DisableThinkingHandler(HttpMessageHandler inner) : Delegatin
     }
 }
 
-internal sealed class BoundedAiResponseHandler(HttpMessageHandler inner) : DelegatingHandler(inner)
+internal sealed class BoundedAiResponseHandler(HttpMessageHandler inner, long maxBytes = 1024 * 1024) : DelegatingHandler(inner)
 {
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var response = await base.SendAsync(request, cancellationToken);
         try
         {
-            await response.Content.LoadIntoBufferAsync(1024 * 1024, cancellationToken);
+            await response.Content.LoadIntoBufferAsync(maxBytes, cancellationToken);
             return response;
         }
         catch { response.Dispose(); throw; }

@@ -2097,12 +2097,44 @@
         }
       }
     },
+    "/api/v1/admin/ai/providers": {
+      "get": {
+        "tags": [
+          "AI configuration"
+        ],
+        "summary": "Provider availability, sanitized reason and catalog freshness; never keys or endpoints.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ProviderDto"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/ai/models": {
       "get": {
         "tags": [
           "AI configuration"
         ],
-        "summary": "List only available server-allowlisted models with verified capabilities.",
+        "summary": "List selectable models per provider with capabilities, prices and per-specialist compatibility.",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -2116,6 +2148,41 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/models/refresh": {
+      "post": {
+        "tags": [
+          "AI configuration"
+        ],
+        "summary": "Refresh a provider's model catalog (rate-limited; a failure keeps the stale cache).",
+        "parameters": [
+          {
+            "name": "provider",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/models/probe": {
+      "post": {
+        "tags": [
+          "AI configuration"
+        ],
+        "summary": "Reserved: manual compatibility probe (not enabled).",
+        "responses": {
+          "200": {
+            "description": "OK"
           }
         }
       }
@@ -2176,6 +2243,111 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/usage/summary": {
+      "get": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "KPIs and cost coverage for the period.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/usage/by-model": {
+      "get": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "Breakdown by provider and actual (else requested) model.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/usage/by-specialist": {
+      "get": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "Breakdown by specialist (phase).",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/usage/timeseries": {
+      "get": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "Daily series (granularity=day) in the requested timezone.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/usage/calls": {
+      "get": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "Sanitized call detail, keyset-paginated by StartedAt desc, Id desc.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/usage/budget": {
+      "get": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "Local monthly budget status.",
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "AI usage"
+        ],
+        "summary": "Replace the local monthly budget; If-Match with the current version.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SaveBudget"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
           }
         }
       }
@@ -4205,8 +4377,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -4215,8 +4387,8 @@
               }
             }
           },
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -5210,8 +5382,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -5220,8 +5392,8 @@
               }
             }
           },
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -7442,6 +7614,28 @@
           }
         }
       },
+      "CompatibilityDto": {
+        "required": [
+          "specialist",
+          "status",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "specialist": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CompleteReceiptUploadInput": {
         "required": [
           "mode",
@@ -7861,7 +8055,7 @@
         "type": "string",
         "format": "binary"
       },
-      "JsonElement": {},
+      "JsonElement": { },
       "LineLinkInput": {
         "required": [
           "receiptId",
@@ -8302,9 +8496,16 @@
         "required": [
           "model",
           "provider",
+          "name",
           "specialists",
           "visionVerified",
-          "structuredOutput"
+          "structuredOutput",
+          "inputModalities",
+          "outputModalities",
+          "contextLength",
+          "maxCompletionTokens",
+          "pricing",
+          "compatibility"
         ],
         "type": "object",
         "properties": {
@@ -8313,6 +8514,12 @@
           },
           "provider": {
             "type": "string"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "specialists": {
             "type": "array",
@@ -8325,6 +8532,52 @@
           },
           "structuredOutput": {
             "type": "boolean"
+          },
+          "inputModalities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "outputModalities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "contextLength": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "maxCompletionTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "pricing": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PricingDto"
+              }
+            ]
+          },
+          "compatibility": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CompatibilityDto"
+            }
           }
         }
       },
@@ -9564,6 +9817,63 @@
           }
         }
       },
+      "PricingDto": {
+        "required": [
+          "promptPerMillion",
+          "completionPerMillion",
+          "inputCacheReadPerMillion",
+          "imageUsd",
+          "requestUsd"
+        ],
+        "type": "object",
+        "properties": {
+          "promptPerMillion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "completionPerMillion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "inputCacheReadPerMillion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "imageUsd": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "requestUsd": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -10468,6 +10778,48 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "ProviderDto": {
+        "required": [
+          "kind",
+          "enabled",
+          "configured",
+          "available",
+          "reason",
+          "catalogFetchedAt",
+          "stale"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "configured": {
+            "type": "boolean"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "catalogFetchedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "stale": {
+            "type": "boolean"
           }
         }
       },
@@ -13242,12 +13594,54 @@
         },
         "additionalProperties": false
       },
+      "SaveBudget": {
+        "required": [
+          "limitUsd",
+          "warnPercent",
+          "enabled"
+        ],
+        "type": "object",
+        "properties": {
+          "limitUsd": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "warnPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "SaveSelection": {
         "required": [
+          "provider",
           "model"
         ],
         "type": "object",
         "properties": {
+          "provider": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "model": {
             "type": [
               "null",
@@ -13860,6 +14254,9 @@
     },
     {
       "name": "AI configuration"
+    },
+    {
+      "name": "AI usage"
     },
     {
       "name": "Retailers"

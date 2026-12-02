@@ -45,3 +45,17 @@ ADR-30/31 extend register; Quartz, vision-first and four high-priority libraries
 ## ADR-32 — PWA first
 
 Approvato dal committente il 30 novembre 2026. Da M1 a M5 usare la PWA Ionic/Angular installabile su smartphone e desktop. HTTPS same-origin, cookie Identity e CSRF, caching dei soli asset pubblici. Android nativo e prova su dispositivo sono differiti a M6 (T03, T35, G6). Conservare lo spike e riusare il contratto del trasporto nativo in quella fase. G0b richiede la prova vision reale su Sparky. Resta valida l’eccezione fake/manuale M1/M2 con stop prima di T18/G2. La decisione aggiorna la sequenza di ADR-01 e ADR-25.
+
+<a id="adr-33"></a>
+
+## ADR-33 — OpenRouter come provider cloud opt-in per specialista (epic OR)
+
+Approvato dal committente con il mandato operativo dell'epic OR (2 dicembre 2026), su piano [OPENROUTER-INTEGRATION-PLAN](../execution/OPENROUTER-INTEGRATION-PLAN.md). Deroga circoscritta al vincolo «niente inferenza cloud automatica»: l'inferenza cloud resta **mai automatica**.
+
+- `AiProviderKind` = `Fake | Sparky | OpenRouter` (valori persistiti per nome, mai rinominati). Sparky/llama.cpp e Fake invariati; `Ai:Mode=Fake|Sparky` continua a funzionare identico senza OpenRouter.
+- OpenRouter disponibile solo se `Ai:OpenRouter:Enabled=true` **e** chiave `Ai:OpenRouter:ApiKey` (secret file, mai UI/log/repo). Base URL fissa `https://openrouter.ai/api/v1`, non configurabile. `Ai:Mode=OpenRouter` ammesso per installazioni solo cloud.
+- Routing per `pin.Provider`, mai per impostazione globale; nessun fallback tra provider o modelli (`models`, auto-router e fallback vietati), `require_parameters=true`, `provider.data_collection=deny`, `provider.zdr=true`, `provider.sort=price`.
+- L'invio cloud richiede un'assegnazione esplicita dell'amministratore AI per quello specialista. Installazione personale: l'abilitazione di deploy + assegnazione costituiscono l'opt-in del proprietario. Opt-in per workspace multiutente differito (fuori Slice 01 personale), annotato nel gate OR-G4.
+- Spike SDK (OR01): il bridge Microsoft.Extensions.AI non espone `usage.cost`, ID generazione e provider upstream senza leggere il body grezzo; OpenRouter usa quindi un adapter HTTP tipizzato `System.Net.Http.Json` isolato dietro `IAiProvider` (nessuna nuova dipendenza). Sparky continua a usare OpenAI SDK + bridge.
+- Contratto di metering: `AiProviderResult.Usage` (`AiUsageMetadata`) letto prima della validazione e conservato anche sui fallimenti; costo = `usage.cost` riportato (USD, `decimal`), mai ricostruito da listino; dato mancante = unknown, non zero. Ledger tecnico `processing.ai_usage_calls`, una riga per tentativo.
+- Trascrittore: Vision dichiarata non implica compatibilità. Un modello OpenRouter per `ReceiptTranscriber` usa un contratto versionato distinto (OR07) e resta «da verificare» finché un probe non lo dimostra.
