@@ -12,9 +12,8 @@
 .section-head h2, .section-head h3 { margin: 0; }
 .section-head { margin-bottom: 1rem; }
 .receipt-hero { margin-block: 1.35rem 1.9rem; align-items: end; }
+/* Titolo coerente con le altre pagine: Inter e scala H1 del design system, niente serif. */
 .receipt-hero h1, .capture h1 {
-  font: 600 clamp(2rem, 6vw, 4.1rem)/1.04 Georgia, serif;
-  letter-spacing: -.045em;
   overflow-wrap: anywhere;
   margin: 0;
 }

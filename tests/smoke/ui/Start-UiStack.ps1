@@ -134,7 +134,7 @@ try {
         $state.frontend = $FrontendPath
         Write-UiJson $statePath $state
         Invoke-UiCompose up -d --no-build --pull never --wait --wait-timeout 180
-        Initialize-UiAccount 'a' @('CatalogCurator', 'AiConfigurationAdmin') $projectDirectory
+        Initialize-UiAccount 'a' @('CatalogCurator', 'AiConfigurationAdmin', 'ConfirmReceiptDiscrepancy') $projectDirectory
         Initialize-UiAccount 'b' @() $projectDirectory
         Write-Output "Stack UI pronto su https://localhost:$($state.port) ($($state.project))."
         Write-Output "File di stato: $statePath"

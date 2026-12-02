@@ -1,4 +1,5 @@
-.cat-title { margin: .5rem 0 1rem; font: 600 clamp(1.8rem, 5vw, 3rem)/1.1 Georgia, serif; letter-spacing: -.04em; }
+/* Titolo coerente con le altre pagine: Inter e scala H1 del design system, niente serif. */
+.cat-title { margin: .5rem 0 1rem; }
 .cat-list, .cat-sub { list-style: none; padding: 0; margin: .75rem 0; }
 .cat-list > li { display: flex; align-items: center; justify-content: space-between; gap: .65rem; flex-wrap: wrap;
   padding: .7rem 0; overflow-wrap: anywhere; }

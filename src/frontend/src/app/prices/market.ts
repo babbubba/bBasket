@@ -17,6 +17,10 @@ import { basisUnit, decimal, historicFormat, price, storeLabel } from './price-d
 
 type MarketFilters = NonNullable<ListMarketPricesData['query']>;
 type Choice = { id: string; name: string };
+type Candidate = { id: string; label: string; hints: string[] };
+const catalogStatuses: Record<string, string> = {
+  Verified: 'verificato', Proposed: 'proposta', Conflicting: 'in conflitto', Rejected: 'rifiutato', Deprecated: 'obsoleto',
+};
 const promotions: Record<string, string> = {
   Regular: 'Prezzo ordinario', GeneralPromotion: 'Promozione generale', Personal: 'Prezzo ordinario, sconto personale escluso',
 };
@@ -78,6 +82,32 @@ export class Market {
     this.feedback.set('');
   }
 
+  /**
+   * Due famiglie o due prodotti possono avere lo stesso nome canonico: senza un dettaglio
+   * aggiuntivo le voci dell'elenco sarebbero indistinguibili e la scelta impossibile.
+   * Il dettaglio è aggiunto solo alle etichette ambigue, usando il primo suggerimento
+   * che distingue davvero le voci in conflitto e, in mancanza, un prefisso dell'id.
+   */
+  private disambiguate(candidates: Candidate[]): Choice[] {
+    const groups = new Map<string, Candidate[]>();
+    for (const candidate of candidates) {
+      const group = groups.get(candidate.label) ?? [];
+      group.push(candidate);
+      groups.set(candidate.label, group);
+    }
+    return candidates.map(candidate => {
+      const group = groups.get(candidate.label) ?? [];
+      if (group.length < 2) return { id: candidate.id, name: candidate.label };
+      for (let index = 0; index < candidate.hints.length; index += 1) {
+        const values = group.map(item => item.hints[index] ?? '');
+        if (values.every(Boolean) && new Set(values).size === group.length) {
+          return { id: candidate.id, name: `${candidate.label} · ${candidate.hints[index]}` };
+        }
+      }
+      return { id: candidate.id, name: `${candidate.label} · #${candidate.id.slice(0, 8)}` };
+    });
+  }
+
   protected async searchProducts(event: SubmitEvent): Promise<void> {
     event.preventDefault();
     if (this.lookingUp() || this.busy()) return;
@@ -94,10 +124,16 @@ export class Market {
       const { data } = this.productType() === 'merchandise'
         ? await this.client.read(listMerchandiseProducts({ ...this.client.options(), query: { q, limit: 30 } }))
         : await this.client.read(searchCommercialProducts({ ...this.client.options(), query: { q, limit: 30 } }));
-      const choices = data.map(row => ({ id: row.id,
-        name: 'variant' in row && row.variant ? `${row.canonicalName} · ${row.variant}` : row.canonicalName }));
+      const candidates: Candidate[] = data.map(row => ({
+        id: row.id,
+        label: 'variant' in row && row.variant ? `${row.canonicalName} · ${row.variant}` : row.canonicalName,
+        hints: 'preferredComparisonBasis' in row
+          ? [`al ${basisUnit(row.preferredComparisonBasis)}`, catalogStatuses[row.status] ?? row.status]
+          : [catalogStatuses[row.status] ?? row.status],
+      }));
+      const choices = this.disambiguate(candidates);
       this.choices.set(choices);
-      this.selected.set(choices.length === 1 ? choices[0]?.id ?? '' : '');
+      this.changeProduct(choices.length === 1 ? choices[0]?.id ?? '' : '');
       this.searched.set(true);
     } catch (error) {
       this.feedback.set(explainProblem(error));
