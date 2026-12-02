@@ -1,0 +1,256 @@
+<bb-page-header heading="Consumi AI"
+  description="Costi e chiamate registrati dal ledger. Il costo è quello riportato dal provider: N/D significa sconosciuto, mai zero.">
+  <button pageActions class="btn btn-secondary" type="button" [disabled]="loading()" (click)="load()">Aggiorna</button>
+</bb-page-header>
+<basket-ai-admin-tabs />
+
+<section class="card feature-card" aria-labelledby="usage-filters">
+  <h2 id="usage-filters">Filtri</h2>
+  <div class="period" role="group" aria-label="Periodo">
+    @for (item of periods; track item[0]) {
+      <button class="btn btn-secondary" type="button" [attr.aria-pressed]="period() === item[0]"
+        [class.active]="period() === item[0]" (click)="setPeriod(item[0])">{{ item[1] }}</button>
+    }
+  </div>
+  @if (period() === 'custom') {
+    <div class="filters">
+      <div class="field">
+        <label for="usage-from">Dal</label>
+        <input id="usage-from" class="input" type="date" [value]="customFrom()" #from (change)="setCustom('from', from.value)">
+      </div>
+      <div class="field">
+        <label for="usage-to">Al (incluso)</label>
+        <input id="usage-to" class="input" type="date" [value]="customTo()" #to (change)="setCustom('to', to.value)">
+      </div>
+    </div>
+  }
+  <p class="muted tz">Fuso orario: Europe/Rome</p>
+  @if (rangeError()) { <p class="feature-feedback" role="alert">{{ rangeError() }}</p> }
+  <div class="filters">
+    <div class="field">
+      <label for="usage-provider">Provider</label>
+      <select id="usage-provider" [value]="provider()" #p (change)="setFilter('provider', p.value)">
+        <option value="">Tutti</option>
+        @for (item of providerList; track item) { <option [value]="item">{{ item }}</option> }
+      </select>
+    </div>
+    <div class="field">
+      <label for="usage-model">Modello</label>
+      <input id="usage-model" class="input" type="text" maxlength="128" placeholder="slug esatto" [value]="model()" #m
+        (change)="setFilter('model', m.value)" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="usage-specialist">Specialista</label>
+      <select id="usage-specialist" [value]="specialist()" #s (change)="setFilter('specialist', s.value)">
+        <option value="">Tutti</option>
+        @for (item of specialists; track item) { <option [value]="item">{{ item }}</option> }
+      </select>
+    </div>
+    <div class="field">
+      <label for="usage-cost">Stato costo</label>
+      <select id="usage-cost" [value]="costStatus()" #c (change)="setFilter('costStatus', c.value)">
+        <option value="">Tutti</option>
+        @for (item of costStatuses; track item[0]) { <option [value]="item[0]">{{ item[1] }}</option> }
+      </select>
+    </div>
+  </div>
+  <label class="checkbox-field"><input type="checkbox" [checked]="includeFake()" #fake (change)="setIncludeFake(fake.checked)"> Includi chiamate Fake (test)</label>
+</section>
+
+@if (loading() && !summary()) { <bb-empty-state kind="loading" heading="Caricamento consumi…" /> }
+
+@if (errors().summary) { <p class="feature-feedback" role="alert">Riepilogo non disponibile. {{ errors().summary }}</p> }
+@if (summary(); as s) {
+  <section class="card feature-card" aria-labelledby="usage-kpi" [attr.aria-busy]="loading()">
+    <h2 id="usage-kpi">Riepilogo</h2>
+    @if (!hasData()) { <p class="muted">Nessuna chiamata AI registrata nel periodo selezionato.</p> }
+    <dl class="kpis">
+      <div class="kpi">
+        <dt>{{ s.unknownCostCalls > 0 || s.pendingCalls > 0 ? 'Costo noto (totale noto)' : 'Costo noto' }}</dt>
+        <dd>{{ s.knownCostUsd === null ? 'N/D' : usd(s.knownCostUsd) }}</dd>
+        @if (s.unknownCostCalls > 0 || s.pendingCalls > 0) {
+          <dd class="sub warn">Parziale: {{ count(s.unknownCostCalls) }} chiamate senza costo, {{ count(s.pendingCalls) }} in attesa</dd>
+        } @else if (s.knownCostUsd === 0) { <dd class="sub">Nessun costo riportato (gratuito o solo modelli locali)</dd> }
+      </div>
+      <div class="kpi">
+        <dt>Chiamate</dt>
+        <dd>{{ count(s.calls) }}</dd>
+        <dd class="sub">{{ count(s.succeededCalls) }} ok · {{ count(s.failedCalls) }} errori
+          @if (s.notDispatchedCalls) { · {{ count(s.notDispatchedCalls) }} non inviate (budget) }</dd>
+      </div>
+      <div class="kpi">
+        <dt>Token</dt>
+        <dd>{{ count(s.inputTokens) }} in</dd>
+        <dd class="sub">{{ count(s.outputTokens) }} out
+          @if (s.callsWithoutTokens) { · {{ count(s.callsWithoutTokens) }} chiamate senza token }</dd>
+      </div>
+      <div class="kpi">
+        <dt>Costo sconosciuto</dt>
+        <dd>{{ count(s.unknownCostCalls) }}</dd>
+        <dd class="sub">{{ count(s.pendingCalls) }} in attesa di costo</dd>
+      </div>
+      <div class="kpi">
+        <dt>Latenza</dt>
+        <dd>p50 {{ millis(s.p50LatencyMs) }}</dd>
+        <dd class="sub">p95 {{ millis(s.p95LatencyMs) }}</dd>
+      </div>
+      <div class="kpi">
+        <dt>Costo medio per scontrino</dt>
+        <dd>{{ usd(s.avgKnownCostPerReceiptJobUsd) }}</dd>
+        <dd class="sub">{{ count(s.receiptJobs) }} scontrini</dd>
+      </div>
+      <div class="kpi">
+        <dt>Costo medio per nutrizione</dt>
+        <dd>{{ usd(s.avgKnownCostPerNutritionJobUsd) }}</dd>
+        <dd class="sub">{{ count(s.nutritionJobs) }} estrazioni</dd>
+      </div>
+      <div class="kpi">
+        <dt>Budget mensile</dt>
+        <dd><span class="badge" [class]="budgetClass(s.budget)">{{ budgetState(s.budget) }}</span></dd>
+        @if (s.budget && s.budget.enabled) {
+          <dd class="sub">{{ usd(s.budget.monthSpentUsd) }} / {{ usd(s.budget.limitUsd) }}</dd>
+        }
+      </div>
+    </dl>
+    @if (s.includesFake) { <p class="muted">Il riepilogo include le chiamate Fake.</p> }
+  </section>
+}
+
+@if (errors().series) { <p class="feature-feedback" role="alert">Andamento non disponibile. {{ errors().series }}</p> }
+@if (series().length) {
+  <section class="card feature-card" aria-labelledby="usage-series">
+    <div class="section-head">
+      <h2 id="usage-series">Andamento giornaliero</h2>
+      <div class="period" role="group" aria-label="Metrica">
+        <button class="btn btn-secondary" type="button" [attr.aria-pressed]="metric() === 'cost'" [class.active]="metric() === 'cost'" (click)="metric.set('cost')">Costo noto</button>
+        <button class="btn btn-secondary" type="button" [attr.aria-pressed]="metric() === 'calls'" [class.active]="metric() === 'calls'" (click)="metric.set('calls')">Chiamate</button>
+      </div>
+    </div>
+    <div class="bars" role="list" [attr.aria-label]="'Andamento giornaliero: ' + (metric() === 'cost' ? 'costo noto' : 'chiamate')">
+      @for (day of series(); track day.day) {
+        <div class="bar-slot" role="listitem" [attr.aria-label]="barLabel(day)" [title]="barLabel(day)">
+          <div class="bar" [class.partial]="day.unknownCostCalls > 0" [style.height.%]="barHeight(day)"></div>
+        </div>
+      }
+    </div>
+    <p class="muted bar-axis"><span>{{ series().at(0)?.day }}</span><span>{{ series().at(-1)?.day }}</span></p>
+    <p class="muted">Le barre tratteggiate indicano giorni con chiamate di costo sconosciuto (totale noto).</p>
+  </section>
+}
+
+@if (errors().byModel) { <p class="feature-feedback" role="alert">Dettaglio per modello non disponibile. {{ errors().byModel }}</p> }
+@if (byModel().length) {
+  <section class="card feature-card" aria-labelledby="usage-models">
+    <h2 id="usage-models">Per modello</h2>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr>
+          <th scope="col">Provider</th><th scope="col">Modello effettivo</th><th scope="col">Richiesto</th>
+          <th scope="col" class="num">Chiamate</th><th scope="col" class="num">Token in/out</th>
+          <th scope="col" class="num">Costo noto</th><th scope="col" class="num">Costo medio</th>
+          <th scope="col" class="num">Errori</th><th scope="col" class="num">Sconosciuti</th>
+        </tr></thead>
+        <tbody>
+          @for (row of byModel(); track row.provider + '|' + row.model + '|' + row.requestedModel) {
+            <tr>
+              <td>{{ row.provider }}</td>
+              <td class="slug">{{ row.model }}</td>
+              <td class="slug">{{ row.requestedModel && row.requestedModel !== row.model ? row.requestedModel : '—' }}</td>
+              <td class="num">{{ count(row.calls) }}</td>
+              <td class="num">{{ count(row.inputTokens) }} / {{ count(row.outputTokens) }}</td>
+              <td class="num">{{ rowCost(row.provider, row.knownCostUsd, row.unknownCostCalls) }}</td>
+              <td class="num">{{ row.provider === 'OpenRouter' ? usd(row.avgKnownCostUsd) : 'Locale' }}</td>
+              <td class="num">{{ count(row.errors) }}</td>
+              <td class="num">{{ count(row.unknownCostCalls) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
+
+@if (errors().bySpecialist) { <p class="feature-feedback" role="alert">Dettaglio per specialista non disponibile. {{ errors().bySpecialist }}</p> }
+@if (bySpecialist().length) {
+  <section class="card feature-card" aria-labelledby="usage-specialists">
+    <h2 id="usage-specialists">Per specialista</h2>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr>
+          <th scope="col">Specialista</th><th scope="col" class="num">Chiamate</th><th scope="col" class="num">Token in/out</th>
+          <th scope="col" class="num">Costo noto</th><th scope="col" class="num">Costo medio</th>
+          <th scope="col" class="num">Errori</th><th scope="col" class="num">Sconosciuti</th>
+        </tr></thead>
+        <tbody>
+          @for (row of bySpecialist(); track row.specialist) {
+            <tr>
+              <td>{{ row.specialist }}</td>
+              <td class="num">{{ count(row.calls) }}</td>
+              <td class="num">{{ count(row.inputTokens) }} / {{ count(row.outputTokens) }}</td>
+              <td class="num">{{ rowCost(null, row.knownCostUsd, row.unknownCostCalls) }}</td>
+              <td class="num">{{ usd(row.avgKnownCostUsd) }}</td>
+              <td class="num">{{ count(row.errors) }}</td>
+              <td class="num">{{ count(row.unknownCostCalls) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  </section>
+}
+
+<section class="card feature-card" aria-labelledby="usage-budget">
+  <h2 id="usage-budget">Budget mensile OpenRouter</h2>
+  @if (errors().budget) { <p class="feature-feedback" role="alert">Budget non disponibile. {{ errors().budget }}</p> }
+  @if (budget(); as b) {
+    <p>
+      <span class="badge" [class]="budgetClass(b)">{{ budgetState(b) }}</span>
+      Speso nel mese (costo noto): <strong>{{ usd(b.monthSpentUsd) }}</strong>
+      @if (b.enabled) { su {{ usd(b.limitUsd) }} }
+    </p>
+    <p class="muted">Il budget si applica solo alle chiamate OpenRouter e usa il costo noto: le chiamate con costo sconosciuto non sono conteggiate.</p>
+    @if (budgetFeedback()) { <p class="feature-feedback" role="alert">{{ budgetFeedback() }}</p> }
+    @if (budgetNotice()) { <p class="feature-feedback success" role="status">{{ budgetNotice() }}</p> }
+    <form class="cat-form" (submit)="$event.preventDefault(); saveBudget()">
+      <label class="checkbox-field"><input type="checkbox" [checked]="budgetEnabled()" #be (change)="budgetEnabled.set(be.checked)"> Budget attivo</label>
+      <label>Limite mensile (USD)
+        <input class="input" type="number" min="0" step="0.01" inputmode="decimal" [value]="budgetLimit()" #bl (input)="budgetLimit.set(bl.value)"></label>
+      <label>Soglia di avviso (%)
+        <input class="input" type="number" min="1" max="100" step="1" inputmode="numeric" [value]="budgetWarn()" #bw (input)="budgetWarn.set(bw.value)"></label>
+      <button class="btn btn-primary" type="submit" [disabled]="budgetSaving()">{{ budgetSaving() ? 'Salvataggio…' : 'Salva budget' }}</button>
+    </form>
+  }
+</section>
+
+@if (errors().calls) { <p class="feature-feedback" role="alert">Elenco chiamate non disponibile. {{ errors().calls }}</p> }
+@if (calls().length) {
+  <section class="card feature-card" aria-labelledby="usage-calls">
+    <h2 id="usage-calls">Chiamate recenti</h2>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr>
+          <th scope="col">Data</th><th scope="col">Specialista</th><th scope="col">Provider / modello</th>
+          <th scope="col" class="num">Token in/out</th><th scope="col" class="num">Costo</th>
+          <th scope="col">Esito</th><th scope="col" class="num">Latenza</th>
+        </tr></thead>
+        <tbody>
+          @for (call of calls(); track call.id) {
+            <tr>
+              <td>{{ dateTime(call.startedAt) }}</td>
+              <td>{{ call.specialist }}</td>
+              <td><span class="slug">{{ call.provider }} · {{ callModel(call) }}</span></td>
+              <td class="num">{{ count(call.inputTokens) }} / {{ count(call.outputTokens) }}</td>
+              <td class="num">{{ callCost(call) }}</td>
+              <td><span class="badge" [class.badge-success]="callOk(call)" [class.badge-error]="!callOk(call) && call.providerOutcome !== 'Pending' && call.providerOutcome !== 'NotDispatched'">{{ callOutcome(call) }}</span></td>
+              <td class="num">{{ millis(call.latencyMs) }}</td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (nextCursor()) {
+      <button class="btn btn-secondary more" type="button" [disabled]="loadingMore()" (click)="more()">
+        {{ loadingMore() ? 'Caricamento…' : 'Carica altri' }}</button>
+    }
+  </section>
+}
