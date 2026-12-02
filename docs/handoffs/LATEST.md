@@ -1,4 +1,10 @@
-# Ultimo checkpoint — epic OR (OpenRouter): ADR-34 e dashboard verificate, live bloccato
+# Ultimo checkpoint — epic OR (OpenRouter): OR-G1 PASS, OpenRouter sperimentale
+
+**Stato OR (2026-12-02):** OR-G1 PASS: upgrade drill su 6aa763e, regressione 629/629, smoke live Sparky post ADR-34 su 4b7440a PASS ([evidenza](../evidence/20261202-OR-sparky-regression-2.md), commit e07ab54). OR-G2, OR-G3, OR-G4 BLOCKED (OpenRouter live, serve chiave dedicata con limite di spesa e autorizzazione scritta); G6 PENDING. OpenRouter è funzionalità **sperimentale** fino alla chiusura di OR-G2/G3/G4 (avviso in [deploy/release/README.md](../../deploy/release/README.md)).
+
+**Prossimi passi (autorizzati dal committente):** (1) release `v0.1.0-beta.1` prerelease privata sperimentale, gate aperti non bloccanti: G6 e OR-G2/G3/G4; (2) reinstallazione pulita dell'ambiente personale (autorizzata). OR08 live resta in attesa di chiave e autorizzazione di spesa.
+
+**Epic OR — storico precedente:** ADR-34 e dashboard verificate, live bloccato.
 
 **Epic OR ([handoff coordinatore 2](20261202-OR-coordinator-2.md), [handoff coordinatore 1](20261202-OR-coordinator.md)):** OpenRouter è un provider opzionale per specialista, accanto a Sparky/Fake (ADR-33). Con ADR-34 provider URL e API key si configurano dal pannello admin (chiave cifrata con key ring, mai restituita in chiaro). Ledger `processing.ai_usage_calls`, budget locale, dashboard `/admin/ai/consumi` verificata in browser (totali riconciliati), OpenAPI usage tipizzato. Test backend 629/629 su 71faf9b, frontend api:check/typecheck/lint/build verdi, smoke offline `tests/smoke/live-openrouter` 10/10.
 
