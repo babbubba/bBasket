@@ -195,7 +195,13 @@
               <label class="field">Totale stampato <input inputmode="decimal" maxlength="20" placeholder="Non letto" [ngModel]="fields.declaredTotal" (ngModelChange)="setHeader('declaredTotal', $event)">
                 @if (!fields.declaredTotal) { <small class="muted">Totale non letto dalla foto</small> }
               </label>
-              <label class="field">Valuta <input maxlength="3" placeholder="EUR" [ngModel]="fields.currency" (ngModelChange)="setHeader('currency', $event)"></label>
+              <label class="field">Valuta <input maxlength="3" placeholder="Non letta" autocapitalize="characters" [ngModel]="fields.currency" (ngModelChange)="setCurrency($event)">
+                @if (!fields.currency) {
+                  <small class="muted">Valuta non letta: serve per confermare. <button class="text-button" type="button" (click)="setCurrency('EUR')">Usa EUR</button></small>
+                } @else if (!validCurrency(fields.currency)) {
+                  <small class="muted">Usa il codice di 3 lettere, per esempio EUR.</small>
+                }
+              </label>
             </div>
           </fieldset>
         </section>
@@ -229,6 +235,11 @@
           @if (dirty()) { <p class="muted">Salva le modifiche per ricalcolare la quadratura.</p> }
           @if (review() && !review()?.coverageComplete) {
             <label class="checkbox-field"><input type="checkbox" [ngModel]="attested()" (ngModelChange)="attested.set($event)" [disabled]="dirty() || busy()"> Ho verificato tutte le pagine e le voci.</label>
+          }
+          @if (confirmBlockers().length) {
+            <div class="muted" role="status">Per confermare:
+              <ul>@for (reason of confirmBlockers(); track reason) { <li>{{ reason }}</li> }</ul>
+            </div>
           }
           @if (canDiscrepancy()) {
             <label class="field">Motivo della conferma con scostamento

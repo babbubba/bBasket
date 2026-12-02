@@ -23,16 +23,28 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
         }
         var bundles = await rows.OrderByDescending(row => row.CreatedAt).ThenBy(row => row.Id).Take(Limit(limit)).ToArrayAsync(ct);
         var ids = bundles.Select(row => row.Id).ToArray();
-        var proposals = (await db.CatalogProposals.AsNoTracking().Where(row => ids.Contains(row.BundleId)).ToArrayAsync(ct))
-            .ToLookup(row => row.BundleId);
-        return bundles.Select(bundle => ToView(bundle, proposals[bundle.Id].ToArray())).ToArray();
+        var rowsRead = await db.CatalogProposals.AsNoTracking().Where(row => ids.Contains(row.BundleId)).ToArrayAsync(ct);
+        var receipts = await EvidenceReceiptsAsync(rowsRead, ct);
+        var proposals = rowsRead.ToLookup(row => row.BundleId);
+        return bundles.Select(bundle => ToView(bundle, proposals[bundle.Id].ToArray(), receipts)).ToArray();
     }
 
     public async Task<ProposalBundleView?> GetAsync(Guid id, CancellationToken ct)
     {
         var bundle = await db.CatalogProposalBundles.AsNoTracking().SingleOrDefaultAsync(row => row.Id == id, ct);
         if (bundle is null) return null;
-        return ToView(bundle, await db.CatalogProposals.AsNoTracking().Where(row => row.BundleId == id).ToArrayAsync(ct));
+        var rowsRead = await db.CatalogProposals.AsNoTracking().Where(row => row.BundleId == id).ToArrayAsync(ct);
+        return ToView(bundle, rowsRead, await EvidenceReceiptsAsync(rowsRead, ct));
+    }
+
+    /// <summary>Receipt of each ReceiptLine evidence (line identities are workspace-scoped by the query filter).</summary>
+    private async Task<IReadOnlyDictionary<Guid, Guid>> EvidenceReceiptsAsync(CatalogProposal[] rows, CancellationToken ct)
+    {
+        var lines = rows.Where(row => row.EvidenceKind == EvidenceKinds.ReceiptLine && row.EvidenceId is not null)
+            .Select(row => row.EvidenceId!.Value).Distinct().ToArray();
+        if (lines.Length == 0) return new Dictionary<Guid, Guid>();
+        return await db.ReceiptLineIdentities.AsNoTracking().Where(row => lines.Contains(row.Id))
+            .ToDictionaryAsync(row => row.Id, row => row.ReceiptId, ct);
     }
 
     // ---- Create ------------------------------------------------------------------------------------------------
@@ -267,13 +279,15 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
         _ => throw new CatalogApiException(422, "invalid_limit")
     };
 
-    internal static ProposalBundleView ToView(CatalogProposalBundle bundle, CatalogProposal[] proposals)
+    internal static ProposalBundleView ToView(CatalogProposalBundle bundle, CatalogProposal[] proposals,
+        IReadOnlyDictionary<Guid, Guid>? evidenceReceipts = null)
         => new(bundle.Id, bundle.Status.ToString(), bundle.Version, bundle.CreatedAt, bundle.SubmittedAt, bundle.DecidedAt,
             bundle.DecisionReason, proposals.OrderBy(row => ProposalPayloads.Rank(row.TargetType)).ThenBy(row => row.LocalKey, StringComparer.Ordinal)
                 .Select(row => new ProposalItemView(row.Id, row.LocalKey, row.TargetType.ToString(), row.Status.ToString(), row.DependsOn,
                     JsonSerializer.Deserialize<JsonElement>(row.PayloadJson), row.TargetCanonicalId, row.ExpectedGlobalVersion,
                     row.ApprovedCanonicalId, row.ApprovedCanonicalVersion, row.ApprovedAsReuse, row.EvidenceKind, row.EvidenceId,
-                    row.Reason)).ToArray());
+                    row.Reason, row.EvidenceId is { } line && evidenceReceipts?.TryGetValue(line, out var receipt) == true ? receipt : (Guid?)null))
+                .ToArray());
 }
 
 /// <summary>Locks the current authorization rows of a workspace (FOR SHARE until the transaction ends).</summary>

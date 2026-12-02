@@ -31,10 +31,13 @@ internal sealed record ProposalItemInput(string? Key, string? Type, string? Name
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ProposalBundleInput(ProposalItemInput[]? Items);
 
-/// <summary>Private view of one proposal for its workspace (includes the private evidence pointer).</summary>
+/// <summary>
+/// Private view of one proposal for its workspace (includes the private evidence pointer). EvidenceReceiptId is the receipt
+/// of a ReceiptLine evidence, filled on the owner's reads so the proposal can link back to its receipt.
+/// </summary>
 internal sealed record ProposalItemView(Guid Id, string Key, string Type, string Status, string[] DependsOn, JsonElement Payload,
     Guid? TargetCanonicalId, long? ExpectedGlobalVersion, Guid? ApprovedCanonicalId, long? ApprovedCanonicalVersion,
-    bool ApprovedAsReuse, string? EvidenceKind, Guid? EvidenceId, string? Reason);
+    bool ApprovedAsReuse, string? EvidenceKind, Guid? EvidenceId, string? Reason, Guid? EvidenceReceiptId = null);
 
 internal sealed record ProposalBundleView(Guid Id, string Status, long Version, DateTimeOffset CreatedAt,
     DateTimeOffset? SubmittedAt, DateTimeOffset? DecidedAt, string? DecisionReason, ProposalItemView[] Items);

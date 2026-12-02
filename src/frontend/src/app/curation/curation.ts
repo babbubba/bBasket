@@ -1,5 +1,6 @@
 import { DatePipe } from '@angular/common';
 import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { ActivatedRoute } from '@angular/router';
 import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
@@ -38,6 +39,7 @@ const fieldLabels: Record<string, string> = {
 })
 export class Curation {
   private readonly session = inject(Session);
+  private readonly route = inject(ActivatedRoute);
   private readonly client = inject(ReceiptClient);
   protected readonly directory = inject(ProductDirectory);
   protected readonly types = itemTypes;
@@ -68,10 +70,13 @@ export class Curation {
     void (tab === 'proposte' ? this.loadQueue() : this.loadRecords());
   }
 
-  protected loadQueue(): Promise<void> {
-    return this.run(async () => {
+  protected async loadQueue(): Promise<void> {
+    await this.run(async () => {
       this.queue.set((await this.client.read(listSubmittedProposalBundles({ ...this.client.options(), query: { limit: 50 } }))).data);
     });
+    // Collegamento diretto da «Le mie proposte»: ?bundle=<id> apre la proposta in attesa indicata.
+    const wanted = this.route.snapshot.queryParamMap.get('bundle');
+    if (wanted && !this.bundle() && this.queue().some(row => row.id === wanted)) await this.openBundle(wanted);
   }
 
   protected loadRecords(): Promise<void> {

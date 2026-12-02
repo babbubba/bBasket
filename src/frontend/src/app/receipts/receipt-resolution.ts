@@ -220,7 +220,7 @@ export class ReceiptResolution {
     if (this.familiesLoaded) return;
     this.familiesLoaded = true;
     try {
-      this.families.set((await this.client.read(listMerchandiseProducts({ ...this.client.options(), query: { limit: 200 } }))).data);
+      this.families.set((await this.client.read(listMerchandiseProducts({ ...this.client.options(), query: { limit: 100 } }))).data);
     } catch {
       this.familiesLoaded = false;
     }

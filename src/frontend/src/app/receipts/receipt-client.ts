@@ -25,6 +25,7 @@ export function explain(error: unknown): string {
   if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
   switch (error.code) {
     case 'invalid_receipt_decimal': return 'Controlla quantità e importi. Il totale ammette due cifre decimali.';
+    case 'invalid_receipt_header': return 'Controlla l’intestazione: la valuta va indicata con 3 lettere (per esempio EUR) e il fuso orario deve essere valido.';
     case 'confirmation_requires_review': return 'La bozza richiede una verifica prima della conferma.';
     case 'idempotency_in_progress': return 'Operazione ancora in corso. Attendi un momento e riprova.';
     case 'draft_not_editable': return 'La bozza non è più modificabile.';
