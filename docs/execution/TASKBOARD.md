@@ -50,7 +50,7 @@ Baseline 3.4 consolidata; decisioni funzionali approvate, Slice 01 autorizzata p
 | [OR04](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | IN_PROGRESS | subagente provider (feature/or-provider) | OR02,OR03 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Store multiprovider, API admin providers/models/specialists, compose. | 2026-12-02 | — |
 | [OR05](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR04 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | UI selezione provider/modello e filtri. | 2026-12-01 | — |
 | [OR06](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | IN_PROGRESS | subagente ledger (feature/or-ledger) | OR03,OR04 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | API aggregazioni usage (backend); dashboard dopo. | 2026-12-02 | — |
-| [OR07](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR01,OR02 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Compatibilità trascrizione layout cloud; adapter se necessario. | 2026-12-01 | — |
+| [OR07](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | IN_PROGRESS | subagente trascrittore (feature/or-transcriber) | OR01,OR02 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Contratto receipt-layout-json-v1 e selezione per pin. | 2026-12-02 | — |
 | [OR08](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | OR | TODO | — | OR02,OR03,OR04,OR05,OR06,OR07 | [piano §7](OPENROUTER-INTEGRATION-PLAN.md#7-task-operativi-per-codex) | Regressione Sparky, smoke OpenRouter autorizzati, migrazione/rollback e gate. | 2026-12-01 | — |
 
 ## Gate
