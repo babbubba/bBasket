@@ -128,6 +128,15 @@ export type BrandView = {
     status: string;
 };
 
+export type BudgetDto = {
+    enabled: boolean;
+    limitUsd: number | string;
+    warnPercent: number | string;
+    version: number | string;
+    monthSpentUsd: number | string;
+    state: string;
+};
+
 export type BundleApprovalView = {
     bundleId: string;
     status: string;
@@ -153,6 +162,39 @@ export type BundleDecisionView = {
 
 export type BundleTransitionInput = {
     expectedVersion: null | number | string;
+};
+
+export type CallDto = {
+    id: string;
+    operationKind: string;
+    operationId: string;
+    attempt: null | number | string;
+    specialist: string;
+    provider: string;
+    requestedModel: string;
+    actualModel: null | string;
+    upstreamProvider: null | string;
+    externalGenerationId: null | string;
+    inputTokens: null | number | string;
+    outputTokens: null | number | string;
+    totalTokens: null | number | string;
+    reasoningTokens: null | number | string;
+    cachedTokens: null | number | string;
+    cacheWriteTokens: null | number | string;
+    costUsd: null | number | string;
+    costStatus: string;
+    providerOutcome: string;
+    validationOutcome: null | string;
+    finishReason: null | string;
+    errorCode: null | string;
+    startedAt: string;
+    completedAt: null | string;
+    latencyMs: null | number | string;
+};
+
+export type CallsPage = {
+    items: Array<CallDto>;
+    nextCursor: null | string;
 };
 
 export type CatalogReviewItemView = {
@@ -266,6 +308,17 @@ export type ContributionView = {
 
 export type CsrfResponse = {
     requestToken: string;
+};
+
+export type DayRow = {
+    day: string;
+    calls: number | string;
+    succeeded: number | string;
+    failed: number | string;
+    unknownCostCalls: number | string;
+    inputTokens: number | string;
+    outputTokens: number | string;
+    knownCostUsd: number | string;
 };
 
 export type DuplicateDecisionInput = {
@@ -408,6 +461,22 @@ export type ModelDto = {
     maxCompletionTokens: null | number | string;
     pricing: null | PricingDto;
     compatibility: Array<CompatibilityDto>;
+};
+
+export type ModelRow = {
+    provider: string;
+    model: string;
+    requestedModel: string;
+    calls: number | string;
+    succeeded: number | string;
+    errors: number | string;
+    unknownCostCalls: number | string;
+    inputTokens: number | string;
+    outputTokens: number | string;
+    cachedTokens: number | string;
+    reasoningTokens: number | string;
+    knownCostUsd: number | string;
+    avgKnownCostUsd: null | number | string;
 };
 
 export type NutritionBasisData = {
@@ -1368,6 +1437,18 @@ export type SessionResponse = {
     capabilities: Array<string>;
 };
 
+export type SpecialistRow = {
+    specialist: string;
+    calls: number | string;
+    succeeded: number | string;
+    errors: number | string;
+    unknownCostCalls: number | string;
+    inputTokens: number | string;
+    outputTokens: number | string;
+    knownCostUsd: number | string;
+    avgKnownCostUsd: null | number | string;
+};
+
 export type SpendingChainView = {
     chainId: null | string;
     chainName: null | string;
@@ -1445,6 +1526,33 @@ export type StoreView = {
     postalCode: null | string;
     country: string;
     timeZone: null | string;
+};
+
+export type SummaryDto = {
+    from: string;
+    to: string;
+    timezone: string;
+    includesFake: boolean;
+    knownCostUsd: number | string;
+    calls: number | string;
+    succeededCalls: number | string;
+    failedCalls: number | string;
+    notDispatchedCalls: number | string;
+    pendingCalls: number | string;
+    unknownCostCalls: number | string;
+    callsWithoutTokens: number | string;
+    inputTokens: number | string;
+    outputTokens: number | string;
+    cachedTokens: number | string;
+    reasoningTokens: number | string;
+    avgLatencyMs: null | number | string;
+    p50LatencyMs: null | number | string;
+    p95LatencyMs: null | number | string;
+    receiptJobs: number | string;
+    avgKnownCostPerReceiptJobUsd: null | number | string;
+    nutritionJobs: number | string;
+    avgKnownCostPerNutritionJobUsd: null | number | string;
+    budget: BudgetDto;
 };
 
 export type UploadPageForm = {
@@ -2599,72 +2707,344 @@ export type PutApiV1AdminAiSpecialistsBySpecialistResponse = PutApiV1AdminAiSpec
 export type GetApiV1AdminAiUsageSummaryData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Inclusive start: yyyy-MM-dd (midnight in tz) or ISO instant. Default: to minus 30 days.
+         */
+        from?: string;
+        /**
+         * Exclusive end: yyyy-MM-dd (midnight in tz) or ISO instant. Default: now. Range max 366 days.
+         */
+        to?: string;
+        /**
+         * IANA/Windows time zone id (default UTC).
+         */
+        tz?: string;
+        /**
+         * Provider kind (case-insensitive).
+         */
+        provider?: string;
+        /**
+         * Actual or requested model, max 128 characters.
+         */
+        model?: string;
+        /**
+         * Specialist (phase), case-insensitive.
+         */
+        specialist?: string;
+        /**
+         * Call outcome filter.
+         */
+        outcome?: 'succeeded' | 'failed' | 'pending' | 'notdispatched';
+        /**
+         * Cost status, case-insensitive.
+         */
+        costStatus?: string;
+        /**
+         * Include fake-provider calls (default false).
+         */
+        includeFake?: boolean;
+    };
     url: '/api/v1/admin/ai/usage/summary';
 };
+
+export type GetApiV1AdminAiUsageSummaryErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type GetApiV1AdminAiUsageSummaryError = GetApiV1AdminAiUsageSummaryErrors[keyof GetApiV1AdminAiUsageSummaryErrors];
 
 export type GetApiV1AdminAiUsageSummaryResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: SummaryDto;
 };
+
+export type GetApiV1AdminAiUsageSummaryResponse = GetApiV1AdminAiUsageSummaryResponses[keyof GetApiV1AdminAiUsageSummaryResponses];
 
 export type GetApiV1AdminAiUsageByModelData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Inclusive start: yyyy-MM-dd (midnight in tz) or ISO instant. Default: to minus 30 days.
+         */
+        from?: string;
+        /**
+         * Exclusive end: yyyy-MM-dd (midnight in tz) or ISO instant. Default: now. Range max 366 days.
+         */
+        to?: string;
+        /**
+         * IANA/Windows time zone id (default UTC).
+         */
+        tz?: string;
+        /**
+         * Provider kind (case-insensitive).
+         */
+        provider?: string;
+        /**
+         * Actual or requested model, max 128 characters.
+         */
+        model?: string;
+        /**
+         * Specialist (phase), case-insensitive.
+         */
+        specialist?: string;
+        /**
+         * Call outcome filter.
+         */
+        outcome?: 'succeeded' | 'failed' | 'pending' | 'notdispatched';
+        /**
+         * Cost status, case-insensitive.
+         */
+        costStatus?: string;
+        /**
+         * Include fake-provider calls (default false).
+         */
+        includeFake?: boolean;
+    };
     url: '/api/v1/admin/ai/usage/by-model';
 };
+
+export type GetApiV1AdminAiUsageByModelErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type GetApiV1AdminAiUsageByModelError = GetApiV1AdminAiUsageByModelErrors[keyof GetApiV1AdminAiUsageByModelErrors];
 
 export type GetApiV1AdminAiUsageByModelResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: Array<ModelRow>;
 };
+
+export type GetApiV1AdminAiUsageByModelResponse = GetApiV1AdminAiUsageByModelResponses[keyof GetApiV1AdminAiUsageByModelResponses];
 
 export type GetApiV1AdminAiUsageBySpecialistData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Inclusive start: yyyy-MM-dd (midnight in tz) or ISO instant. Default: to minus 30 days.
+         */
+        from?: string;
+        /**
+         * Exclusive end: yyyy-MM-dd (midnight in tz) or ISO instant. Default: now. Range max 366 days.
+         */
+        to?: string;
+        /**
+         * IANA/Windows time zone id (default UTC).
+         */
+        tz?: string;
+        /**
+         * Provider kind (case-insensitive).
+         */
+        provider?: string;
+        /**
+         * Actual or requested model, max 128 characters.
+         */
+        model?: string;
+        /**
+         * Specialist (phase), case-insensitive.
+         */
+        specialist?: string;
+        /**
+         * Call outcome filter.
+         */
+        outcome?: 'succeeded' | 'failed' | 'pending' | 'notdispatched';
+        /**
+         * Cost status, case-insensitive.
+         */
+        costStatus?: string;
+        /**
+         * Include fake-provider calls (default false).
+         */
+        includeFake?: boolean;
+    };
     url: '/api/v1/admin/ai/usage/by-specialist';
 };
+
+export type GetApiV1AdminAiUsageBySpecialistErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type GetApiV1AdminAiUsageBySpecialistError = GetApiV1AdminAiUsageBySpecialistErrors[keyof GetApiV1AdminAiUsageBySpecialistErrors];
 
 export type GetApiV1AdminAiUsageBySpecialistResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: Array<SpecialistRow>;
 };
+
+export type GetApiV1AdminAiUsageBySpecialistResponse = GetApiV1AdminAiUsageBySpecialistResponses[keyof GetApiV1AdminAiUsageBySpecialistResponses];
 
 export type GetApiV1AdminAiUsageTimeseriesData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Inclusive start: yyyy-MM-dd (midnight in tz) or ISO instant. Default: to minus 30 days.
+         */
+        from?: string;
+        /**
+         * Exclusive end: yyyy-MM-dd (midnight in tz) or ISO instant. Default: now. Range max 366 days.
+         */
+        to?: string;
+        /**
+         * IANA/Windows time zone id (default UTC).
+         */
+        tz?: string;
+        /**
+         * Provider kind (case-insensitive).
+         */
+        provider?: string;
+        /**
+         * Actual or requested model, max 128 characters.
+         */
+        model?: string;
+        /**
+         * Specialist (phase), case-insensitive.
+         */
+        specialist?: string;
+        /**
+         * Call outcome filter.
+         */
+        outcome?: 'succeeded' | 'failed' | 'pending' | 'notdispatched';
+        /**
+         * Cost status, case-insensitive.
+         */
+        costStatus?: string;
+        /**
+         * Include fake-provider calls (default false).
+         */
+        includeFake?: boolean;
+        /**
+         * Only "day" is supported (default day).
+         */
+        granularity?: 'day';
+    };
     url: '/api/v1/admin/ai/usage/timeseries';
 };
+
+export type GetApiV1AdminAiUsageTimeseriesErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type GetApiV1AdminAiUsageTimeseriesError = GetApiV1AdminAiUsageTimeseriesErrors[keyof GetApiV1AdminAiUsageTimeseriesErrors];
 
 export type GetApiV1AdminAiUsageTimeseriesResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: Array<DayRow>;
 };
+
+export type GetApiV1AdminAiUsageTimeseriesResponse = GetApiV1AdminAiUsageTimeseriesResponses[keyof GetApiV1AdminAiUsageTimeseriesResponses];
 
 export type GetApiV1AdminAiUsageCallsData = {
     body?: never;
     path?: never;
-    query?: never;
+    query?: {
+        /**
+         * Inclusive start: yyyy-MM-dd (midnight in tz) or ISO instant. Default: to minus 30 days.
+         */
+        from?: string;
+        /**
+         * Exclusive end: yyyy-MM-dd (midnight in tz) or ISO instant. Default: now. Range max 366 days.
+         */
+        to?: string;
+        /**
+         * IANA/Windows time zone id (default UTC).
+         */
+        tz?: string;
+        /**
+         * Provider kind (case-insensitive).
+         */
+        provider?: string;
+        /**
+         * Actual or requested model, max 128 characters.
+         */
+        model?: string;
+        /**
+         * Specialist (phase), case-insensitive.
+         */
+        specialist?: string;
+        /**
+         * Call outcome filter.
+         */
+        outcome?: 'succeeded' | 'failed' | 'pending' | 'notdispatched';
+        /**
+         * Cost status, case-insensitive.
+         */
+        costStatus?: string;
+        /**
+         * Include fake-provider calls (default false).
+         */
+        includeFake?: boolean;
+        /**
+         * Page size 1-200 (default 50).
+         */
+        limit?: number;
+        /**
+         * Opaque cursor from the previous page's nextCursor.
+         */
+        cursor?: string;
+    };
     url: '/api/v1/admin/ai/usage/calls';
 };
+
+export type GetApiV1AdminAiUsageCallsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type GetApiV1AdminAiUsageCallsError = GetApiV1AdminAiUsageCallsErrors[keyof GetApiV1AdminAiUsageCallsErrors];
 
 export type GetApiV1AdminAiUsageCallsResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: CallsPage;
 };
+
+export type GetApiV1AdminAiUsageCallsResponse = GetApiV1AdminAiUsageCallsResponses[keyof GetApiV1AdminAiUsageCallsResponses];
 
 export type GetApiV1AdminAiUsageBudgetData = {
     body?: never;
@@ -2673,12 +3053,23 @@ export type GetApiV1AdminAiUsageBudgetData = {
     url: '/api/v1/admin/ai/usage/budget';
 };
 
+export type GetApiV1AdminAiUsageBudgetErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+};
+
+export type GetApiV1AdminAiUsageBudgetError = GetApiV1AdminAiUsageBudgetErrors[keyof GetApiV1AdminAiUsageBudgetErrors];
+
 export type GetApiV1AdminAiUsageBudgetResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: BudgetDto;
 };
+
+export type GetApiV1AdminAiUsageBudgetResponse = GetApiV1AdminAiUsageBudgetResponses[keyof GetApiV1AdminAiUsageBudgetResponses];
 
 export type PutApiV1AdminAiUsageBudgetData = {
     body?: null | SaveBudget;
@@ -2687,12 +3078,35 @@ export type PutApiV1AdminAiUsageBudgetData = {
     url: '/api/v1/admin/ai/usage/budget';
 };
 
+export type PutApiV1AdminAiUsageBudgetErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type PutApiV1AdminAiUsageBudgetError = PutApiV1AdminAiUsageBudgetErrors[keyof PutApiV1AdminAiUsageBudgetErrors];
+
 export type PutApiV1AdminAiUsageBudgetResponses = {
     /**
      * OK
      */
-    200: unknown;
+    200: BudgetDto;
 };
+
+export type PutApiV1AdminAiUsageBudgetResponse = PutApiV1AdminAiUsageBudgetResponses[keyof PutApiV1AdminAiUsageBudgetResponses];
 
 export type ListRetailChainsData = {
     body?: never;

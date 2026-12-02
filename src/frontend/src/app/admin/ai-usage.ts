@@ -9,11 +9,13 @@ import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { AiAdminTabs } from './ai-admin-tabs';
 import { addDays, count, dateTime, localToday, millis, TIME_ZONE, toNumber, usd } from './ai-format';
-import type { BudgetStatus, CallRow, CallsPage, DayRow, ModelRow, SpecialistRow, UsageSummary } from './ai-usage-types';
+import type {
+  BudgetDto, CallDto, CallsPage, DayRow, GetApiV1AdminAiUsageCallsData, ModelRow, SpecialistRow, SummaryDto,
+} from '../api/generated/types.gen';
 
 type Period = 'today' | '7d' | '30d' | 'month' | 'custom';
 type Section = 'summary' | 'byModel' | 'bySpecialist' | 'series' | 'calls' | 'budget';
-type Query = Record<string, string | number | boolean | undefined>;
+type Query = NonNullable<GetApiV1AdminAiUsageCallsData['query']>;
 
 const SPECIALISTS = ['ReceiptExtractor', 'ProductResolver', 'MerchandiseClassifier', 'NutritionExtractor', 'ReceiptTranscriber'];
 const PROVIDERS = ['OpenRouter', 'Sparky', 'Fake'];
@@ -70,13 +72,13 @@ export class AiUsage {
   protected readonly includeFake = signal(false);
   protected readonly metric = signal<'cost' | 'calls'>('cost');
 
-  protected readonly summary = signal<UsageSummary | null>(null);
+  protected readonly summary = signal<SummaryDto | null>(null);
   protected readonly byModel = signal<ModelRow[]>([]);
   protected readonly bySpecialist = signal<SpecialistRow[]>([]);
   protected readonly series = signal<DayRow[]>([]);
-  protected readonly calls = signal<CallRow[]>([]);
+  protected readonly calls = signal<CallDto[]>([]);
   protected readonly nextCursor = signal<string | null>(null);
-  protected readonly budget = signal<BudgetStatus | null>(null);
+  protected readonly budget = signal<BudgetDto | null>(null);
   protected readonly errors = signal<Partial<Record<Section, string>>>({});
   protected readonly loading = signal(false);
   protected readonly loadingMore = signal(false);
@@ -96,7 +98,7 @@ export class AiUsage {
 
   protected readonly maxBar = computed(() => {
     const cost = this.metric() === 'cost';
-    return Math.max(0, ...this.series().map(day => (cost ? toNumber(day.knownCostUsd) : day.calls) ?? 0));
+    return Math.max(0, ...this.series().map(day => toNumber(cost ? day.knownCostUsd : day.calls) ?? 0));
   });
 
   constructor() { void this.load(); }
@@ -132,9 +134,8 @@ export class AiUsage {
     };
   }
 
-  // The usage endpoints expose no typed query parameters in the OpenAPI contract: attach them to the options.
-  private options(query: Query) {
-    return { ...this.client.options(), query } as ReturnType<ReceiptClient['options']>;
+  private options<T extends object>(query: T) {
+    return { ...this.client.options(), query };
   }
 
   protected setPeriod(period: Period): void {
@@ -170,10 +171,10 @@ export class AiUsage {
       this.client.read(request).then(result => { if (run === this.seq) apply(result.data as T); },
         error => { if (run === this.seq) this.errors.update(current => ({ ...current, [section]: explainUsage(error) })); });
     await Promise.all([
-      guard<UsageSummary>('summary', getApiV1AdminAiUsageSummary(this.options(query)), data => this.summary.set(data)),
+      guard<SummaryDto>('summary', getApiV1AdminAiUsageSummary(this.options(query)), data => this.summary.set(data)),
       guard<ModelRow[]>('byModel', getApiV1AdminAiUsageByModel(this.options(query)), data => this.byModel.set(data)),
       guard<SpecialistRow[]>('bySpecialist', getApiV1AdminAiUsageBySpecialist(this.options(query)), data => this.bySpecialist.set(data)),
-      guard<DayRow[]>('series', getApiV1AdminAiUsageTimeseries(this.options({ ...query, granularity: 'day' })), data => this.series.set(data)),
+      guard<DayRow[]>('series', getApiV1AdminAiUsageTimeseries(this.options({ ...query, granularity: 'day' as const })), data => this.series.set(data)),
       guard<CallsPage>('calls', getApiV1AdminAiUsageCalls(this.options({ ...query, limit: 50 })), data => {
         this.calls.set(data.items); this.nextCursor.set(data.nextCursor);
       }),
@@ -186,13 +187,13 @@ export class AiUsage {
     try {
       const result = await this.client.read(getApiV1AdminAiUsageBudget(this.client.options()));
       if (run !== this.seq) return;
-      this.applyBudget(result.data as BudgetStatus, result.etag);
+      this.applyBudget(result.data as BudgetDto, result.etag);
     } catch (error) {
       if (run === this.seq) this.errors.update(current => ({ ...current, budget: explainUsage(error) }));
     }
   }
 
-  private applyBudget(status: BudgetStatus, etag: string): void {
+  private applyBudget(status: BudgetDto, etag: string): void {
     this.budget.set(status);
     this.budgetEtag = etag;
     this.budgetEnabled.set(status.enabled);
@@ -238,7 +239,7 @@ export class AiUsage {
       const { data, etag } = await this.client.mutate(undefined, this.budgetEtag, headers =>
         putApiV1AdminAiUsageBudget({ ...this.client.options(), headers,
           body: { limitUsd: limit, warnPercent: warn, enabled: this.budgetEnabled() } }));
-      this.applyBudget(data as BudgetStatus, etag);
+      this.applyBudget(data as BudgetDto, etag);
       this.budgetNotice.set('Budget aggiornato.');
     } catch (error) {
       this.budgetFeedback.set(explainUsage(error));
@@ -252,7 +253,7 @@ export class AiUsage {
 
   protected barHeight(day: DayRow): number {
     const max = this.maxBar();
-    const value = (this.metric() === 'cost' ? toNumber(day.knownCostUsd) : day.calls) ?? 0;
+    const value = toNumber(this.metric() === 'cost' ? day.knownCostUsd : day.calls) ?? 0;
     return max > 0 ? Math.max(value > 0 ? 2 : 0, (value / max) * 100) : 0;
   }
 
@@ -260,7 +261,7 @@ export class AiUsage {
     return `${day.day}: ${count(day.calls)} chiamate, costo noto ${usd(day.knownCostUsd)}${day.unknownCostCalls ? `, ${day.unknownCostCalls} senza costo` : ''}`;
   }
 
-  protected budgetState(status: BudgetStatus | null): string {
+  protected budgetState(status: BudgetDto | null): string {
     switch (status?.state) {
       case 'ok': return 'Nei limiti';
       case 'warning': return 'Soglia di avviso raggiunta';
@@ -270,7 +271,7 @@ export class AiUsage {
     }
   }
 
-  protected budgetClass(status: BudgetStatus | null): string {
+  protected budgetClass(status: BudgetDto | null): string {
     switch (status?.state) {
       case 'ok': return 'badge-success';
       case 'warning': return 'badge-warning';
@@ -280,13 +281,17 @@ export class AiUsage {
   }
 
   /** Zero is a real "free" amount; null is unknown and must never read as zero. */
-  protected rowCost(provider: string | null, known: number | null, unknown: number): string {
+  protected positive(value: unknown): boolean { return (toNumber(value) ?? 0) > 0; }
+
+  protected rowCost(provider: string | null, knownValue: number | string | null, unknownValue: number | string): string {
     if (provider !== null && provider !== 'OpenRouter') return 'Locale';
+    const known = toNumber(knownValue);
+    const unknown = toNumber(unknownValue) ?? 0;
     const base = known === null ? 'N/D' : known === 0 && unknown === 0 ? 'Gratuito ($0)' : usd(known);
     return unknown > 0 ? `${base} + ${count(unknown)} N/D` : base;
   }
 
-  protected callCost(call: CallRow): string {
+  protected callCost(call: CallDto): string {
     switch (call.costStatus) {
       case 'Reported':
       case 'Reconciled': return call.costUsd === null ? 'N/D' : call.costUsd === 0 ? 'Gratuito ($0)' : usd(call.costUsd);
@@ -296,20 +301,20 @@ export class AiUsage {
     }
   }
 
-  protected callModel(call: CallRow): string {
+  protected callModel(call: CallDto): string {
     return call.actualModel ?? call.requestedModel ?? 'N/D';
   }
 
-  protected callOutcome(call: CallRow): string {
+  protected callOutcome(call: CallDto): string {
     if (this.callOk(call)) return 'OK';
     if (call.providerOutcome === 'Pending') return 'In corso';
     if (call.providerOutcome === 'NotDispatched') return 'Non inviata';
     return call.errorCode ?? [call.providerOutcome, call.validationOutcome].filter(Boolean).join(' / ');
   }
 
-  protected callOk(call: CallRow): boolean {
+  protected callOk(call: CallDto): boolean {
     return call.providerOutcome === 'Succeeded' && call.validationOutcome === 'Validated';
   }
 
-  protected hasData(): boolean { return !!this.summary() && this.summary()!.calls + this.summary()!.notDispatchedCalls > 0; }
+  protected hasData(): boolean { return !!this.summary() && (toNumber(this.summary()!.calls) ?? 0) + (toNumber(this.summary()!.notDispatchedCalls) ?? 0) > 0; }
 }
