@@ -166,36 +166,10 @@ internal sealed class MarketQuery(BasketDbContext db)
         PriceUnit.Liter => "l", _ => "pz"
     };
 
-    private static string DenominatorText(PriceBasis basis) => basis switch
+    internal static string DenominatorText(PriceBasis basis) => basis switch
     {
         PriceBasis.NetMass or PriceBasis.DrainedMass => "kg", PriceBasis.Volume => "l", PriceBasis.Item => "pz", _ => "pack"
     };
-
-    // ---- Owner: status of the workspace's own price sources -------------------------------------------------------
-
-    public async Task<PriceSourcesView> SourcesAsync(string? status, int? limit, string? cursor, CancellationToken ct)
-    {
-        var take = limit ?? DefaultLimit;
-        if (take is < 1 or > 200) throw new CatalogApiException(422, "invalid_limit");
-        PriceSourceStatus? wanted = null;
-        if (status is not null)
-            wanted = Enum.TryParse<PriceSourceStatus>(status, false, out var parsed) && Enum.IsDefined(parsed) ? parsed : throw new CatalogApiException(422, "invalid_status");
-        Guid? after = null;
-        if (cursor is not null) after = Guid.TryParse(cursor, out var id) ? id : throw new CatalogApiException(422, "invalid_cursor");
-
-        // The persistence filter scopes the query to the caller's workspace: a workspace never sees another one's sources.
-        var query = db.PriceObservationSources.AsNoTracking().AsQueryable();
-        if (wanted is { } statusValue) query = query.Where(row => row.Status == statusValue);
-        if (after is { } afterId) query = query.Where(row => row.Id.CompareTo(afterId) > 0);
-        var rows = await query.OrderBy(row => row.Id).Take(take + 1).Select(row => new
-        {
-            row.Id, row.ReceiptId, row.RevisionId, row.LineIdentityId, row.Status, row.Reason, row.RuleVersion, row.UpdatedAt,
-            AuthorizationVersion = db.ContributionAuthorizations.Where(auth => auth.Id == row.AuthorizationId).Select(auth => (long?)auth.Version).FirstOrDefault()
-        }).ToListAsync(ct);
-        var page = rows.Take(take).Select(row => new PriceSourceView(row.Id, row.ReceiptId, row.RevisionId, row.LineIdentityId, row.Status.ToString(),
-            row.Reason, row.RuleVersion, row.AuthorizationVersion, row.Status == PriceSourceStatus.Published, row.UpdatedAt)).ToArray();
-        return new PriceSourcesView(page, rows.Count > take ? page[^1].Id.ToString() : null);
-    }
 
     private static class Cursor
     {

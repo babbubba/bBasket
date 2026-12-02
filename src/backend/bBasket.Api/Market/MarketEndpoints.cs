@@ -11,6 +11,7 @@ internal static class MarketEndpoints
         services.TryAddSingleton(TimeProvider.System);
         services.AddScoped<PriceProjection>();
         services.AddScoped<MarketQuery>();
+        services.AddScoped<PriceSourceDiagnostics>();
     }
 
     public static void MapMarket(this RouteGroupBuilder api)
@@ -29,11 +30,22 @@ internal static class MarketEndpoints
                 "Counts are observations, never users; ordering by price requires compatible merchandise, currency, basis and promotion policy.")
             .Produces<MarketPricesView>().ProducesProblem(422);
 
-        workspace.MapGet("/contributions/price-sources", (string? status, int? limit, string? cursor, MarketQuery query, CancellationToken ct)
-                => query.SourcesAsync(status, limit, cursor, ct))
+        workspace.MapGet("/contributions/price-sources", (string? status, string? reason, Guid? receiptId, Guid? lineIdentityId, bool? current,
+                int? limit, string? cursor, PriceSourceDiagnostics diagnostics, CancellationToken ct)
+                => diagnostics.ListAsync(status, reason, receiptId, lineIdentityId, current, limit, cursor, ct))
             .WithTags("Contributions")
             .WithName("ListPriceSources")
-            .WithSummary("Owner-only status and reason of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn).")
+            .WithSummary("Owner-only diagnostics of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn): filter by status, reason, receipt or line, " +
+                "with the printed line description, the receipt day, the missing identity part, a machine-readable suggestedAction per reason and a summary of the live sources by status and reason.")
             .Produces<PriceSourcesView>().ProducesProblem(422);
+
+        workspace.MapPost("/contributions/price-sources/reevaluate", (PriceSourcesReevaluateInput input, PriceSourceDiagnostics diagnostics, CancellationToken ct)
+                => diagnostics.ReevaluateAsync(input, ct))
+            .AddEndpointFilter<CatalogIdempotencyFilter>()
+            .WithTags("Contributions")
+            .WithName("ReevaluatePriceSources")
+            .WithSummary("Owner-only: re-evaluates the live price sources of the workspace (optionally of the listed receipts, at most 100) with the current catalog and receipt facts, " +
+                "under the same locks as a publication. Idempotent, never grants consent and never duplicates an observation.")
+            .Produces<PriceSourcesReevaluateView>().ProducesProblem(403).ProducesProblem(404).ProducesProblem(422);
     }
 }

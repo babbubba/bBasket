@@ -151,12 +151,22 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
         return workspaces.Count;
     }
 
-    private async Task ReevaluateWorkspaceAsync(Guid workspaceId, CancellationToken ct)
+    internal async Task<int> ReevaluateWorkspaceAsync(Guid workspaceId, CancellationToken ct)
     {
         var ids = await db.Database.SqlQuery<Guid>($"""
             SELECT id AS "Value" FROM personal.price_observation_sources WHERE workspace_id = {workspaceId} AND status <> 'Withdrawn' ORDER BY id
             """).ToListAsync(ct);
-        await ReevaluateAsync(ids.ToArray(), null, ct);
+        return await ReevaluateAsync(ids.ToArray(), null, ct);
+    }
+
+    /// <summary>Re-evaluates the live sources of the given receipts of one workspace (the owner's retry after correcting a receipt).</summary>
+    internal async Task<int> ReevaluateReceiptsAsync(Guid workspaceId, Guid[] receiptIds, CancellationToken ct)
+    {
+        var ids = await db.Database.SqlQuery<Guid>($"""
+            SELECT id AS "Value" FROM personal.price_observation_sources
+            WHERE workspace_id = {workspaceId} AND receipt_id = ANY({receiptIds}) AND status <> 'Withdrawn' ORDER BY id
+            """).ToListAsync(ct);
+        return await ReevaluateAsync(ids.ToArray(), null, ct);
     }
 
     // ---- Evaluation ------------------------------------------------------------------------------------------------
