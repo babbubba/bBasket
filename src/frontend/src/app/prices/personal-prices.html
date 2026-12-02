@@ -1,23 +1,52 @@
 @if (principal()?.workspaceId) {
-  <bb-page-header heading="Storico acquisti"
-    description="Prezzi dei tuoi scontrini confermati, con quantità e formati registrati all’acquisto." />
-  <form class="card price-filters" aria-label="Filtri dello storico" (submit)="search($event)">
-    <label class="field search-field">Prodotto o testo stampato <input name="q" type="search" maxlength="120"></label>
+  <p class="scope-intro">
+    I prezzi dei tuoi scontrini confermati, come realmente pagati. Sono privati: li vedi anche senza condividerli, senza punto vendita verificato
+    e senza prodotto di catalogo. Il netto della riga è sempre mostrato; il prezzo al kg o al litro solo quando la quantità è documentata.
+    <a class="price-link inline" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
+  </p>
+
+  <form class="card price-filters" aria-label="Filtri dei miei prezzi" (submit)="search($event)">
+    <label class="field search-field">Prodotto o testo stampato <input name="q" type="search" maxlength="120" placeholder="Es. coca cola zero"></label>
     <label class="field">Dal <input name="from" type="date"></label>
     <label class="field">Al <input name="to" type="date"></label>
     <label class="field">Valuta <input name="currency" value="EUR" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
+    <label class="field">Identificazione
+      <select name="identity">
+        <option value="">Tutte le righe</option>
+        <option value="Verified">Identificato (prodotto verificato)</option>
+        <option value="Unresolved">Non identificato (testo stampato)</option>
+      </select>
+    </label>
+    <label class="field">Promozione
+      <select name="promo">
+        <option value="">Tutte</option>
+        <option value="yes">Con promozione</option>
+        <option value="no">Senza promozione</option>
+      </select>
+    </label>
+    <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" />
+    <bb-product-search label="Prodotto verificato (facoltativo)" (chosen)="product.set($event)" />
     <button class="btn btn-primary" type="submit" [disabled]="busy()">Mostra acquisti</button>
   </form>
+  @if (product(); as chosen) {
+    <p class="muted filter-chip">Filtro prodotto: <strong>{{ chosen.label }}</strong></p>
+  }
 
-  @if (busy()) {
+  @if (busy() && !rows().length) {
     <bb-empty-state class="results-state" kind="loading" heading="Caricamento acquisti…" />
   } @else if (feedback()) {
     <bb-empty-state class="results-state" kind="error" heading="Aggiornamento degli acquisti non riuscito" [description]="feedback()" />
-  } @else if (!rows().length) {
-    <bb-empty-state heading="Nessun acquisto confermato" description="Prova a cambiare il testo, il periodo o la valuta." />
+  } @else if (loaded() && !rows().length) {
+    <bb-empty-state heading="Nessun acquisto trovato"
+      description="Non ci sono acquisti confermati con questi filtri. Prova a cambiare testo, periodo, valuta o rimuovere i filtri su identificazione e promozione." />
   }
 
   @if (rows().length) {
+    @if (series().length) {
+      <bb-price-trend [series]="series()" scope="personal" [partial]="!!next()" />
+    } @else {
+      <p class="price-notice">Nessun andamento: servono acquisti di un prodotto verificato con quantità documentata e prezzi confrontabili. I netti di riga restano nell’elenco.</p>
+    }
     <section aria-labelledby="purchase-lines">
       <div class="price-section-head"><h2 id="purchase-lines">Acquisti registrati</h2></div>
       <div class="card price-table">
@@ -28,7 +57,7 @@
           <tbody>
             @for (row of rows(); track row.lineId) {
               <tr>
-                <th scope="row"><ng-container *ngTemplateOutlet="product; context: { $implicit: row }" /></th>
+                <th scope="row"><ng-container *ngTemplateOutlet="article; context: { $implicit: row }" /></th>
                 <td><ng-container *ngTemplateOutlet="purchase; context: { $implicit: row }" /></td>
                 <td class="num"><ng-container *ngTemplateOutlet="values; context: { $implicit: row }" /></td>
               </tr>
@@ -39,7 +68,7 @@
       <ul class="price-cards">
         @for (row of rows(); track row.lineId) {
           <li class="card price-card">
-            <div><ng-container *ngTemplateOutlet="product; context: { $implicit: row }" /></div>
+            <div><ng-container *ngTemplateOutlet="article; context: { $implicit: row }" /></div>
             <div><ng-container *ngTemplateOutlet="purchase; context: { $implicit: row }" /></div>
             <div class="price-card-values"><ng-container *ngTemplateOutlet="values; context: { $implicit: row }" /></div>
           </li>
@@ -52,11 +81,23 @@
   }
 }
 
-<ng-template #product let-row>
+<ng-template #article let-row>
   <div class="result-title">
     <strong>{{ row.name ?? 'Articolo senza descrizione' }}</strong>
     @if (row.kind === 'Return') { <bb-status-badge label="Reso" /> }
   </div>
+  <p class="result-meta">
+    @if (identified(row)) {
+      <bb-status-badge tone="success" label="Identificato" />
+    } @else {
+      <bb-status-badge tone="warning" label="Non identificato (testo stampato)" />
+    }
+    @if (promotions[row.promotion]; as promotion) {
+      @if (row.promotion !== 'Regular' && row.promotion !== 'None') { <bb-status-badge [tone]="row.promotion === 'Unknown' ? 'neutral' : 'info'" [label]="promotion" /> }
+    }
+  </p>
+  @if (shownPrinted(row); as printed) { <p class="result-meta">Testo stampato: {{ printed }}</p> }
+  @if (row.matchedOn) { <p class="result-meta">{{ matches[row.matchedOn] ?? row.matchedOn }}</p> }
   @if (format(row.format); as historic) { <p class="result-meta">Formato all’acquisto: {{ historic }}</p> }
 </ng-template>
 
@@ -69,10 +110,20 @@
   @if (row.lineNet !== null) {
     <strong class="result-amount">{{ price(row.lineNet, row.currency) }}</strong>
     <p class="result-meta">Netto della riga</p>
+  } @else {
+    <p class="result-meta">Netto della riga non noto</p>
   }
-  @if (row.saleQuantity) { <p class="result-meta tabular">Quantità in acquisto: {{ decimal(row.saleQuantity) }} {{ row.saleUnit }}</p> }
+  @if (row.saleQuantity) {
+    <p class="result-meta tabular">Quantità: {{ decimal(row.saleQuantity) }} {{ row.saleUnit }} · {{ origins[row.quantityOrigin] ?? row.quantityOrigin }}</p>
+  } @else {
+    <p class="result-meta">Quantità non documentata</p>
+  }
   @if (row.recordedUnitPrice) { <p class="result-meta tabular">Prezzo unitario registrato: {{ price(row.recordedUnitPrice, row.currency) }}</p> }
-  @for (unit of row.prices; track unit.basis) {
-    <p class="result-meta tabular">{{ price(unit.amount, row.currency) }} / {{ basisUnit(unit.basis) }}</p>
+  @if (showUnitPrices(row)) {
+    @for (unit of row.prices; track unit.basis) {
+      <p class="result-meta tabular">{{ price(unit.amount, row.currency) }} / {{ basisUnit(unit.basis) }}</p>
+    }
+  } @else if (row.comparableReason) {
+    <p class="result-meta">{{ comparableReasons[row.comparableReason] ?? 'Nessun prezzo unitario confrontabile.' }}</p>
   }
 </ng-template>

@@ -9,6 +9,12 @@ export function price(value: string, currency: string): string {
   return `${decimal(value, 2)} ${currency === 'EUR' ? '€' : currency}`;
 }
 
+/** Data di acquisto `AAAA-MM-GG` come `GG/MM/AAAA`, senza passare dal fuso orario. */
+export function day(value: string | null | undefined): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? '');
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : value ?? '';
+}
+
 export function storeLabel(store: { address: string | null; city: string | null; storeCode: string | null }): string {
   return [store.address, store.city].filter(Boolean).join(', ') || store.storeCode || 'Punto vendita';
 }

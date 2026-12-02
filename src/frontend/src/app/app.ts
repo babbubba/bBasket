@@ -25,13 +25,12 @@ interface Destination {
 const overview: Destination = { label: 'Panoramica', path: '/', icon: homeOutline };
 const receipts: Destination = { label: 'Scontrini', path: '/', view: 'scontrini', icon: receiptOutline };
 const capture: Destination = { label: 'Scansiona', path: '/', view: 'acquisisci', icon: cameraOutline, workspace: true };
-const market: Destination = { label: 'Prezzi osservati', path: '/mercato', icon: trendingUpOutline, workspace: true };
+const market: Destination = { label: 'Prezzi', path: '/prezzi', icon: trendingUpOutline, workspace: true };
 const settings: Destination = { label: 'Impostazioni', path: '/impostazioni', icon: settingsOutline };
 const personal: Destination[] = [
   overview,
   receipts,
   { label: 'La mia spesa', path: '/spesa', icon: walletOutline, workspace: true },
-  { label: 'Storico acquisti', path: '/acquisti', icon: receiptOutline, workspace: true },
   market,
   { label: 'Nutrizione', path: '/nutrizione', icon: heartOutline },
 ];

@@ -1,0 +1,157 @@
+@if (sessionActive()) {
+  <bb-page-header heading="Perché i miei prezzi non sono condivisi?"
+    description="Per ogni riga dei tuoi scontrini vedi se il prezzo è condiviso nel mercato e, se non lo è, cosa manca. I tuoi acquisti restano sempre visibili in «I miei prezzi».">
+    <a pageActions class="btn btn-secondary" routerLink="/prezzi" [queryParams]="{ ambito: 'personali' }">Torna ai prezzi</a>
+  </bb-page-header>
+
+  @if (feedback()) {
+    <bb-empty-state class="results-state" kind="error" heading="Operazione non riuscita" [description]="feedback()">
+      <button stateActions class="btn btn-secondary" type="button" (click)="load()">Riprova</button>
+    </bb-empty-state>
+  }
+  @if (notice()) { <p class="price-notice" role="status">{{ notice() }}</p> }
+
+  @if (summary(); as overview) {
+    <section class="card" aria-labelledby="sources-summary">
+      <div class="price-section-head">
+        <h2 id="sources-summary">Riepilogo delle fonti</h2>
+        <bb-status-badge [tone]="overview.sharingEnabled ? 'success' : 'neutral'"
+          [label]="overview.sharingEnabled ? 'Condivisione dei prezzi attiva' : 'Condivisione dei prezzi non attiva'" />
+      </div>
+      @if (!overview.sharingEnabled) {
+        <p class="price-notice">
+          La condivisione dei prezzi non è autorizzata: nessun tuo prezzo entra nel mercato. Puoi decidere nelle
+          <a class="price-link inline" routerLink="/impostazioni" fragment="s-Price">impostazioni di condivisione</a>;
+          questa pagina non la attiva mai al posto tuo.
+        </p>
+      }
+      @if (!+overview.total) {
+        <p class="muted">Non ci sono ancora fonti di prezzo: compaiono dopo la conferma di uno scontrino.</p>
+      } @else {
+        <p class="muted tabular">Fonti di prezzo attive: {{ overview.total }}</p>
+        <ul class="status-counts" aria-label="Fonti per stato">
+          @for (row of counts(); track row.status) {
+            <li><bb-status-badge [tone]="statusTones[row.status] ?? 'neutral'" [label]="(statusLabels[row.status] ?? row.status) + ': ' + row.count" /></li>
+          }
+        </ul>
+        @if (reasons().length) {
+          <div class="card price-table reasons">
+            <table class="table">
+              <caption class="sr-only">Fonti raggruppate per stato e motivo</caption>
+              <thead><tr><th scope="col">Stato e motivo</th><th scope="col">Cosa fare</th><th scope="col" class="num">Fonti</th></tr></thead>
+              <tbody>
+                @for (row of reasons(); track row.status + row.reason) {
+                  <tr>
+                    <th scope="row">
+                      <bb-status-badge [tone]="statusTones[row.status] ?? 'neutral'" [label]="statusLabels[row.status] ?? row.status" />
+                      <p class="result-meta">{{ reasonLabel(row.reason, row.status) }}</p>
+                    </th>
+                    <td>
+                      @if (row.action) { <span>{{ row.action.label }}</span> } @else { <span class="muted">Nessuna azione richiesta</span> }
+                    </td>
+                    <td class="num">
+                      {{ row.count }}
+                      <button class="btn btn-tertiary" type="button" (click)="showReason(row.status, row.reason)">Mostra</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <ul class="price-cards reasons-cards">
+            @for (row of reasons(); track row.status + row.reason) {
+              <li class="card price-card">
+                <div>
+                  <bb-status-badge [tone]="statusTones[row.status] ?? 'neutral'" [label]="statusLabels[row.status] ?? row.status" />
+                  <p class="result-meta">{{ reasonLabel(row.reason, row.status) }}</p>
+                  <p class="result-meta">{{ row.action ? row.action.label : 'Nessuna azione richiesta' }}</p>
+                </div>
+                <div class="price-card-values">
+                  <strong class="tabular">{{ row.count }} fonti</strong>
+                  <button class="btn btn-tertiary" type="button" (click)="showReason(row.status, row.reason)">Mostra</button>
+                </div>
+              </li>
+            }
+          </ul>
+        }
+      }
+      <div class="toolbar reevaluate">
+        <button class="btn btn-primary" type="button" [disabled]="reevaluating() || busy()" (click)="reevaluate()">
+          {{ reevaluating() ? 'Controllo in corso…' : 'Ricontrolla tutte le fonti' }}
+        </button>
+        <span class="muted">Rivaluta le fonti con le regole attuali. Non attiva la condivisione e non crea duplicati.</span>
+      </div>
+    </section>
+  }
+
+  <form class="card price-filters sources-filters" aria-label="Filtri delle fonti" (submit)="$event.preventDefault(); load()">
+    <label class="field">Stato
+      <select #statusChoice [value]="status()" (change)="setStatus(statusChoice.value)">
+        <option value="">Tutti gli stati</option>
+        @for (code of statuses; track code) { <option [value]="code" [selected]="code === status()">{{ statusLabels[code] }}</option> }
+      </select>
+    </label>
+    <label class="trend-check">
+      <input type="checkbox" [checked]="includeWithdrawn()" (change)="toggleWithdrawn($any($event.target).checked)">
+      Mostra anche le fonti ritirate
+    </label>
+    @if (filtered()) {
+      <button class="btn btn-tertiary" type="button" (click)="clearFilters()">Rimuovi i filtri</button>
+    }
+  </form>
+  @if (receiptId()) { <p class="muted filter-chip">Solo le fonti di uno scontrino. <a class="price-link inline" routerLink="/" [queryParams]="{ scontrino: receiptId() }">Apri scontrino</a></p> }
+  @if (reason()) { <p class="muted filter-chip">Motivo: {{ reasonLabel(reason()) }}</p> }
+
+  @if (busy() && !items().length) {
+    <bb-empty-state class="results-state" kind="loading" heading="Caricamento delle fonti…" />
+  } @else if (loaded() && !items().length && !feedback()) {
+    <bb-empty-state heading="Nessuna fonte trovata" description="Non ci sono fonti di prezzo con questi filtri." />
+  }
+
+  @if (items().length) {
+    <section aria-labelledby="source-list">
+      <div class="price-section-head"><h2 id="source-list">Righe e fonti</h2></div>
+      <ul class="source-list">
+        @for (source of items(); track source.id) {
+          <li class="card source-item">
+            <div class="result-title">
+              <strong>{{ source.printedDescription ?? 'Riga senza descrizione stampata' }}</strong>
+              <bb-status-badge [tone]="statusTones[source.status] ?? 'neutral'" [label]="statusLabels[source.status] ?? source.status" />
+            </div>
+            <p class="result-meta tabular">
+              @if (source.receiptDate) { Scontrino del {{ day(source.receiptDate) }} }
+              @if (source.productName) { · Prodotto: {{ source.productName }} }
+            </p>
+            <p>{{ reasonLabel(source.reason, source.status) }}</p>
+            @if (source.missingProduct || source.missingStore) {
+              <p class="result-meta">
+                @if (source.missingProduct) { Prodotto verificato mancante. }
+                @if (source.missingStore) { Punto vendita verificato mancante. }
+              </p>
+            }
+            <div class="toolbar source-actions">
+              @for (row of actions(source); track row.code) {
+                @switch (row.action.kind) {
+                  @case ('link') {
+                    @let link = $any(row.action);
+                    <a class="btn btn-secondary" [routerLink]="link.route" [queryParams]="link.query" [fragment]="link.fragment">{{ link.label }}</a>
+                  }
+                  @case ('reevaluate') {
+                    <button class="btn btn-secondary" type="button" [disabled]="reevaluating() || busy()" (click)="reevaluate(source.receiptId)">{{ row.action.label }}</button>
+                  }
+                  @default { <span class="muted">{{ row.action.label }}</span> }
+                }
+              }
+              @if (!actions(source).length) {
+                <a class="price-link" routerLink="/" [queryParams]="{ scontrino: source.receiptId }">Apri scontrino</a>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+      @if (next()) {
+        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="load(true)">Carica altre fonti</button>
+      }
+    </section>
+  }
+}

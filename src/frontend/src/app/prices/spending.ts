@@ -1,16 +1,22 @@
 import { DatePipe } from '@angular/common';
 import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
 import { getSpendingSummary } from '../api/generated/sdk.gen';
-import type { SpendingCurrencyView } from '../api/generated/types.gen';
+import type {
+  ListSpendingReceiptsData, SpendingChainView, SpendingCurrencyView, SpendingStoreView,
+} from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
 import { explainProblem } from '../shared/problems';
 import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
+import { StatusBadge } from '../shared/ui/status-badge';
 import { price, storeLabel } from './price-display';
+import { SpendingReceipts } from './spending-receipts';
+
+type SpendingReceiptFilters = NonNullable<ListSpendingReceiptsData['query']>;
 
 @Component({
-  imports: [DatePipe, EmptyState, PageHeader],
+  imports: [DatePipe, EmptyState, PageHeader, StatusBadge, SpendingReceipts],
   providers: [ReceiptClient],
   templateUrl: './spending.html',
   styleUrl: './prices.css',
@@ -36,6 +42,12 @@ export class Spending {
     const chain = this.chain();
     return chain ? [chain] : this.current()?.chains ?? [];
   });
+  protected readonly openGroup = signal<{ key: string; filters: SpendingReceiptFilters } | null>(null);
+  /** Scontrini del punto vendita verificato scelto nel filtro, con gli stessi from/to/currency del riepilogo. */
+  protected readonly storeReceipts = computed<SpendingReceiptFilters | null>(() => {
+    const store = this.store();
+    return store?.storeId ? { ...this.base(), storeId: store.storeId } : null;
+  });
   protected readonly price = price;
   protected readonly storeLabel = storeLabel;
 
@@ -57,6 +69,43 @@ export class Spending {
   protected changeChain(value: string): void {
     this.chosenChain.set(value);
     this.chosenStore.set('');
+    this.openGroup.set(null);
+  }
+
+  private base(): SpendingReceiptFilters {
+    const { from, to } = this.period();
+    return { from, to, currency: this.currency() };
+  }
+
+  /** Il nome di un gruppo di insegna: il testo stampato non è mai presentato come identità certa. */
+  protected chainName(group: SpendingChainView): string {
+    return group.identity === 'Verified' ? group.chainName ?? 'Insegna' : 'Punti vendita non verificati';
+  }
+
+  protected storeRow(row: SpendingStoreView): { title: string; detail: string; kind: 'verified' | 'printed' | 'unknown' } {
+    if (row.identity === 'Verified') return { title: storeLabel(row), detail: '', kind: 'verified' };
+    if (row.identity === 'PrintedUnverified') {
+      return { title: row.printedName ?? 'Nome non stampato', detail: row.printedAddress ?? 'Indirizzo non stampato', kind: 'printed' };
+    }
+    return { title: 'Punto vendita ignoto', detail: 'Nessun nome o indirizzo stampato sullo scontrino', kind: 'unknown' };
+  }
+
+  protected toggleGroup(key: string, filters: SpendingReceiptFilters): void {
+    this.openGroup.update(current => current?.key === key ? null : { key, filters: { ...this.base(), ...filters } });
+  }
+
+  protected groupFilters(group: SpendingChainView): SpendingReceiptFilters {
+    return group.identity === 'Verified' && group.chainId ? { chainId: group.chainId } : { unknownStore: true };
+  }
+
+  protected rowFilters(row: SpendingStoreView): SpendingReceiptFilters {
+    if (row.identity === 'Verified' && row.storeId) return { storeId: row.storeId };
+    if (row.identity === 'PrintedUnverified' && row.printedKey) return { printedGroup: row.printedKey };
+    return { unknownGroup: true };
+  }
+
+  protected rowKey(row: SpendingStoreView): string {
+    return row.storeId ?? row.printedKey ?? 'unknown-group';
   }
 
   protected async load(event?: SubmitEvent): Promise<void> {
@@ -77,6 +126,7 @@ export class Spending {
       if (this.destroy.destroyed || this.session.principal()?.workspaceId !== owner) return;
       this.rows.set(data.currencies);
       this.period.set({ from, to });
+      this.openGroup.set(null);
       if (this.chosenChain() && !this.chain()) this.changeChain('');
       if (this.chosenStore() && !this.store()) this.chosenStore.set('');
     } catch (error) {

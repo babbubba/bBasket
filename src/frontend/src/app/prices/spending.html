@@ -12,7 +12,7 @@
       <select #chainChoice [value]="chosenChain()" (change)="changeChain(chainChoice.value)">
         <option value="">Tutte le insegne</option>
         @for (row of current()?.chains ?? []; track row.chainId) {
-          <option [value]="row.chainId ?? 'unknown'">{{ row.chainName ?? 'Punto vendita ignoto' }}</option>
+          <option [value]="row.chainId ?? 'unknown'">{{ chainName(row) }}</option>
         }
       </select>
     </label>
@@ -63,26 +63,60 @@
         <p class="price-notice tabular">Copertura pagamenti: {{ total.coveredPaymentCount }} completi ·
           {{ total.partialPaymentCount }} parziali o discordanti · {{ total.missingPaymentCount }} senza pagamenti registrati.</p>
       </section>
-      @if (!store()) {
+      @if (storeReceipts(); as filters) {
+        <section class="card spending-breakdown" aria-labelledby="store-receipts">
+          <h2 id="store-receipts">Scontrini del punto vendita</h2>
+          <bb-spending-receipts [filters]="filters" />
+        </section>
+      } @else if (!store()) {
         <section class="card spending-breakdown" aria-labelledby="spending-by-store">
           <h2 id="spending-by-store">Spesa per insegna e punto vendita</h2>
           @for (group of spendingGroups(); track group.chainId) {
-            <section class="spending-group">
+            @let chainKey = 'c:' + (group.chainId ?? 'unverified');
+            <section class="spending-group" [attr.aria-label]="chainName(group)">
               <div class="price-section-head">
-                <h3>{{ group.chainName ?? 'Punto vendita ignoto' }}</h3>
+                <h3>
+                  {{ chainName(group) }}
+                  @if (group.identity !== 'Verified') { <bb-status-badge label="Non verificato" /> }
+                </h3>
                 <strong class="tabular">{{ price(group.totals.declaredDue, currency()) }}</strong>
               </div>
-              @if (group.chainId) {
-                <ul class="price-list">
-                  @for (row of group.stores; track row.storeId) {
-                    <li>
-                      <span>{{ storeLabel(row) }} <small class="muted tabular">· {{ row.totals.receiptCount }} scontrini</small></span>
-                      <span class="tabular">{{ price(row.totals.declaredDue, currency()) }}</span>
-                    </li>
-                  }
-                </ul>
-              } @else {
-                <p class="muted tabular">{{ group.totals.receiptCount }} scontrini</p>
+              @if (group.identity !== 'Verified') {
+                <p class="muted group-note">
+                  Raggruppati dal testo stampato sugli scontrini: non sono punti vendita verificati e un nome simile non è una prova di identità.
+                  {{ group.totals.receiptCount }} scontrini in totale.
+                </p>
+              }
+              <ul class="price-list">
+                @for (row of group.stores; track rowKey(row)) {
+                  @let info = storeRow(row);
+                  @let key = 's:' + rowKey(row);
+                  <li>
+                    <span class="group-label">
+                      {{ info.title }}
+                      @if (info.kind === 'printed') { <bb-status-badge label="Non verificato" /> }
+                      @if (info.detail) { <small class="muted"> · {{ info.detail }}</small> }
+                      <small class="muted tabular"> · {{ row.totals.receiptCount }} scontrini</small>
+                    </span>
+                    <span class="tabular">{{ price(row.totals.declaredDue, currency()) }}</span>
+                    <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="openGroup()?.key === key"
+                      [attr.aria-label]="'Scontrini di ' + info.title" (click)="toggleGroup(key, rowFilters(row))">
+                      {{ openGroup()?.key === key ? 'Nascondi scontrini' : 'Mostra scontrini' }}
+                    </button>
+                    @if (openGroup(); as opened) {
+                      @if (opened.key === key) { <div class="group-panel"><bb-spending-receipts [filters]="opened.filters" /></div> }
+                    }
+                  </li>
+                }
+              </ul>
+              @if (group.stores.length > 1 || group.identity === 'Verified') {
+                <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="openGroup()?.key === chainKey"
+                  (click)="toggleGroup(chainKey, groupFilters(group))">
+                  {{ openGroup()?.key === chainKey ? 'Nascondi gli scontrini del gruppo' : 'Tutti gli scontrini del gruppo' }}
+                </button>
+                @if (openGroup(); as opened) {
+                  @if (opened.key === chainKey) { <div class="group-panel"><bb-spending-receipts [filters]="opened.filters" /></div> }
+                }
               }
             </section>
           }

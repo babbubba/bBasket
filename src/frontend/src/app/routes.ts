@@ -83,17 +83,20 @@ export const routes: Routes = [
     loadComponent: () => import('./prices/spending').then(module => module.Spending),
   },
   {
-    path: 'acquisti',
-    title: 'Storico acquisti · bBasket',
+    path: 'prezzi',
+    title: 'Prezzi · bBasket',
     canActivate: [requireWorkspace],
-    loadComponent: () => import('./prices/personal-prices').then(module => module.PersonalPrices),
+    loadComponent: () => import('./prices/prices').then(module => module.Prices),
   },
   {
-    path: 'mercato',
-    title: 'Prezzi osservati · bBasket',
+    path: 'prezzi/fonti',
+    title: 'Perché i miei prezzi non sono condivisi? · bBasket',
     canActivate: [requireWorkspace],
-    loadComponent: () => import('./prices/market').then(module => module.Market),
+    loadComponent: () => import('./prices/price-sources').then(module => module.PriceSources),
   },
+  // Percorsi precedenti: restano validi e aprono l'ambito corrispondente della pagina Prezzi.
+  { path: 'acquisti', pathMatch: 'full', redirectTo: () => inject(Router).parseUrl('/prezzi?ambito=personali') },
+  { path: 'mercato', pathMatch: 'full', redirectTo: () => inject(Router).parseUrl('/prezzi?ambito=mercato') },
   {
     path: 'impostazioni',
     title: 'Impostazioni · bBasket',
