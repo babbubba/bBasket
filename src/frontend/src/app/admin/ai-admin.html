@@ -1,47 +1,175 @@
-<bb-page-header heading="Modelli AI per specialista"
+<bb-page-header heading="Amministrazione AI"
   description="Le modifiche valgono per i nuovi job. I job già in coda mantengono il modello assegnato.">
-  <button pageActions class="btn btn-secondary" type="button" [disabled]="busy()" (click)="load()">Ricarica</button>
+  <button pageActions class="btn btn-secondary" type="button" [disabled]="loading()" (click)="load()">Ricarica</button>
 </bb-page-header>
+<basket-ai-admin-tabs />
 
 @if (feedback()) { <p class="feature-feedback" role="alert">{{ feedback() }}</p> }
 @if (notice()) { <p class="feature-feedback success" role="status">{{ notice() }}</p> }
-@if (busy() && !saving()) {
+@if (loading() && !selections().length && !providers().length) {
   <bb-empty-state kind="loading" heading="Caricamento configurazione AI…" />
 }
+
+@if (providers().length || loadErrors().providers) {
+  <section class="card feature-card" aria-labelledby="ai-providers">
+    <h2 id="ai-providers">Provider</h2>
+    @if (loadErrors().providers) { <p class="feature-feedback" role="alert">Stato dei provider non disponibile. {{ loadErrors().providers }}</p> }
+    <ul class="providers">
+      @for (provider of providers(); track provider.kind) {
+        <li class="provider">
+          <div class="provider-head">
+            <h3>{{ provider.kind }}</h3>
+            <span class="badge" [class.badge-success]="provider.enabled" >{{ provider.enabled ? 'Attivo' : 'Disattivato' }}</span>
+            <span class="badge" [class.badge-success]="provider.configured">{{ provider.configured ? 'Configurato' : 'Non configurato' }}</span>
+            <span class="badge" [class.badge-success]="provider.available" [class.badge-error]="!provider.available">
+              {{ provider.available ? 'Disponibile' : 'Non disponibile' }}</span>
+            @if (provider.stale) { <span class="badge badge-warning">Catalogo non aggiornato</span> }
+          </div>
+          <p class="muted">
+            @if (provider.catalogFetchedAt) { Catalogo aggiornato: {{ dateTime(provider.catalogFetchedAt) }}. }
+            @if (provider.reason) { {{ providerReason(provider.reason) }} }
+          </p>
+          @if (provider.kind === cloud && provider.enabled && provider.configured) {
+            <button class="btn btn-secondary" type="button" [disabled]="refreshing() || loading()" (click)="refreshCatalog()">
+              {{ refreshing() ? 'Aggiornamento…' : 'Aggiorna catalogo' }}</button>
+          }
+        </li>
+      }
+    </ul>
+    @if (cloudSelected()) {
+      <p class="feature-feedback" role="note">Gli specialisti assegnati a OpenRouter inviano al servizio cloud le foto degli scontrini e/o i testi da elaborare.</p>
+    }
+  </section>
+}
+
+@if (loadErrors().models) { <p class="feature-feedback" role="alert">Elenco modelli non disponibile. {{ loadErrors().models }}</p> }
+@if (loadErrors().config) { <p class="feature-feedback" role="alert">Configurazione specialisti non disponibile. {{ loadErrors().config }}</p> }
+
 @if (selections().length) {
   <section class="card feature-card" aria-labelledby="ai-specialists">
     <h2 id="ai-specialists">Specialisti</h2>
     <ul class="specialists">
       @for (selection of selections(); track selection.specialist) {
-        @let models = compatible(selection.specialist);
+        @let provider = providerOf(selection);
+        @let model = modelOf(selection);
+        @let info = modelInfo(selection);
         <li class="specialist" [attr.aria-busy]="saving() === selection.specialist">
           <div class="specialist-info">
             <h3 [id]="'specialist-' + selection.specialist">{{ selection.specialist }}</h3>
             <p class="muted">
-              Modello attuale: {{ selection.model ?? 'Non configurato' }}
+              Attuale: {{ selection.model ?? 'Non configurato' }}
               @if (selection.provider) { · {{ selection.provider }} }
               @if (selection.contractVersion) { · Contratto {{ selection.contractVersion }} }
             </p>
           </div>
           <div class="field model-field">
-            <label [id]="'model-label-' + selection.specialist" [attr.for]="'model-' + selection.specialist">Modello consentito</label>
-            <select [id]="'model-' + selection.specialist" [value]="chosen(selection)" [disabled]="busy() || !models.length"
-              [attr.aria-labelledby]="'model-label-' + selection.specialist + ' specialist-' + selection.specialist"
-              #choice (change)="pick(selection.specialist, choice.value)">
-              @if (!selection.model) { <option value="">{{ models.length ? 'Scegli un modello' : 'Nessun modello compatibile' }}</option> }
-              @for (model of models; track model.model) {
-                <option [value]="model.model" [selected]="model.model === chosen(selection)">
-                  {{ model.model }} · {{ model.provider }}{{ model.visionVerified ? ' · visione' : '' }}
-                </option>
+            <label [attr.for]="'provider-' + selection.specialist">Provider</label>
+            <select [id]="'provider-' + selection.specialist" [value]="provider" [disabled]="loading() || !!saving()"
+              #providerChoice (change)="chooseProvider(selection, providerChoice.value)">
+              @for (option of providerOptions(selection); track option.kind) {
+                <option [value]="option.kind" [selected]="option.kind === provider" [disabled]="!option.available">{{ option.kind }}</option>
               }
             </select>
           </div>
-          <button class="btn btn-primary" type="button" [disabled]="busy() || !chosen(selection) || chosen(selection) === selection.model"
+          <div class="field model-field">
+            @if (provider === cloud) {
+              <span class="label" [id]="'model-label-' + selection.specialist">Modello</span>
+              <button class="btn btn-secondary model-button" type="button" [attr.aria-expanded]="pickerFor() === selection.specialist"
+                [attr.aria-labelledby]="'model-label-' + selection.specialist + ' model-value-' + selection.specialist"
+                [disabled]="loading() || !!saving()" (click)="togglePicker(selection.specialist)">
+                <span [id]="'model-value-' + selection.specialist">{{ model || 'Scegli un modello' }}</span>
+              </button>
+            } @else {
+              @let options = localModels(selection);
+              <label [attr.for]="'model-' + selection.specialist">Modello consentito</label>
+              <select [id]="'model-' + selection.specialist" [value]="model" [disabled]="loading() || !!saving() || !options.length"
+                #choice (change)="chooseModel(selection, choice.value)">
+                @if (!model) { <option value="">{{ options.length ? 'Scegli un modello' : 'Nessun modello compatibile' }}</option> }
+                @for (option of options; track option.model) {
+                  <option [value]="option.model" [selected]="option.model === model">
+                    {{ option.model }}{{ option.visionVerified ? ' · visione' : '' }}
+                  </option>
+                }
+              </select>
+            }
+          </div>
+          <button class="btn btn-primary" type="button" [disabled]="loading() || !!saving() || !changed(selection)"
             (click)="save(selection)">{{ saving() === selection.specialist ? 'Salvataggio…' : 'Salva' }}</button>
+
+          @if (provider === cloud && selection.specialist === 'ReceiptTranscriber') {
+            <p class="feature-feedback spec-wide" role="note">
+              Trascrizione cloud non verificata: la qualità della lettura degli scontrini su OpenRouter non è stata validata.
+              Usala solo dopo aver controllato i risultati.</p>
+          }
+          @if (provider === cloud && info && model) {
+            <p class="muted spec-wide">
+              Selezionato: {{ info.name ?? info.model }} ·
+              <span class="badge" [class]="statusClass(info, selection.specialist)">{{ statusLabel(info, selection.specialist) }}</span>
+            </p>
+          }
+
+          @if (pickerFor() === selection.specialist) {
+            <div class="picker spec-wide feature-inset">
+              <div class="picker-filters">
+                <div class="field">
+                  <label [attr.for]="'search-' + selection.specialist">Cerca (nome o slug)</label>
+                  <input class="input" type="search" [id]="'search-' + selection.specialist" [value]="search()" #term
+                    (input)="setSearch(term.value)" autocomplete="off">
+                </div>
+                <div class="field">
+                  <label [attr.for]="'sort-' + selection.specialist">Ordina per</label>
+                  <select [id]="'sort-' + selection.specialist" [value]="sort()" #order (change)="setSort(order.value)">
+                    <option value="price">Prezzo stimato (crescente)</option>
+                    <option value="context">Contesto (decrescente)</option>
+                    <option value="name">Nome</option>
+                  </select>
+                </div>
+              </div>
+              <div class="picker-flags">
+                <label class="checkbox-field"><input type="checkbox" [checked]="onlyFree()" #f1 (change)="setFlag('onlyFree', f1.checked)"> Solo gratuiti</label>
+                <label class="checkbox-field"><input type="checkbox" [checked]="onlyVision()" #f2 (change)="setFlag('onlyVision', f2.checked)"> Visione</label>
+                <label class="checkbox-field"><input type="checkbox" [checked]="onlyStructured()" #f3 (change)="setFlag('onlyStructured', f3.checked)"> Output strutturato</label>
+                <label class="checkbox-field"><input type="checkbox" [checked]="onlyCompatible()" #f4 (change)="setFlag('onlyCompatible', f4.checked)"> Solo compatibili</label>
+              </div>
+              @let list = pickerModels();
+              <p class="muted" role="status">{{ list.length }} modelli · prezzi stimati in USD per 1 milione di token</p>
+              @if (!list.length) {
+                <p class="muted">Nessun modello corrisponde ai filtri{{ loadErrors().models ? '' : '. Prova ad aggiornare il catalogo.' }}</p>
+              }
+              <ul class="picker-list">
+                @for (item of list.slice(0, shown()); track item.model) {
+                  @let blocked = status(item, selection.specialist) === 'Incompatible';
+                  <li>
+                    <button type="button" class="picker-item" [class.selected]="item.model === model" [disabled]="blocked"
+                      [attr.aria-pressed]="item.model === model" (click)="pickCloud(selection, item)">
+                      <span class="picker-name">{{ item.name ?? item.model }}</span>
+                      <code class="picker-slug">{{ item.model }}</code>
+                      <span class="picker-badges">
+                        <span class="badge" [class]="statusClass(item, selection.specialist)">{{ statusLabel(item, selection.specialist) }}</span>
+                        @if (isFree(item)) { <span class="badge badge-success">Gratuito</span> }
+                        @if (hasVision(item)) { <span class="badge badge-info">Visione</span> }
+                        @if (item.structuredOutput) { <span class="badge">JSON strutturato</span> }
+                      </span>
+                      <span class="picker-meta muted">
+                        Input {{ price(item.pricing?.promptPerMillion) }} · Output {{ price(item.pricing?.completionPerMillion) }}
+                        · Contesto {{ count(item.contextLength) }}
+                      </span>
+                      @if (blocked) {
+                        <span class="picker-reason muted">{{ compat(item, selection.specialist)?.reason ?? 'Non adatto a questo specialista.' }}</span>
+                      }
+                    </button>
+                  </li>
+                }
+              </ul>
+              @if (list.length > shown()) {
+                <button class="btn btn-secondary" type="button" (click)="showMore()">Mostra altri ({{ list.length - shown() }})</button>
+              }
+            </div>
+          }
         </li>
       }
     </ul>
   </section>
-} @else if (!busy() && !feedback()) {
+} @else if (!loading() && !loadErrors().config) {
   <bb-empty-state heading="Nessuno specialista configurabile" />
 }

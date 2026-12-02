@@ -53,6 +53,12 @@ export const routes: Routes = [
     loadComponent: () => import('./admin/ai-admin').then(module => module.AiAdmin),
   },
   {
+    path: 'admin/ai/consumi',
+    title: 'Consumi AI · bBasket',
+    canActivate: [requireCapability('AiConfigurationAdmin')],
+    loadComponent: () => import('./admin/ai-usage').then(module => module.AiUsage),
+  },
+  {
     path: 'proposte',
     title: 'Le mie proposte · bBasket',
     canActivate: [requireCapability()],
