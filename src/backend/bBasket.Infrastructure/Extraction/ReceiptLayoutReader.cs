@@ -186,6 +186,9 @@ internal static class ReceiptLayoutReader
 
     internal static bool IsMultiplicationSign(string text) => text.Trim() is "x" or "X" or "×" or "*";
 
+    /// <summary>Box of one printed row that owns its whole region (the native single-row convention); shared with the JSON reader.</summary>
+    internal static AiBoundingBox BoxOf(int[] corner) => Share(corner, 0, 1);
+
     private static AiBoundingBox Share(int[] corner, int index, int count)
     {
         decimal height = corner[3] - corner[1];
