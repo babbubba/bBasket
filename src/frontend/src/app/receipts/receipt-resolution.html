@@ -10,27 +10,6 @@
       <ion-button fill="outline" [disabled]="locked()" (click)="recompute.emit()">Ricalcola suggerimenti AI</ion-button>
     </div>
 
-    <p>
-      @switch (review.store.kind) {
-        @case ('Matched') { <strong>Negozio riconosciuto</strong> dal catalogo. }
-        @case ('Preserved') { <strong>Negozio</strong> già indicato nella bozza. }
-        @case ('Candidates') { <strong>Negozio non assegnato:</strong> scegli tra i candidati. }
-        @default { <strong>Negozio non riconosciuto.</strong> }
-      }
-      @for (code of review.store.reasons; track code) { <small class="block">{{ reason(code) }}</small> }
-    </p>
-    @if (storeCandidates().length) {
-      <ul class="fragment-list">
-        @for (candidate of storeCandidates(); track candidate.storeId) {
-          <li>
-            <span>{{ candidate.address || 'Indirizzo non indicato' }}{{ candidate.city ? ', ' + candidate.city : '' }}
-              @if (candidate.storeCode) { <small>Codice negozio {{ candidate.storeCode }}</small> }</span>
-            <button class="text-button" type="button" [disabled]="locked()" (click)="useStore.emit(candidate.storeId)">Usa questo negozio</button>
-          </li>
-        }
-      </ul>
-    }
-
     @if (locked()) { <p class="muted">Salva la bozza prima di accettare, ricalcolare o proporre prodotti.</p> }
 
     @if (batchRows().length > 1) {

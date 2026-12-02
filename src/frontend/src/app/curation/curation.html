@@ -2,6 +2,7 @@
 <div class="toolbar feature-tabs" role="group" aria-label="Sezioni della revisione">
   <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'proposte'" (click)="show('proposte')">Proposte</button>
   <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'sospesi'" (click)="show('sospesi')">Record sospesi</button>
+  <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'insegne'" (click)="show('insegne')">Insegne e negozi</button>
 </div>
 @if (feedback()) { <p role="alert" class="feature-feedback">{{ feedback() }}</p> }
 @if (notice()) { <p role="status" class="feature-feedback success">{{ notice() }}</p> }
@@ -25,6 +26,13 @@
                   <small>Nuova versione dei valori nutrizionali del prodotto: la precedente resta nello storico.</small>
                   <nutrition-table [bases]="table.bases" />
                 }
+              } @else if (isRetailer(item)) {
+                {{ retailerTitle(item) }}
+                @if (item.type === 'Store') {
+                  @if (refLabel(detail, payload(item).chain, 'chain'); as chainName) { <small>Insegna: {{ chainName }}</small> }
+                  @if (refLabel(detail, payload(item).legalEntity, 'legal'); as legalName) { <small>Società: {{ legalName }}</small> }
+                }
+                @for (field of fields(item); track field.label) { <small>{{ field.label }}: {{ field.value }}</small> }
               } @else {
                 {{ item.description }}
                 @for (field of fields(item); track field.label) { <small>{{ field.label }}: {{ field.value }}</small> }
@@ -38,20 +46,45 @@
             @if (reusable(item) && !reuse().has(item.key)) {
               <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="searching.set(searching() === item.key ? null : item.key)">Riusa esistente</button>
             }
+            @if (suggestions().get(item.key); as found) {
+              @if (found.length && !reuse().has(item.key)) {
+                <section class="feature-inset" [attr.aria-label]="'Record esistenti per ' + retailerTitle(item)">
+                  <h3>Esiste già nel catalogo?</h3>
+                  <ul class="cat-sub">
+                    @for (choice of found; track choice.id) {
+                      <li>{{ choice.name }}@if (choice.detail) { <small>{{ choice.detail }}</small> }
+                        <button class="btn btn-secondary" type="button" [disabled]="busy()" [attr.aria-label]="'Riusa ' + choice.name" (click)="useExisting(item, choice)">Riusa questo</button></li>
+                    }
+                  </ul>
+                </section>
+              }
+            }
             @if (searching() === item.key) {
               <form class="cat-form" (submit)="search(item, $event)">
-                <label>Cerca nel catalogo<input class="input" name="q" required></label>
+                <label>{{ isRetailer(item) ? 'Cerca tra insegne, società o negozi esistenti' : 'Cerca nel catalogo' }}<input class="input" name="q" required [value]="isRetailer(item) ? retailerTitle(item) : ''"></label>
                 <button class="btn btn-primary" type="submit" [disabled]="busy()">Cerca</button>
               </form>
+              @if (isRetailer(item) && item.type === 'Store' && !choices().length) {
+                <p class="muted">Per cercare un punto vendita serve un’insegna esistente: se l’insegna è nuova, scegli prima di riusarne una.</p>
+              }
               <ul class="cat-sub">
                 @for (choice of choices(); track choice.id) {
-                  <li>{{ choice.name }} <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="useExisting(item, choice)">Usa questo</button></li>
+                  <li>{{ choice.name }}@if (choice.detail) { <small>{{ choice.detail }}</small> }
+                    <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="useExisting(item, choice)">Usa questo</button></li>
                 }
               </ul>
             }
           </li>
         }
       </ul>
+      @if (conflict(); as code) {
+        <p class="feature-feedback" role="status">
+          {{ code === 'store_address_conflict'
+            ? 'Esiste già un punto vendita a questo indirizzo, senza codice: potrebbe essere lo stesso negozio.'
+            : 'Nel catalogo esistono già record che potrebbero corrispondere a questa proposta (stessa insegna, società o punto vendita).' }}
+          Scegli quali riusare tra i candidati sopra e approva di nuovo. Per creare comunque un record nuovo, correggi prima quello esistente nella scheda «Insegne e negozi» (per esempio il suo codice).
+        </p>
+      }
       @if (deciding(); as kind) {
         <label class="field">{{ kind === 'reject' ? 'Motivo del rifiuto' : 'Descrizione del conflitto' }}
           <textarea maxlength="400" [value]="reasonText()" (input)="reasonText.set($any($event.target).value)"></textarea>
@@ -86,6 +119,8 @@
       </ul>
     </section>
   }
+} @else if (tab() === 'insegne') {
+  <bb-retailer-admin />
 } @else {
   <section class="card feature-card" aria-labelledby="records-title">
     <div class="section-head">

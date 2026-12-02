@@ -16,6 +16,8 @@ import { explainProblem } from '../shared/problems';
 import { LineEvidence, ReceiptEvidence } from './receipt-evidence';
 import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, reviewExtras } from './receipt-extras';
 import { AcceptEvent, ProposeEvent, ProposeOutcome, ReceiptResolution } from './receipt-resolution';
+import { ReceiptStore } from './receipt-store';
+import { ReceiptStoreRelink } from './receipt-store-relink';
 
 interface Versioned<T> { data: T; etag: string; }
 interface EditorLine extends ReceiptLineInput { key: string; source?: ReceiptLineView; }
@@ -108,7 +110,7 @@ function decimal(value: string | null): string | null {
 
 @Component({
   selector: 'receipt-detail',
-  imports: [DatePipe, FormsModule, IonButton, IonIcon, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, RouterLink],
+  imports: [DatePipe, FormsModule, IonButton, IonIcon, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, ReceiptStore, ReceiptStoreRelink, RouterLink],
   providers: [ReceiptClient],
   templateUrl: './receipt-detail.html',
   styleUrls: ['./receipts.css', './receipt-detail.css'],
@@ -582,8 +584,28 @@ export class ReceiptDetail implements OnInit {
     return this.changeProduct({ lineIdentityId, productId: null, formatId: null });
   }
 
-  protected useStore(storeId: string): void {
-    this.setHeader('storeId', storeId);
+  /** Associa un punto vendita verificato alla bozza: solo l'intestazione cambia, con la versione (ETag) letta; 412 e 422 hanno messaggi propri. */
+  protected async useStore(storeId: string): Promise<void> {
+    const draft = this.draft();
+    if (!draft || this.resolutionLocked()) return;
+    await this.run(async () => {
+      const header = { ...draft.data.header, storeId, declaredTotal: decimal(draft.data.header.declaredTotal) };
+      const path = { receiptId: this.receiptId(), draftId: draft.data.draftId };
+      await this.client.mutate(undefined, draft.etag,
+        headers => editReceiptDraft({ ...this.client.options(), headers, path, body: { header, lines: null } }));
+      await this.loadDraft(draft.data.draftId);
+      this.notice.set('Punto vendita associato alla bozza. Gli importi non cambiano.');
+    });
+  }
+
+  /** Dopo l'associazione di un punto vendita a scontrini già pubblicati: si rilegge la revisione corrente. */
+  protected async storeRelinked(count: number): Promise<void> {
+    await this.run(async () => {
+      await this.load('published');
+      this.notice.set(count === 0 ? 'Nessuna modifica: gli scontrini erano già associati a questo punto vendita.' : count > 1
+        ? `Punto vendita associato a ${count} scontrini con una nuova revisione ciascuno. Importi e totali non cambiano.`
+        : 'Punto vendita associato con una nuova revisione. Importi e totali non cambiano.');
+    });
   }
 
   protected async proposeLine(event: ProposeEvent): Promise<ProposeOutcome> {

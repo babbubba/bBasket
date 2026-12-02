@@ -207,6 +207,9 @@
               </label>
             </div>
           </fieldset>
+          <receipt-store [receiptId]="receiptId()" [draftId]="version.data.draftId" [version]="version.data.draftVersion"
+            [storeId]="fields.storeId" [resolution]="resolution()?.store" [locked]="resolutionLocked()" [dirty]="dirty()"
+            [curator]="curator()" (useStore)="useStore($event)" />
         </section>
 
         <div class="review-tab-panel review-items" id="review-panel-items" role="tabpanel"
@@ -238,7 +241,7 @@
           @if (editable() && resolution()) {
             <receipt-resolution [resolution]="resolution()" [lines]="version.data.lines" [locked]="resolutionLocked()"
               [curator]="curator()" [create]="createProposal" (accept)="acceptProduct($event)" (clear)="unlinkProduct($event)"
-              (recompute)="recomputeSuggestions()" (sendBundle)="submitProposal($event)" (useStore)="useStore($event)" />
+              (recompute)="recomputeSuggestions()" (sendBundle)="submitProposal($event)" />
           }
         </div>
 
@@ -356,6 +359,8 @@
           <li><span>{{ row.line.description || row.line.rawText || 'Voce' }}</span><strong>{{ amount(row.netAmount, revision.header.currency) }}</strong></li>
         }
       </ul>
+      <receipt-store-relink [receiptId]="receiptId()" [revision]="revision" [blockedByDraft]="!!document()?.data?.workingDraftId"
+        [curator]="curator()" (relinked)="storeRelinked($event)" />
       @if (revision.payments.length) {
         <section class="published-payments" aria-label="Pagamenti della revisione">
           <h3>Pagamenti</h3>

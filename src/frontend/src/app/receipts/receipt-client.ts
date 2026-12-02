@@ -34,6 +34,8 @@ export function explain(error: unknown): string {
     case 'unknown_receipt_line': return 'La riga non esiste più. Ricarica lo scontrino.';
     case 'invalid_product_link': return 'Il prodotto o il formato scelto non è verificato.';
     case 'draft_version_mismatch': return 'La bozza è cambiata. Ricarica lo scontrino e riprova.';
+    case 'invalid_receipt_store': return 'Il punto vendita scelto non esiste o non è verificato. Aggiorna l’elenco e riprova.';
+    case 'store_chain_mismatch': return 'Questo punto vendita appartiene a un’altra insegna rispetto a quella dello scontrino. Scegli un punto vendita della stessa insegna.';
     case 'invalid_page_manifest': return 'Le pagine caricate sono cambiate. Controlla l’ordine delle immagini.';
     default: return messages[error.status] ?? 'Operazione non riuscita. Puoi riprovare.';
   }

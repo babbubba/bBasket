@@ -47,11 +47,14 @@ const reasonLabels: Record<string, string> = {
   ResolutionBudgetExhausted: 'Limite di analisi raggiunto: riga non analizzata.',
   ResolutionTimeout: 'Tempo di analisi scaduto: riga non analizzata.',
   ResolutionUnavailable: 'Riconoscimento automatico non disponibile.',
-  UnknownChain: 'Insegna non riconosciuta.',
+  UnknownChain: 'L’insegna stampata non è ancora nel catalogo.',
   AmbiguousChain: 'Più insegne corrispondono al nome dell’esercente.',
   NoMerchantName: 'Manca il nome dell’esercente.',
-  NoStoreMatch: 'Nessun negozio corrisponde ai dati stampati.',
-  StoreConflict: 'I dati stampati indicano negozi diversi.',
+  NoStoreMatch: 'Nessun punto vendita corrisponde ai dati stampati.',
+  StoreConflict: 'Codice e indirizzo stampati indicano punti vendita diversi.',
+  StoreAddressAmbiguous: 'Lo stesso indirizzo corrisponde a più punti vendita.',
+  StoreCodeUnknown: 'Il codice negozio stampato non è nel catalogo per questa insegna.',
+  StoreCandidatesOnly: 'Nessuna corrispondenza esatta: i punti vendita indicati sono solo simili, sceglilo tu.',
 };
 const provenanceLabels: Record<string, string> = {
   VerifiedAlias: 'Alias verificato', Manual: 'Scelto da te', AiProposal: 'Proposta AI, non verificata',
@@ -78,7 +81,6 @@ export class ReceiptResolution {
   readonly clear = output<string>();
   readonly recompute = output<void>();
   readonly sendBundle = output<string>();
-  readonly useStore = output<string>();
   protected readonly ignored = signal<ReadonlySet<string>>(new Set());
 
   // Modulo «Proponi manualmente al catalogo».
@@ -122,10 +124,6 @@ export class ReceiptResolution {
   });
   protected readonly attention = computed(() => this.rows().filter(row => row.attention));
   protected readonly settled = computed(() => this.rows().filter(row => !row.attention));
-  protected readonly storeCandidates = computed(() => {
-    const store = this.resolution()?.store;
-    return store?.kind === 'Candidates' ? store.candidates : [];
-  });
   // Righe senza prodotto né proposta con un nome suggerito: candidate alla creazione multipla.
   protected readonly batchRows = computed(() => this.rows().filter(row => !row.line.productId && !lineExtras(row.line).proposalId
     && !!this.suggestedName(row)));

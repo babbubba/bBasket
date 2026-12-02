@@ -1,0 +1,71 @@
+@if (feedback()) { <p role="alert" class="feature-feedback">{{ feedback() }}</p> }
+@if (notice()) { <p role="status" class="feature-feedback success">{{ notice() }}</p> }
+
+@if (chain(); as current) {
+  <section class="card feature-card" aria-labelledby="chain-title">
+    <button class="btn btn-tertiary" type="button" (click)="closeChain()">← Insegne</button>
+    <h2 id="chain-title">{{ current.data.canonicalName }} <small class="muted">({{ current.data.country }})</small></h2>
+
+    <h3>Alias dell’insegna</h3>
+    <p class="muted">Gli alias sono i nomi stampati che il riconoscimento associa a questa insegna. Un alias già usato da un’altra insegna del paese viene rifiutato.</p>
+    @if (!current.data.aliases.length) { <p class="muted">Nessun alias.</p> }
+    <ul class="cat-list" aria-label="Alias">
+      @for (alias of current.data.aliases; track alias) {
+        <li><span>{{ alias }}</span>
+          <button class="btn btn-tertiary" type="button" [disabled]="busy()" [attr.aria-label]="'Rimuovi l’alias ' + alias" (click)="removeAlias(alias)">Rimuovi</button></li>
+      }
+    </ul>
+    <form class="cat-form" (submit)="$event.preventDefault(); addAlias()">
+      <label>Nuovo alias<input class="input" maxlength="200" [value]="alias()" (input)="alias.set($any($event.target).value)"></label>
+      <button class="btn btn-primary" type="submit" [disabled]="busy() || !alias().trim()">Aggiungi alias</button>
+    </form>
+
+    <h3>Punti vendita</h3>
+    @if (editing(); as store) {
+      <form class="cat-form" (submit)="saveStore($event)" aria-label="Modifica punto vendita">
+        <label>Codice negozio<input class="input" name="storeCode" maxlength="96" [value]="store.data.storeCode ?? ''"></label>
+        <label>Indirizzo<input class="input" name="address" maxlength="400" [value]="store.data.address ?? ''"></label>
+        <label>Città<input class="input" name="city" maxlength="120" [value]="store.data.city ?? ''"></label>
+        <label>CAP<input class="input" name="postalCode" maxlength="5" inputmode="numeric" [value]="store.data.postalCode ?? ''"></label>
+        <label>Fuso orario<input class="input" name="timeZone" maxlength="64" placeholder="Europe/Rome" [value]="store.data.timeZone ?? ''"></label>
+        <p class="muted">Insegna e paese non si modificano. Serve almeno il codice o l’indirizzo; un codice o un indirizzo già usati da un altro punto vendita della stessa insegna vengono rifiutati.</p>
+        <div class="toolbar">
+          <button class="btn btn-primary" type="submit" [disabled]="busy()">Salva</button>
+          <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="editing.set(null)">Annulla</button>
+        </div>
+      </form>
+    }
+    <label class="field">Filtra (indirizzo, città, CAP o codice)
+      <input class="input" maxlength="120" [value]="storeFilter()" (input)="storeFilter.set($any($event.target).value)">
+    </label>
+    @if (!stores().length && !busy()) { <p class="muted">Nessun punto vendita verificato per questa insegna.</p> }
+    @if (stores().length >= 100) { <p class="muted">Sono mostrati i primi 100 punti vendita: usa il filtro.</p> }
+    <ul class="cat-list" aria-label="Punti vendita">
+      @for (store of shown(); track store.id) {
+        <li><span>{{ describe(store) }}</span>
+          <button class="btn btn-secondary" type="button" [disabled]="busy()" [attr.aria-label]="'Modifica ' + describe(store)" (click)="editStore(store.id)">Modifica</button></li>
+      }
+    </ul>
+  </section>
+} @else {
+  <section class="card feature-card" aria-labelledby="chains-title">
+    <h2 id="chains-title">Insegne</h2>
+    <form class="cat-form" (submit)="$event.preventDefault(); search()">
+      <label>Cerca insegna<input class="input" maxlength="120" [value]="query()" (input)="query.set($any($event.target).value)" placeholder="Nome o alias"></label>
+      <button class="btn btn-primary" type="submit" [disabled]="busy()">Cerca</button>
+    </form>
+    @if (busy() && !chains().length) { <p role="status" class="muted">Caricamento…</p> }
+    @if (!busy() && !chains().length && !feedback()) { <p class="muted">Nessuna insegna trovata. Le insegne entrano nel catalogo approvando le proposte dei punti vendita.</p> }
+    <ul class="cat-list">
+      @for (item of chains(); track item.id) {
+        <li>
+          <button class="btn btn-tertiary cat-row" type="button" [disabled]="busy()" (click)="openChain(item.id)">
+            <span><strong>{{ item.canonicalName }}</strong>
+              <small>{{ item.country }}@if (item.aliases.length) { · {{ item.aliases.length }} alias }</small></span>
+            <span aria-hidden="true">›</span>
+          </button>
+        </li>
+      }
+    </ul>
+  </section>
+}

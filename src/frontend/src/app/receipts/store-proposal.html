@@ -1,0 +1,75 @@
+<section class="store-search" aria-labelledby="store-proposal-title">
+  <h3 id="store-proposal-title">Proponi un nuovo punto vendita</h3>
+  <p class="muted">I campi sono precompilati con ciò che è stampato sullo scontrino; quelli non stampati restano vuoti. Un curatore verifica la proposta prima che entri nel catalogo condiviso.</p>
+
+  @if (result(); as done) {
+    <p class="store-note ok" role="status">
+      {{ done.submitted ? 'Proposta inviata ai curatori.' : 'Proposta salvata in bozza.' }}
+      <a routerLink="/proposte" [queryParams]="{ bundle: done.bundleId }">Apri nelle mie proposte</a>
+      @if (curator() && done.submitted) { · <a routerLink="/revisione-catalogo" [queryParams]="{ bundle: done.bundleId }">Rivedi come curatore</a> }
+    </p>
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <button class="text-button" type="button" (click)="closed.emit()">Chiudi</button>
+  } @else {
+    <form class="store-form" (submit)="$event.preventDefault(); send(true)">
+      <fieldset>
+        <legend>Insegna</legend>
+        @if (chain(); as existing) {
+          <p>Insegna già nel catalogo: <strong>{{ existing.canonicalName }}</strong> ({{ existing.country }}). La proposta riguarda solo il punto vendita.</p>
+        } @else {
+          <div class="store-form">
+            <label class="field">Nome dell’insegna
+              <input maxlength="200" required [value]="chainName()" (input)="chainName.set($any($event.target).value)" placeholder="Non stampata">
+            </label>
+          </div>
+        }
+      </fieldset>
+
+      <fieldset>
+        <legend>Società (facoltativa)</legend>
+        @if (legal(); as existing) {
+          <p>Società già nel catalogo: <strong>{{ existing.legalName }}</strong>@if (existing.vatNumber) { · P. IVA {{ existing.vatNumber }} }.</p>
+        } @else {
+          <div class="store-form">
+            <label class="field">Ragione sociale
+              <input maxlength="240" [value]="legalName()" (input)="legalName.set($any($event.target).value)" placeholder="Non stampata">
+            </label>
+            <label class="field">Partita IVA
+              <input maxlength="64" inputmode="numeric" [value]="vat()" (input)="vat.set($any($event.target).value)" placeholder="Non stampata">
+            </label>
+          </div>
+          @if (vat().trim() && !legalName().trim()) { <p class="muted">Senza ragione sociale la partita IVA non viene proposta.</p> }
+        }
+      </fieldset>
+
+      <fieldset>
+        <legend>Punto vendita</legend>
+        <div class="store-form">
+          <label class="field">Codice negozio
+            <input maxlength="96" [value]="storeCode()" (input)="storeCode.set($any($event.target).value)" placeholder="Non stampato">
+          </label>
+          <label class="field">Indirizzo
+            <input maxlength="400" [value]="address()" (input)="address.set($any($event.target).value)" placeholder="Non stampato">
+          </label>
+          <label class="field">Città
+            <input maxlength="120" [value]="city()" (input)="city.set($any($event.target).value)" placeholder="Non stampata">
+          </label>
+          <label class="field">CAP
+            <input maxlength="5" inputmode="numeric" [value]="postalCode()" (input)="postalCode.set($any($event.target).value)" placeholder="Non stampato">
+          </label>
+          <label class="field">Paese (2 lettere)
+            <input maxlength="2" required autocapitalize="characters" [value]="country()" (input)="country.set($any($event.target).value)">
+          </label>
+        </div>
+        @if (!storeCode().trim() && !address().trim()) { <p class="muted">Indica almeno il codice negozio o l’indirizzo.</p> }
+      </fieldset>
+
+      @if (error()) { <p role="alert" class="full-row">{{ error() }}</p> }
+      <div class="store-actions full">
+        <ion-button type="submit" [disabled]="busy() || !valid()">{{ busy() ? 'Invio…' : 'Invia ai curatori' }}</ion-button>
+        <ion-button fill="outline" [disabled]="busy() || !valid()" (click)="send(false)">Salva come bozza</ion-button>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="closed.emit()">Annulla</button>
+      </div>
+    </form>
+  }
+</section>

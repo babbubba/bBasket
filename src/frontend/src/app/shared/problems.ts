@@ -25,7 +25,6 @@ const byCode: Record<string, string> = {
   reference_required: 'Manca un riferimento obbligatorio (per esempio il prodotto del formato).',
   unknown_catalog_reference: 'Un riferimento al catalogo non esiste.',
   reference_not_verified: 'Un riferimento al catalogo non è ancora verificato.',
-  unknown_retail_chain: 'Scegli l’insegna dell’alias.',
   unknown_category: 'La categoria scelta non esiste.',
   unknown_product: 'Il prodotto scelto non esiste.',
   invalid_quantity: 'Indica almeno una quantità valida per il formato.',
@@ -77,6 +76,21 @@ const byCode: Record<string, string> = {
   format_product_mismatch: 'Il formato scelto non appartiene a questo prodotto.',
   validity_before_current: 'La data di validità è precedente alla versione già approvata.',
   nutrition_not_found: 'Tabella non disponibile.',
+  invalid_receipt_store: 'Il punto vendita scelto non esiste o non è verificato. Aggiorna l’elenco e riprova.',
+  store_chain_mismatch: 'Questo punto vendita appartiene a un’altra insegna rispetto a quella dello scontrino. Scegli un punto vendita della stessa insegna.',
+  retailer_match_ambiguous: 'Nel catalogo esistono già record che potrebbero corrispondere: scegli quale riusare.',
+  store_address_conflict: 'Esiste già un punto vendita allo stesso indirizzo: scegli se riusarlo o crearne uno nuovo.',
+  retail_chain_exists: 'Esiste già un’insegna con questo nome o alias.',
+  legal_entity_exists: 'Esiste già una società con questi dati.',
+  store_already_exists: 'Esiste già un punto vendita con lo stesso codice o indirizzo.',
+  retail_chain_alias_in_use: 'Questo alias è già usato da un’altra insegna.',
+  store_requires_code_or_address: 'Indica almeno il codice negozio o l’indirizzo.',
+  invalid_time_zone: 'Il fuso orario non è valido.',
+  unknown_legal_entity: 'La società scelta non esiste.',
+  unknown_retail_chain: 'Scegli l’insegna.',
+  if_match_required: 'Versione mancante: ricarica e riprova.',
+  invalid_if_match: 'Versione non valida: ricarica e riprova.',
+  invalid_evidence: 'Il riferimento allo scontrino non è valido.',
 };
 const byStatus: Record<number, string> = {
   0: 'Connessione interrotta. Puoi riprovare.',
@@ -85,6 +99,7 @@ const byStatus: Record<number, string> = {
   404: 'Elemento non disponibile.',
   409: 'Operazione in conflitto con lo stato corrente. Ricarica e riprova.',
   412: 'Le informazioni sono cambiate nel frattempo. Ricarica e riprova.',
+  428: 'Versione mancante: ricarica e riprova.',
   422: 'Controlla i dati inseriti e riprova.',
   503: 'Servizio temporaneamente non disponibile. Puoi riprovare.',
 };
@@ -102,4 +117,5 @@ export const bundleStatus: Record<string, string> = {
 export const itemTypes: Record<string, string> = {
   Brand: 'Marca', MerchandiseProduct: 'Famiglia di prodotto', CommercialProduct: 'Prodotto', ProductFormat: 'Formato',
   ProductIdentifier: 'GTIN', GlobalReceiptAlias: 'Alias scontrino', NutritionProfile: 'Valori nutrizionali',
+  RetailChain: 'Insegna', RetailerLegalEntity: 'Società', Store: 'Punto vendita',
 };

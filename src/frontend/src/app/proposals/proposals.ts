@@ -26,6 +26,8 @@ type Payload = {
   netQuantity?: number | null; netUnit?: string | null; drainedQuantity?: number | null; drainedUnit?: string | null;
   packCount?: number | null; quantityPerPiece?: number | null; saleUnit?: string | null; validFrom?: string | null;
   validTo?: string | null; gtin?: string; rawExample?: string; printedCode?: string | null; chainId?: string | null;
+  legalName?: string; vatNumber?: string | null; storeCode?: string | null; address?: string | null; city?: string | null;
+  postalCode?: string | null; chain?: Ref; legalEntity?: Ref;
 };
 export interface Field { label: string; value: string; }
 type Filter = 'open' | 'Approved' | 'Rejected' | 'Withdrawn' | 'all';
@@ -185,6 +187,9 @@ export class Proposals {
       case 'ProductIdentifier': return payload.gtin ?? '';
       case 'GlobalReceiptAlias': return `«${payload.rawExample ?? ''}»`;
       case 'NutritionProfile': return 'Valori nutrizionali';
+      case 'RetailChain': return `${payload.name ?? ''}${payload.country ? ` (${payload.country})` : ''}`;
+      case 'RetailerLegalEntity': return `${payload.legalName ?? payload.name ?? ''}${payload.vatNumber ? ` · P. IVA ${payload.vatNumber}` : ''}`;
+      case 'Store': return [payload.storeCode ? `codice ${payload.storeCode}` : '', payload.address, payload.city].filter(Boolean).join(' · ') || 'Punto vendita';
       default: {
         const name = payload.canonicalName ?? payload.name ?? '';
         return `${name}${payload.variant ? ` · ${payload.variant}` : ''}`;
@@ -193,7 +198,7 @@ export class Proposals {
   }
 
   /** Nome della voce o del record del catalogo a cui punta un riferimento. */
-  private ref(bundle: ProposalBundleView, ref: Ref, kind: 'brand' | 'product' | 'merchandise' | 'format'): string {
+  private ref(bundle: ProposalBundleView, ref: Ref, kind: 'brand' | 'product' | 'merchandise' | 'format' | 'chain' | 'legal'): string {
     if (!ref) return '';
     if (ref.key) {
       const item = bundle.items.find(row => row.key === ref.key);
@@ -204,6 +209,8 @@ export class Proposals {
       case 'brand': return this.brands().find(brand => brand.id === ref.id)?.name ?? 'Marca del catalogo';
       case 'product': return this.directory.name(ref.id);
       case 'merchandise': return 'Famiglia del catalogo';
+      case 'chain': return this.chains().find(chain => chain.id === ref.id)?.canonicalName ?? 'Insegna del catalogo';
+      case 'legal': return 'Società del catalogo';
       default: return 'Formato del catalogo';
     }
   }
@@ -211,6 +218,8 @@ export class Proposals {
   protected summary(bundle: ProposalBundleView): string {
     const product = bundle.items.find(item => item.type === 'CommercialProduct');
     if (!product) {
+      const store = bundle.items.find(item => item.type === 'Store');
+      if (store) return `Punto vendita: ${[this.ref(bundle, this.payload(store).chain, 'chain'), this.title(store)].filter(Boolean).join(' · ')}`;
       const first = bundle.items[0];
       return first ? `${this.types[first.type] ?? first.type}: ${this.title(first)}` : 'Proposta vuota';
     }
@@ -219,6 +228,9 @@ export class Proposals {
 
   /** Marca e formato del prodotto principale, per la riga di riepilogo. */
   protected subtitle(bundle: ProposalBundleView): string {
+    if (bundle.items.some(item => item.type === 'Store' || item.type === 'RetailChain' || item.type === 'RetailerLegalEntity')) {
+      return bundle.items.map(item => this.types[item.type] ?? item.type).join(', ');
+    }
     const product = bundle.items.find(item => item.type === 'CommercialProduct');
     const format = bundle.items.find(item => item.type === 'ProductFormat');
     return [product ? this.ref(bundle, this.payload(product).brand, 'brand') : '', format ? this.title(format) : '']
@@ -227,7 +239,14 @@ export class Proposals {
 
   /** Scontrino da cui è nata la proposta (riga di scontrino come evidenza). */
   protected origin(bundle: ProposalBundleView): string | null {
-    return bundle.items.find(item => item.evidenceReceiptId)?.evidenceReceiptId ?? null;
+    // Evidenza di una riga (id dello scontrino risolto dal server) oppure dell'intero scontrino (proposte di punti vendita).
+    const item = bundle.items.find(row => row.evidenceReceiptId || (row.evidenceKind === 'Receipt' && row.evidenceId));
+    return item?.evidenceReceiptId ?? (item?.evidenceKind === 'Receipt' ? item.evidenceId : null) ?? null;
+  }
+
+  /** Proposta approvata che riguarda un punto vendita: lo scontrino di origine può ora associarlo. */
+  protected storeApproved(bundle: ProposalBundleView): boolean {
+    return bundle.status === 'Approved' && bundle.items.some(item => item.type === 'Store');
   }
 
   /** Campi leggibili di una voce, con i riferimenti risolti in nomi. */
@@ -260,6 +279,16 @@ export class Proposals {
         rows.push(['Testo stampato', p.rawExample], ['Codice stampato', p.printedCode],
           ['Insegna', this.chains().find(chain => chain.id === p.chainId)?.canonicalName ?? (p.chainId ? 'Insegna del catalogo' : '')],
           ['Prodotto', this.ref(bundle, p.product, 'product')], ['Formato', this.ref(bundle, p.format, 'format')]);
+        break;
+      case 'RetailChain':
+        rows.push(['Nome', p.name], ['Paese', p.country], ['Altri nomi', p.aliases?.join(', ')]);
+        break;
+      case 'RetailerLegalEntity':
+        rows.push(['Ragione sociale', p.legalName ?? p.name], ['Partita IVA', p.vatNumber], ['Paese', p.country]);
+        break;
+      case 'Store':
+        rows.push(['Insegna', this.ref(bundle, p.chain, 'chain')], ['Società', this.ref(bundle, p.legalEntity, 'legal')],
+          ['Codice negozio', p.storeCode], ['Indirizzo', p.address], ['Città', p.city], ['CAP', p.postalCode], ['Paese', p.country]);
         break;
       default:
         rows.push(['Prodotto', this.ref(bundle, p.product, 'product')]);

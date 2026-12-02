@@ -1,0 +1,90 @@
+@if (available()) {
+  <section class="store-block store-embedded" aria-labelledby="relink-title">
+    <div class="section-head">
+      <h3 id="relink-title">Punto vendita</h3>
+      <span class="receipt-tag" [class.attention]="!currentStoreId()">{{ currentStoreId() ? 'Associato' : 'Non associato' }}</span>
+    </div>
+    @if (currentStoreId(); as id) { <p>{{ directory.storeLabel(id) }}</p> }
+    @else { <p class="muted">Lo scontrino non è associato a un punto vendita verificato@if (merchant()) { (esercente stampato: {{ merchant() }}) }.</p> }
+
+    @if (step() === 'idle') {
+      @if (blockedByDraft()) {
+        <p class="store-note info" role="status">Lo scontrino ha una bozza aperta: confermala o annullala prima di cambiare il punto vendita.</p>
+      }
+      <div class="store-actions">
+        <ion-button fill="outline" [disabled]="blockedByDraft()" (click)="open()">{{ currentStoreId() ? 'Cambia punto vendita' : 'Associa punto vendita' }}</ion-button>
+      </div>
+    }
+
+    @if (step() === 'choose') {
+      <p class="muted">Scegli il punto vendita: vedrai prima che cosa cambia. Importi, righe e pagamenti restano invariati.</p>
+      @for (reason of reasons(); track reason) { <small class="block">{{ reason }}</small> }
+      @if (candidates().length) {
+        <h3>Candidati dai dati stampati</h3>
+        <bb-store-candidates [candidates]="candidates()" [disabled]="busy()" actionLabel="Scegli" (picked)="preview($event)" />
+      }
+      <h3>Cerca</h3>
+      <bb-store-picker [chainId]="prefill()?.resolution?.chainId ?? null" [hint]="prefill()?.printed?.name ?? merchant() ?? ''"
+        [disabled]="busy()" actionLabel="Scegli" (picked)="pickStore($event)" />
+      <div class="store-actions">
+        <ion-button fill="outline" [disabled]="busy() || !prefill()" [attr.aria-expanded]="proposing()" (click)="proposing.set(!proposing())">Proponi nuovo punto vendita</ion-button>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="close()">Annulla</button>
+      </div>
+      @if (proposing() && prefill(); as data) {
+        <bb-store-proposal [prefill]="data" [curator]="curator()" (closed)="proposing.set(false)" />
+        <p class="muted">Dopo l’approvazione del curatore potrai associare il nuovo punto vendita da qui.</p>
+      }
+    }
+
+    @if (step() === 'preview') {
+      <h3>Che cosa cambia</h3>
+      @if (chosen(); as id) { <p><strong>Nuovo punto vendita:</strong> {{ directory.storeLabel(id) }}</p> }
+      @if (self(); as item) {
+        <ul class="store-list" aria-label="Scontrino corrente">
+          <li>
+            <span>
+              <strong>Questo scontrino</strong>
+              <small>Punto vendita: {{ item.currentStoreId ? directory.storeLabel(item.currentStoreId) : 'nessuno' }} → solo questo cambia, con una nuova revisione ({{ item.productLines }} righe invariate).</small>
+              @if (item.chainChanges) { <small class="chain-change">Cambia anche l’insegna associata.</small> }
+              @if (item.possibleDuplicate) { <small class="chain-change">Attenzione: con il nuovo punto vendita potrebbe risultare un duplicato di un altro scontrino. Nessuna fusione automatica: potrai decidere dopo.</small> }
+              @if (!item.selectable) { <small class="chain-change">{{ stateLabel(item) }}</small> }
+            </span>
+          </li>
+        </ul>
+      }
+      <p class="muted">Importi, totali, righe, pagamenti ed evidenze non cambiano. La revisione attuale resta consultabile nello storico.</p>
+
+      @if (more().length) {
+        <h3>Altri scontrini con lo stesso esercente stampato</h3>
+        <p class="muted">Nessuno è selezionato in anticipo: spunta solo quelli che sono davvero dello stesso punto vendita.</p>
+        <ul class="store-list" aria-label="Altri scontrini selezionabili">
+          @for (item of more(); track item.receiptId) {
+            <li>
+              <label class="checkbox-field">
+                <input type="checkbox" [disabled]="!item.selectable || busy()" [checked]="picked().has(item.receiptId)"
+                  (change)="toggle(item.receiptId, $any($event.target).checked)">
+                <span>{{ item.merchantName || 'Esercente non indicato' }} · {{ item.purchaseDate }} · {{ item.productLines }} righe
+                  <small>{{ item.currentStoreId ? directory.storeLabel(item.currentStoreId) : 'Nessun punto vendita' }} · {{ stateLabel(item) }}</small>
+                  @if (item.chainChanges) { <small class="chain-change">Cambia anche l’insegna associata.</small> }
+                  @if (item.possibleDuplicate) { <small class="chain-change">Possibile duplicato dopo l’associazione: nessuna fusione automatica.</small> }
+                </span>
+              </label>
+            </li>
+          }
+        </ul>
+      }
+
+      @if (error()) { <p role="alert">{{ error() }}</p> }
+      <div class="store-actions">
+        <ion-button [disabled]="busy() || !self()?.selectable || stale()" (click)="confirm()">
+          {{ busy() ? 'Associazione…' : 'Conferma associazione (' + changes() + (changes() === 1 ? ' scontrino)' : ' scontrini)') }}</ion-button>
+        @if (stale()) { <ion-button fill="outline" [disabled]="busy()" (click)="refresh()">Aggiorna anteprima</ion-button> }
+        <button class="text-button" type="button" [disabled]="busy()" (click)="back()">Scegli un altro punto vendita</button>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="close()">Annulla</button>
+      </div>
+    } @else if (error()) {
+      <p role="alert">{{ error() }}</p>
+    }
+    @if (busy() && step() !== 'preview') { <p role="status" class="muted">Attendere…</p> }
+  </section>
+}

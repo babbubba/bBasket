@@ -85,6 +85,9 @@
               </section>
             }
           </div>
+          @if (storeApproved(bundle) && origin(bundle)) {
+            <p class="muted">Il punto vendita è nel catalogo: apri lo scontrino e usa «Ricalcola riconoscimento» (bozza) o «Associa punto vendita» (scontrino già confermato).</p>
+          }
           @if (bundle.decisionReason) { <p class="muted">Motivo del curatore: {{ bundle.decisionReason }}</p> }
           <div class="toolbar">
             @if (origin(bundle); as receiptId) {
