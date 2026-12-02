@@ -361,6 +361,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("reasoning_tokens");
 
+                    b.Property<DateTimeOffset?>("ReconcileCheckedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reconcile_checked_at");
+
+                    b.Property<decimal?>("ReconciledCostUsd")
+                        .HasColumnType("numeric(28,12)")
+                        .HasColumnName("reconciled_cost_usd");
+
                     b.Property<string>("RequestedModel")
                         .IsRequired()
                         .HasMaxLength(128)

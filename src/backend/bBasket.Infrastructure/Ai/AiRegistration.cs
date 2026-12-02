@@ -25,7 +25,20 @@ public static class AiRegistration
             provider.GetRequiredService<ProcessingJobStore>(), provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<AiUsageRecorder>()));
         services.AddSingleton<AiUsageRecorder>();
-        services.TryAddSingleton<IAiGenerationCostLookup, NoopAiGenerationCostLookup>();
+        services.AddSingleton<AiProbeThrottle>();
+        services.AddScoped(provider => new AiModelProbe(provider.GetRequiredService<AiConfigurationStore>(),
+            provider.GetRequiredService<AiProviderRouter>(), provider.GetRequiredService<AiUsageRecorder>(),
+            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<AiProbeThrottle>(),
+            provider.GetRequiredService<ILogger<AiModelProbe>>()));
+        services.TryAddSingleton<IAiGenerationCostLookup>(provider =>
+        {
+            var deployment = provider.GetRequiredService<AiDeployment>();
+            if (!deployment.OpenRouterEnabled) return new NoopAiGenerationCostLookup();
+            // Own transport like the chat and catalog ones: fixed public endpoint, verified TLS, no redirects, no proxy, bounded body.
+            var client = new HttpClient(new BoundedAiResponseHandler(
+                new SocketsHttpHandler { AllowAutoRedirect = false, UseProxy = false }, 256 * 1024)) { Timeout = TimeSpan.FromSeconds(20) };
+            return new OpenRouterGenerationLookup(client, deployment.OpenRouterKey!);
+        });
     }
 
     internal static void ConfigureAiModels(this ModelBuilder model)

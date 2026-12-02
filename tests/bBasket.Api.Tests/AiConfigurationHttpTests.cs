@@ -100,7 +100,7 @@ public sealed class AiConfigurationHttpTests(IdentityDatabase factory)
     }
 
     [PostgresFact]
-    public async Task Provider_endpoints_report_state_without_secrets_and_the_probe_is_not_enabled()
+    public async Task Provider_endpoints_report_state_without_secrets_and_the_probe_refuses_without_the_cloud_provider()
     {
         using var admin = factory.CreateBrowser();
         await IdentityHttpTests.LoginAsync(admin, await CreateAdminAsync());
@@ -128,8 +128,18 @@ public sealed class AiConfigurationHttpTests(IdentityDatabase factory)
 
         using var probe = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/ai/models/probe") { Content = JsonContent.Create(new { }) };
         probe.Headers.Add("X-CSRF-TOKEN", csrf);
-        using var notEnabled = await admin.SendAsync(probe);
-        Assert.Equal(HttpStatusCode.NotImplemented, notEnabled.StatusCode);
+        using var invalidProbe = await admin.SendAsync(probe);
+        Assert.Equal(HttpStatusCode.BadRequest, invalidProbe.StatusCode);
+        using var cloudProbe = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/ai/models/probe")
+            { Content = JsonContent.Create(new { specialist = "ProductResolver", provider = "OpenRouter", model = "acme/text-model" }) };
+        cloudProbe.Headers.Add("X-CSRF-TOKEN", csrf);
+        using var noCloud = await admin.SendAsync(cloudProbe);
+        Assert.Equal(HttpStatusCode.Conflict, noCloud.StatusCode);
+        using var localProbe = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/ai/models/probe")
+            { Content = JsonContent.Create(new { specialist = "ProductResolver", provider = "Fake", model = "fake-text-v1" }) };
+        localProbe.Headers.Add("X-CSRF-TOKEN", csrf);
+        using var unsupported = await admin.SendAsync(localProbe);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unsupported.StatusCode);
         using var refresh = new HttpRequestMessage(HttpMethod.Post, "/api/v1/admin/ai/models/refresh?provider=OpenRouter");
         refresh.Headers.Add("X-CSRF-TOKEN", csrf);
         using var refused = await admin.SendAsync(refresh);

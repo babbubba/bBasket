@@ -30,13 +30,22 @@ internal static partial class AiConfigurationEndpoints
             }
             return Results.Ok(ProviderDto.From(outcome.Status));
         }).WithSummary("Refresh a provider's model catalog (rate-limited; a failure keeps the stale cache).");
-        // The probe needs the usage ledger and synthetic fixtures (OR03/OR08): until then it never reaches a provider.
-        admin.MapPost("/models/probe", () => TypedResults.Problem(statusCode: 501,
-            extensions: new Dictionary<string, object?> { ["code"] = "probe_not_enabled" }))
-            .WithSummary("Reserved: manual compatibility probe (not enabled).");        admin.MapGet("/specialists", async (AiConfigurationStore store, HttpContext http, CancellationToken token) =>
+        admin.MapPost("/models/probe", ProbeAsync).Produces<AiProbeResult>()
+            .WithSummary("One minimal billed call to the selected OpenRouter model, checking response_format and image support for the specialist; no retry, no fallback.");
+        admin.MapGet("/specialists", async (AiConfigurationStore store, HttpContext http, CancellationToken token) =>
             Configuration(await store.GetAsync(token), http)).WithSummary("Get current specialist selections.");
         admin.MapPut("/specialists/{specialist}", SaveAsync).Produces<ConfigurationDto>()
             .WithSummary("Replace a specialist's model selection with an expected configuration version.");
+    }
+
+    private static async Task<IResult> ProbeAsync(ProbeRequest? request, AiModelProbe probe, CancellationToken token)
+    {
+        if (request is not { Specialist.Length: > 0, Model.Length: > 0 } ||
+            !Enum.GetNames<AiSpecialist>().Contains(request.Specialist, StringComparer.Ordinal) ||
+            request.Model.Length > 256 || !SlugCharacters().IsMatch(request.Model))
+            throw new AiConfigurationException(400, "invalid_model_selection");
+        var provider = ParseProvider(request.Provider ?? nameof(AiProviderKind.OpenRouter))!.Value;
+        return TypedResults.Ok(await probe.RunAsync(Enum.Parse<AiSpecialist>(request.Specialist), provider, request.Model, token));
     }
 
     private static async Task<IResult> SaveAsync(string specialist, SaveSelection request, HttpContext http,
@@ -98,6 +107,8 @@ internal static partial class AiConfigurationEndpoints
 
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     private sealed record SaveSelection(string? Provider, string? Model);
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    private sealed record ProbeRequest(string? Specialist, string? Provider, string? Model);
     private sealed record PricingDto(decimal? PromptPerMillion, decimal? CompletionPerMillion, decimal? InputCacheReadPerMillion,
         decimal? ImageUsd, decimal? RequestUsd);
     private sealed record CompatibilityDto(string Specialist, string Status, string? Reason);
