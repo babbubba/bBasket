@@ -22,7 +22,7 @@ public static class AiRegistration
             provider.GetRequiredService<ILogger<AiProviderSettings>>()));
         services.AddSingleton(provider => new AiProviderRouter(provider.GetRequiredService<AiDeployment>(),
             provider.GetRequiredService<FakeAiProvider>(), provider.GetRequiredService<TimeProvider>(),
-            provider.GetRequiredService<AiProviderSettings>()));
+            provider.GetRequiredService<AiProviderSettings>(), provider.GetRequiredService<ILogger<OpenRouterProvider>>()));
         services.AddScoped(provider => new AiProviderSettingsStore(provider.GetRequiredService<BasketDbContext>(),
             provider.GetRequiredService<AiProviderSettings>(), provider.GetRequiredService<AiProviderKeyProtector>(),
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<ILogger<AiProviderSettingsStore>>()));
@@ -121,7 +121,8 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
     private (long Revision, OpenAiCompatibleProvider Provider)? sparkyCache;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<AiProviderKind, string> discoveryErrors = new();
 
-    public AiProviderRouter(AiDeployment deployment, FakeAiProvider fake, TimeProvider? clock = null, AiProviderSettings? settings = null)
+    public AiProviderRouter(AiDeployment deployment, FakeAiProvider fake, TimeProvider? clock = null, AiProviderSettings? settings = null,
+        ILogger<OpenRouterProvider>? openRouterLogger = null)
     {
         this.deployment = deployment;
         this.fake = fake;
@@ -142,7 +143,7 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
         var models = CreateOpenRouterTransport(16 * 1024 * 1024, TimeSpan.FromSeconds(30));
         Func<AiProviderConnection?> connection = () => this.settings.Connection(AiProviderKind.OpenRouter);
         OpenRouterCatalog = new OpenRouterCatalog(models, connection, clock ?? TimeProvider.System);
-        openRouter = new OpenRouterProvider(chat, connection, OpenRouterCatalog.SupportsTemperature);
+        openRouter = new OpenRouterProvider(chat, connection, OpenRouterCatalog.SupportsTemperature, openRouterLogger);
         this.settings.Changed += OnSettingsChanged;
     }
 

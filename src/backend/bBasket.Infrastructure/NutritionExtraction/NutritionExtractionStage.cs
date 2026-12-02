@@ -86,6 +86,8 @@ internal sealed class NutritionExtractionStage(BasketDbContext db, WorkspaceScop
                     continue;
                 case AiFailureCode.InvalidInput or AiFailureCode.ContextLimit:
                     return Fail(NutritionJobError.ImageUnavailable);
+                case AiFailureCode.NoCompliantEndpoint:
+                    return Fail(NutritionJobError.NoCompliantEndpoint);
                 case AiFailureCode.Timeout when !failure.Transient:
                     return Fail(NutritionJobError.DeadlineExpired);
             }

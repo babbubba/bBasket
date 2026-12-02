@@ -476,6 +476,37 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
     }
 
     [PostgresFact]
+    public async Task A_data_policy_refusal_fails_the_job_with_its_own_cause_and_no_retry()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var calls = 0;
+        fixtures.Set(owner.WorkspaceId!.Value, (_, _) =>
+        {
+            Interlocked.Increment(ref calls);
+            return Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.NoCompliantEndpoint, Detail: "openrouter http=404")));
+        });
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(100, 100));
+            await WaitAsync(owner, run, "Failed");
+            await using var scope = Scoped(owner);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            Assert.Equal((ProcessingError?)ProcessingError.NoCompliantEndpoint, job.LastError);
+            Assert.Equal(1, job.Attempt);
+            Assert.Equal(1, calls);
+            var review = await ReadReviewAsync(client, run);
+            Assert.Contains(review.GetProperty("review").GetProperty("warnings").EnumerateArray(),
+                warning => warning.GetString() == nameof(AiFailureCode.NoCompliantEndpoint));
+        }
+        finally { fixtures.Remove(owner.WorkspaceId!.Value); }
+    }
+
+    [PostgresFact]
     public async Task Anomalies_reach_only_the_owner_review_and_block_normal_confirmation()
     {
         var owner = await CreateOwnerAsync();

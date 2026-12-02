@@ -1001,7 +1001,7 @@ public sealed class AiProviderSettingsHttpTests(IdentityDatabase factory)
         var router = new AiProviderRouter(deployment, new FakeAiProvider(), new OpenRouterProvider(new HttpClient(chat), connection, catalog.SupportsTemperature),
             catalog, settings);
         var store = new AiConfigurationStore(db, router, clock);
-        var fakeOnly = new AiConfigurationStore(db, new AiProviderRouter(OpenRouterTests.Deployment(), new FakeAiProvider(), null, null), clock);
+        var fakeOnly = new AiConfigurationStore(db, new AiProviderRouter(OpenRouterTests.Deployment(), new FakeAiProvider(), (TimeProvider?)null, null), clock);
         var harness = new AiHarness(router, NullLogger<AiHarness>.Instance, store, null, clock, null);
         var input = new AiInput("synthetic", [], new HashSet<string>(), new HashSet<string>());
         async Task RestoreAsync()

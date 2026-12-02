@@ -151,8 +151,11 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         }
 
         var hasObservation = observed.Any(item => item.Value is not null);
+        // Nothing read and the provider refused for its data policy: say so instead of a generic stage failure.
+        ProcessingError? cause = !hasObservation && observed.Any(item => item.Error == nameof(AiFailureCode.NoCompliantEndpoint))
+            ? ProcessingError.NoCompliantEndpoint : null;
         return new ProcessingResult(hasObservation ? ProcessingOutcome.Succeeded : ProcessingOutcome.Failed,
-            Extraction: new ReceiptExtractionOutput(observed, observed.Count > 0 && observed.All(item => item.Error is null)));
+            Extraction: new ReceiptExtractionOutput(observed, observed.Count > 0 && observed.All(item => item.Error is null)), Error: cause);
     }
 
     private static ReceiptSegmentObservation Classify(ReceiptSegmentGeometry geometry, AiResult<AiReceiptExtraction> result)

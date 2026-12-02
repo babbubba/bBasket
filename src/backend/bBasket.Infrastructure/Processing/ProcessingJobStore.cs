@@ -208,7 +208,8 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
                     Finish(job, draft, ProcessingJobStatus.Failed, error, now, review: result.Extraction is not null);
                     break;
                 default:
-                    Finish(job, draft, ProcessingJobStatus.Failed, ProcessingError.StageFailed, now, review: result.Extraction is not null);
+                    Finish(job, draft, ProcessingJobStatus.Failed, result.Error ?? ProcessingError.StageFailed, now,
+                        review: result.Extraction is not null);
                     break;
             }
             return false;
