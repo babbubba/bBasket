@@ -1,4 +1,10 @@
-# Ultimo checkpoint — X3 con correzioni dal collaudo, preview personale 0.1.0-preview.743eaf5
+# Ultimo checkpoint — epic OR (OpenRouter) integrata su dev, live bloccato
+
+**Epic OR ([handoff coordinatore](20261202-OR-coordinator.md)):** OpenRouter è un provider opzionale per specialista, accanto a Sparky/Fake (ADR-33), con catalogo dinamico, filtri e prezzi, ledger dei consumi `processing.ai_usage_calls`, budget locale, dashboard `/admin/ai/consumi` e contratto cloud del trascrittore `receipt-layout-json-v1`. Test backend 536/536, frontend build/lint/typecheck verdi. Gate OR-G1 PENDING; OR-G2, OR-G3 e OR-G4 BLOCKED per mancanza di chiave e di autorizzazione alla spesa. Ambiente personale NON aggiornato.
+
+**Prossimo task eseguibile:** con chiave OpenRouter dedicata (tetto basso) e autorizzazione esplicita, OR08 live (smoke sintetico su 5 specialisti e pipeline mista, confronto dei costi). Senza autorizzazione: tipizzazione OpenAPI di `/admin/ai/usage/*`, verifica UI nel browser su stack isolato, smoke Sparky di regressione (OR-G1).
+
+## Checkpoint precedente — X3 con correzioni dal collaudo, preview personale 0.1.0-preview.743eaf5
 
 `dev` contiene X3 (merge `3535f01`) e le correzioni dal collaudo utente (merge `743eaf5`). G0a–G5 PASS; G6 PENDING.
 
