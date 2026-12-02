@@ -994,7 +994,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_catalog_sources_status", "status IN ('Active', 'Revoked')");
 
-                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
 
                             t.HasCheckConstraint("ck_catalog_sources_version", "canonical_version > 0 AND authorization_version > 0");
                         });
@@ -1249,7 +1249,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_catalog_proposals_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn')");
 
-                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
                         });
                 });
 
@@ -1403,7 +1403,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_record_meta_origin", "origin IN ('Curator', 'Contribution')");
 
-                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
 
                             t.HasCheckConstraint("ck_record_meta_version", "version > 0");
                         });
@@ -1462,7 +1462,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_review_items_status", "status IN ('Open', 'Resolved')");
 
-                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
                         });
                 });
 
@@ -4195,6 +4195,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("address");
 
+                    b.Property<string>("AddressNormalizerVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("address_normalizer_version");
+
                     b.Property<Guid>("ChainId")
                         .HasColumnType("uuid")
                         .HasColumnName("chain_id");
@@ -4239,6 +4244,12 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("LegalEntityId");
+
+                    b.HasIndex("NormalizedAddress")
+                        .HasDatabaseName("ix_stores_address_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedAddress"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedAddress"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("ChainId", "NormalizedAddress");
 

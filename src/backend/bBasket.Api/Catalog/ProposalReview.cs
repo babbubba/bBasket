@@ -115,6 +115,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             throw new CatalogApiException(409, "authorization_revoked");
 
         var reuse = ReadMappings(mappings, items);
+        // Retailer keys (chain names, VAT, store codes and addresses) are unique by convention, not by constraint: writers take turns.
+        if (items.Any(item => CatalogRecordSql.IsRetailer(item.TargetType))) await curator.LockAsync(RetailerApproval.LockKey, ct);
         var now = clock.GetUtcNow();
         var canonical = new Dictionary<string, (Guid Id, long Version, bool Reused)>(StringComparer.Ordinal);
         var createdFormats = new Dictionary<Guid, ProductFormat>();
@@ -126,6 +128,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             var payload = ProposalPayloads.Deserialize(item.TargetType, item.PayloadJson);
             await ProposalService.ValidateGlobalReferencesAsync(db, payload, item.TargetCanonicalId, item.TargetType, ct);
 
+            Guid? Resolve(PayloadRef? reference) => reference is null ? null : reference.Id ?? canonical[reference.Key!].Id;
             // Reuse: the curator's explicit choice, else the target the proposer pointed at.
             reuse.TryGetValue(item.LocalKey, out var choice);
             // A nutrition profile is always a new version of its series: there is no canonical profile to point at instead.
@@ -133,6 +136,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             if (item.TargetCanonicalId is { } target && choice?.ReuseCanonicalId is { } other && other != target)
                 throw new CatalogApiException(422, "mapping_conflict");
             var reuseId = choice?.ReuseCanonicalId ?? item.TargetCanonicalId;
+            // Retailer records are never duplicated: the same normalized keys mean the same global record (link, not create).
+            if (reuseId is null && CatalogRecordSql.IsRetailer(item.TargetType)) reuseId = await RetailerApproval.FindExistingAsync(db, payload, Resolve, ct);
             if (reuseId is { } existingId)
             {
                 var status = await CatalogRecordSql.LockAsync(db, item.TargetType, existingId, exclusive: false, ct)
@@ -146,7 +151,6 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             }
 
             var id = Guid.NewGuid();
-            Guid? Resolve(PayloadRef? reference) => reference is null ? null : reference.Id ?? canonical[reference.Key!].Id;
             switch (payload)
             {
                 case BrandPayload brand:
@@ -213,6 +217,24 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                         ValidTo = identifier.ValidTo
                     });
                     break;
+                case ChainPayload chain:
+                    db.RetailChains.Add(new RetailChain { Id = id, CanonicalName = chain.Name, Country = chain.Country, Aliases = chain.Aliases });
+                    break;
+                case LegalEntityPayload legal:
+                    db.RetailerLegalEntities.Add(new RetailerLegalEntity { Id = id, LegalName = legal.LegalName, Country = legal.Country, VatNumber = legal.VatNumber });
+                    break;
+                case StorePayload store:
+                    var storeChain = Resolve(store.Chain)!.Value;
+                    var chainCountry = db.RetailChains.Local.FirstOrDefault(row => row.Id == storeChain)?.Country
+                        ?? await db.RetailChains.AsNoTracking().Where(row => row.Id == storeChain).Select(row => row.Country).SingleAsync(ct);
+                    var storeKey = AddressNormalizer.Normalize(store.Address);
+                    db.Stores.Add(new Store
+                    {
+                        Id = id, ChainId = storeChain, LegalEntityId = Resolve(store.LegalEntity), VerifiedStoreCode = store.StoreCode, Address = store.Address,
+                        NormalizedAddress = storeKey, AddressNormalizerVersion = storeKey is null ? null : AddressNormalizer.Version, City = store.City,
+                        PostalCode = store.PostalCode, Country = store.Country ?? chainCountry, TimeZone = store.TimeZone, IsVerified = true
+                    });
+                    break;
                 case NutritionPayload nutrition:
                     await NutritionApproval.CreateAsync(db, id, nutrition, DateOnly.FromDateTime(now.UtcDateTime), curator.SaveAsync, ct);
                     break;
@@ -240,7 +262,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             }
             db.CatalogRecordMetas.Add(new CatalogRecordMeta
             {
-                EntityType = item.TargetType, EntityId = id, Origin = CatalogOrigin.Contribution, Version = 1, UpdatedAt = now
+                EntityType = item.TargetType, EntityId = id, Origin = CatalogRecordSql.IsRetailer(item.TargetType) ? CatalogOrigin.Curator : CatalogOrigin.Contribution,
+                Version = 1, UpdatedAt = now
             });
             canonical[item.LocalKey] = (id, 1, false);
             createdCount++;
@@ -409,6 +432,10 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         }.Where(part => part is not null)),
         IdentifierPayload identifier => $"GTIN {identifier.Gtin}",
         NutritionPayload nutrition => NutritionApproval.Describe(nutrition),
+        ChainPayload chain => $"Retail chain {chain.Name} ({chain.Country})" + (chain.Aliases.Length == 0 ? "" : $", {chain.Aliases.Length} alias(es)"),
+        LegalEntityPayload legal => $"Legal entity {legal.LegalName} ({legal.Country})" + (legal.VatNumber is null ? "" : $", VAT {legal.VatNumber}"),
+        StorePayload store => "Store" + (store.StoreCode is null ? "" : $" code {store.StoreCode}") + (store.Address is null ? "" : $" at {store.Address}") +
+            (store.City is null ? "" : $", {store.City}") + (store.PostalCode is null ? "" : $" {store.PostalCode}"),
         AliasPayload alias => $"Receipt text \"{alias.RawExample}\"" + (alias.PrintedCode is null ? "" : $" (code {alias.PrintedCode})"),
         _ => payload.GetType().Name
     };

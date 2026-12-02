@@ -1,4 +1,5 @@
 using System.Globalization;
+using bBasket.Domain.Catalog;
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
@@ -15,15 +16,24 @@ internal sealed record RetailerLegalEntityInput(string? LegalName, string? Count
 internal sealed record StoreInput(Guid ChainId, Guid? LegalEntityId, string? StoreCode, string? Address,
     string? City, string? PostalCode, string? Country, string? TimeZone);
 
+/// <summary>Curator edit of a store (full replacement of the editable fields; chain and country are fixed). Requires If-Match.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record StoreEditInput(Guid? LegalEntityId, string? StoreCode, string? Address, string? City, string? PostalCode, string? TimeZone);
+
+/// <summary>Adds (POST) or removes (DELETE, query) one banner alias of a chain. Requires If-Match.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record ChainAliasInput(string? Alias);
+
 /// <summary>Printed merchant facts used to look up store candidates. The lookup never changes a receipt.</summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record StoreCandidateInput(Guid? ChainId, string? StoreCode, string? Address, string? PostalCode,
     string? Country, string? VatNumber);
 
-internal sealed record RetailChainView(Guid Id, string CanonicalName, string Country, string[] Aliases);
+/// <summary>A chain; <c>Version</c> (the global record version, also the ETag) is filled on single reads, null in lists.</summary>
+internal sealed record RetailChainView(Guid Id, string CanonicalName, string Country, string[] Aliases, long? Version = null);
 internal sealed record RetailerLegalEntityView(Guid Id, string LegalName, string Country, string? VatNumber);
 internal sealed record StoreView(Guid Id, Guid ChainId, Guid? LegalEntityId, string? StoreCode, string? Address,
-    string? City, string? PostalCode, string Country, string? TimeZone);
+    string? City, string? PostalCode, string Country, string? TimeZone, long? Version = null);
 
 /// <summary>A possible store with the deterministic facts that matched (StoreCode, Address). Never auto-assigned.</summary>
 internal sealed record StoreCandidateView(StoreView Store, string[] Matches);

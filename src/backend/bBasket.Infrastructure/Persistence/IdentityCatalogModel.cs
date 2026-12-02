@@ -78,7 +78,11 @@ internal static class IdentityCatalogModel
             // Store codes are internal to a chain: the same code in another chain is a different store.
             store.HasIndex(row => new { row.ChainId, row.VerifiedStoreCode }).IsUnique()
                 .HasFilter("verified_store_code IS NOT NULL");
+            store.Property(row => row.AddressNormalizerVersion).HasMaxLength(32);
             store.HasIndex(row => new { row.ChainId, row.NormalizedAddress });
+            // Fuzzy store candidates (suggestions only, never an automatic match) use pg_trgm similarity on the normalized address.
+            store.HasIndex(row => row.NormalizedAddress).HasMethod("gin").HasOperators("gin_trgm_ops")
+                .HasDatabaseName("ix_stores_address_trgm");
         });
 
         CatalogProductModel.Configure(model);

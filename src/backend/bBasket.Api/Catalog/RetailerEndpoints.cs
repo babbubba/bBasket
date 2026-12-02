@@ -1,5 +1,7 @@
 using bBasket.Api.Security;
+using System.Globalization;
 using bBasket.Infrastructure.Aliases;
+using bBasket.Infrastructure.Resolution;
 
 namespace bBasket.Api.Catalog;
 
@@ -9,6 +11,9 @@ internal static class RetailerEndpoints
     {
         services.AddScoped<CatalogWriter>();
         services.AddScoped<RetailerCatalog>();
+        services.AddOptions<StoreResolverOptions>().BindConfiguration(StoreResolverOptions.SectionName);
+        services.AddScoped<RetailerPrefill>();
+        services.AddScoped<StoreRelink>();
         services.AddScoped<CommercialCatalog>();
         services.AddOptions<AliasResolverOptions>().BindConfiguration("AliasResolver");
         services.AddScoped<AliasResolver>();
@@ -27,9 +32,32 @@ internal static class RetailerEndpoints
         read.MapGet("/retail-chains", (string? q, string? country, int? limit, RetailerCatalog service, CancellationToken ct)
                 => service.ListChainsAsync(q, country, limit, ct))
             .WithName("ListRetailChains").WithSummary("Search global retail chains by name, alias or country.");
-        read.MapGet("/retail-chains/{id:guid}", async (Guid id, RetailerCatalog service, CancellationToken ct)
-                => await service.GetChainAsync(id, ct) is { } chain ? Results.Ok(chain) : Results.NotFound())
-            .WithName("GetRetailChain").Produces<RetailChainView>().ProducesProblem(404);
+        read.MapGet("/retail-chains/{id:guid}", async (Guid id, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
+            {
+                if (await service.GetChainAsync(id, ct) is not { } chain) return Results.NotFound();
+                WriteEtag(http, chain.Version);
+                return Results.Ok(chain);
+            })
+            .WithName("GetRetailChain").WithSummary("A chain with its banner aliases; the ETag is the global record version.")
+            .Produces<RetailChainView>().ProducesProblem(404);
+        curate.MapPost("/retail-chains/{id:guid}/aliases", async (Guid id, ChainAliasInput input, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
+            {
+                var chain = await service.AddChainAliasAsync(id, input, ReadIfMatch(http), ct);
+                WriteEtag(http, chain.Version);
+                return chain;
+            })
+            .WithName("AddRetailChainAlias")
+            .WithSummary("Curator only: add a banner alias to a chain (If-Match with the chain version, audited). The same alias on another chain of the country is a 409.")
+            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428);
+        curate.MapDelete("/retail-chains/{id:guid}/aliases", async (Guid id, string? alias, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
+            {
+                var chain = await service.RemoveChainAliasAsync(id, alias, ReadIfMatch(http), ct);
+                WriteEtag(http, chain.Version);
+                return chain;
+            })
+            .WithName("RemoveRetailChainAlias")
+            .WithSummary("Curator only: remove a banner alias (query alias; If-Match with the chain version, audited). Removing an absent alias changes nothing.")
+            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428);
         curate.MapPost("/retail-chains", async (RetailChainInput input, RetailerCatalog service, CancellationToken ct) =>
             {
                 var chain = await service.CreateChainAsync(input, ct);
@@ -55,9 +83,23 @@ internal static class RetailerEndpoints
         read.MapGet("/stores", (Guid chainId, int? limit, RetailerCatalog service, CancellationToken ct)
                 => service.ListStoresAsync(chainId, limit, ct))
             .WithName("ListStores").WithSummary("List verified stores of a chain.");
-        read.MapGet("/stores/{id:guid}", async (Guid id, RetailerCatalog service, CancellationToken ct)
-                => await service.GetStoreAsync(id, ct) is { } store ? Results.Ok(store) : Results.NotFound())
-            .WithName("GetStore").Produces<StoreView>().ProducesProblem(404);
+        read.MapGet("/stores/{id:guid}", async (Guid id, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
+            {
+                if (await service.GetStoreAsync(id, ct) is not { } store) return Results.NotFound();
+                WriteEtag(http, store.Version);
+                return Results.Ok(store);
+            })
+            .WithName("GetStore").WithSummary("A verified store; the ETag is the global record version.")
+            .Produces<StoreView>().ProducesProblem(404);
+        curate.MapPut("/stores/{id:guid}", async (Guid id, StoreEditInput input, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
+            {
+                var store = await service.UpdateStoreAsync(id, input, ReadIfMatch(http), ct);
+                WriteEtag(http, store.Version);
+                return store;
+            })
+            .WithName("UpdateStore")
+            .WithSummary("Curator only: replace the editable fields of a verified store (If-Match with the store version, audited, address key recomputed). Another store with the same code or address key is a 409.")
+            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428);
         curate.MapPost("/stores", async (StoreInput input, RetailerCatalog service, CancellationToken ct) =>
             {
                 var store = await service.CreateStoreAsync(input, ct);
@@ -71,6 +113,22 @@ internal static class RetailerEndpoints
             .WithName("FindStoreCandidates")
             .WithSummary("Deterministic store candidates by chain and verified code or normalized address; VAT alone never resolves a store.")
             .ProducesProblem(422);
+    }
+
+    internal static void WriteEtag(HttpContext http, long? version)
+    {
+        if (version is { } value) http.Response.Headers.ETag = $"\"{value.ToString(CultureInfo.InvariantCulture)}\"";
+    }
+
+    /// <summary>The strong ETag the client read: 428 when absent, 400 when malformed.</summary>
+    internal static long ReadIfMatch(HttpContext http)
+    {
+        var values = http.Request.Headers.IfMatch;
+        if (values.Count == 0) throw new CatalogApiException(428, "if_match_required");
+        if (values.Count != 1 || values[0] is not { Length: >= 3 } value || value[0] != '"' || value[^1] != '"' ||
+            !long.TryParse(value.AsSpan(1, value.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version))
+            throw new CatalogApiException(400, "invalid_if_match");
+        return version;
     }
 
     internal static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)

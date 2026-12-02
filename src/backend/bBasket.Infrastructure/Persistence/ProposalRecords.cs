@@ -3,7 +3,11 @@ namespace bBasket.Infrastructure.Persistence;
 public enum ProposalStatus { Draft, Submitted, Approved, Rejected, Conflicting, Withdrawn }
 
 /// <summary>The global record a proposal item would create (or reuse). Order matters for dependencies, not for storage.</summary>
-public enum ProposalTargetType { Brand, MerchandiseProduct, CommercialProduct, ProductFormat, ProductIdentifier, GlobalReceiptAlias, NutritionProfile }
+public enum ProposalTargetType
+{
+    Brand, MerchandiseProduct, CommercialProduct, ProductFormat, ProductIdentifier, GlobalReceiptAlias, NutritionProfile,
+    RetailChain, RetailerLegalEntity, Store
+}
 
 public enum ContributionSourceStatus { Active, Revoked }
 

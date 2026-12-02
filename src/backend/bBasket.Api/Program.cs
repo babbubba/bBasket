@@ -57,6 +57,8 @@ if (migrating || backfillingPrices)
         var database = scope.ServiceProvider.GetRequiredService<BasketDbContext>().Database;
         await database.MigrateAsync();
         Console.WriteLine("Database migrations applied.");
+        var stores = await StoreAddressBackfill.RunAsync(scope.ServiceProvider.GetRequiredService<BasketDbContext>(), CancellationToken.None);
+        Console.WriteLine($"Store address keys recomputed for {stores} store(s).");
     }
 
     var workspaces = await scope.ServiceProvider.GetRequiredService<PriceProjection>().BackfillAllAsync(CancellationToken.None);

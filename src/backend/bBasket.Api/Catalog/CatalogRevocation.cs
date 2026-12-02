@@ -63,6 +63,8 @@ internal sealed class CatalogRevocation(BasketDbContext db, RequestActor actor, 
         // 3. Records left without an independent authorized source are suspended for curator review.
         foreach (var record in sources.Select(row => (Type: Enum.Parse<ProposalTargetType>(row.CanonicalType), row.CanonicalId)).Distinct())
         {
+            // Retailer records are vouched for by the approving curator and have no suspended state: the revocation only ends the source.
+            if (CatalogRecordSql.IsRetailer(record.Type)) continue;
             if (await CatalogRecordSql.LockAsync(db, record.Type, record.CanonicalId, exclusive: true, ct) != CatalogStatus.Verified) continue;
             var origin = await db.Database.SqlQuery<string>($"""
                 SELECT origin AS "Value" FROM catalog.record_meta

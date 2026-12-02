@@ -26,6 +26,8 @@ public sealed class Store
     public string? VerifiedStoreCode { get; set; }
     public string? Address { get; set; }
     public string? NormalizedAddress { get; set; }
+    /// <summary>Version of the address normalizer that produced <see cref="NormalizedAddress"/> (null: not computed yet).</summary>
+    public string? AddressNormalizerVersion { get; set; }
     public string? City { get; set; }
     public string? PostalCode { get; set; }
     public required string Country { get; set; }

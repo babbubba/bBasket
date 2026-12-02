@@ -42,6 +42,23 @@ internal static class CatalogRelinkEndpoints
             .WithSummary("Explicit bulk relink: publishes a new non-economic revision per receipt keeping line identities; stale revision 412, re-run is a no-op.")
             .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422);
 
+        // ---- Owner: retailer evidence and the store of a published receipt (X4) --------------------------------
+        owner.MapGet("/retailer-proposals/prefill", (Guid receiptId, Guid? draftId, RetailerPrefill service, CancellationToken ct)
+                => service.ReadAsync(receiptId, draftId, ct))
+            .WithName("ReadRetailerProposalPrefill")
+            .WithSummary("Owner-only: the merchant facts printed on a draft (or the published revision), what the catalog already knows about them and the fresh store candidates with evidence flags. Nothing is invented or assigned.")
+            .ProducesProblem(404).ProducesProblem(409);
+        owner.MapGet("/store-relink-preview", (Guid storeId, Guid[] receiptId, StoreRelink service, CancellationToken ct)
+                => service.PreviewAsync(storeId, receiptId, ct))
+            .WithName("PreviewStoreRelink")
+            .WithSummary("Owner-only preview of attaching a verified store to the explicitly listed published receipts (repeat receiptId; at most 50): current store, revision, readiness.")
+            .ProducesProblem(404).ProducesProblem(422);
+        owner.MapPost("/store-relink", (StoreRelinkInput input, StoreRelink service, CancellationToken ct) => service.RelinkAsync(input, ct))
+            .AddEndpointFilter<CatalogIdempotencyFilter>()
+            .WithName("RelinkPublishedReceiptsToStore")
+            .WithSummary("Explicit store relink: publishes a non-economic revision (reason store-relink) per selected receipt with the same amounts, lines and evidence, then re-evaluates the price sources of those receipts. Stale revision 412, retry is a no-op.")
+            .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422);
+
         // ---- Curator: product merge ---------------------------------------------------------------------------
         catalog.MapPost("/products/{id:guid}/merge", (Guid id, ProductMergeInput input, CatalogMerge service, CancellationToken ct) => service.MergeAsync(id, input, ct))
             .RequireAuthorization(BasketPolicies.CatalogCurator)

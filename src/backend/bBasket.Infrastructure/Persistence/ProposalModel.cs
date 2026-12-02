@@ -8,7 +8,7 @@ internal static class ProposalModel
 {
     private const string ProposalStatuses = "'Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn'";
     private const string TargetTypes =
-        "'Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile'";
+        "'Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store'";
 
     public static void Configure(ModelBuilder model)
     {
