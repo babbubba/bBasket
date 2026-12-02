@@ -40,6 +40,31 @@ internal static class AiUsageEndpoints
         usage.MapPut("/budget", PutBudgetAsync).WithSummary("Replace the local monthly budget; If-Match with the current version.")
             .Produces<BudgetDto>().Accepts<SaveBudget>("application/json")
             .ProducesProblem(400).ProducesProblem(403).ProducesProblem(412).ProducesProblem(428);
+        usage.MapPost("/reconcile", ReconcileAsync).Produces<ReconcileDto>().ProducesProblem(403).ProducesProblem(409)
+            .WithSummary("Read back the exact cost (GET /generation) of recent OpenRouter calls now; never overwrites a reported cost.");
+        usage.MapGet("/openrouter-key", KeyStatusAsync).Produces<KeyStatusDto>().ProducesProblem(403).ProducesProblem(409).ProducesProblem(503)
+            .WithSummary("Consumption and limit of the deployment's OpenRouter key (GET /key); the key itself is never returned.");
+    }
+
+    private sealed record ReconcileDto(int Examined, int Filled, int Confirmed, int Mismatched, int NotFound, int Unavailable);
+    private sealed record KeyStatusDto(decimal? UsageUsd, decimal? UsageDailyUsd, decimal? UsageMonthlyUsd, decimal? LimitUsd,
+        decimal? LimitRemainingUsd, bool? IsFreeTier);
+
+    private static async Task<IResult> ReconcileAsync(AiUsageRecorder recorder, IAiGenerationCostLookup lookup, CancellationToken token)
+    {
+        if (!lookup.Available) throw new UsageQueryException(409, "provider_unavailable");
+        // Explicit admin action: no minimum age and no recheck delay; bounded to one batch.
+        var summary = await recorder.ReconcileCostsAsync(lookup, 100, TimeSpan.Zero, TimeSpan.Zero, token);
+        return TypedResults.Ok(new ReconcileDto(summary.Examined, summary.Filled, summary.Confirmed, summary.Mismatched,
+            summary.NotFound, summary.Unavailable));
+    }
+
+    private static async Task<IResult> KeyStatusAsync(IAiGenerationCostLookup lookup, CancellationToken token)
+    {
+        if (!lookup.Available) throw new UsageQueryException(409, "provider_unavailable");
+        var status = await lookup.GetKeyStatusAsync(token) ?? throw new UsageQueryException(503, "key_status_unavailable");
+        return TypedResults.Ok(new KeyStatusDto(status.UsageUsd, status.UsageDailyUsd, status.UsageMonthlyUsd, status.LimitUsd,
+            status.LimitRemainingUsd, status.IsFreeTier));
     }
 
     private sealed record QueryDoc(string Name, string Description, string[]? Values, JsonSchemaType Type);
@@ -226,7 +251,8 @@ internal static class AiUsageEndpoints
         string RequestedModel, string? ActualModel, string? UpstreamProvider, string? ExternalGenerationId, long? InputTokens,
         long? OutputTokens, long? TotalTokens, long? ReasoningTokens, long? CachedTokens, long? CacheWriteTokens, decimal? CostUsd,
         string CostStatus, string ProviderOutcome, string? ValidationOutcome, string? FinishReason, string? ErrorCode,
-        DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, int? LatencyMs);
+        DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, int? LatencyMs, decimal? ReconciledCostUsd = null,
+        decimal? CostDiscrepancyUsd = null);
     private sealed record CallsPage(CallDto[] Items, string? NextCursor);
 
     // ---- handlers ------------------------------------------------------------------------------------------------
@@ -353,13 +379,15 @@ internal static class AiUsageEndpoints
                 row.Id, row.OperationKind, row.OperationId, row.Attempt, row.Specialist, row.Provider, row.RequestedModel, row.ActualModel,
                 row.UpstreamProvider, row.ExternalGenerationId, row.InputTokens, row.OutputTokens, row.TotalTokens, row.ReasoningTokens,
                 row.CachedTokens, row.CacheWriteTokens, row.CostUsd, row.CostStatus, row.ProviderOutcome, row.ValidationOutcome,
-                row.FinishReason, row.ErrorCode, row.StartedAt, row.CompletedAt, row.LatencyMs
+                row.FinishReason, row.ErrorCode, row.StartedAt, row.CompletedAt, row.LatencyMs, row.ReconciledCostUsd
             }).ToListAsync(token);
         var items = page.Take(limit).Select(row => new CallDto(row.Id, row.OperationKind.ToString(), row.OperationId, row.Attempt,
             row.Specialist.ToString(), row.Provider.ToString(), row.RequestedModel, row.ActualModel, row.UpstreamProvider,
             row.ExternalGenerationId, row.InputTokens, row.OutputTokens, row.TotalTokens, row.ReasoningTokens, row.CachedTokens,
             row.CacheWriteTokens, row.CostUsd, row.CostStatus.ToString(), row.ProviderOutcome.ToString(), row.ValidationOutcome,
-            row.FinishReason, row.ErrorCode, row.StartedAt, row.CompletedAt, row.LatencyMs)).ToArray();
+            row.FinishReason, row.ErrorCode, row.StartedAt, row.CompletedAt, row.LatencyMs, row.ReconciledCostUsd,
+            row.CostStatus == AiCostStatus.Reported && row.CostUsd is { } local && row.ReconciledCostUsd is { } remote
+                ? Math.Abs(remote - local) > AiUsageRecorder.CostTolerance ? remote - local : 0m : null)).ToArray();
         var next = page.Count > limit ? EncodeCursor(items[^1].StartedAt, items[^1].Id) : null;
         return TypedResults.Ok(new CallsPage(items, next));
     }

@@ -41,6 +41,13 @@ public sealed class AiUsageCall
     public long? CachedTokens { get; set; }
     public long? CacheWriteTokens { get; set; }
     public decimal? CostUsd { get; set; }
+    /// <summary>
+    /// Cost read back from the provider (GET /generation). It never replaces the CostUsd of a Reported row: a difference between
+    /// the two is the recorded discrepancy. For an Unknown row it is the value that made the row Reconciled.
+    /// </summary>
+    public decimal? ReconciledCostUsd { get; set; }
+    /// <summary>Last reconciliation attempt (found or not): rotates the batch so a stubborn row cannot starve the others.</summary>
+    public DateTimeOffset? ReconcileCheckedAt { get; set; }
     public AiCostStatus CostStatus { get; set; }
     public AiProviderOutcome ProviderOutcome { get; set; }
     /// <summary>"Validated", an AiFailureCode name, or null when no validation ran.</summary>
@@ -85,6 +92,7 @@ internal static class AiUsageModel
             call.Property(row => row.UpstreamProvider).HasMaxLength(128);
             call.Property(row => row.ExternalGenerationId).HasMaxLength(128);
             call.Property(row => row.CostUsd).HasColumnType("numeric(28,12)");
+            call.Property(row => row.ReconciledCostUsd).HasColumnType("numeric(28,12)");
             call.Property(row => row.CostStatus).HasConversion<string>().HasMaxLength(16);
             call.Property(row => row.ProviderOutcome).HasConversion<string>().HasMaxLength(16);
             call.Property(row => row.ValidationOutcome).HasMaxLength(32);
@@ -111,18 +119,6 @@ internal static class AiUsageModel
 /// <summary>Identity of one metered call as known to the harness. WorkspaceId comes from the trusted execution only.</summary>
 internal sealed record AiUsageOperation(AiOperationKind Kind, Guid OperationId, Guid? WorkspaceId = null, int? Attempt = null,
     long? ExecutionGeneration = null, int? CallOrdinal = null, string? ConfigurationRevision = null);
-
-/// <summary>OR08 hook: exact post-hoc cost lookup (GET /generation) for rows whose cost stayed unknown. Not wired in OR03.</summary>
-public interface IAiGenerationCostLookup
-{
-    Task<decimal?> LookupCostUsdAsync(string provider, string generationId, CancellationToken cancellationToken);
-}
-
-internal sealed class NoopAiGenerationCostLookup : IAiGenerationCostLookup
-{
-    public Task<decimal?> LookupCostUsdAsync(string provider, string generationId, CancellationToken cancellationToken)
-        => Task.FromResult<decimal?>(null);
-}
 
 public sealed record AiBudgetStatus(bool Enabled, decimal LimitUsd, int WarnPercent, long Version, decimal MonthSpentUsd,
     string State);
@@ -383,11 +379,98 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
         return cloud + local;
     }
 
+    /// <summary>
+    /// Reads back the exact cost (GET /generation) of OpenRouter rows that carry a generation id. An Unknown row becomes Reconciled
+    /// with the provider's value; a Reported row is never overwritten (the provider value is stored beside it and a difference is
+    /// logged and visible as a discrepancy). Tokens and model are only filled where the row has none. Bounded per run.
+    /// </summary>
+    public async Task<AiReconcileSummary> ReconcileCostsAsync(IAiGenerationCostLookup lookup, int batchSize, TimeSpan minAge,
+        TimeSpan recheckAfter, CancellationToken token)
+    {
+        var now = clock.GetUtcNow();
+        var settledBefore = now - minAge;
+        var recheckBefore = now - recheckAfter;
+        var horizon = now - ReconcileHorizon;
+        AiUsageCall[] candidates;
+        await using (var scope = scopes.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            candidates = await db.Set<AiUsageCall>().AsNoTracking()
+                .Where(row => row.Provider == AiProviderKind.OpenRouter && row.ExternalGenerationId != null &&
+                              row.ReconciledCostUsd == null && row.MeteredAt != null && row.MeteredAt <= settledBefore &&
+                              row.StartedAt >= horizon && (row.CostStatus == AiCostStatus.Unknown || row.CostStatus == AiCostStatus.Reported) &&
+                              (row.ReconcileCheckedAt == null || row.ReconcileCheckedAt <= recheckBefore))
+                .OrderBy(row => row.ReconcileCheckedAt != null).ThenBy(row => row.ReconcileCheckedAt).ThenBy(row => row.StartedAt)
+                .Take(batchSize).ToArrayAsync(token);
+        }
+
+        int filled = 0, confirmed = 0, mismatched = 0, notFound = 0, unavailable = 0, consecutiveUnavailable = 0;
+        foreach (var row in candidates)
+        {
+            token.ThrowIfCancellationRequested();
+            var found = await lookup.LookupAsync(row.ExternalGenerationId!, token);
+            var checkedAt = clock.GetUtcNow();
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var id = row.Id;
+            if (found.Status != AiLookupStatus.Found || found.Details?.CostUsd is not { } cost)
+            {
+                if (found.Status == AiLookupStatus.NotFound) notFound++; else unavailable++;
+                consecutiveUnavailable = found.Status == AiLookupStatus.Unavailable ? consecutiveUnavailable + 1 : 0;
+                await db.Set<AiUsageCall>().Where(item => item.Id == id)
+                    .ExecuteUpdateAsync(update => update.SetProperty(item => item.ReconcileCheckedAt, checkedAt), token);
+                // A provider outage would make every remaining row fail the same way: stop and retry on the next run.
+                if (consecutiveUnavailable >= 3) break;
+                continue;
+            }
+            consecutiveUnavailable = 0;
+            var details = found.Details;
+            long? inputTokens = details.InputTokens, outputTokens = details.OutputTokens, reasoningTokens = details.ReasoningTokens,
+                cachedTokens = details.CachedTokens;
+            var actualModel = Clip(details.ActualModel, 128);
+            var upstreamProvider = Clip(details.UpstreamProvider, 128);
+            if (row.CostStatus == AiCostStatus.Unknown && row.CostUsd is null)
+            {
+                var updated = await db.Set<AiUsageCall>()
+                    .Where(item => item.Id == id && item.CostStatus == AiCostStatus.Unknown && item.CostUsd == null)
+                    .ExecuteUpdateAsync(update => update
+                        .SetProperty(item => item.CostUsd, cost).SetProperty(item => item.ReconciledCostUsd, cost)
+                        .SetProperty(item => item.CostStatus, AiCostStatus.Reconciled)
+                        .SetProperty(item => item.ReconcileCheckedAt, checkedAt)
+                        .SetProperty(item => item.InputTokens, item => item.InputTokens ?? inputTokens)
+                        .SetProperty(item => item.OutputTokens, item => item.OutputTokens ?? outputTokens)
+                        .SetProperty(item => item.ReasoningTokens, item => item.ReasoningTokens ?? reasoningTokens)
+                        .SetProperty(item => item.CachedTokens, item => item.CachedTokens ?? cachedTokens)
+                        .SetProperty(item => item.ActualModel, item => item.ActualModel ?? actualModel)
+                        .SetProperty(item => item.UpstreamProvider, item => item.UpstreamProvider ?? upstreamProvider), token);
+                if (updated == 1) { filled++; continue; }
+            }
+            // Reported (or filled concurrently): keep the local value, store the provider's beside it.
+            await db.Set<AiUsageCall>().Where(item => item.Id == id)
+                .ExecuteUpdateAsync(update => update.SetProperty(item => item.ReconciledCostUsd, cost)
+                    .SetProperty(item => item.ReconcileCheckedAt, checkedAt), token);
+            if (row.CostUsd is { } local && Math.Abs(local - cost) > CostTolerance)
+            {
+                mismatched++;
+                logger.LogWarning("AI usage row {CallId}: reported cost {Reported} differs from the provider's {Provider}.",
+                    id, local.ToString(CultureInfo.InvariantCulture), cost.ToString(CultureInfo.InvariantCulture));
+            }
+            else confirmed++;
+        }
+        return new AiReconcileSummary(candidates.Length, filled, confirmed, mismatched, notFound, unavailable);
+    }
+
+    internal static readonly TimeSpan ReconcileHorizon = TimeSpan.FromDays(7);
+    /// <summary>Costs are numeric(28,12); anything below a hundred-millionth of a dollar is rounding, not a discrepancy.</summary>
+    public const decimal CostTolerance = 0.00000001m;
+
     private static string? Clip(string? value, int max)
         => string.IsNullOrWhiteSpace(value) ? null : value.Length <= max ? value : value[..max];
 }
 
-/// <summary>Periodic maintenance of the usage ledger. No HTTP lookup yet: TODO(OR08 live) use IAiGenerationCostLookup to reconcile Unknown rows that carry a generation id.</summary>
+public sealed record AiReconcileSummary(int Examined, int Filled, int Confirmed, int Mismatched, int NotFound, int Unavailable);
+
+/// <summary>Periodic maintenance of the usage ledger: stale pending rows become unknown, then rows with a generation id are reconciled against OpenRouter.</summary>
 internal sealed class AiUsageReconciliationQuartzJob(AiUsageRecorder recorder, IAiGenerationCostLookup lookup,
     ILogger<AiUsageReconciliationQuartzJob> logger) : IJob
 {
@@ -395,9 +478,14 @@ internal sealed class AiUsageReconciliationQuartzJob(AiUsageRecorder recorder, I
 
     public async ValueTask Execute(IJobExecutionContext context, CancellationToken cancellationToken)
     {
-        _ = lookup; // no-op default until OR08 live
         try
         {
+            if (lookup.Available)
+            {
+                var summary = await recorder.ReconcileCostsAsync(lookup, 25, TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(10), cancellationToken);
+                if (summary.Mismatched > 0)
+                    logger.LogWarning("{Count} AI usage row(s) with a cost that differs from the provider's.", summary.Mismatched.ToString(CultureInfo.InvariantCulture));
+            }
             var marked = await recorder.MarkStalePendingAsync(cancellationToken);
             if (marked > 0) logger.LogWarning("{Count} stale pending AI usage row(s) marked unknown.", marked.ToString(CultureInfo.InvariantCulture));
         }

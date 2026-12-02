@@ -198,7 +198,7 @@ public sealed class AiConfigurationStore
         return model.Pin(specialist, provider);
     }
 
-    private async Task<AiModelPin> OpenRouterPinAsync(AiSpecialist specialist, string slug, CancellationToken cancellationToken)
+    internal async Task<AiModelPin> OpenRouterPinAsync(AiSpecialist specialist, string slug, CancellationToken cancellationToken)
     {
         if (!OpenRouterCatalog.IsValidSlug(slug)) throw new AiConfigurationException(422, "model_incompatible");
         var snapshot = await CatalogAsync(cancellationToken);
