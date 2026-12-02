@@ -5,7 +5,21 @@ namespace bBasket.Infrastructure.Ai;
 
 // ReceiptTranscriber reads printed lines and positions from the photo; ReceiptExtractor interprets them by reference.
 public enum AiSpecialist { ReceiptExtractor, ProductResolver, MerchandiseClassifier, NutritionExtractor, ReceiptTranscriber }
-public enum AiProviderKind { Fake, Sparky }
+// Values are persisted by name in configuration revisions: never rename or reorder existing members.
+public enum AiProviderKind { Fake, Sparky, OpenRouter }
+
+/// <summary>Monetary state of one metered AI call (OR03). Unknown/Pending are never shown as zero.</summary>
+public enum AiCostStatus { Pending, Reported, Reconciled, Unknown, NotApplicable }
+
+/// <summary>
+/// Metering data read from the provider envelope BEFORE output validation (OR01 contract). Every field is nullable: a
+/// missing value is unknown, never zero. CostUsd is the amount the provider reported as charged (OpenRouter usage.cost),
+/// never recomputed from list prices. TotalTokens/ReasoningTokens/CachedTokens are provider details already included in
+/// the input/output counts of <see cref="AiProviderResult"/>: never sum them again.
+/// </summary>
+public sealed record AiUsageMetadata(string? ActualModel = null, string? UpstreamProvider = null,
+    string? ExternalGenerationId = null, long? TotalTokens = null, long? ReasoningTokens = null, long? CachedTokens = null,
+    long? CacheWriteTokens = null, decimal? CostUsd = null, string? FinishReason = null);
 
 public enum AiFailureCode
 {
@@ -27,9 +41,16 @@ public sealed record AiModelPin(AiSpecialist Specialist, AiProviderKind Provider
 public sealed record AiRequest(AiModelPin Pin, Guid CorrelationId, string Instructions, JsonElement Schema,
     AiInput Input, int MaxOutputTokens);
 
-public sealed record AiProviderResult(string? Text, AiFailure? Failure, long? InputTokens = null, long? OutputTokens = null)
+/// <summary>
+/// Provider answer. Usage is kept on failures too (truncation, model mismatch, schema errors): a billed but rejected
+/// answer still reaches the usage ledger. Validation outcome stays separate from cost.
+/// </summary>
+public sealed record AiProviderResult(string? Text, AiFailure? Failure, long? InputTokens = null, long? OutputTokens = null,
+    AiUsageMetadata? Usage = null)
 {
     public static AiProviderResult Failed(AiFailure failure) => new(null, failure);
+    public static AiProviderResult Failed(AiFailure failure, long? inputTokens, long? outputTokens, AiUsageMetadata? usage)
+        => new(null, failure, inputTokens, outputTokens, usage);
     public override string ToString() => nameof(AiProviderResult);
 }
 
