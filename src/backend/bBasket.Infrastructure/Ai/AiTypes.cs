@@ -38,8 +38,13 @@ public sealed record AiInput(string Text, IReadOnlyList<AiImage> Images, IReadOn
 public sealed record AiModelPin(AiSpecialist Specialist, AiProviderKind Provider, string Model,
     string ServerModelId, bool StructuredOutput, string Version);
 
+/// <param name="SettingsVersion">
+/// Version of the provider settings the job was pinned with and that the harness verified (ADR-34). The provider compares it with the
+/// version of the very connection (URL and key) it is about to use and refuses on a difference, so a change between the check and the
+/// call cannot send the job to another endpoint or with another key. Null = no fence (direct calls, fake, probe).
+/// </param>
 public sealed record AiRequest(AiModelPin Pin, Guid CorrelationId, string Instructions, JsonElement Schema,
-    AiInput Input, int MaxOutputTokens);
+    AiInput Input, int MaxOutputTokens, long? SettingsVersion = null);
 
 /// <summary>
 /// Provider answer. Usage is kept on failures too (truncation, model mismatch, schema errors): a billed but rejected

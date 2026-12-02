@@ -73,7 +73,7 @@ internal sealed record AiProviderEffective(AiProviderKind Kind, bool Applicable,
 }
 
 /// <summary>What a provider call needs: a normalized base URL (no trailing slash) and the key (null only for Sparky without authentication).</summary>
-internal sealed record AiProviderConnection(string BaseUrl, string? ApiKey, long Revision)
+internal sealed record AiProviderConnection(string BaseUrl, string? ApiKey, long Revision, long Version = 0)
 {
     public override string ToString() => nameof(AiProviderConnection);
 }
@@ -92,15 +92,15 @@ public static class AiProviderUrl
     /// fragment, bounded length, Sparky needs the OpenAI-compatible /v1 path, and the host must be an allowed destination (see
     /// <see cref="IsHostAllowed"/>). Returns null and a stable error code on rejection.
     /// </summary>
-    public static Uri? TryNormalize(AiProviderKind kind, string? value, IReadOnlyCollection<string> allowedHosts, out string error)
+    public static Uri? TryNormalize(AiProviderKind kind, string? value, IReadOnlyCollection<string> allowedHosts, bool allowPrivateHttp,
+        out string error)
     {
         error = "invalid_url";
         if (string.IsNullOrWhiteSpace(value)) return null;
         if (value.Length > MaxLength) { error = "url_too_long"; return null; }
         if (value.Any(character => char.IsWhiteSpace(character) || char.IsControl(character))) return null;
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Host.Length == 0) return null;
-        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp ||
-            kind == AiProviderKind.OpenRouter && uri.Scheme != Uri.UriSchemeHttps)
+        if (!IsSchemeAllowed(kind, uri, allowPrivateHttp))
         {
             error = "url_scheme_not_allowed";
             return null;
@@ -126,6 +126,19 @@ public static class AiProviderUrl
         return normalized;
     }
 
+    /// <summary>https always; http only for Sparky and only when the deployment allows it (Ai:Sparky:AllowPrivateHttp), as for its own URL.</summary>
+    public static bool IsSchemeAllowed(AiProviderKind kind, Uri uri, bool allowPrivateHttp)
+        => uri.Scheme == Uri.UriSchemeHttps || kind == AiProviderKind.Sparky && allowPrivateHttp && uri.Scheme == Uri.UriSchemeHttp;
+
+    /// <summary>localhost, *.localhost and loopback address literals: only the deployment itself may point Sparky at the local machine.</summary>
+    internal static bool IsLoopbackHost(Uri uri)
+    {
+        var host = uri.IdnHost.ToLowerInvariant().TrimEnd('.');
+        return host == "localhost" || host.EndsWith(".localhost", StringComparison.Ordinal) ||
+               IPAddress.TryParse(uri.Host.Trim('[', ']'), out var address) &&
+               IPAddress.IsLoopback(address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address);
+    }
+
     /// <summary>
     /// OpenRouter: openrouter.ai or a host the deployment lists in Ai:OpenRouter:AllowedHosts, and never a private, loopback or
     /// link-local address literal (the connect-time check refuses such resolutions too). Sparky: any host when the deployment lists
@@ -139,6 +152,8 @@ public static class AiProviderUrl
             if (IPAddress.TryParse(uri.Host.Trim('[', ']'), out var address) && !AiDeployment.IsPublic(address)) return false;
             return host == OpenRouterDefaultHost || allowedHosts.Contains(host, StringComparer.Ordinal);
         }
+        // Sparky from the panel: never the local machine (only the deployment may use loopback), and with a deployment list only those hosts.
+        if (IsLoopbackHost(uri)) return false;
         return allowedHosts.Count == 0 || allowedHosts.Contains(host, StringComparer.Ordinal);
     }
 
@@ -227,6 +242,9 @@ internal sealed class AiProviderSettings
     public string? DeploymentUrl(AiProviderKind kind)
         => kind == AiProviderKind.Sparky ? deployment.Endpoint?.AbsoluteUri.TrimEnd('/') : AiProviderUrl.OpenRouterDefault;
 
+    /// <summary>Whether the deployment allows plain http for the provider's URLs (Ai:Sparky:AllowPrivateHttp; never for OpenRouter).</summary>
+    public bool AllowPrivateHttp(AiProviderKind kind) => kind == AiProviderKind.Sparky && deployment.SparkyAllowPrivateHttp;
+
     /// <summary>The key of the deployment configuration for the provider, if any.</summary>
     public string? DeploymentKey(AiProviderKind kind) => kind == AiProviderKind.Sparky ? deployment.SparkyKey : deployment.OpenRouterKey;
 
@@ -236,7 +254,7 @@ internal sealed class AiProviderSettings
         if (!IsConfigurable(kind)) return null;
         var current = CurrentSnapshot();
         var effective = current.Effective[kind];
-        return effective.Available ? new AiProviderConnection(effective.BaseUrl!, effective.ApiKey, current.Revision) : null;
+        return effective.Available ? new AiProviderConnection(effective.BaseUrl!, effective.ApiKey, current.Revision, effective.Version) : null;
     }
 
     public AiConnectionTestRecord? LastTest(AiProviderKind kind) => tests.TryGetValue(kind, out var record) ? record : null;
@@ -266,7 +284,9 @@ internal sealed class AiProviderSettings
                 AiKeySource.Deployment => deploymentKey,
                 _ => null
             };
-            var allowed = Uri.TryCreate(row.BaseUrl, UriKind.Absolute, out var uri) && AiProviderUrl.IsHostAllowed(kind, uri, AllowedHosts(kind));
+            var allowed = Uri.TryCreate(row.BaseUrl, UriKind.Absolute, out var uri) &&
+                          AiProviderUrl.IsSchemeAllowed(kind, uri, AllowPrivateHttp(kind)) &&
+                          AiProviderUrl.IsHostAllowed(kind, uri, AllowedHosts(kind));
             return new AiProviderEffective(kind, applicable, row.BaseUrl, allowed, row.Enabled, AiSettingsSource.Database,
                 AiSettingsSource.Database, AiSettingsSource.Database, keySource, key,
                 keySource == AiKeySource.Database && key is null, version, updatedAt, updatedBy);
@@ -331,17 +351,44 @@ internal sealed class AiProviderSettings
             }
             catch (Exception exception) when (exception is not OutOfMemoryException)
             {
-                // The deployment configuration keeps working while the database is unreachable (or not migrated yet); retry soon.
                 var now = Environment.TickCount64;
+                if (IsMissingTable(exception))
+                {
+                    // Not migrated yet: there cannot be any override, so the deployment configuration is the whole truth; retry soon.
+                    if (now - lastFailureLoggedTick > 60_000)
+                    {
+                        lastFailureLoggedTick = now;
+                        logger.LogWarning("AI provider settings table is missing; using the deployment configuration.");
+                    }
+                    return snapshot = Build([], revision, now + RetryAfterFailureMs);
+                }
+                // Any other read failure: an override (a disabled provider, another URL or key) may exist and cannot be seen, so the
+                // configurable providers are treated as not configured instead of falling back to the deployment values. Versions
+                // are kept so the fence of pinned jobs is unchanged. Retry soon.
                 if (now - lastFailureLoggedTick > 60_000)
                 {
                     lastFailureLoggedTick = now;
-                    logger.LogWarning("AI provider settings could not be read from the database ({Type}); using the deployment configuration.",
+                    logger.LogWarning("AI provider settings could not be read from the database ({Type}); the configurable providers are treated as not configured until it can be read.",
                         exception.GetType().Name);
                 }
-                return snapshot = Build([], revision, now + RetryAfterFailureMs);
+                var unreadable = Configurable.ToDictionary(kind => kind, kind => Resolve(kind, null) with
+                {
+                    BaseUrl = null, UrlAllowed = false, ApiKey = null, KeySource = AiKeySource.None, KeyUnreadable = false,
+                    Version = current is not null && current.Effective.TryGetValue(kind, out var known) ? known.Version : 0
+                });
+                return snapshot = new Snapshot(unreadable, revision, now + RetryAfterFailureMs);
             }
         }
+    }
+
+    /// <summary>PostgreSQL 42P01 (undefined table) anywhere in the exception chain.</summary>
+    private static bool IsMissingTable(Exception exception)
+    {
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            if (current is Npgsql.PostgresException { SqlState: "42P01" }) return true;
+        }
+        return false;
     }
 
     private Snapshot Build(IReadOnlyCollection<AiProviderSettingsRow> rows, long revision, long expiresAtTick)

@@ -165,3 +165,18 @@ Not run: real OpenRouter/Sparky calls (none authorized), docker drill of key rin
 
 ## Ripresa
 Next atomic step: UI task builds the provider settings page on the regenerated client (list above), then the coordinator decides on merge to `dev` and runs the docker key-ring drill (steps above) on an isolated project. Do not redo: backend, migration, OpenAPI regeneration. Checklist: diff reviewed, tests recorded, secrets excluded (only fake keys), handoff persisted, coordinator to be notified. The coordinator updates TASKBOARD and LATEST; this subagent did not.
+
+## Security fixes (revisione di sicurezza su 97fc842)
+Branch `feature/or-settings-sec` (worktree `bBasket-or-settings-sec`), base `97fc842`. **Contratto API invariato**: stessi percorsi, DTO, codici e ETag; OpenAPI e client TS non rigenerati. Cambiano solo regole di validazione interne (stessi codici `api_key_required`, `url_scheme_not_allowed`, `url_host_not_allowed`).
+
+| # | Finding | Correzione | Test |
+|---|---|---|---|
+| 1 | `keep` con destinazione precedente nulla inviava la chiave del deploy a un host arbitrario | `AiProviderSettingsStore.SaveAsync`: con `keep` se esiste una chiave (deploy o database) e l'authority precedente è nulla o diversa, 422 `api_key_required`; `useDeployment` idem (già richiedeva l'URL del deploy) | `A_key_never_follows_a_new_host_even_without_a_previous_url_or_when_it_cannot_be_read` |
+| 2 | La chiave cifrata non decifrabile seguiva il cambio host | "chiave presente" deriva da `KeySource` (modalità database/ciphertext presente, o chiave del deploy), non dal valore decifrato | stesso test (store con altro key ring) |
+| 3 | `TryNormalize` accettava http per Sparky ignorando `Sparky:AllowPrivateHttp` | `AiProviderUrl.IsSchemeAllowed`, flag letto da `AiDeployment.SparkyAllowPrivateHttp`; applicato anche agli URL salvati (`UrlAllowed`) | `Panel_urls_for_sparky_follow_the_deployment_http_flag...` |
+| 4 | Sparky da pannello poteva usare loopback | URL: `localhost`, `*.localhost`, indirizzi loopback e IPv4-mapped rifiutati (`url_host_not_allowed`); connessione: `AiDeployment.PrivateConnector(loopbackHost)` ammette loopback solo per l'host dell'endpoint del deploy (transport Sparky e test di connessione). README/runbook raccomandano `Ai__Sparky__AllowedHosts` | stesso test + `The_sparky_transport_reaches_loopback_only_for_the_host_of_the_deployment_endpoint` |
+| 5 | `IsPublic` accettava IPv6 con IPv4 incorporato | negati `::/96`, `64:ff9b::/96`, `64:ff9b:1::/48`, `2002::/16`, `2001::/32`, `2001:db8::/32`, `100::/64` | `Only_globally_routable_addresses_count_as_public` (11 casi nuovi) |
+| 6 | Race del version fence tra controllo e chiamata | `AiRequest.SettingsVersion` (versione registrata nel pin e verificata dall'harness); `AiProviderConnection.Version`; `OpenRouterProvider` e router Sparky confrontano con la versione della connessione che stanno per usare e rifiutano con `provider_settings_changed` senza inviare nulla | `A_provider_refuses_a_call_pinned_with_another_settings_version...` e la fase "Race" di `Queued_and_running_jobs_fail_explicitly...` |
+| 7 | Errore di lettura DB ricadeva sul deploy | `AiProviderSettings.CurrentSnapshot`: errore diverso da 42P01 = provider configurabili non configurati (versioni mantenute, riprova entro breve); solo tabella mancante (42P01 anche annidato) usa il deploy | `An_unreadable_database_treats_the_configurable_providers_as_not_configured...` |
+
+Effetti per chi installa: con `Ai__Sparky__AllowPrivateHttp` assente un URL `http` salvato dal pannello non è più utilizzabile (stato non configurato, `url` resta visibile); un URL salvato su loopback idem. Il test di connessione e le chiamate reali applicano le stesse regole.

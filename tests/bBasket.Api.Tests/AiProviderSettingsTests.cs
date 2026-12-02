@@ -11,6 +11,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Npgsql;
+using System.Net.Sockets;
 using Xunit;
 
 namespace bBasket.Api.Tests;
@@ -20,7 +22,7 @@ public sealed class AiProviderSettingsTests
 {
     private const string FakeKey = "sk-or-test-key-not-real";
     private static readonly (string, string?)[] Cloud = [("Ai:OpenRouter:Enabled", "true"), ("Ai:OpenRouter:ApiKey", "deploy-key-not-real")];
-    private static readonly (string, string?)[] SparkyBase =
+    internal static readonly (string, string?)[] SparkyBase =
     [
         ("Ai:Mode", "Sparky"), ("Ai:Sparky:BaseUrl", "https://sparky.example.test/v1"),
         ("Ai:Sparky:Models:0:Alias", "local"), ("Ai:Sparky:Models:0:Id", "local"), ("Ai:Sparky:Models:0:Specialists:0", "ProductResolver")
@@ -87,9 +89,9 @@ public sealed class AiProviderSettingsTests
         Assert.True(settings.Get(AiProviderKind.Sparky).Applicable);
         Assert.False(settings.IsAvailable(AiProviderKind.Sparky));
         Assert.Null(settings.Connection(AiProviderKind.Sparky));
-        settings.Apply([Row(AiProviderKind.Sparky, 1, url: "http://llama.lan:8080/v1", mode: AiProviderSettingsRow.KeyNone)]);
+        settings.Apply([Row(AiProviderKind.Sparky, 1, url: "https://llama.lan:8443/v1", mode: AiProviderSettingsRow.KeyNone)]);
         var connection = settings.Connection(AiProviderKind.Sparky)!;
-        Assert.Equal(("http://llama.lan:8080/v1", null), (connection.BaseUrl, connection.ApiKey));
+        Assert.Equal(("https://llama.lan:8443/v1", null), (connection.BaseUrl, connection.ApiKey));
     }
 
     [Fact]
@@ -122,16 +124,37 @@ public sealed class AiProviderSettingsTests
     }
 
     [Fact]
-    public void Unreachable_database_keeps_the_deployment_configuration_working()
+    public void An_unreadable_database_treats_the_configurable_providers_as_not_configured_and_only_a_missing_table_uses_the_deployment()
     {
-        var settings = new AiProviderSettings(OpenRouterTests.Deployment(Cloud), new ThrowingScopes(), Protector());
-        Assert.True(settings.IsAvailable(AiProviderKind.OpenRouter));
-        Assert.Equal(0, settings.Version(AiProviderKind.OpenRouter));
+        var deployment = OpenRouterTests.Deployment([.. SparkyKeyed, .. Cloud]);
+        // An override (switched off, another URL or key) may exist and cannot be seen: nothing falls back to the deployment values.
+        foreach (var failure in new Exception[]
+                 {
+                     new InvalidOperationException("database unavailable"),
+                     new PostgresException("terminating connection", "FATAL", "FATAL", "57P01"),
+                     new InvalidOperationException("wrapped", new PostgresException("permission denied", "ERROR", "ERROR", "42501"))
+                 })
+        {
+            var settings = new AiProviderSettings(deployment, new ThrowingScopes(failure), Protector());
+            foreach (var kind in new[] { AiProviderKind.OpenRouter, AiProviderKind.Sparky })
+            {
+                Assert.False(settings.Get(kind).Configured);
+                Assert.False(settings.IsAvailable(kind));
+                Assert.Null(settings.Connection(kind));
+            }
+        }
+
+        // Table not created yet (before the migration ran): there cannot be an override, the deployment is the whole truth.
+        var missing = new AiProviderSettings(deployment, new ThrowingScopes(new InvalidOperationException("wrapped",
+            new PostgresException("relation \"processing.ai_provider_settings\" does not exist", "ERROR", "ERROR", "42P01"))), Protector());
+        Assert.True(missing.IsAvailable(AiProviderKind.OpenRouter));
+        Assert.True(missing.IsAvailable(AiProviderKind.Sparky));
+        Assert.Equal(0, missing.Version(AiProviderKind.OpenRouter));
     }
 
-    private sealed class ThrowingScopes : IServiceScopeFactory
+    private sealed class ThrowingScopes(Exception failure) : IServiceScopeFactory
     {
-        public IServiceScope CreateScope() => throw new InvalidOperationException("database unavailable");
+        public IServiceScope CreateScope() => throw failure;
     }
 
     // ---------------------------------------------------------------- precedence, runtime reload
@@ -310,7 +333,7 @@ public sealed class AiProviderSettingsTests
     [InlineData(AiProviderKind.Sparky, "ftp://llama.lan/v1", "url_scheme_not_allowed")]
     public void Provider_urls_are_validated_and_normalized(AiProviderKind kind, string value, string? expectedError)
     {
-        var uri = AiProviderUrl.TryNormalize(kind, value, [], out var error);
+        var uri = AiProviderUrl.TryNormalize(kind, value, [], true, out var error);
         if (expectedError is null)
         {
             Assert.NotNull(uri);
@@ -328,15 +351,15 @@ public sealed class AiProviderSettingsTests
     {
         Assert.Equal("url_too_long", Error(AiProviderKind.OpenRouter, "https://openrouter.ai/" + new string('a', 200), []));
         Assert.Equal("url_host_not_allowed", Error(AiProviderKind.OpenRouter, "https://proxy.example.test/v1", []));
-        Assert.NotNull(AiProviderUrl.TryNormalize(AiProviderKind.OpenRouter, "https://proxy.example.test/v1", ["proxy.example.test"], out _));
+        Assert.NotNull(AiProviderUrl.TryNormalize(AiProviderKind.OpenRouter, "https://proxy.example.test/v1", ["proxy.example.test"], false, out _));
         // An allowlisted name never legitimizes a private address literal.
         Assert.Equal("url_host_not_allowed", Error(AiProviderKind.OpenRouter, "https://127.0.0.1/v1", ["127.0.0.1"]));
         // Sparky: with a list only the listed hosts are accepted.
         Assert.Equal("url_host_not_allowed", Error(AiProviderKind.Sparky, "http://other.lan/v1", ["llama.lan"]));
-        Assert.NotNull(AiProviderUrl.TryNormalize(AiProviderKind.Sparky, "http://llama.lan/v1", ["llama.lan"], out _));
+        Assert.NotNull(AiProviderUrl.TryNormalize(AiProviderKind.Sparky, "http://llama.lan/v1", ["llama.lan"], true, out _));
         static string Error(AiProviderKind kind, string url, string[] hosts)
         {
-            Assert.Null(AiProviderUrl.TryNormalize(kind, url, hosts, out var error));
+            Assert.Null(AiProviderUrl.TryNormalize(kind, url, hosts, true, out var error));
             return error;
         }
     }
@@ -369,6 +392,17 @@ public sealed class AiProviderSettingsTests
     [InlineData("fe80::1", false)]
     [InlineData("::ffff:127.0.0.1", false)]
     [InlineData("::ffff:192.168.0.1", false)]
+    [InlineData("2a00:1450:4001:81b::200e", true)]
+    [InlineData("64:ff9b::808:808", false)]
+    [InlineData("64:ff9b::7f00:1", false)]
+    [InlineData("64:ff9b:1::1", false)]
+    [InlineData("2002:808:808::1", false)]
+    [InlineData("2002:7f00:1::", false)]
+    [InlineData("::7f00:1", false)]
+    [InlineData("::808:808", false)]
+    [InlineData("2001:0:4136:e378:8000:63bf:3fff:fdd2", false)]
+    [InlineData("2001:db8::1", false)]
+    [InlineData("100::1", false)]
     public void Only_globally_routable_addresses_count_as_public(string address, bool expected)
         => Assert.Equal(expected, AiDeployment.IsPublic(IPAddress.Parse(address)));
 
@@ -513,6 +547,102 @@ public sealed class AiProviderSettingsTests
         Assert.Equal(("https://proxy.example.test/v1/key", "Bearer candidate-key-not-real"),
             (handler.Requests.Single().Uri!.ToString(), handler.Requests.Single().Authorization));
         Assert.Null(settings.LastTest(AiProviderKind.OpenRouter));
+    }
+
+    // ---------------------------------------------------------------- security review fixes
+
+    [Fact]
+    public void Panel_urls_for_sparky_follow_the_deployment_http_flag_and_never_point_at_the_local_machine()
+    {
+        Assert.Null(AiProviderUrl.TryNormalize(AiProviderKind.Sparky, "http://llama.lan:8080/v1", [], false, out var scheme));
+        Assert.Equal("url_scheme_not_allowed", scheme);
+        Assert.NotNull(AiProviderUrl.TryNormalize(AiProviderKind.Sparky, "http://llama.lan:8080/v1", [], true, out _));
+        Assert.NotNull(AiProviderUrl.TryNormalize(AiProviderKind.Sparky, "https://llama.lan/v1", [], false, out _));
+        // The flag never opens plain http for the cloud.
+        Assert.Null(AiProviderUrl.TryNormalize(AiProviderKind.OpenRouter, "http://openrouter.ai/api/v1", [], true, out var cloud));
+        Assert.Equal("url_scheme_not_allowed", cloud);
+        Assert.False(Settings(Cloud).AllowPrivateHttp(AiProviderKind.OpenRouter));
+
+        foreach (var loopback in new[]
+                 {
+                     "http://127.0.0.1:8080/v1", "http://127.1.2.3/v1", "http://localhost:8080/v1", "http://LOCALHOST./v1", "http://api.localhost/v1",
+                     "http://[::1]:8080/v1", "http://[::ffff:127.0.0.1]/v1", "https://127.0.0.1/v1"
+                 })
+        {
+            Assert.Null(AiProviderUrl.TryNormalize(AiProviderKind.Sparky, loopback, [], true, out var error));
+            Assert.Equal("url_host_not_allowed", error);
+        }
+
+        // A stored URL that the deployment no longer allows (flag off) or that points at loopback is not usable.
+        var row = Row(AiProviderKind.Sparky, 1, url: "http://llama.lan:8080/v1", mode: AiProviderSettingsRow.KeyNone);
+        var off = Settings(SparkyBase);
+        off.Apply([row]);
+        Assert.False(off.Get(AiProviderKind.Sparky).UrlAllowed);
+        Assert.Null(off.Connection(AiProviderKind.Sparky));
+        var on = Settings([.. SparkyBase, ("Ai:Sparky:AllowPrivateHttp", "true")]);
+        on.Apply([row]);
+        Assert.Equal("http://llama.lan:8080/v1", on.Connection(AiProviderKind.Sparky)!.BaseUrl);
+        on.Apply([Row(AiProviderKind.Sparky, 2, url: "http://127.0.0.1:8080/v1", mode: AiProviderSettingsRow.KeyNone)]);
+        Assert.Null(on.Connection(AiProviderKind.Sparky));
+
+        // Only the deployment itself may use loopback.
+        var local = Settings(("Ai:Mode", "Sparky"), ("Ai:Sparky:BaseUrl", "http://127.0.0.1:8080/v1"), ("Ai:Sparky:AllowPrivateHttp", "true"),
+            ("Ai:Sparky:Models:0:Alias", "local"), ("Ai:Sparky:Models:0:Id", "local"), ("Ai:Sparky:Models:0:Specialists:0", "ProductResolver"));
+        Assert.Equal("http://127.0.0.1:8080/v1", local.Connection(AiProviderKind.Sparky)!.BaseUrl);
+    }
+
+    [Fact]
+    public async Task The_sparky_transport_reaches_loopback_only_for_the_host_of_the_deployment_endpoint()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var url = $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/v1/models";
+
+        using (var blocked = new HttpClient(AiProviderTransports.SparkyHandler()))
+        {
+            var failure = await Assert.ThrowsAsync<HttpRequestException>(() => blocked.GetAsync(url));
+            Assert.Contains("private address", Messages(failure), StringComparison.Ordinal);
+            Assert.False(listener.Pending());
+        }
+        using (var other = new HttpClient(AiProviderTransports.SparkyHandler("llama.lan")))
+        {
+            await Assert.ThrowsAsync<HttpRequestException>(() => other.GetAsync(url));
+            Assert.False(listener.Pending());
+        }
+        using var allowed = new HttpClient(AiProviderTransports.SparkyHandler("127.0.0.1")) { Timeout = TimeSpan.FromSeconds(5) };
+        var accepting = listener.AcceptTcpClientAsync();
+        var sending = allowed.GetAsync(url);
+        using (await accepting.WaitAsync(TimeSpan.FromSeconds(5))) { }
+        await Assert.ThrowsAnyAsync<Exception>(() => sending);
+
+        static string Messages(Exception exception)
+        {
+            var parts = new List<string>();
+            for (var current = exception; current is not null; current = current.InnerException) parts.Add(current.Message);
+            return string.Join(" | ", parts);
+        }
+    }
+
+    [Fact]
+    public async Task A_provider_refuses_a_call_pinned_with_another_settings_version_than_the_connection_it_would_use()
+    {
+        AiProviderConnection? connection = new("https://openrouter.ai/api/v1", "key-not-real", 1, 5);
+        var chat = new OpenRouterTests.StubHandler(_ => OpenRouterTests.Json(HttpStatusCode.OK, ChatReply));
+        var provider = new OpenRouterProvider(new HttpClient(chat), () => connection);
+
+        var stale = await provider.InvokeAsync(ProductRequest("acme/text-model") with { SettingsVersion = 4 }, default);
+        Assert.Equal((AiFailureCode.Unavailable, AiHarness.SettingsChangedDetail), (stale.Failure?.Code, stale.Failure?.Detail));
+        Assert.Empty(chat.Requests);
+        Assert.Null((await provider.InvokeAsync(ProductRequest("acme/text-model") with { SettingsVersion = 5 }, default)).Failure);
+        Assert.Null((await provider.InvokeAsync(ProductRequest("acme/text-model"), default)).Failure);
+        Assert.Equal(2, chat.Requests.Count);
+
+        // Sparky: the client (URL and key) is taken from the same snapshot whose version is compared.
+        var deployment = OpenRouterTests.Deployment(SparkyKeyed);
+        using var router = new AiProviderRouter(deployment, new FakeAiProvider(), settings: new AiProviderSettings(deployment, null, Protector()));
+        var pin = deployment.Models[0].Pin(AiSpecialist.ProductResolver, AiProviderKind.Sparky);
+        var refused = await router.InvokeAsync(ProductRequest("local") with { Pin = pin, SettingsVersion = 3 }, default);
+        Assert.Equal((AiFailureCode.Unavailable, AiHarness.SettingsChangedDetail), (refused.Failure?.Code, refused.Failure?.Detail));
     }
 
     // ---------------------------------------------------------------- version fence
@@ -857,7 +987,18 @@ public sealed class AiProviderSettingsHttpTests(IdentityDatabase factory)
         var chat = new OpenRouterTests.StubHandler(_ => OpenRouterTests.Json(HttpStatusCode.OK, AiProviderSettingsTests.ChatReply));
         var catalog = new OpenRouterCatalog(new HttpClient(new OpenRouterTests.StubHandler(_ =>
             OpenRouterTests.Json(HttpStatusCode.OK, OpenRouterTests.CatalogJson))), "k-not-real", clock);
-        var router = new AiProviderRouter(deployment, new FakeAiProvider(), new OpenRouterProvider(new HttpClient(chat), "k-not-real", catalog.SupportsTemperature),
+        var race = false;
+        Func<AiProviderConnection?> connection = () =>
+        {
+            // A change that lands after the harness verified the pin and before the provider resolves URL and key.
+            if (race)
+            {
+                race = false;
+                settings.Apply([AiProviderSettingsTests.Row(AiProviderKind.OpenRouter, 4)]);
+            }
+            return settings.Connection(AiProviderKind.OpenRouter);
+        };
+        var router = new AiProviderRouter(deployment, new FakeAiProvider(), new OpenRouterProvider(new HttpClient(chat), connection, catalog.SupportsTemperature),
             catalog, settings);
         var store = new AiConfigurationStore(db, router, clock);
         var fakeOnly = new AiConfigurationStore(db, new AiProviderRouter(OpenRouterTests.Deployment(), new FakeAiProvider(), null, null), clock);
@@ -902,8 +1043,87 @@ public sealed class AiProviderSettingsHttpTests(IdentityDatabase factory)
             Assert.NotNull((await Run(afterReset)).Value);
             settings.Apply([AiProviderSettingsTests.Row(AiProviderKind.OpenRouter, 3, overridden: false)]);
             Assert.Equal("provider_settings_changed", (await Run(afterReset)).Failure?.Detail);
+
+            // Race: the settings change between the check and the call. The provider compares the version of the connection it
+            // resolves with the one the harness verified, so nothing is sent to the new endpoint or with the new key.
+            var raced = await store.PinCurrentAsync([AiSpecialist.ProductResolver], default);
+            Assert.EndsWith(".o3", raced, StringComparison.Ordinal);
+            var sent = chat.Requests.Count;
+            race = true;
+            var lost = await Run(raced);
+            Assert.Equal((AiFailureCode.Unavailable, "provider_settings_changed"), (lost.Failure?.Code, lost.Failure?.Detail));
+            Assert.Equal(sent, chat.Requests.Count);
+            Assert.Equal(4, settings.Version(AiProviderKind.OpenRouter));
         }
         finally { await RestoreAsync(); }
+    }
+
+    [PostgresFact]
+    public async Task A_key_never_follows_a_new_host_even_without_a_previous_url_or_when_it_cannot_be_read()
+    {
+        var account = await CreateAdminAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        var stamp = (await scope.ServiceProvider.GetRequiredService<UserManager<BasketUser>>().FindByIdAsync(account.Id.ToString()))!.SecurityStamp;
+        var protector = scope.ServiceProvider.GetRequiredService<AiProviderKeyProtector>();
+        // Sparky with a key from the deployment and no deployment URL: the panel provides the destination.
+        var deployment = OpenRouterTests.Deployment([.. AiProviderSettingsTests.SparkyBase.Where(item => item.Item1 != "Ai:Sparky:BaseUrl"),
+            ("Ai:Sparky:ApiKey", "deploy-sparky-key-not-real")]);
+        var settings = new AiProviderSettings(deployment, null, protector);
+        settings.Apply(await db.Set<AiProviderSettingsRow>().AsNoTracking().ToListAsync());
+        var store = new AiProviderSettingsStore(db, settings, protector, TimeProvider.System, NullLogger<AiProviderSettingsStore>.Instance);
+        const string hostA = "https://sparky-a.example.test/v1";
+        const string hostB = "https://sparky-b.example.test/v1";
+        async Task<long> VersionAsync() => (await db.Set<AiProviderSettingsRow>().AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Provider == "Sparky"))?.Version ?? 0;
+        async Task<string?> CodeAsync(AiProviderSettingsStore target, string url, AiApiKeyAction action, string? key = null)
+        {
+            try
+            {
+                await target.SaveAsync(AiProviderKind.Sparky, new AiProviderSettingsChange(url, true, action, key), await VersionAsync(), account.Id, stamp, default);
+                return null;
+            }
+            catch (AiConfigurationException exception) { return exception.Code; }
+        }
+        try
+        {
+            // The deployment key must not be sent to an arbitrary host by keeping or re-selecting it.
+            Assert.Equal("api_key_required", await CodeAsync(store, hostA, AiApiKeyAction.Keep));
+            Assert.Equal("api_key_required", await CodeAsync(store, hostA, AiApiKeyAction.UseDeployment));
+            Assert.Null(settings.Connection(AiProviderKind.Sparky));
+            // Explicit choices are fine: no key, or a new one for that host.
+            Assert.Null(await CodeAsync(store, hostA, AiApiKeyAction.Remove));
+            Assert.Null(settings.Get(AiProviderKind.Sparky).ApiKey);
+            Assert.Null(await CodeAsync(store, hostA, AiApiKeyAction.Replace, "stored-key-not-real"));
+            Assert.Equal("stored-key-not-real", settings.Connection(AiProviderKind.Sparky)!.ApiKey);
+            Assert.Equal("api_key_required", await CodeAsync(store, hostB, AiApiKeyAction.Keep));
+            Assert.Null(await CodeAsync(store, hostA, AiApiKeyAction.Keep));
+
+            // Another key ring (stored key unreadable): the ciphertext is still a key and must not follow a host change either.
+            var blind = new AiProviderSettings(deployment, null, AiProviderSettingsTests.Protector());
+            blind.Apply(await db.Set<AiProviderSettingsRow>().AsNoTracking().ToListAsync());
+            Assert.True(blind.Get(AiProviderKind.Sparky).KeyUnreadable);
+            var blindStore = new AiProviderSettingsStore(db, blind, protector, TimeProvider.System, NullLogger<AiProviderSettingsStore>.Instance);
+            Assert.Equal("api_key_required", await CodeAsync(blindStore, hostB, AiApiKeyAction.Keep));
+            Assert.Equal("api_key_required", await CodeAsync(blindStore, hostB, AiApiKeyAction.UseDeployment));
+            var row = await db.Set<AiProviderSettingsRow>().AsNoTracking().SingleAsync(item => item.Provider == "Sparky");
+            Assert.Equal((hostA, AiProviderSettingsRow.KeyDatabase), (row.BaseUrl, row.ApiKeyMode));
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+            foreach (var stored in await db.Set<AiProviderSettingsRow>().Where(item => item.Overridden).ToListAsync())
+            {
+                stored.Overridden = false;
+                stored.BaseUrl = null;
+                stored.ApiKeyProtected = null;
+                stored.ApiKeyMode = AiProviderSettingsRow.KeyDeployment;
+                stored.Enabled = false;
+                stored.Version++;
+            }
+            await db.SaveChangesAsync();
+            await ResyncHostAsync(db);
+        }
     }
 
     private sealed class CaptureLogger<T> : ILogger<T>
