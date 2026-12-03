@@ -4,16 +4,22 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 import { listPersonalPrices } from '../api/generated/sdk.gen';
-import type { ListPersonalPricesData, PersonalFormatView, PersonalPriceView } from '../api/generated/types.gen';
+import type {
+  ListPersonalPricesData, PersonalFormatView, PersonalPriceIdentity, PersonalPriceView, PriceSeriesBasis,
+} from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
+import { latestRequest, withTicket } from '../shared/latest-request';
+import { explainProblem } from '../shared/problems';
 import { EmptyState } from '../shared/ui/empty-state';
 import { StatusBadge } from '../shared/ui/status-badge';
-import { latestRequest, withTicket } from '../shared/latest-request';
 import { basisUnit, day, decimal, historicFormat, price } from './price-display';
 import { personalSeries } from './price-series';
 import { PriceTrend } from './price-trend';
-import { comparableReasonLabels, explainPriceProblem, personalPromotionLabels, quantityOriginLabels } from './price-text';
+import {
+  bases, basisLabels, comparableReasonLabels, identityLabels, matchLabels, personalPromotionFilters, personalPromotionLabels,
+  quantityOriginLabels,
+} from './price-text';
 import { ProductChoice, ProductSearch } from './product-search';
 import {
   applyQuery, currencyParam, dayParam, formValue, idParam, invertedPeriod, invertedPeriodMessage, oneOf, sameQuery, textParam,
@@ -21,10 +27,10 @@ import {
 import { RetailerFilter } from './retailer-filter';
 
 type Filters = NonNullable<ListPersonalPricesData['query']>;
+type PromotionFilter = keyof typeof personalPromotionFilters;
 
-const identities = ['Verified', 'Unresolved'] as const;
-/** FASE 2 (B2-fix): aggiungere `unknown` quando il server accetta `promo=yes|no|unknown`. */
-const promotionFilters = ['yes', 'no'] as const;
+const identities = Object.keys(identityLabels) as PersonalPriceIdentity[];
+const promotionFilters = Object.keys(personalPromotionFilters) as PromotionFilter[];
 
 /** Filtri applicati, letti dall'indirizzo: sono l'unica fonte di verità di elenco, etichette e campi del form. */
 interface PersonalQuery {
@@ -32,36 +38,36 @@ interface PersonalQuery {
   from?: string;
   to?: string;
   currency: string;
-  identity?: typeof identities[number];
-  promo?: typeof promotionFilters[number];
+  identity?: PersonalPriceIdentity;
+  promo?: PromotionFilter;
+  basis?: PriceSeriesBasis;
   chainId?: string;
   storeId?: string;
   productId?: string;
   /** Solo testo di cortesia per il filtro prodotto quando l'elenco non contiene ancora il nome dal server. */
   productName?: string;
+  formatId?: string;
 }
 
 function readQuery(params: ParamMap): PersonalQuery {
+  const chainId = idParam(params, 'insegna');
+  const productId = idParam(params, 'prodotto');
   return {
     q: textParam(params, 'q', 120), from: dayParam(params, 'dal'), to: dayParam(params, 'al'),
     currency: currencyParam(params) ?? 'EUR', identity: oneOf(params, 'identita', identities),
-    promo: oneOf(params, 'promo', promotionFilters), chainId: idParam(params, 'insegna'),
-    storeId: idParam(params, 'insegna') ? idParam(params, 'negozio') : undefined,
-    productId: idParam(params, 'prodotto'), productName: idParam(params, 'prodotto') ? textParam(params, 'nome') : undefined,
+    promo: oneOf(params, 'promo', promotionFilters), basis: oneOf(params, 'base', bases),
+    chainId, storeId: chainId ? idParam(params, 'negozio') : undefined,
+    productId, productName: productId ? textParam(params, 'nome') : undefined, formatId: idParam(params, 'formato'),
   };
 }
 
 function toFilters(query: PersonalQuery): Filters {
   return {
     q: query.q, from: query.from, to: query.to, currency: query.currency, identity: query.identity, promo: query.promo,
-    chainId: query.chainId, storeId: query.storeId, productId: query.productId, limit: 25,
+    basis: query.basis, chainId: query.chainId, storeId: query.storeId, productId: query.productId, formatId: query.formatId,
+    limit: 25,
   };
 }
-
-const matches: Record<string, string> = {
-  ProductName: 'Trovato nel nome del prodotto verificato',
-  PrintedText: 'Trovato nel testo stampato: il prodotto non è identificato',
-};
 
 /** «I miei prezzi»: gli acquisti confermati del proprietario, consultabili senza consenso, negozio verificato o prodotto di catalogo. */
 @Component({
@@ -98,15 +104,23 @@ export class PersonalPrices {
     if (!productId) return null;
     return this.rows().find(row => row.productId === productId)?.productName ?? productName ?? 'Prodotto selezionato';
   });
+  /** Etichetta del filtro formato applicato, dal formato storico di una riga dell'elenco. */
+  protected readonly appliedFormat = computed(() => {
+    const { formatId } = this.applied();
+    if (!formatId) return null;
+    const row = this.rows().find(item => item.formatId === formatId);
+    return (row && this.format(row.format)) || 'Formato selezionato';
+  });
   protected readonly series = computed(() => personalSeries(this.rows()));
   protected readonly decimal = decimal;
   protected readonly price = price;
   protected readonly day = day;
   protected readonly basisUnit = basisUnit;
-  protected readonly matches = matches;
-  protected readonly promotions = personalPromotionLabels;
+  protected readonly bases = bases;
+  protected readonly basisLabels = basisLabels;
+  protected readonly promotionFilters = promotionFilters;
+  protected readonly promotionFilterLabels = personalPromotionFilters;
   protected readonly origins = quantityOriginLabels;
-  protected readonly comparableReasons = comparableReasonLabels;
 
   constructor() {
     effect(() => {
@@ -132,17 +146,27 @@ export class PersonalPrices {
     }
     const pending = this.pendingProduct();
     const applied = this.applied();
+    const product = pending?.id ?? applied.productId ?? null;
     await this.navigate({
       q: formValue(form, 'q'), dal: from, al: to, valuta: formValue(form, 'currency')?.toUpperCase() ?? null,
-      identita: formValue(form, 'identity'), promo: formValue(form, 'promo'),
+      identita: formValue(form, 'identity'), promo: formValue(form, 'promo'), base: formValue(form, 'basis'),
       insegna: this.chain() || null, negozio: (this.chain() && this.store()) || null,
-      prodotto: pending?.id ?? applied.productId ?? null,
-      nome: pending?.label ?? (applied.productId ? this.appliedProduct() : null),
+      prodotto: product, nome: pending?.label ?? (applied.productId ? this.appliedProduct() : null),
+      // Un formato appartiene a un prodotto: cambiando prodotto il filtro formato decade.
+      formato: product === applied.productId ? applied.formatId ?? null : null,
     });
   }
 
   protected async clearProduct(): Promise<void> {
-    await this.navigate({ prodotto: null, nome: null });
+    await this.navigate({ prodotto: null, nome: null, formato: null });
+  }
+
+  protected async filterFormat(formatId: string): Promise<void> {
+    await this.navigate({ formato: formatId });
+  }
+
+  protected async clearFormat(): Promise<void> {
+    await this.navigate({ formato: null });
   }
 
   protected async more(): Promise<void> {
@@ -193,7 +217,7 @@ export class PersonalPrices {
       this.next.set(data.nextCursor);
       this.loaded.set(true);
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainPriceProblem(error));
+      if (ticket.current()) this.feedback.set(explainProblem(error));
     } finally {
       if (ticket.current()) this.busy.set(false);
     }
@@ -208,15 +232,35 @@ export class PersonalPrices {
     return row.identity === 'Verified';
   }
 
+  // Etichette tipizzate: il contesto di ng-template non è tipizzato, i metodi riportano gli enum del contratto.
+  protected identityLabel(row: PersonalPriceView): string {
+    return identityLabels[row.identity];
+  }
+
+  protected promotionLabel(row: PersonalPriceView): string {
+    return personalPromotionLabels[row.promotion];
+  }
+
+  protected matchLabel(row: PersonalPriceView): string {
+    return row.matchedOn ? matchLabels[row.matchedOn] : '';
+  }
+
+  protected reasonLabel(row: PersonalPriceView): string {
+    return row.comparableReason ? comparableReasonLabels[row.comparableReason] : '';
+  }
+
   protected location(row: PersonalPriceView): string {
     const verified = [row.chain, row.storeAddress, row.storeCity].filter(Boolean).join(' · ');
     if (verified) return verified;
     return row.printedMerchant ? `${row.printedMerchant} (non verificato)` : 'Punto vendita ignoto';
   }
 
-  /** Il prezzo unitario si mostra solo se confrontabile; il netto della riga è sempre mostrato. */
+  /**
+   * Prezzi unitari solo se il server li dichiara confrontabili: con quantità ignota `prices` è vuoto e resta il netto della
+   * riga, che è sempre mostrato.
+   */
   protected showUnitPrices(row: PersonalPriceView): boolean {
-    return row.comparable && row.quantityOrigin !== 'Unknown' && row.prices.length > 0;
+    return row.comparable && row.prices.length > 0;
   }
 
   protected shownPrinted(row: PersonalPriceView): string | null {

@@ -34,11 +34,7 @@
     <label class="field">Base
       <select name="basis" [value]="query.basis ?? ''">
         <option value="">Tutte le basi</option>
-        <option value="NetMass">Per kg netto</option>
-        <option value="DrainedMass">Per kg sgocciolato</option>
-        <option value="Volume">Per litro</option>
-        <option value="Item">Per pezzo</option>
-        <option value="Pack">Per confezione</option>
+        @for (code of bases; track code) { <option [value]="code" [selected]="code === query.basis">{{ basisLabels[code] }}</option> }
       </select>
     </label>
     <label class="field">Promozioni
@@ -170,7 +166,7 @@
   @if (row.storeAddress || row.storeCity) {
     <p class="result-meta">{{ row.storeAddress }}@if (row.storeAddress && row.storeCity) { · }{{ row.storeCity }}</p>
   }
-  <p class="result-meta tabular">{{ day(row.date) }} · {{ promotions[row.promotion] ?? row.promotion }}</p>
+  <p class="result-meta tabular">{{ day(row.date) }} · {{ promotionLabel(row) }}</p>
 </ng-template>
 
 <ng-template #values let-row>

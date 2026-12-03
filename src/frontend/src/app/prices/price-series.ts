@@ -1,4 +1,4 @@
-import type { MarketPriceView, PersonalPriceView } from '../api/generated/types.gen';
+import type { MarketPriceView, PersonalPriceView, PricePromotion, PriceSeriesBasis } from '../api/generated/types.gen';
 import { basisUnit } from './price-display';
 
 export type PointKind = 'regular' | 'promo' | 'personal' | 'unknown';
@@ -14,7 +14,10 @@ export interface TrendPoint {
   receiptId?: string;
 }
 
-/** Una serie ha una sola base, un solo prodotto (e formato per i prezzi a confezione) e una sola valuta. */
+/**
+ * Una serie è identificata dalla chiave opaca del server (`seriesKey`): stessa identità di prodotto, base, unità, valuta e,
+ * per le confezioni, formato. Il client non la interpreta né la costruisce: raggruppa soltanto per chiave.
+ */
 export interface TrendSeries {
   key: string;
   label: string;
@@ -34,6 +37,14 @@ export interface TrendStats {
   changePercent: number | null;
 }
 
+interface Building {
+  key: string;
+  basis: PriceSeriesBasis;
+  currency: string;
+  names: string[];
+  points: TrendPoint[];
+}
+
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -43,74 +54,90 @@ function order(a: TrendPoint, b: TrendPoint): number {
   return compare(a.date, b.date) || compare(a.id, b.id);
 }
 
-function add(map: Map<string, TrendSeries>, key: string, label: string, basis: string, currency: string, point: TrendPoint): void {
-  const series = map.get(key) ?? { key, label, unit: basisUnit(basis), currency, points: [] };
+function add(map: Map<string, Building>, key: string, basis: PriceSeriesBasis, currency: string, name: string, point: TrendPoint): void {
+  const series = map.get(key) ?? { key, basis, currency, names: [], points: [] };
+  if (!series.names.includes(name)) series.names.push(name);
   series.points.push(point);
   map.set(key, series);
 }
 
-function finish(map: Map<string, TrendSeries>): TrendSeries[] {
-  const rows = [...map.values()];
-  for (const series of rows) series.points.sort(order);
+/** Una serie può riunire prodotti della stessa famiglia verificata: l'etichetta lo dice invece di nasconderlo. */
+function label(names: readonly string[]): string {
+  const [first = 'Prodotto', ...others] = names;
+  if (!others.length) return first;
+  return `${first} e ${others.length === 1 ? 'un altro prodotto' : `altri ${others.length} prodotti`} della stessa famiglia`;
+}
+
+function finish(map: Map<string, Building>): TrendSeries[] {
+  const rows = [...map.values()].map(series => ({
+    key: series.key, label: label(series.names), unit: basisUnit(series.basis), currency: series.currency,
+    points: [...series.points].sort(order),
+  }));
   return rows.sort((a, b) => b.points.length - a.points.length || a.label.localeCompare(b.label, 'it') || compare(a.key, b.key));
 }
 
-/*
- * FASE 2 (B2-fix, client rigenerato): `seriesKey` e `seriesBasis` diventano campi tipizzati di ogni prezzo personale e di
- * mercato. Allora: `seriesKeyOf` legge `row.seriesKey`, la base del punto è `row.seriesBasis` (niente ricerca nella chiave),
- * `marketSeries` usa solo `row.seriesKey` (via la chiave costruita qui) e `pointKind` ricade su `unknown`.
- */
-
-/** Chiave di serie assegnata dal server (prodotto, base, unità, valuta e formato per le confezioni): mai ricostruita qui. */
-function seriesKeyOf(row: object): string | null {
-  const key = (row as { seriesKey?: unknown }).seriesKey;
-  return typeof key === 'string' && key ? key : null;
-}
-
-/** Condizione del prezzo: accetta sia i valori attuali del server sia la futura classificazione Regular/GeneralPromotion/Personal/Unknown. */
-export function pointKind(promotion: string): PointKind {
+/** Condizione dei propri acquisti; un valore non previsto è trattato come promozione non nota, mai come prezzo ordinario. */
+export function personalPointKind(promotion: PricePromotion): PointKind {
   switch (promotion) {
-    case 'Discounted': case 'GeneralPromotion': return 'promo';
+    case 'Regular': return 'regular';
+    case 'GeneralPromotion': return 'promo';
     case 'Personal': return 'personal';
-    case 'Unknown': return 'unknown';
-    default: return 'regular';
+    default: return 'unknown';
   }
 }
 
 /**
- * Serie dai propri acquisti, solo per `seriesKey` del server: righe con prodotto verificato, quantità documentata e prezzo
- * confrontabile. Le righe non identificate o senza quantità documentata non entrano mai in una serie (il netto resta nell'elenco).
+ * Condizione di un'osservazione di mercato. `Personal` è il prezzo di scaffale con lo sconto personale escluso dal dato
+ * (la policy di confronto del server lo tratta come ordinario), quindi non è un punto in promozione.
+ */
+export function marketPointKind(promotion: PricePromotion): PointKind {
+  switch (promotion) {
+    case 'Regular': case 'Personal': return 'regular';
+    case 'GeneralPromotion': return 'promo';
+    default: return 'unknown';
+  }
+}
+
+function positive(amount: string): number | null {
+  const value = Number(amount);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/**
+ * Serie dai propri acquisti: ogni prezzo unitario con `seriesKey` del server entra nella sua serie (una riga con più basi
+ * alimenta più serie, mai la stessa due volte). Righe non identificate o senza quantità documentata non hanno chiave:
+ * restano solo nell'elenco con il netto della riga. I resi non sono prezzi d'acquisto.
  */
 export function personalSeries(rows: readonly PersonalPriceView[]): TrendSeries[] {
-  const map = new Map<string, TrendSeries>();
+  const map = new Map<string, Building>();
   for (const row of rows) {
-    const key = seriesKeyOf(row);
-    if (!key || !row.comparable || !row.productId || row.kind === 'Return' || row.quantityOrigin === 'Unknown') continue;
-    const price = row.prices.length === 1 ? row.prices[0] : row.prices.find(item => key.includes(item.basis));
-    if (!price) continue;
-    const amount = Number(price.amount);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
+    if (row.kind === 'Return') continue;
     const place = [row.chain, row.storeCity].filter(Boolean).join(' · ') || row.printedMerchant || 'Punto vendita non verificato';
-    add(map, key, row.productName ?? row.name ?? 'Prodotto', price.basis, row.currency, {
-      id: row.lineId, date: row.date, amount, place, receiptId: row.receiptId, kind: pointKind(row.promotion),
-    });
+    for (const price of row.prices) {
+      const amount = positive(price.amount);
+      if (!price.seriesKey || amount === null) continue;
+      add(map, price.seriesKey, price.seriesBasis, row.currency, row.productName ?? row.name ?? 'Prodotto', {
+        id: row.lineId, date: row.date, amount, place, receiptId: row.receiptId, kind: personalPointKind(row.promotion),
+      });
+    }
   }
   return finish(map);
 }
 
-/** Serie dal mercato condiviso: un prodotto per serie, mai un collegamento agli scontrini. */
+/**
+ * Serie dal mercato condiviso, solo per `seriesKey` del server: un prezzo a confezione senza formato verificato non ha chiave
+ * e resta nella tabella. Mai un collegamento agli scontrini.
+ */
 export function marketSeries(rows: readonly MarketPriceView[]): TrendSeries[] {
-  const map = new Map<string, TrendSeries>();
+  const map = new Map<string, Building>();
   for (const row of rows) {
-    const amount = Number(row.normalizedPrice);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
-    const key = seriesKeyOf(row)
-      ?? [row.productId, row.basis, row.normalizedUnit, row.currency, row.basis === 'Pack' ? row.formatId ?? '' : ''].join('|');
-    add(map, key, row.productName, row.basis, row.currency, {
+    const amount = positive(row.normalizedPrice);
+    if (!row.seriesKey || amount === null) continue;
+    add(map, row.seriesKey, row.seriesBasis, row.currency, row.merchandiseName ?? row.productName, {
       // Il mercato non espone un id di osservazione: identità composta dai campi pubblici dell'osservazione.
       id: [row.date, row.storeId, row.formatId ?? '', row.saleQuantity, row.unitSalePrice, row.normalizedPrice].join('|'),
       date: row.date, amount, place: [row.chainName, row.storeCity].filter(Boolean).join(' · '),
-      kind: row.promotion === 'GeneralPromotion' ? 'promo' : 'regular',
+      kind: marketPointKind(row.promotion),
     });
   }
   return finish(map);

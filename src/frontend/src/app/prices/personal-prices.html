@@ -25,8 +25,15 @@
     <label class="field">Promozione
       <select name="promo" [value]="query.promo ?? ''">
         <option value="">Tutte</option>
-        <option value="yes">Con promozione</option>
-        <option value="no">Senza promozione</option>
+        @for (code of promotionFilters; track code) {
+          <option [value]="code" [selected]="code === query.promo">{{ promotionFilterLabels[code] }}</option>
+        }
+      </select>
+    </label>
+    <label class="field">Base di confronto
+      <select name="basis" [value]="query.basis ?? ''">
+        <option value="">Tutte le basi</option>
+        @for (code of bases; track code) { <option [value]="code" [selected]="code === query.basis">{{ basisLabels[code] }}</option> }
       </select>
     </label>
     <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" />
@@ -37,6 +44,12 @@
     <p class="muted filter-chip">
       Filtro prodotto applicato: <strong>{{ label }}</strong>
       <button class="btn btn-tertiary" type="button" (click)="clearProduct()">Rimuovi il filtro prodotto</button>
+    </p>
+  }
+  @if (appliedFormat(); as label) {
+    <p class="muted filter-chip">
+      Filtro formato applicato: <strong>{{ label }}</strong>
+      <button class="btn btn-tertiary" type="button" (click)="clearFormat()">Rimuovi il filtro formato</button>
     </p>
   }
   @if (pendingProduct(); as pending) {
@@ -53,7 +66,7 @@
     </bb-empty-state>
   } @else if (loaded() && !rows().length) {
     <bb-empty-state heading="Nessun acquisto trovato"
-      description="Non ci sono acquisti confermati con questi filtri. Prova a cambiare testo, periodo, valuta o rimuovere i filtri su identificazione e promozione." />
+      description="Non ci sono acquisti confermati con questi filtri. Prova a cambiare testo, periodo o valuta, o a rimuovere i filtri su identificazione, promozione, base o formato." />
   }
 
   @if (rows().length) {
@@ -104,18 +117,17 @@
     @if (row.kind === 'Return') { <bb-status-badge label="Reso" /> }
   </div>
   <p class="result-meta">
-    @if (identified(row)) {
-      <bb-status-badge tone="success" label="Identificato" />
-    } @else {
-      <bb-status-badge tone="warning" label="Non identificato (testo stampato)" />
-    }
-    @if (promotions[row.promotion]; as promotion) {
-      @if (row.promotion !== 'Regular' && row.promotion !== 'None') { <bb-status-badge [tone]="row.promotion === 'Unknown' ? 'neutral' : 'info'" [label]="promotion" /> }
+    <bb-status-badge [tone]="identified(row) ? 'success' : 'warning'" [label]="identityLabel(row)" />
+    @if (row.promotion !== 'Regular') {
+      <bb-status-badge [tone]="row.promotion === 'Unknown' ? 'neutral' : 'info'" [label]="promotionLabel(row)" />
     }
   </p>
   @if (shownPrinted(row); as printed) { <p class="result-meta">Testo stampato: {{ printed }}</p> }
-  @if (row.matchedOn) { <p class="result-meta">{{ matches[row.matchedOn] ?? row.matchedOn }}</p> }
+  @if (row.matchedOn) { <p class="result-meta">{{ matchLabel(row) }}</p> }
   @if (format(row.format); as historic) { <p class="result-meta">Formato all’acquisto: {{ historic }}</p> }
+  @if (row.formatId && row.formatId !== applied().formatId) {
+    <button class="btn btn-tertiary format-filter" type="button" (click)="filterFormat(row.formatId)">Solo questo formato</button>
+  }
 </ng-template>
 
 <ng-template #purchase let-row>
@@ -141,6 +153,6 @@
       <p class="result-meta tabular">{{ price(unit.amount, row.currency) }} / {{ basisUnit(unit.basis) }}</p>
     }
   } @else if (row.comparableReason) {
-    <p class="result-meta">{{ comparableReasons[row.comparableReason] ?? 'Nessun prezzo unitario confrontabile.' }}</p>
+    <p class="result-meta">{{ reasonLabel(row) }}</p>
   }
 </ng-template>

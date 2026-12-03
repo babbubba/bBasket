@@ -4,16 +4,19 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 import { listMarketPrices, listPriceSources } from '../api/generated/sdk.gen';
-import type { ListMarketPricesData, MarketPricesView, MarketPriceView, PriceSourcesSummaryView } from '../api/generated/types.gen';
+import type {
+  ListMarketPricesData, MarketPricesView, MarketPriceView, PriceSeriesBasis, PriceSourcesSummaryView,
+} from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
+import { explainProblem } from '../shared/problems';
 import { EmptyState } from '../shared/ui/empty-state';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { basisUnit, day, decimal, historicFormat, price } from './price-display';
 import { marketSeries } from './price-series';
 import { PriceTrend } from './price-trend';
-import { explainPriceProblem, promotionLabels, sourceReasonLabel } from './price-text';
+import { bases, basisLabels, promotionLabels, sourceReasonLabel } from './price-text';
 import { ProductChoice, ProductSearch } from './product-search';
 import {
   applyQuery, currencyParam, dayParam, formValue, idParam, invertedPeriod, invertedPeriodMessage, oneOf, sameQuery, textParam,
@@ -22,7 +25,6 @@ import { RetailerFilter } from './retailer-filter';
 
 type MarketFilters = NonNullable<ListMarketPricesData['query']>;
 
-const bases = ['NetMass', 'DrainedMass', 'Volume', 'Item', 'Pack'] as const;
 const promotions = ['Regular', 'GeneralPromotion', 'Any'] as const;
 const qualities = ['Normalized', 'PackPrice'] as const;
 
@@ -34,7 +36,7 @@ interface MarketQuery {
   chainId?: string;
   storeId?: string;
   currency: string;
-  basis?: typeof bases[number];
+  basis?: PriceSeriesBasis;
   /** Senza parametro: prezzo ordinario, come la prima voce del form. */
   promo: typeof promotions[number];
   quality?: typeof qualities[number];
@@ -104,7 +106,8 @@ export class Market {
   protected readonly decimal = decimal;
   protected readonly day = day;
   protected readonly basisUnit = basisUnit;
-  protected readonly promotions = promotionLabels;
+  protected readonly bases = bases;
+  protected readonly basisLabels = basisLabels;
   protected readonly series = computed(() => marketSeries(this.results()?.items ?? []));
   protected readonly sortingByPrice = computed(() => this.applied().order === 'price');
   protected readonly comparingFormat = computed(() => this.applied().formatId);
@@ -194,6 +197,11 @@ export class Market {
     return (reason && comparisonReasons[reason]) || 'Le osservazioni disponibili hanno condizioni di confronto diverse.';
   }
 
+  /** Il contesto di ng-template non è tipizzato: il metodo riporta l'enum del contratto. */
+  protected promotionLabel(row: MarketPriceView): string {
+    return promotionLabels[row.promotion];
+  }
+
   protected format(row: MarketPriceView): string {
     return historicFormat(row.formatNetQuantity, row.formatNetUnit, row.formatDrainedQuantity,
       row.formatDrainedUnit, row.formatPackCount, row.formatQuantityPerPiece, row.formatPerPieceUnit);
@@ -237,7 +245,7 @@ export class Market {
       this.results.set({ ...data, items: [...previous, ...data.items] });
       if (!data.items.length && !cursor) void this.loadSources();
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainPriceProblem(error));
+      if (ticket.current()) this.feedback.set(explainProblem(error));
     } finally {
       if (ticket.current()) this.busy.set(false);
     }

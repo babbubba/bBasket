@@ -3,9 +3,9 @@ import { listRetailChains, listStores } from '../api/generated/sdk.gen';
 import type { RetailChainView, StoreView } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
+import { explainProblem } from '../shared/problems';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { storeLabel } from './price-display';
-import { explainPriceProblem } from './price-text';
 
 /**
  * Filtro insegna e punto vendita verificati del catalogo: due campi che si inseriscono nella griglia dei filtri della pagina.
@@ -81,7 +81,7 @@ export class RetailerFilter {
       const { data } = await this.client.read(listStores({ ...withTicket(this.client.options(), ticket), query: { chainId, limit: 100 } }));
       if (ticket.current()) this.stores.set(data);
     } catch (error) {
-      if (ticket.current()) this.feedback.set('Punti vendita non disponibili: ' + explainPriceProblem(error));
+      if (ticket.current()) this.feedback.set('Punti vendita non disponibili: ' + explainProblem(error));
     }
   }
 
@@ -91,7 +91,7 @@ export class RetailerFilter {
       const { data } = await this.client.read(listRetailChains({ ...withTicket(this.client.options(), ticket), query: { limit: 100 } }));
       if (ticket.current()) this.chains.set(data);
     } catch (error) {
-      if (ticket.current()) this.feedback.set('Insegne non disponibili: ' + explainPriceProblem(error));
+      if (ticket.current()) this.feedback.set('Insegne non disponibili: ' + explainProblem(error));
     }
   }
 }

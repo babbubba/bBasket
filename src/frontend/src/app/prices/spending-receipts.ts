@@ -3,10 +3,11 @@ import { RouterLink } from '@angular/router';
 import { listSpendingReceipts } from '../api/generated/sdk.gen';
 import type { ListSpendingReceiptsData, SpendingReceiptView } from '../api/generated/types.gen';
 import { ReceiptClient } from '../receipts/receipt-client';
+import { explainProblem } from '../shared/problems';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { day, price } from './price-display';
-import { explainPriceProblem, receiptLink } from './price-text';
+import { receiptLink } from './price-text';
 
 type Filters = NonNullable<ListSpendingReceiptsData['query']>;
 
@@ -126,7 +127,7 @@ export class SpendingReceipts {
       this.next.set(data.nextCursor);
       this.loaded.set(true);
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainPriceProblem(error));
+      if (ticket.current()) this.feedback.set(explainProblem(error));
     } finally {
       if (ticket.current()) this.busy.set(false);
     }

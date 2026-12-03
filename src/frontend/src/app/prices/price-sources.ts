@@ -6,13 +6,14 @@ import { listPriceSources, reevaluatePriceSources } from '../api/generated/sdk.g
 import type { PriceSourcesReevaluateInput, PriceSourcesSummaryView, PriceSourceView } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
+import { explainProblem } from '../shared/problems';
 import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { day } from './price-display';
 import {
-  explainPriceProblem, LinkAction, receiptLink, SourceAction, sourceAction, sourceReasonLabel, sourceStatusLabels, sourceStatusTones,
+  LinkAction, receiptLink, SourceAction, sourceAction, sourceReasonLabel, sourceStatusLabels, sourceStatusTones,
 } from './price-text';
 import { applyQuery, flagParam, idParam, oneOf, sameQuery } from './query-filters';
 
@@ -138,7 +139,7 @@ export class PriceSources {
         ? `Controllate ${data.evaluated} fonti: ${data.changed} aggiornate.`
         : `Controllate ${data.evaluated} fonti: nessuna è cambiata.`);
     } catch (error) {
-      this.feedback.set(explainPriceProblem(error));
+      this.feedback.set(explainProblem(error));
       return;
     } finally {
       this.reevaluating.set(false);
@@ -176,10 +177,11 @@ export class PriceSources {
       if (!ticket.current()) return;
       this.items.update(rows => cursor ? [...rows, ...data.items] : data.items);
       this.next.set(data.nextCursor);
-      this.summary.set(data.summary);
+      // Il riepilogo arriva solo con la prima pagina (`null` nelle successive): quello della prima resta valido.
+      if (!cursor) this.summary.set(data.summary);
       this.loaded.set(true);
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainPriceProblem(error));
+      if (ticket.current()) this.feedback.set(explainProblem(error));
     } finally {
       if (ticket.current()) this.busy.set(false);
     }

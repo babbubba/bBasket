@@ -156,8 +156,14 @@ export class Spending {
     return { unknownGroup: true };
   }
 
+  /**
+   * Chiave della riga coerente con il filtro di drill-down: un gruppo stampato può avere anche `storeId` (punto vendita non più
+   * verificato), quindi si usa l'id del negozio solo per i gruppi verificati e la chiave opaca `printedKey` per quelli stampati.
+   */
   protected rowKey(row: SpendingStoreView): string {
-    return row.storeId ?? row.printedKey ?? 'unknown-group';
+    if (row.identity === 'Verified' && row.storeId) return 'v:' + row.storeId;
+    if (row.identity === 'PrintedUnverified' && row.printedKey) return 'p:' + row.printedKey;
+    return 'unknown-group';
   }
 
   private navigate(params: Record<string, string | null>): Promise<void> {

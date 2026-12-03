@@ -1,24 +1,51 @@
-import { RequestFailed } from '../receipts/receipt-client';
-import { explainProblem } from '../shared/problems';
+import type {
+  PersonalPriceIdentity, PersonalPriceMatch, PersonalPriceNotComparable, PricePromotion, PriceSeriesBasis,
+} from '../api/generated/types.gen';
 
 /** Testi italiani dei codici restituiti dalle API dei prezzi: nessuna logica, solo etichette. */
 
-/** Condizioni dei prezzi di mercato. */
-export const promotionLabels: Record<string, string> = {
+/** Condizioni dei prezzi di mercato: `Personal` è il prezzo di scaffale pagato con uno sconto personale, escluso dal dato. */
+export const promotionLabels: Record<PricePromotion, string> = {
   Regular: 'Prezzo ordinario',
   GeneralPromotion: 'Promozione generale',
   Personal: 'Prezzo ordinario, sconto personale escluso',
+  Unknown: 'Promozione non nota',
 };
 
-/** Condizioni dei propri acquisti: accetta i valori attuali (Discounted/None) e la classificazione Regular/GeneralPromotion/Personal/Unknown. */
-export const personalPromotionLabels: Record<string, string> = {
+/** Condizioni dei propri acquisti. */
+export const personalPromotionLabels: Record<PricePromotion, string> = {
   Regular: 'Nessuna promozione',
-  None: 'Nessuna promozione',
   GeneralPromotion: 'In promozione',
-  Discounted: 'In promozione',
   Personal: 'Sconto personale',
   Unknown: 'Promozione non nota',
 };
+
+/** Filtro promozione dei propri acquisti (`promo=yes|no|unknown`). */
+export const personalPromotionFilters = {
+  yes: 'Con promozione o sconto personale',
+  no: 'Senza promozione',
+  unknown: 'Promozione non nota',
+} as const;
+
+export const identityLabels: Record<PersonalPriceIdentity, string> = {
+  Verified: 'Identificato',
+  Unresolved: 'Non identificato (testo stampato)',
+};
+
+export const matchLabels: Record<PersonalPriceMatch, string> = {
+  ProductName: 'Trovato nel nome del prodotto verificato',
+  PrintedText: 'Trovato nel testo stampato: il prodotto non è identificato',
+};
+
+/** Basi di confronto, nell'ordine dei filtri. */
+export const basisLabels: Record<PriceSeriesBasis, string> = {
+  NetMass: 'Per kg netto',
+  DrainedMass: 'Per kg sgocciolato',
+  Volume: 'Per litro',
+  Item: 'Per pezzo',
+  Pack: 'Per confezione',
+};
+export const bases = Object.keys(basisLabels) as PriceSeriesBasis[];
 
 export const quantityOriginLabels: Record<string, string> = {
   Unknown: 'Origine della quantità non registrata',
@@ -29,11 +56,11 @@ export const quantityOriginLabels: Record<string, string> = {
   VerifiedAlias: 'Quantità da alias verificato',
 };
 
-export const comparableReasonLabels: Record<string, string> = {
+export const comparableReasonLabels: Record<PersonalPriceNotComparable, string> = {
   NotAProductLine: 'Non è una riga di prodotto: nessun prezzo confrontabile.',
   IdentityUnresolved: 'Prodotto non identificato: il prezzo non viene confrontato con altri acquisti.',
-  NoNormalizedPrice: 'Quantità o unità non documentate: nessun prezzo al kg o al litro.',
-  QuantityUnknown: 'Quantità non documentata: nessun prezzo al kg, al litro o al pezzo.',
+  QuantityUnknown: 'Quantità non documentata: nessun prezzo al kg, al litro o al pezzo; resta il netto della riga.',
+  NoNormalizedPrice: 'Unità o formato non utilizzabili: nessun prezzo al kg o al litro confrontabile.',
 };
 
 export const sourceStatusLabels: Record<string, string> = {
@@ -68,6 +95,7 @@ export const sourceReasonLabels: Record<string, string> = {
   ReceiptVoided: 'Lo scontrino è stato annullato.',
   ReceiptRevisionSuperseded: 'Lo scontrino è stato rettificato: la riga è stata rivalutata nella nuova revisione.',
   Evaluating: 'La valutazione non è ancora completata.',
+  MarketDerivationPending: 'La fonte va ricontrollata con le regole attuali del mercato.',
   Eligible: 'Il prezzo è idoneo e condiviso.',
 };
 
@@ -102,28 +130,4 @@ export function sourceAction(code: string, receiptId: string): SourceAction | nu
     case 'Reevaluate': return { kind: 'reevaluate', label: 'Ricontrolla questa fonte' };
     default: return null;
   }
-}
-
-/**
- * Testi degli errori delle API dei prezzi. TODO(F1): spostarli in `byCode` di `shared/problems.ts` (stesse chiavi e testi),
- * poi rimuovere questa tabella e `explainPriceProblem` a favore di `explainProblem`.
- */
-export const priceErrors: Record<string, string> = {
-  invalid_price_filter: 'Filtro non valido. Aggiorna la pagina e riprova.',
-  invalid_period: 'Il periodo non è valido.',
-  invalid_currency: 'La valuta non è valida.',
-  invalid_filter: 'Un filtro non è valido.',
-  invalid_status: 'Lo stato scelto non è valido.',
-  invalid_reason: 'Il motivo scelto non è valido.',
-  invalid_limit: 'Il numero di risultati richiesto non è valido.',
-  invalid_cursor: 'La pagina richiesta non è più valida. Ricarica l’elenco.',
-  invalid_store_filter: 'Questi filtri non possono essere combinati.',
-  invalid_receipt_selection: 'La selezione degli scontrini non è valida.',
-  market_scope_required: 'Scegli un prodotto prima di cercare i prezzi del mercato.',
-};
-
-/** Spiega un errore delle API dei prezzi; per i codici non propri della pagina usa le spiegazioni condivise. */
-export function explainPriceProblem(error: unknown): string {
-  if (error instanceof RequestFailed && priceErrors[error.code]) return priceErrors[error.code] ?? '';
-  return explainProblem(error);
 }

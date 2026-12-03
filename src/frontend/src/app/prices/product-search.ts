@@ -1,9 +1,9 @@
 import { Component, inject, input, output, signal } from '@angular/core';
 import { listMerchandiseProducts, searchCommercialProducts } from '../api/generated/sdk.gen';
 import { ReceiptClient } from '../receipts/receipt-client';
+import { explainProblem } from '../shared/problems';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { basisUnit } from './price-display';
-import { explainPriceProblem } from './price-text';
 
 export interface ProductChoice { kind: 'product' | 'family'; id: string; label: string }
 type Candidate = { id: string; label: string; hints: string[] };
@@ -125,7 +125,7 @@ export class ProductSearch {
       this.searched.set(true);
       if (choices.length === 1 && choices[0]) this.choose(choices[0].id);
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainPriceProblem(error));
+      if (ticket.current()) this.feedback.set(explainProblem(error));
     } finally {
       if (ticket.current()) this.busy.set(false);
     }
