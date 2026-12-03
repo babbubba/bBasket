@@ -23,22 +23,18 @@ internal static class ReceiptReferenceAssembler
     private static readonly string[] Quantities = ["integer", "decimal", "money"];
     private const int MaxTokens = 2000;
 
-    /// <summary>Role and Cells come from the transcriber's table reading; BoxQuality is an AiBoxQuality name.</summary>
-    internal sealed record Fragment(string Id, int Order, string Text, AiBoundingBox? Bbox,
-        string BoxQuality = nameof(AiBoxQuality.Detected), AiLayoutRole Role = AiLayoutRole.Text, IReadOnlyList<string>? Cells = null);
-    internal sealed record Token(string Id, string FragmentId, string Printed, string Form, decimal? Value);
-    internal sealed record Evidence(IReadOnlyDictionary<string, Fragment> Fragments, IReadOnlyDictionary<string, Token> Tokens,
-        bool LayoutIncomplete);
-
     private const string CellSeparator = " | ";
 
-    public static Evidence? Prepare(AiReceiptLayout layout)
+    // Records of the canonical evidence live in ReceiptEvidence.cs (EvidenceLine, EvidenceToken, ReceiptEvidence; ADR-36).
+    // provenance is the segment-level provenance (transcriber contract, provider): kept on the evidence, unused by Prompt and
+    // Assemble until the canonical-evidence work packages consume it.
+    public static ReceiptEvidence? Prepare(AiReceiptLayout layout, AiEvidenceProvenance? provenance = null)
     {
-        var fragments = new Dictionary<string, Fragment>(StringComparer.Ordinal);
-        var tokens = new Dictionary<string, Token>(StringComparer.Ordinal);
+        var fragments = new Dictionary<string, EvidenceLine>(StringComparer.Ordinal);
+        var tokens = new Dictionary<string, EvidenceToken>(StringComparer.Ordinal);
         foreach (var line in layout.Lines)
         {
-            var fragment = new Fragment($"L{fragments.Count + 1}", fragments.Count + 1, line.Text, line.Bbox, line.Quality.ToString(),
+            var fragment = new EvidenceLine($"L{fragments.Count + 1}", fragments.Count + 1, line.Text, line.Bbox, line.Quality.ToString(),
                 line.Role, line.Cells);
             fragments.Add(fragment.Id, fragment);
             foreach (Match match in PrintedToken.Matches(line.Text))
@@ -52,10 +48,10 @@ internal static class ReceiptReferenceAssembler
                 }
                 if (tokens.Count == MaxTokens) return null;
                 var id = $"N{tokens.Count + 1}";
-                tokens.Add(id, new Token(id, fragment.Id, match.Value, form, value));
+                tokens.Add(id, new EvidenceToken(id, fragment.Id, match.Value, form, value));
             }
         }
-        return new Evidence(fragments, tokens, layout.Incomplete);
+        return new ReceiptEvidence(fragments, tokens, layout.Incomplete, provenance);
     }
 
     /// <summary>
@@ -63,7 +59,7 @@ internal static class ReceiptReferenceAssembler
     /// column header row, "row" for a data row), so the interpreter sees the table as printed instead of one run of text.
     /// Plain text fragments are unchanged. The stored printed text of a fragment is always its Text, never this presentation.
     /// </summary>
-    public static string Prompt(Evidence evidence) => JsonSerializer.Serialize(evidence.Fragments.Values.Select(fragment => new PromptFragment(
+    public static string Prompt(ReceiptEvidence evidence) => JsonSerializer.Serialize(evidence.Fragments.Values.Select(fragment => new PromptFragment(
         fragment.Id, fragment.Role switch { AiLayoutRole.TableHeader => "header", AiLayoutRole.TableRow => "row", _ => null },
         fragment.Role != AiLayoutRole.Text && fragment.Cells is { Count: > 0 } cells ? string.Join(CellSeparator, cells) : fragment.Text,
         evidence.Tokens.Values.Where(token => token.FragmentId == fragment.Id)
@@ -75,7 +71,7 @@ internal static class ReceiptReferenceAssembler
 
     private static readonly string[] PurchaseKinds = ["Item", "Service", "Deposit", "Return"];
 
-    public static AiReceiptWireExtraction Assemble(Evidence evidence, AiReceiptReferences answer, ReceiptSegmentGeometry geometry)
+    public static AiReceiptWireExtraction Assemble(ReceiptEvidence evidence, AiReceiptReferences answer, ReceiptSegmentGeometry geometry)
     {
         var used = new HashSet<string>(StringComparer.Ordinal);
         var warnings = new SortedSet<string>(StringComparer.Ordinal);
@@ -87,7 +83,7 @@ internal static class ReceiptReferenceAssembler
         // Fragments any fact or event of the answer cites explicitly: never borrowed by another event's widening.
         var citedByAnswer = answer.Facts.SelectMany(fact => fact.Refs).Concat(answer.Events.SelectMany(item => item.Refs))
             .Select(Canonical).ToHashSet(StringComparer.Ordinal);
-        var facts = new Dictionary<string, (string[] Refs, Token? Token)>(StringComparer.Ordinal);
+        var facts = new Dictionary<string, (string[] Refs, EvidenceToken? Token)>(StringComparer.Ordinal);
         foreach (var fact in answer.Facts)
         {
             var refs = Refs(fact.Refs);
@@ -117,7 +113,7 @@ internal static class ReceiptReferenceAssembler
         var applied = new List<(string[] Refs, string Method, decimal Amount)>();
         (string[] Refs, decimal Amount)? tendered = null, change = null;
         // Accepted events with the tokens they used: the token-level coverage check below runs once every event is known.
-        var accepted = new List<(string Kind, string[] Refs, Token? Amount, Token? Quantity, Token? UnitPrice)>();
+        var accepted = new List<(string Kind, string[] Refs, EvidenceToken? Amount, EvidenceToken? Quantity, EvidenceToken? UnitPrice)>();
         var notes = new List<AiReceiptEventRef>();
         // Printed order of every fragment of an accepted fiscal event that is not a purchase row: an annotation never
         // jumps over one of them to reach an earlier article.
@@ -382,7 +378,7 @@ internal static class ReceiptReferenceAssembler
             .. merchantName is null ? [] : facts["Merchant"].Refs, .. legalName is null ? [] : facts["LegalName"].Refs,
             .. address is null ? [] : facts["Address"].Refs, .. vatNumber is null ? [] : facts["VatNumber"].Refs
         ];
-        Token? Fact(string kind) => facts.GetValueOrDefault(kind).Token;
+        EvidenceToken? Fact(string kind) => facts.GetValueOrDefault(kind).Token;
         var date = Fact("Date") is { } printedDate && DateOnly.TryParseExact(printedDate.Printed.Replace('.', '/').Replace('-', '/'),
             ["d/M/yyyy", "d/M/yy"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsedDate) ? parsedDate : (DateOnly?)null;
         var time = Fact("Time") is { } printedTime && TimeOnly.TryParseExact(printedTime.Printed, TimeFormats,
@@ -412,7 +408,7 @@ internal static class ReceiptReferenceAssembler
         void Anomaly(string code, string kind, IReadOnlyList<string> cited, IEnumerable<string?> tokenIds, string reason, bool amountFallback,
             bool anyForm = false)
         {
-            var tokens = tokenIds.Select(id => id is null ? null : evidence.Tokens.GetValueOrDefault(Canonical(id))).OfType<Token>().ToArray();
+            var tokens = tokenIds.Select(id => id is null ? null : evidence.Tokens.GetValueOrDefault(Canonical(id))).OfType<EvidenceToken>().ToArray();
             var ids = cited.Select(Canonical).Where(evidence.Fragments.ContainsKey).Distinct(StringComparer.Ordinal).ToArray();
             if (ids.Length == 0) ids = tokens.Select(token => token.FragmentId).Distinct(StringComparer.Ordinal).ToArray();
             ids = ids.OrderBy(id => evidence.Fragments[id].Order).ToArray();
@@ -426,7 +422,7 @@ internal static class ReceiptReferenceAssembler
         // A fragment is a skipped purchase row when it is a table data row with a digit beyond its first (description) cell, or,
         // without table cells (a list region), prints a VAT rate. Column headers and plain text never are. amountToken is the last
         // non-rate numeric token of the row (the unreadable price as printed), when there is one.
-        bool LooksLikePurchaseRow(Fragment fragment, out string? amountToken)
+        bool LooksLikePurchaseRow(EvidenceLine fragment, out string? amountToken)
         {
             var numeric = evidence.Tokens.Values.Where(token => token.FragmentId == fragment.Id && token.Form is "money" or "decimal" or "integer" or "rate")
                 .ToArray();
@@ -438,7 +434,7 @@ internal static class ReceiptReferenceAssembler
         }
 
         // Quantity, unit price and VAT rate are optional: a rejected token drops only that field of an accepted line.
-        Token? Optional(AiReceiptEventRef item, string[] refs, string field, string? id, string[] forms)
+        EvidenceToken? Optional(AiReceiptEventRef item, string[] refs, string field, string? id, string[] forms)
         {
             var token = Resolve(id, refs, forms);
             if (id is not null && token is null)
@@ -478,7 +474,7 @@ internal static class ReceiptReferenceAssembler
         // live on long receipts). When the named token is printed outside the cited fragments and those fragments print exactly
         // one unused money token, that printed token is the amount: deterministic, never invented, flagged as a warning.
         // Payments, tender and change are excluded; any other case falls through to Resolve and its anomaly.
-        Token? CitedAmount(AiReceiptEventRef item, string[] refs)
+        EvidenceToken? CitedAmount(AiReceiptEventRef item, string[] refs)
         {
             if (item.Kind is not ("Item" or "Service" or "Deposit" or "Return" or "Discount" or "Rounding") ||
                 item.Amount is not { } id || !evidence.Tokens.TryGetValue(Canonical(id), out var named) || refs.Contains(named.FragmentId))
@@ -498,7 +494,7 @@ internal static class ReceiptReferenceAssembler
         }
 
         // A token must be listed, printed inside one of the cited fragments, of an allowed form and not already used.
-        Token? Resolve(string? id, string[]? refs, string[] forms)
+        EvidenceToken? Resolve(string? id, string[]? refs, string[] forms)
         {
             if (id is null || refs is null)
             {
@@ -514,7 +510,7 @@ internal static class ReceiptReferenceAssembler
             return used.Add(token.Id) ? token : Reject("TokenAlreadyUsed");
         }
 
-        Token? Reject(string reason)
+        EvidenceToken? Reject(string reason)
         {
             failure = reason;
             warnings.Add("DroppedReference");

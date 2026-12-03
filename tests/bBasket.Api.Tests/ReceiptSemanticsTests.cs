@@ -23,7 +23,7 @@ public sealed class ReceiptSemanticsTests
 
     private sealed class Case(params AiLayoutLine[] lines)
     {
-        public ReceiptReferenceAssembler.Evidence Evidence { get; } = ReceiptReferenceAssembler.Prepare(new AiReceiptLayout(lines, false))!;
+        public ReceiptEvidence Evidence { get; } = ReceiptReferenceAssembler.Prepare(new AiReceiptLayout(lines, false))!;
         public string F(int index) => $"L{index + 1}";
         public string Tok(int fragment, string printed)
             => Evidence.Tokens.Values.Single(token => token.FragmentId == F(fragment) && token.Printed == printed).Id;

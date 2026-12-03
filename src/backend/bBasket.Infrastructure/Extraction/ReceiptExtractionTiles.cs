@@ -128,9 +128,13 @@ internal static class ReceiptTranscription
     /// Reads the segment through <paramref name="read"/> (one transcriber call per image, parsed into a layout), refines every
     /// tile's boxes against its own image and returns the layout in segment coordinates. A failing tile fails the segment
     /// with that tile's failure, exactly like the single call of an untiled segment.
+    /// <paramref name="observeTile"/> (optional, ADR-36 diagnostics seam) is called once per successfully read tile, in order,
+    /// with the tile index (0 for an untiled segment), the layout as parsed and the layout after refinement, both in tile
+    /// coordinates. It must not throw and cannot change the result.
     /// </summary>
     public static async Task<AiResult<AiReceiptLayout>> ReadAsync(AiImage segment, ReceiptTranscriptionOptions options,
-        Func<AiImage, CancellationToken, Task<AiResult<AiReceiptLayout>>> read, CancellationToken ct)
+        Func<AiImage, CancellationToken, Task<AiResult<AiReceiptLayout>>> read, CancellationToken ct,
+        Action<int, AiReceiptLayout, AiReceiptLayout>? observeTile = null)
     {
         var bytes = segment.Bytes.ToArray();
         IReadOnlyList<TranscriptionBand> bands = [];
@@ -139,7 +143,10 @@ internal static class ReceiptTranscription
         if (bands.Count < 2)
         {
             var whole = await read(segment, ct);
-            return whole.Value is { } layout ? AiResult<AiReceiptLayout>.Success(ReceiptBoxRefiner.Refine(bytes, layout)) : whole;
+            if (whole.Value is not { } layout) return whole;
+            var refined = ReceiptBoxRefiner.Refine(bytes, layout);
+            observeTile?.Invoke(0, layout, refined);
+            return AiResult<AiReceiptLayout>.Success(refined);
         }
 
         var crops = ReceiptExtractionTiles.CropBands(bytes, bands);
@@ -149,7 +156,9 @@ internal static class ReceiptTranscription
             ct.ThrowIfCancellationRequested();
             var part = await read(new AiImage(crops[index], "image/jpeg"), ct);
             if (part.Value is null) return part;
-            tiles.Add(new TileLayout(bands[index], ReceiptBoxRefiner.Refine(crops[index], part.Value)));
+            var refined = ReceiptBoxRefiner.Refine(crops[index], part.Value);
+            observeTile?.Invoke(index, part.Value, refined);
+            tiles.Add(new TileLayout(bands[index], refined));
         }
         return AiResult<AiReceiptLayout>.Success(Merge(tiles, height));
     }

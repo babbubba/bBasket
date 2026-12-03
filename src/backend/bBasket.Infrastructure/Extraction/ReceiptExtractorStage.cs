@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using bBasket.Infrastructure.Aliases;
 using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Diagnostics;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Resolution;
@@ -34,24 +35,27 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
 {
     private readonly ReceiptTranscriptionOptions transcription = (budget ?? ReceiptExtractionBudget.Default).Transcription;
 
-    private async Task<AiContract<AiReceiptLayout>> TranscriberContractAsync(ProcessingExecution execution, CancellationToken ct)
+    private async Task<(AiContract<AiReceiptLayout> Contract, AiProviderKind? Provider)> TranscriberContractAsync(
+        ProcessingExecution execution, CancellationToken ct)
     {
         var pin = configuration is null ? null
             : await configuration.ResolvePinAsync(execution.ConfigurationVersion, AiSpecialist.ReceiptTranscriber, ct);
-        return ReceiptTranscriberContract.For(pin?.Provider);
+        return (ReceiptTranscriberContract.For(pin?.Provider), pin?.Provider);
     }
 
     public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
         AiInput input, CancellationToken ct)
     {
         // The protocol follows the pinned provider (pin metadata), not the model name; one format per job, no retry with the other.
-        var contract = await TranscriberContractAsync(execution, ct);
+        var (contract, provider) = await TranscriberContractAsync(execution, ct);
         var layout = input.Images.Count == 1
             ? await ReceiptTranscription.ReadAsync(input.Images[0], transcription,
                 (image, token) => harness.RunForJobAsync(execution, contract, new AiInput("", [image]), token), ct)
             : await harness.RunForJobAsync(execution, contract, new AiInput("", input.Images), ct);
         if (layout.Value is null) return AiResult<AiReceiptExtraction>.Fail(layout.Failure!);
-        if (ReceiptReferenceAssembler.Prepare(layout.Value) is not { } evidence)
+        // Segment-level provenance of the canonical evidence (ADR-36): the pinned transcriber contract and provider.
+        var provenance = new AiEvidenceProvenance(contract.Version, provider?.ToString(), TileCount: layout.Value.TileCount);
+        if (ReceiptReferenceAssembler.Prepare(layout.Value, provenance) is not { } evidence)
             return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.ContextLimit));
         var roles = await harness.RunForJobAsync(execution, AiContracts.Receipt,
             new AiInput(ReceiptReferenceAssembler.Prompt(evidence), []), ct);
@@ -187,6 +191,8 @@ public static class ReceiptExtractionRegistration
     {
         services.AddSingleton(configuration is null ? ReceiptExtractionBudget.Default : ReceiptExtractionBudget.From(configuration));
         services.AddScoped<IReceiptExtractor, HarnessReceiptExtractor>();
+        // Structured extraction diagnostics (ADR-36): disabled unless a deploy registers an enabled implementation first.
+        services.TryAddSingleton<IExtractionDiagnostics>(DisabledExtractionDiagnostics.Instance);
         // The job runs one composite stage: extraction, then the deterministic routing step (T25).
         services.AddOptions<AliasResolverOptions>();
         services.TryAddScoped<AliasResolver>();
