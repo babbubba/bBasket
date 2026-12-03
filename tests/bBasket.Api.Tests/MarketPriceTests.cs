@@ -80,7 +80,7 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
             var published = Assert.Single(sources, row => row.RevisionId == secondRevision);
             Assert.Equal((PriceSourceStatus.Published, "Eligible"), (published.Status, published.Reason));
             Assert.NotNull(published.ObservationId);
-            Assert.Equal("price-norm-v1+eligibility-v1", published.RuleVersion);
+            Assert.Equal("price-norm-v1+eligibility-v2", published.RuleVersion);
 
             // B reads the same market price: no source, actor, workspace, receipt or exact time.
             var market = await MarketAsync(peer, product);

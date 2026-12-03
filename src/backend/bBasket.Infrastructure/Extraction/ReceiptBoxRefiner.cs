@@ -7,7 +7,8 @@ namespace bBasket.Infrastructure.Extraction;
 /// Deterministic refinement of Estimated layout boxes against the image actually sent to the transcriber (bands of printed
 /// ink). Contract: returns a layout with the same lines in the same order and the same text; a line may only change from
 /// Estimated to Refined, and only when the refinement is coherent, or keep Estimated with a better estimate (partial snapping,
-/// below). Detected boxes and lines without a box are never changed.
+/// below). Detected boxes and lines without a box are never changed. A line whose box changes keeps the transcriber's box as
+/// <see cref="AiLayoutLine.RawBbox"/> (unchanged lines keep RawBbox null: their box is the raw one).
 /// Coordinates are normalized to the given image.
 ///
 /// A group is a run of contiguous Estimated lines sharing one region (same left edge and width, same share height, each
@@ -178,9 +179,13 @@ internal static class ReceiptBoxRefiner
                     (decimal)(share / height));
         }
 
+        // The box the transcriber gave is kept as RawBbox (ADR-36): the refined box never hides the model's own estimate.
         var result = new AiLayoutLine[group.Count];
         for (var index = 0; index < group.Count; index++)
-            result[index] = lines[group.Start + index] with { Bbox = rowBoxes[rowOf[index]], Quality = quality };
+        {
+            var line = lines[group.Start + index];
+            result[index] = line with { Bbox = rowBoxes[rowOf[index]], Quality = quality, RawBbox = line.RawBbox ?? line.Bbox };
+        }
         return result;
     }
 

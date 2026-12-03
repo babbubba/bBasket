@@ -1,0 +1,468 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text.Json;
+using bBasket.Domain.Pricing;
+using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
+using Xunit;
+
+namespace bBasket.Api.Tests;
+
+/// <summary>ADR-36 (EV04): pure rules of the per-line amount association and its mapping from the extraction (no database).</summary>
+public sealed class PriceGatingRuleTests
+{
+    [Fact]
+    public void A_plain_resave_never_lifts_an_unverified_or_conflicting_amount()
+    {
+        foreach (var prior in new[] { LineAmountAssociation.Unverified, LineAmountAssociation.Conflict, LineAmountAssociation.Verified,
+                     LineAmountAssociation.NotAssessed, LineAmountAssociation.Attested, LineAmountAssociation.Manual })
+        {
+            Assert.Equal(prior, LineAmountAssociations.AfterOwnerSave(prior, 2.50m, 2.50m));
+            // Clearing the amount keeps the association: there is no price to publish anyway.
+            Assert.Equal(prior, LineAmountAssociations.AfterOwnerSave(prior, 2.50m, null));
+        }
+    }
+
+    [Fact]
+    public void A_changed_or_newly_entered_amount_is_manual()
+    {
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Unverified, 2.50m, 2.60m));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Conflict, null, 1.20m));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(null, null, 3.00m));
+        Assert.Equal(LineAmountAssociation.NotAssessed, LineAmountAssociations.AfterOwnerSave(null, null, null));
+    }
+
+    [Fact]
+    public void Attestation_lifts_only_unverified_or_conflicting_lines_that_show_an_amount()
+    {
+        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.Unverified, 1.00m));
+        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.Conflict, 1.00m));
+        Assert.Equal(AmountAttestationOutcome.AmountRequired, LineAmountAssociations.Attest(LineAmountAssociation.Conflict, null));
+        Assert.Equal(AmountAttestationOutcome.AlreadyEligible, LineAmountAssociations.Attest(LineAmountAssociation.Attested, 1.00m));
+        Assert.Equal(AmountAttestationOutcome.AlreadyEligible, LineAmountAssociations.Attest(LineAmountAssociation.Manual, 1.00m));
+        Assert.Equal(AmountAttestationOutcome.NotRequired, LineAmountAssociations.Attest(LineAmountAssociation.Verified, 1.00m));
+        Assert.Equal(AmountAttestationOutcome.NotRequired, LineAmountAssociations.Attest(LineAmountAssociation.NotAssessed, 1.00m));
+    }
+
+    [Theory]
+    [InlineData(null, LineAmountAssociation.NotAssessed)]
+    [InlineData("NotAssessed", LineAmountAssociation.NotAssessed)]
+    [InlineData("Verified", LineAmountAssociation.Verified)]
+    [InlineData("Unverified", LineAmountAssociation.Unverified)]
+    [InlineData("Conflict", LineAmountAssociation.Conflict)]
+    [InlineData("verified", LineAmountAssociation.Unverified)]
+    [InlineData("Manual", LineAmountAssociation.Unverified)]
+    [InlineData("", LineAmountAssociation.Unverified)]
+    public void The_mapper_persists_the_assembler_association_and_never_trusts_an_unknown_value(string? claim, LineAmountAssociation expected)
+        => Assert.Equal(expected, ReceiptExtractionMapper.AssociationOf(claim));
+
+    [Fact]
+    public void The_mapper_persists_every_assembler_value_by_name()
+    {
+        foreach (var value in Enum.GetValues<AiAmountAssociation>())
+            Assert.Equal(value.ToString(), ReceiptExtractionMapper.AssociationOf(value.ToString()).ToString());
+    }
+
+    [Fact]
+    public void A_line_read_twice_keeps_the_less_trusted_association()
+    {
+        Assert.Equal(LineAmountAssociation.Conflict, ReceiptExtractionMapper.Stricter(LineAmountAssociation.Verified, LineAmountAssociation.Conflict));
+        Assert.Equal(LineAmountAssociation.Conflict, ReceiptExtractionMapper.Stricter(LineAmountAssociation.Conflict, LineAmountAssociation.Unverified));
+        Assert.Equal(LineAmountAssociation.Unverified, ReceiptExtractionMapper.Stricter(LineAmountAssociation.Unverified, LineAmountAssociation.Verified));
+        Assert.Equal(LineAmountAssociation.NotAssessed, ReceiptExtractionMapper.Stricter(LineAmountAssociation.Verified, LineAmountAssociation.NotAssessed));
+        Assert.Equal(LineAmountAssociation.Verified, ReceiptExtractionMapper.Stricter(LineAmountAssociation.Verified, LineAmountAssociation.Verified));
+    }
+
+    [Fact]
+    public void Amount_association_conflicts_are_linked_to_their_line_and_never_guessed()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid(), lineAb = Guid.NewGuid(), lineC = Guid.NewGuid();
+        var lines = new Dictionary<string, Guid>(StringComparer.Ordinal)
+        {
+            [string.Join(',', new[] { a, b }.Order())] = lineAb, [c.ToString()] = lineC
+        };
+        const string conflict = ReceiptAnomalyCodes.AmountAssociationConflict;
+        Assert.Equal(lineAb, ReceiptExtractionMapper.LinkedLine(conflict, [b, a], lines));
+        // The anomaly names the row and the foreign row its amount was printed on: the only line fully named is the one.
+        var foreign = Guid.NewGuid();
+        Assert.Equal(lineC, ReceiptExtractionMapper.LinkedLine(conflict, [c, foreign], lines));
+        // Two lines fully named: ambiguous, never guessed.
+        Assert.Null(ReceiptExtractionMapper.LinkedLine(conflict, [a, b, c], lines));
+        Assert.Null(ReceiptExtractionMapper.LinkedLine(conflict, [a], lines));
+        // UnreadAmount keeps the exact rule; other codes are not line-bound.
+        Assert.Equal(lineC, ReceiptExtractionMapper.LinkedLine(ReceiptAnomalyCodes.UnreadAmount, [c], lines));
+        Assert.Null(ReceiptExtractionMapper.LinkedLine(ReceiptAnomalyCodes.UnreadAmount, [c, foreign], lines));
+        Assert.Null(ReceiptExtractionMapper.LinkedLine(ReceiptAnomalyCodes.DroppedEvent, [c], lines));
+    }
+}
+
+/// <summary>ADR-36 (EV04): the additive OpenAPI contract of the amount association and of the owner attestation.</summary>
+public sealed class PriceGatingContractTests(ApiFactory factory) : IClassFixture<ApiFactory>
+{
+    [Fact]
+    public async Task Line_view_exposes_the_amount_association_and_the_attestation_is_a_versioned_idempotent_post()
+    {
+        using var client = factory.CreateClient();
+        using var response = await client.GetAsync("/openapi/v1.json");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        var root = body.RootElement;
+        Assert.True(root.GetProperty("components").GetProperty("schemas").GetProperty("ReceiptLineView").GetProperty("properties")
+            .TryGetProperty("amountAssociation", out _));
+        var attest = root.GetProperty("paths")
+            .GetProperty("/api/v1/receipts/{receiptId}/drafts/{draftId}/lines/{lineIdentityId}/amount-attestation").GetProperty("post");
+        Assert.Equal("AttestReceiptLineAmount", attest.GetProperty("operationId").GetString());
+        var headers = attest.GetProperty("parameters").EnumerateArray().Where(parameter =>
+            parameter.GetProperty("in").GetString() == "header" && parameter.GetProperty("required").GetBoolean());
+        Assert.Equal(new[] { "Idempotency-Key", "If-Match" }, headers.Select(parameter => parameter.GetProperty("name").GetString()).Order().ToArray());
+        Assert.True(attest.GetProperty("responses").TryGetProperty("200", out _));
+    }
+}
+
+/// <summary>
+/// ADR-36 (EV04, decisions D2/D4) against PostgreSQL: an Unverified or Conflict line never becomes a shared observation until the owner
+/// edits or attests its amount; history (NotAssessed) keeps its eligibility; the eligibility-v2 rule change never creates a second
+/// source for a line; the attestation is workspace-scoped, versioned and idempotent. Synthetic data only.
+/// </summary>
+[Collection(nameof(IdentityDatabase))]
+public sealed class PriceGatingTests(IdentityDatabase factory)
+{
+    private const string LegacyRule = "price-norm-v1+eligibility-v1";
+
+    private sealed record Client(HttpClient Http, string Token) : IDisposable
+    {
+        public void Dispose() => Http.Dispose();
+    }
+
+    private sealed record Catalog(Guid Store, Guid Product, Guid Format, string Name);
+    private sealed record Draft(Guid Receipt, Guid Id, Guid Line, long Version);
+
+    [PostgresFact]
+    public async Task Unverified_line_stays_private_after_a_resave_and_is_published_only_after_the_owner_attests_it()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        using var peer = await LoginAsync(factory.PeerWorkspace);
+        var catalog = await SetupCatalogAsync(b);
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            var draft = await NewReceiptAsync(a, catalog);
+            Assert.Equal("Manual", (await LineAsync(a, draft)).GetProperty("amountAssociation").GetString());
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Unverified);
+
+            // The editor sends every line on each save: the unchanged amount keeps the line Unverified.
+            draft = await ResaveAsync(a, catalog, draft, "3.00");
+            Assert.Equal("Unverified", (await LineAsync(a, draft)).GetProperty("amountAssociation").GetString());
+
+            var (revision, receiptVersion) = await ConfirmAsync(a, draft);
+            var pending = Assert.Single(await SourcesAsync(draft.Receipt));
+            Assert.Equal((PriceSourceStatus.PendingReview, "AmountAssociationUnverified", null, PricePublicationPolicy.RuleVersion),
+                (pending.Status, pending.Reason, pending.ObservationId, pending.RuleVersion));
+            Assert.Empty(await ObservationsAsync(catalog.Product));
+            var published = await GetAsync(a, $"/api/v1/receipts/{draft.Receipt}/revisions/{revision}");
+            Assert.Contains("\"amountAssociation\":\"Unverified\"", published.GetRawText(), StringComparison.Ordinal);
+
+            // A later grant or backfill re-evaluates and still keeps it private.
+            await DecideAsync(a, "Price", true);
+            Assert.Equal(PriceSourceStatus.PendingReview, Assert.Single(await SourcesAsync(draft.Receipt)).Status);
+
+            // Revision draft: the association travels with the line; the owner attests it.
+            var next = await ReviseAsync(a, draft, receiptVersion);
+            Assert.Equal("Unverified", (await LineAsync(a, next)).GetProperty("amountAssociation").GetString());
+
+            // Another workspace cannot even see the draft; a missing or stale version is refused.
+            using (var foreign = await AttestAsync(peer, next, next.Version)) Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+            using (var stale = await AttestAsync(a, next, next.Version + 7)) Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+            using (var unversioned = await AttestAsync(a, next, null)) Assert.Equal((HttpStatusCode)428, unversioned.StatusCode);
+            using (var unknownLine = await AttestAsync(a, next with { Line = Guid.NewGuid() }, next.Version))
+                Assert.Equal(HttpStatusCode.NotFound, unknownLine.StatusCode);
+
+            var key = Guid.NewGuid().ToString("N");
+            using var attested = await AttestAsync(a, next, next.Version, key);
+            Assert.Equal(HttpStatusCode.OK, attested.StatusCode);
+            var result = await BodyAsync(attested);
+            Assert.Equal(("Attested", true, next.Version + 1), (result.GetProperty("amountAssociation").GetString(),
+                result.GetProperty("changed").GetBoolean(), result.GetProperty("draftVersion").GetInt64()));
+
+            // Replay with the same key returns the stored result; a new attestation of an attested line is a no-op.
+            using (var replay = await AttestAsync(a, next, next.Version, key))
+                Assert.Equal(result.GetRawText(), (await BodyAsync(replay)).GetRawText());
+            using (var again = await AttestAsync(a, next, next.Version + 1))
+            {
+                var noOp = await BodyAsync(again);
+                Assert.Equal((false, next.Version + 1), (noOp.GetProperty("changed").GetBoolean(), noOp.GetProperty("draftVersion").GetInt64()));
+            }
+            Assert.Equal("Attested", (await LineAsync(a, next)).GetProperty("amountAssociation").GetString());
+
+            await ConfirmAsync(a, next with { Version = next.Version + 1 });
+            var sources = await SourcesAsync(draft.Receipt);
+            Assert.Equal(2, sources.Count);
+            Assert.Equal(PriceSourceStatus.Withdrawn, Assert.Single(sources, row => row.RevisionId == revision).Status);
+            var live = Assert.Single(sources, row => row.Status == PriceSourceStatus.Published);
+            Assert.Equal(("Eligible", PricePublicationPolicy.RuleVersion), (live.Reason, live.RuleVersion));
+            Assert.Single(await ObservationsAsync(catalog.Product));
+            await AssertInvariantsAsync();
+        }
+        finally { await DecideAsync(a, "Price", false); }
+    }
+
+    [PostgresFact]
+    public async Task Conflict_line_is_published_after_the_owner_edits_its_amount_and_a_verified_line_needs_no_attestation()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            var conflict = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(conflict, LineAmountAssociation.Conflict);
+            conflict = await ResaveAsync(a, catalog, conflict, "3.10");
+            Assert.Equal("Manual", (await LineAsync(a, conflict)).GetProperty("amountAssociation").GetString());
+            await ConfirmAsync(a, conflict);
+            Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(Assert.Single(await SourcesAsync(conflict.Receipt))));
+
+            var verified = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(verified, LineAmountAssociation.Verified);
+            using (var refused = await AttestAsync(a, verified, verified.Version)) Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+            await ConfirmAsync(a, verified);
+            Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(Assert.Single(await SourcesAsync(verified.Receipt))));
+
+            // A Conflict line whose amount was dropped cannot be attested: the owner must enter the amount.
+            var empty = await NewReceiptAsync(a, catalog);
+            await ExecuteAsync("""
+                UPDATE personal.receipt_line_versions SET amount_association = 'Conflict', manual_line_amount = NULL, printed_amount = NULL
+                WHERE snapshot_id = @draft AND NOT is_published
+                """, ("draft", empty.Id));
+            using (var missing = await AttestAsync(a, empty, empty.Version)) Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+            await AssertInvariantsAsync();
+        }
+        finally { await DecideAsync(a, "Price", false); }
+    }
+
+    [PostgresFact]
+    public async Task History_keeps_its_eligibility_and_the_rule_change_never_creates_a_second_source_for_a_line()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        await DecideAsync(a, "Price", false);
+        try
+        {
+            // A line confirmed before EV: NotAssessed, its source created under eligibility-v1 while the opt-in was off.
+            var legacy = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(legacy, LineAmountAssociation.NotAssessed);
+            await ConfirmAsync(a, legacy);
+            var before = Assert.Single(await SourcesAsync(legacy.Receipt));
+            Assert.Equal(PriceSourceStatus.PendingAuthorization, before.Status);
+            await ExecuteAsync("UPDATE personal.price_observation_sources SET rule_version = @rule WHERE id = @id",
+                ("rule", LegacyRule), ("id", before.Id));
+
+            // A line confirmed before the projection existed: no source at all (backfill creates it under the current rule).
+            var orphan = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(orphan, LineAmountAssociation.NotAssessed);
+            await ConfirmAsync(a, orphan);
+            await ExecuteAsync("DELETE FROM personal.price_observation_sources WHERE receipt_id = @receipt", ("receipt", orphan.Receipt));
+
+            // Grant (backfill + re-evaluation), twice: one source per line, published once, the legacy one under its own rule.
+            await DecideAsync(a, "Price", true);
+            await DecideAsync(a, "Price", true);
+            var kept = Assert.Single(await SourcesAsync(legacy.Receipt));
+            Assert.Equal((before.Id, PriceSourceStatus.Published, "Eligible", LegacyRule), (kept.Id, kept.Status, kept.Reason, kept.RuleVersion));
+            var created = Assert.Single(await SourcesAsync(orphan.Receipt));
+            Assert.Equal((PriceSourceStatus.Published, PricePublicationPolicy.RuleVersion), (created.Status, created.RuleVersion));
+            Assert.Equal(2, (await ObservationsAsync(catalog.Product)).Count);
+            await AssertInvariantsAsync();
+
+            // Revoke withdraws, grant reactivates the same observations: idempotent, still no parallel source.
+            await DecideAsync(a, "Price", false);
+            Assert.All(await ObservationsAsync(catalog.Product), row => Assert.False(row.IsActive));
+            await DecideAsync(a, "Price", true);
+            Assert.Equal(kept.ObservationId, Assert.Single(await SourcesAsync(legacy.Receipt)).ObservationId);
+            Assert.Equal(2, (await ObservationsAsync(catalog.Product)).Count(row => row.IsActive));
+            await AssertInvariantsAsync();
+        }
+        finally { await DecideAsync(a, "Price", false); }
+    }
+
+    // ---- Helpers -----------------------------------------------------------------------------------------------
+
+    private static (PriceSourceStatus, string?) Pair(PriceObservationSource source) => (source.Status, source.Reason);
+
+    private async Task SetDraftAssociationAsync(Draft draft, LineAmountAssociation association)
+        => await ExecuteAsync("UPDATE personal.receipt_line_versions SET amount_association = @value WHERE snapshot_id = @draft AND NOT is_published",
+            ("value", association.ToString()), ("draft", draft.Id));
+
+    private async Task ExecuteAsync(string sql, params (string Name, object Value)[] parameters)
+    {
+        await using var connection = new NpgsqlConnection(factory.Connection);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<List<PriceObservationSource>> SourcesAsync(Guid receipt)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        return await db.PriceObservationSources.IgnoreQueryFilters().AsNoTracking().Where(row => row.ReceiptId == receipt).OrderBy(row => row.UpdatedAt).ToListAsync();
+    }
+
+    private async Task<List<PriceObservation>> ObservationsAsync(Guid product)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        return await db.PriceObservations.AsNoTracking().Where(row => row.ProductId == product).ToListAsync();
+    }
+
+    /// <summary>The projection invariants (same as MarketPriceTests), plus: no line of a revision has two sources under any rule.</summary>
+    private async Task AssertInvariantsAsync()
+    {
+        await using var connection = new NpgsqlConnection(factory.Connection);
+        await connection.OpenAsync();
+        foreach (var sql in new[]
+                 {
+                     """
+                     SELECT count(*) FROM pricing.price_observations o WHERE o.is_active AND NOT EXISTS
+                         (SELECT 1 FROM personal.price_observation_sources s WHERE s.observation_id = o.id AND s.status = 'Published')
+                     """,
+                     """
+                     SELECT count(*) FROM personal.price_observation_sources s WHERE s.status = 'Published' AND NOT EXISTS
+                         (SELECT 1 FROM pricing.price_observations o WHERE o.id = s.observation_id AND o.is_active)
+                     """,
+                     """
+                     SELECT count(*) FROM (SELECT workspace_id, receipt_id, line_identity_id FROM personal.price_observation_sources
+                         WHERE status = 'Published' GROUP BY 1, 2, 3 HAVING count(*) > 1) d
+                     """,
+                     """
+                     SELECT count(*) FROM (SELECT workspace_id, revision_id, line_identity_id FROM personal.price_observation_sources
+                         GROUP BY 1, 2, 3 HAVING count(*) > 1) d
+                     """,
+                     """
+                     SELECT count(*) FROM personal.price_observation_sources s JOIN personal.receipt_line_versions l ON l.id = s.line_version_id
+                     WHERE s.status = 'Published' AND l.amount_association IN ('Unverified', 'Conflict')
+                     """
+                 })
+        {
+            await using var command = new NpgsqlCommand(sql, connection);
+            Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+        }
+    }
+
+    private async Task<Catalog> SetupCatalogAsync(Client curator)
+    {
+        var sfx = Convert.ToHexString(RandomNumberGenerator.GetBytes(5)).ToLowerInvariant();
+        var chain = (await CreatedAsync(curator, "/api/v1/catalog/retail-chains", new { canonicalName = $"Catena EV04 {sfx}", country = "IT" })).GetProperty("id").GetGuid();
+        var store = (await CreatedAsync(curator, "/api/v1/catalog/stores", new { chainId = chain, storeCode = "S" + sfx, address = "Via Prova 2", city = "Prova" }))
+            .GetProperty("id").GetGuid();
+        var name = $"Articolo EV04 {sfx}";
+        var product = (await CreatedAsync(curator, "/api/v1/catalog/products", new { canonicalName = name })).GetProperty("id").GetGuid();
+        var format = (await CreatedAsync(curator, $"/api/v1/catalog/products/{product}/formats",
+            new { netQuantity = 400m, netUnit = "g", drainedQuantity = 300m, drainedUnit = "g", saleUnit = "pz", validFrom = "2026-01-01" }))
+            .GetProperty("id").GetGuid();
+        return new Catalog(store, product, format, name);
+    }
+
+    private static async Task<Draft> NewReceiptAsync(Client client, Catalog catalog)
+    {
+        var body = new
+        {
+            header = new { storeId = catalog.Store, merchantName = "Synthetic shop", merchantAddress = "Synthetic location", purchaseDate = "2026-11-30",
+                currency = "EUR", receiptNumber = Guid.NewGuid().ToString("N"), declaredTotal = "3.00" },
+            lines = new[] { new { description = catalog.Name, kind = "Product", quantity = "1", saleUnit = "piece", unitPrice = "3.00", lineAmount = "3.00",
+                resolutionChange = true, productId = (Guid?)catalog.Product, formatId = (Guid?)catalog.Format } }
+        };
+        using var response = await SendAsync(client, HttpMethod.Post, "/api/v1/receipts", body);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var created = await BodyAsync(response);
+        var receipt = created.GetProperty("receiptId").GetGuid();
+        var draft = created.GetProperty("draftId").GetGuid();
+        var view = await GetAsync(client, $"/api/v1/receipts/{receipt}/drafts/{draft}");
+        return new Draft(receipt, draft, view.GetProperty("lines")[0].GetProperty("lineIdentityId").GetGuid(), view.GetProperty("draftVersion").GetInt64());
+    }
+
+    /// <summary>Saves the only line again as the editor does; the declared total follows the amount so the ledger stays reconciled.</summary>
+    private static async Task<Draft> ResaveAsync(Client client, Catalog catalog, Draft draft, string amount)
+    {
+        var body = new
+        {
+            header = new { storeId = catalog.Store, merchantName = "Synthetic shop", merchantAddress = "Synthetic location", purchaseDate = "2026-11-30",
+                currency = "EUR", receiptNumber = Guid.NewGuid().ToString("N"), declaredTotal = amount },
+            lines = new[] { new { lineIdentityId = (Guid?)draft.Line, description = catalog.Name, kind = "Product", quantity = "1", saleUnit = "piece",
+                unitPrice = amount, lineAmount = amount } }
+        };
+        using var response = await SendAsync(client, HttpMethod.Patch, $"/api/v1/receipts/{draft.Receipt}/drafts/{draft.Id}", body, draft.Version);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return draft with { Version = (await BodyAsync(response)).GetProperty("draftVersion").GetInt64() };
+    }
+
+    private static async Task<JsonElement> LineAsync(Client client, Draft draft)
+        => (await GetAsync(client, $"/api/v1/receipts/{draft.Receipt}/drafts/{draft.Id}")).GetProperty("lines").EnumerateArray()
+            .Single(row => row.GetProperty("lineIdentityId").GetGuid() == draft.Line);
+
+    private static async Task<(Guid Revision, long ReceiptVersion)> ConfirmAsync(Client client, Draft draft)
+    {
+        using var response = await SendAsync(client, HttpMethod.Post, $"/api/v1/receipts/{draft.Receipt}/drafts/{draft.Id}/confirm", new { }, draft.Version);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var body = await BodyAsync(response);
+        return (body.GetProperty("revisionId").GetGuid(), body.GetProperty("receiptVersion").GetInt64());
+    }
+
+    private static async Task<Draft> ReviseAsync(Client client, Draft draft, long receiptVersion)
+    {
+        using var response = await SendAsync(client, HttpMethod.Post, $"/api/v1/receipts/{draft.Receipt}/revise",
+            new { reason = "Synthetic amount review" }, receiptVersion);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var body = await BodyAsync(response);
+        return draft with { Id = body.GetProperty("draftId").GetGuid(), Version = body.GetProperty("draftVersion").GetInt64() };
+    }
+
+    private static Task<HttpResponseMessage> AttestAsync(Client client, Draft draft, long? version, string? key = null)
+        => SendAsync(client, HttpMethod.Post, $"/api/v1/receipts/{draft.Receipt}/drafts/{draft.Id}/lines/{draft.Line}/amount-attestation",
+            new { }, version, key);
+
+    private async Task<Client> LoginAsync(IdentityDatabase.TestAccount account)
+    {
+        var http = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(http, account);
+        return new Client(http, await IdentityHttpTests.GetCsrfAsync(http));
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(Client client, HttpMethod method, string url, object payload, long? version = null, string? key = null)
+    {
+        using var request = new HttpRequestMessage(method, url) { Content = JsonContent.Create(payload) };
+        request.Headers.Add("X-CSRF-TOKEN", client.Token);
+        request.Headers.Add("Idempotency-Key", key ?? Guid.NewGuid().ToString("N"));
+        if (version is not null) request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        return await client.Http.SendAsync(request);
+    }
+
+    private static async Task<JsonElement> GetAsync(Client client, string url)
+    {
+        using var response = await client.Http.GetAsync(url);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return await BodyAsync(response);
+    }
+
+    private static async Task<JsonElement> CreatedAsync(Client client, string url, object payload)
+    {
+        using var response = await SendAsync(client, HttpMethod.Post, url, payload);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        return await BodyAsync(response);
+    }
+
+    private static async Task DecideAsync(Client client, string type, bool authorized)
+    {
+        using var response = await SendAsync(client, HttpMethod.Put, $"/api/v1/contributions/{type}", new { authorized });
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+    }
+
+    private static Task<JsonElement> BodyAsync(HttpResponseMessage response) => response.Content.ReadFromJsonAsync<JsonElement>();
+}

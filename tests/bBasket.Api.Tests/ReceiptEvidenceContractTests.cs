@@ -85,7 +85,10 @@ public sealed class ReceiptEvidenceContractTests
         var traced = ReceiptReferenceAssembler.Prepare(layout, provenance)!;
         Assert.Null(plain.Provenance);
         Assert.Equal(provenance, traced.Provenance);
-        Assert.Equal(plain.Fragments.Values, traced.Fragments.Values);
+        // EV01: every line carries the segment provenance; nothing else of the evidence changes (lists compared by content).
+        Assert.All(plain.Fragments.Values, fragment => Assert.Null(fragment.Provenance));
+        Assert.All(traced.Fragments.Values, fragment => Assert.Equal(provenance, fragment.Provenance));
+        Assert.Equal(plain.Fragments.Values.Select(Shape), traced.Fragments.Values.Select(Shape));
         Assert.Equal(plain.Tokens.Values, traced.Tokens.Values);
         Assert.Equal(ReceiptReferenceAssembler.Prompt(plain), ReceiptReferenceAssembler.Prompt(traced));
     }
@@ -138,6 +141,9 @@ public sealed class ReceiptEvidenceContractTests
         await diagnostics.CaptureAsync(new ExtractionDiagnosticScope(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), 1, 0, 0),
             ExtractionDiagnosticStages.Evidence, new { }, default);
     }
+
+    private static string Shape(EvidenceLine fragment)
+        => JsonSerializer.Serialize(fragment with { Provenance = null }) + JsonSerializer.Serialize(fragment.CellSpans);
 
     private static string[] Names<T>(T value)
         => [.. JsonSerializer.SerializeToElement(value, Checkpoint).EnumerateObject().Select(property => property.Name)];

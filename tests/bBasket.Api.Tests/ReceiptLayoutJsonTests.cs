@@ -36,11 +36,17 @@ public sealed class ReceiptLayoutJsonTests
     }
 
     [Fact]
-    public void Printed_text_that_differs_from_the_joined_cells_wins_and_cells_are_kept()
+    public void Text_that_disagrees_with_the_cells_is_kept_as_the_transcriber_reading_with_a_conflict()
     {
+        // ADR-36: the canonical text is the cells joined; the model's text, which is not a part of the cells, is an alternative
+        // reading recorded as a conflict (never chosen, never dropped). Its amounts are all in the cells: layout still complete.
         var layout = Read("""{"lines":[{"text":"LATTE  x2 1,49","role":"TableRow","cells":["LATTE","1,49"],"bbox":null}],"incomplete":false}""");
-        Assert.Equal("LATTE x2 1,49", layout.Lines[0].Text);
-        Assert.Equal(["LATTE", "1,49"], layout.Lines[0].Cells);
+        var line = layout.Lines[0];
+        Assert.Equal("LATTE 1,49", line.Text);
+        Assert.Equal(["LATTE", "1,49"], line.Cells);
+        Assert.Equal("LATTE x2 1,49", line.TranscriberText);
+        Assert.Equal([new AiEvidenceConflict(AiEvidenceConflictCodes.TextCellsDisagree, "LATTE x2 1,49")], line.Conflicts!);
+        Assert.False(layout.Incomplete);
     }
 
     [Fact]

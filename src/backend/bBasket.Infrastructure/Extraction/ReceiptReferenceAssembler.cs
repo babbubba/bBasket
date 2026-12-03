@@ -14,45 +14,18 @@ namespace bBasket.Infrastructure.Extraction;
 /// </summary>
 internal static class ReceiptReferenceAssembler
 {
-    private static readonly Regex PrintedToken = new(
-        """(?<date>\b[0-9]{1,2}[/.-][0-9]{1,2}[/.-][0-9]{2,4}\b)|(?<time>\b[0-9]{1,2}:[0-9]{2}(?::[0-9]{2})?\b)|(?<serial>\b[0-9]+[-/][0-9]+\b)|(?<currency>€|\b(?:EUR|EURO)\b)|(?<number>(?<![0-9.,])[+\-−]?(?:(?:[0-9]{1,3}(?:\.[0-9]{3})+,[0-9]{1,6})|(?:[0-9]+(?:[.,][0-9]{1,6})?))(?:[\-−]|\s*%)?(?![0-9.,]))""",
-        RegexOptions.CultureInvariant | RegexOptions.IgnoreCase, TimeSpan.FromSeconds(1));
     private static readonly string[] DateFormats =
         ["d/M/yyyy", "d/M/yy", "d-M-yyyy", "d-M-yy", "d.M.yyyy", "d.M.yy"];
     private static readonly string[] TimeFormats = ["H:mm", "H:mm:ss"];
     private static readonly string[] Quantities = ["integer", "decimal", "money"];
-    private const int MaxTokens = 2000;
 
     private const string CellSeparator = " | ";
 
-    // Records of the canonical evidence live in ReceiptEvidence.cs (EvidenceLine, EvidenceToken, ReceiptEvidence; ADR-36).
-    // provenance is the segment-level provenance (transcriber contract, provider): kept on the evidence, unused by Prompt and
-    // Assemble until the canonical-evidence work packages consume it.
+    // The canonical evidence (records, tokenizer and builder) lives in ReceiptEvidence.cs (ADR-36): Prepare delegates to it.
+    // provenance is the segment-level provenance (transcriber contract, provider): kept on the evidence and its lines, unused by
+    // Prompt and Assemble until the canonical-evidence work packages consume it.
     public static ReceiptEvidence? Prepare(AiReceiptLayout layout, AiEvidenceProvenance? provenance = null)
-    {
-        var fragments = new Dictionary<string, EvidenceLine>(StringComparer.Ordinal);
-        var tokens = new Dictionary<string, EvidenceToken>(StringComparer.Ordinal);
-        foreach (var line in layout.Lines)
-        {
-            var fragment = new EvidenceLine($"L{fragments.Count + 1}", fragments.Count + 1, line.Text, line.Bbox, line.Quality.ToString(),
-                line.Role, line.Cells);
-            fragments.Add(fragment.Id, fragment);
-            foreach (Match match in PrintedToken.Matches(line.Text))
-            {
-                var form = new[] { "date", "time", "serial", "currency", "number" }.First(name => match.Groups[name].Success);
-                decimal? value = null;
-                if (form == "number")
-                {
-                    if (ReadNumber(match.Value) is not { } number) continue;
-                    (form, value) = number;
-                }
-                if (tokens.Count == MaxTokens) return null;
-                var id = $"N{tokens.Count + 1}";
-                tokens.Add(id, new EvidenceToken(id, fragment.Id, match.Value, form, value));
-            }
-        }
-        return new ReceiptEvidence(fragments, tokens, layout.Incomplete, provenance);
-    }
+        => ReceiptEvidence.Build(layout, provenance);
 
     /// <summary>
     /// Table rows are shown cell by cell, separated by " | ", an empty cell kept empty, and marked by a role ("header" for the
@@ -523,17 +496,6 @@ internal static class ReceiptReferenceAssembler
         => IdShape.Match(id) is { Success: true } match ? match.Groups[1].Value + match.Groups[2].Value : id;
 
     private static readonly Regex IdShape = new("^([LN])0*([1-9][0-9]{0,4})$", RegexOptions.CultureInvariant);
-
-    private static (string Form, decimal Value)? ReadNumber(string printed)
-    {
-        var amount = printed.TrimEnd('%').TrimEnd().Replace('−', '-');
-        if (amount.EndsWith('-')) amount = "-" + amount[..^1];
-        if (amount.Contains(',')) amount = amount.Replace(".", "").Replace(',', '.');
-        if (!decimal.TryParse(amount, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var value))
-            return null;
-        var places = amount.Contains('.') ? amount.Length - amount.LastIndexOf('.') - 1 : 0;
-        return (printed.EndsWith('%') ? "rate" : places switch { 2 => "money", 0 => "integer", _ => "decimal" }, value);
-    }
 
     private static string? Format(decimal? value) => value?.ToString(CultureInfo.InvariantCulture);
 }
