@@ -31,33 +31,33 @@ internal static class Expectations
         var overrides = new List<Expectation>
         {
             // D1/D2: TableRow text = description only; price and VAT live in cells. Target: canonical text from cells, no loss.
-            E("H1", "both", pending: "WP-A (EV01 canonical evidence: cells feed text and tokens)", why: "price in cells only must still be a token"),
-            E("H1", "desc", pending: "WP-A (EV01 canonical evidence: cells feed text and tokens)", why: "price in cells only must still be a token"),
-            E("H1T", "both", pending: "WP-A (EV01 canonical evidence: cells feed text and tokens)", why: "as H1 on two tiles"),
-            E("H1T", "desc", pending: "WP-A (EV01 canonical evidence: cells feed text and tokens)", why: "as H1 on two tiles"),
+            E("H1", "both", why: "price in cells only must still be a token"),
+            E("H1", "desc", why: "price in cells only must still be a token"),
+            E("H1T", "both", why: "as H1 on two tiles"),
+            E("H1T", "desc", why: "as H1 on two tiles"),
             // Without boxes the price of a description-only citation cannot be reached: an explicit anomaly is the target.
             E("H2N", "desc", OrFlagged, OrFlagged, why: "no boxes: an unreachable price must be named"),
             E("H3N", "desc", OrFlagged, OrFlagged, why: "no boxes: an unreachable price must be named"),
             // D3: total label and value in separate boxes, label cited alone: recovered on the verified visual row / adjacent row.
-            E("H4", "desc", pending: "WP-B (EV02 total recovery from the label's row)", why: "total value in the box next to its label"),
-            E("H4C", "desc", pending: "WP-B (EV02 total recovery from the label's visual row)", why: "total label and value on one visual row"),
+            E("H4", "desc", why: "total value in the box next to its label"),
+            E("H4C", "desc", why: "total label and value on one visual row"),
             E("H4CN", "desc", footer: OrFlagged, why: "no boxes, column-wise footer: total may only be flagged"),
             // D6: tiles disagree on the overlap row. One read survives once, the disagreement is named; never lost, never twice.
-            E("H5D", "both", OrFlagged, pending: "WP-C (EV03 tile merge: no duplicated row)", why: "overlap row read by both tiles"),
+            E("H5D", "both", OrFlagged, why: "overlap row read by both tiles"),
             E("H5D", "desc", OrFlagged, why: "overlap row read by both tiles"),
-            E("H5D0", "both", OrFlagged, pending: "WP-C (EV03 tile merge: no dropped row)", why: "disagreeing overlap row, refiner cannot snap"),
-            E("H5D0", "desc", OrFlagged, pending: "WP-C (EV03 tile merge: no dropped row)", why: "disagreeing overlap row, refiner cannot snap"),
+            E("H5D0", "both", OrFlagged, why: "disagreeing overlap row, refiner cannot snap"),
+            E("H5D0", "desc", OrFlagged, why: "disagreeing overlap row, refiner cannot snap"),
             // Price boxes shifted by 0.60 of the row height: ambiguous, so flagged is as good as assembled.
             E("H5S", "desc", OrFlaggedOrForeign, why: "shifted price boxes are ambiguous"),
             // D4: prices paired with the wrong row. Never accepted unmarked: amount dropped and named, or accepted but Unverified.
-            E("ROT", "both", NeverClean, pending: "WP-B (EV02 spatial validation of cited fragments)", why: "every price printed one row lower than its description"),
+            E("ROT", "both", NeverClean, why: "every price printed one row lower than its description"),
             E("ROT", "desc", NeverClean, why: "every price printed one row lower than its description"),
             // D5: a discount row read as a Note must not be attached silently (needs the price token from WP-A, the check from WP-B).
-            E("DNOTE", "both", OrFlagged, pending: "WP-A + WP-B (EV01 cells tokens, EV02 economic row as Note)", why: "discount cited as Note"),
-            E("DNOTE", "desc", OrFlagged, pending: "WP-A + WP-B (EV01 cells tokens, EV02 economic row as Note)", why: "discount cited as Note"),
+            E("DNOTE", "both", OrFlagged, why: "discount cited as Note"),
+            E("DNOTE", "desc", OrFlagged, why: "discount cited as Note"),
             // D3: amount null on a verified visual row holding one unused money token: recovered.
-            E("NULLAMT", "both", pending: "WP-B (EV02 AmountFromVisualRow recovery)", why: "amount null, price on the verified visual row"),
-            E("NULLAMT", "desc", pending: "WP-B (EV02 AmountFromVisualRow recovery)", why: "amount null, price on the verified visual row"),
+            E("NULLAMT", "both", why: "amount null, price on the verified visual row"),
+            E("NULLAMT", "desc", why: "amount null, price on the verified visual row"),
         };
         return [.. TranscriberAnswers.All.SelectMany(scenario => OracleModes.All.Select(mode =>
             overrides.SingleOrDefault(item => item.Scenario == scenario.Name && item.Mode == mode) ?? E(scenario.Name, mode)))];

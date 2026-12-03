@@ -69,8 +69,8 @@ public sealed class AmountMatrixTests(ITestOutputHelper output)
         AssertTarget(await Run(scenario, mode), Expectations.Get(scenario, mode));
     }
 
-    /// <summary>After WP-B every assembled purchase line carries an assessed association (Verified, or Unverified without boxes).</summary>
-    [Theory(Skip = "WP-B (EV02 emits AmountAssociation on every assembled line): the status is NotAssessed until then. EV06c enables it.")]
+    /// <summary>After WP-B (EV02, spatial-v1) every assembled purchase line carries an assessed association (Verified, or Unverified without boxes).</summary>
+    [Theory]
     [MemberData(nameof(Every))]
     public async Task Pending_association_status_is_assessed(string scenario, string mode)
     {
