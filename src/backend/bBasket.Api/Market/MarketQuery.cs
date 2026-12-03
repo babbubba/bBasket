@@ -116,7 +116,8 @@ internal sealed class MarketQuery(BasketDbContext db)
 
     private static async Task<MarketComparisonView> CompareAsync(IQueryable<Row> query, PromotionPolicy policy, CancellationToken ct)
     {
-        // Rows with the same comparison keys are interchangeable. A second distinct key always means incompatibility.
+        // Rows with the same comparison keys are interchangeable. A second distinct key always means incompatibility. These are the
+        // components of PriceSeries.Key (comparison identity, currency, basis and, for Pack, format): comparable means one series.
         var keys = await query.Select(row => new
         {
             Merchandise = row.Product.MerchandiseProductId ?? row.Product.Id, row.Observation.Currency, row.Basis,
@@ -138,10 +139,12 @@ internal sealed class MarketQuery(BasketDbContext db)
         return new MarketPriceView(o.LocalDay, o.ProductId, row.Product.CanonicalName, o.FormatId, row.Product.MerchandiseProductId,
             row.Merchandise?.CanonicalName, o.StoreId, row.Store.ChainId, row.Chain.CanonicalName, row.Store.City, row.Store.Address,
             o.Currency, Number(o.SaleQuantity, 6), SaleUnitText(o.SaleUnit), Price(o.UnitSalePrice), Number(o.MarketComparableAmount, 4),
-            Price(row.Value), row.Basis.ToString(), DenominatorText(row.Basis), o.PromotionKind.ToString(),
+            Price(row.Value), row.Basis.ToString(), PriceSeries.Unit(row.Basis), PriceContracts.Promotion(o.PromotionKind),
             o.QualityStatus.ToString(), o.DerivationRuleVersion, OptionalQuantity(o.FormatNetQuantity), OptionalUnit(o.FormatNetUnit),
             OptionalQuantity(o.FormatDrainedQuantity), OptionalUnit(o.FormatDrainedUnit), o.FormatPackCount,
-            OptionalQuantity(o.FormatQuantityPerPiece), OptionalUnit(o.FormatPerPieceUnit));
+            OptionalQuantity(o.FormatQuantityPerPiece), OptionalUnit(o.FormatPerPieceUnit),
+            PriceSeries.Key(PriceSeries.ComparisonIdentity(o.ProductId, row.Product.MerchandiseProductId), row.Basis, o.Currency, o.FormatId),
+            PriceContracts.Series(row.Basis));
     }
 
     private sealed class Row
@@ -164,11 +167,6 @@ internal sealed class MarketQuery(BasketDbContext db)
     {
         PriceUnit.Gram => "g", PriceUnit.Kilogram => "kg", PriceUnit.Milliliter => "ml", PriceUnit.Centiliter => "cl",
         PriceUnit.Liter => "l", _ => "pz"
-    };
-
-    internal static string DenominatorText(PriceBasis basis) => basis switch
-    {
-        PriceBasis.NetMass or PriceBasis.DrainedMass => "kg", PriceBasis.Volume => "l", PriceBasis.Item => "pz", _ => "pack"
     };
 
     private static class Cursor

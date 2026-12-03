@@ -59,6 +59,20 @@ public sealed class ReceiptRevision : IWorkspaceOwned
     public decimal DeclaredTotal { get; set; }
     public decimal ComputedDue { get; set; }
     public string? FiscalFingerprint { get; set; }
+    /// <summary>
+    /// <see cref="bBasket.Domain.Catalog.PrintedMerchantKey"/> of the printed merchant name and address, computed when the revision is
+    /// inserted (null: no printed name). Immutable like the revision; only a backfill of a newer key version rewrites it.
+    /// </summary>
+    public string? PrintedMerchantKey { get; set; }
+    /// <summary>Version of the rule that computed <see cref="PrintedMerchantKey"/> (null: not computed yet, see the backfill).</summary>
+    public string? PrintedMerchantKeyVersion { get; set; }
+
+    /// <summary>Computes the printed merchant key of the current rule (called once, when the revision is inserted).</summary>
+    public void StampPrintedMerchantKey()
+    {
+        PrintedMerchantKey = bBasket.Domain.Catalog.PrintedMerchantKey.Of(MerchantName, MerchantAddress);
+        PrintedMerchantKeyVersion = bBasket.Domain.Catalog.PrintedMerchantKey.Version;
+    }
 }
 
 public sealed class ReceiptLineIdentity : IWorkspaceOwned

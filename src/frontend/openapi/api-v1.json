@@ -304,7 +304,7 @@
         "tags": [
           "Spending"
         ],
-        "summary": "Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store are split by the merchant printed on them (identity PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.",
+        "summary": "Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store (no store, or a store or chain that is not Verified now) are split by the printed merchant key stored on their revision (identity PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.",
         "operationId": "GetSpendingSummary",
         "parameters": [
           {
@@ -365,16 +365,6 @@
               }
             }
           },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -394,6 +384,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -403,7 +403,7 @@
         "tags": [
           "Spending"
         ],
-        "summary": "Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, or the residual unknown group) with the link targets for a store association.",
+        "summary": "Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, or the residual unknown group) with the link targets for a store association. printedGroup is the opaque printedKey of a group; linked=any also returns the receipts of that printed merchant that already have a store (default unlinked, as in the summary).",
         "operationId": "ListSpendingReceipts",
         "parameters": [
           {
@@ -467,6 +467,13 @@
             }
           },
           {
+            "name": "linked",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "schema": {
@@ -497,16 +504,6 @@
               }
             }
           },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -526,6 +523,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -535,7 +542,7 @@
         "tags": [
           "Spending"
         ],
-        "summary": "The workspace's own confirmed purchase lines (active published revisions), regardless of consent, store or catalog identity: realized line net, historically applicable units, identity Verified or Unresolved, and promotion where known. Text search covers the verified product name and the printed or manual description; a match on an Unresolved line is labelled as such and never compared.",
+        "summary": "The workspace's own confirmed purchase lines (active published revisions), regardless of consent, store or catalog identity: realized line net, historically applicable units, identity Verified or Unresolved, and the promotion kind (Regular, GeneralPromotion, Personal, Unknown) read like the market projection does. A line with an unknown quantity has no unit price. Each price has an opaque seriesKey (the market's series rule) when it can be compared; comparable lines have at least one. Text search covers the verified product name and the printed or manual description; a match on an Unresolved line is labelled as such and never compared. Filters: productId and formatId on verified products only, basis, promo=yes|no|unknown.",
         "operationId": "ListPersonalPrices",
         "parameters": [
           {
@@ -577,6 +584,14 @@
             }
           },
           {
+            "name": "formatId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "storeId",
             "in": "query",
             "schema": {
@@ -590,6 +605,13 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "basis",
+            "in": "query",
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -637,16 +659,6 @@
               }
             }
           },
-          "400": {
-            "description": "Bad Request",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
           "401": {
             "description": "Unauthorized",
             "content": {
@@ -659,6 +671,16 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8122,7 +8144,7 @@
         "tags": [
           "Market"
         ],
-        "summary": "Shared observed prices of one product or merchandise, with store, sale unit and saved format. A basis filter may select pack or documented drained mass from the same observation. Quality describes the source's physical coverage. Counts are observations, never users; ordering by price requires compatible merchandise, currency, basis and promotion policy.",
+        "summary": "Shared observed prices of one product or merchandise, with store, sale unit and saved format. A basis filter may select pack or documented drained mass from the same observation. Quality describes the source's physical coverage. Counts are observations, never users; ordering by price requires compatible merchandise, currency, basis and promotion policy. Each price has the opaque seriesKey of its trend series (same rule as the personal prices) and its seriesBasis.",
         "operationId": "ListMarketPrices",
         "parameters": [
           {
@@ -8265,7 +8287,7 @@
         "tags": [
           "Contributions"
         ],
-        "summary": "Owner-only diagnostics of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn): filter by status, reason, receipt or line, with the printed line description, the receipt day, the missing identity part, a machine-readable suggestedAction per reason and a summary of the live sources by status and reason.",
+        "summary": "Owner-only diagnostics of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn): filter by status, reason, receipt or line, with the printed line description, the receipt day, the missing identity part, a machine-readable suggestedAction computed from the reason and the current facts (identity now verified or consent now active: Reevaluate), newest receipt day first, and on the first page a summary of the live sources by status and reason.",
         "operationId": "ListPriceSources",
         "parameters": [
           {
@@ -8354,7 +8376,7 @@
         "tags": [
           "Contributions"
         ],
-        "summary": "Owner-only: re-evaluates the live price sources of the workspace (optionally of the listed receipts, at most 100) with the current catalog and receipt facts, under the same locks as a publication. Idempotent, never grants consent and never duplicates an observation.",
+        "summary": "Owner-only: re-evaluates the live price sources of the workspace (optionally of the listed receipts, at most 100) with the current catalog and receipt facts, under the same locks as a publication. Idempotent, never grants consent and never duplicates an observation. Body at most 16 KiB; rate limited per user.",
         "operationId": "ReevaluatePriceSources",
         "requestBody": {
           "content": {
@@ -8373,6 +8395,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PriceSourcesReevaluateView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -8397,8 +8429,38 @@
               }
             }
           },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -10770,7 +10832,9 @@
           "formatDrainedUnit",
           "formatPackCount",
           "formatQuantityPerPiece",
-          "formatPerPieceUnit"
+          "formatPerPieceUnit",
+          "seriesKey",
+          "seriesBasis"
         ],
         "type": "object",
         "properties": {
@@ -10853,7 +10917,7 @@
             "type": "string"
           },
           "promotion": {
-            "type": "string"
+            "$ref": "#/components/schemas/PricePromotion"
           },
           "quality": {
             "type": "string"
@@ -10905,6 +10969,15 @@
               "null",
               "string"
             ]
+          },
+          "seriesKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "seriesBasis": {
+            "$ref": "#/components/schemas/PriceSeriesBasis"
           }
         }
       },
@@ -12201,6 +12274,28 @@
           }
         }
       },
+      "PersonalPriceIdentity": {
+        "enum": [
+          "Verified",
+          "Unresolved"
+        ]
+      },
+      "PersonalPriceMatch": {
+        "enum": [
+          "ProductName",
+          "PrintedText",
+          null
+        ]
+      },
+      "PersonalPriceNotComparable": {
+        "enum": [
+          "NotAProductLine",
+          "IdentityUnresolved",
+          "QuantityUnknown",
+          "NoNormalizedPrice",
+          null
+        ]
+      },
       "PersonalPricesView": {
         "required": [
           "items",
@@ -12382,16 +12477,20 @@
             ]
           },
           "identity": {
-            "type": "string"
+            "$ref": "#/components/schemas/PersonalPriceIdentity"
           },
           "matchedOn": {
-            "type": [
-              "null",
-              "string"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PersonalPriceMatch"
+              }
             ]
           },
           "promotion": {
-            "type": "string"
+            "$ref": "#/components/schemas/PricePromotion"
           },
           "quantityOrigin": {
             "type": "string"
@@ -12400,9 +12499,13 @@
             "type": "boolean"
           },
           "comparableReason": {
-            "type": [
-              "null",
-              "string"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PersonalPriceNotComparable"
+              }
             ]
           }
         }
@@ -12411,7 +12514,9 @@
         "required": [
           "basis",
           "amount",
-          "unit"
+          "unit",
+          "seriesBasis",
+          "seriesKey"
         ],
         "type": "object",
         "properties": {
@@ -12423,8 +12528,34 @@
           },
           "unit": {
             "type": "string"
+          },
+          "seriesBasis": {
+            "$ref": "#/components/schemas/PriceSeriesBasis"
+          },
+          "seriesKey": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
+      },
+      "PricePromotion": {
+        "enum": [
+          "Regular",
+          "GeneralPromotion",
+          "Personal",
+          "Unknown"
+        ]
+      },
+      "PriceSeriesBasis": {
+        "enum": [
+          "NetMass",
+          "DrainedMass",
+          "Volume",
+          "Item",
+          "Pack"
+        ]
       },
       "PriceSourceReasonCount": {
         "required": [
@@ -12576,7 +12707,14 @@
             ]
           },
           "summary": {
-            "$ref": "#/components/schemas/PriceSourcesSummaryView"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PriceSourcesSummaryView"
+              }
+            ]
           }
         }
       },
@@ -15784,7 +15922,8 @@
           "lines",
           "images",
           "payments",
-          "lineage"
+          "lineage",
+          "printedKey"
         ],
         "type": "object",
         "properties": {
@@ -15862,6 +16001,12 @@
             "items": {
               "$ref": "#/components/schemas/ReceiptLineageInput"
             }
+          },
+          "printedKey": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17157,6 +17302,12 @@
           }
         }
       },
+      "SpendingChainIdentity": {
+        "enum": [
+          "Verified",
+          "Unverified"
+        ]
+      },
       "SpendingChainView": {
         "required": [
           "chainId",
@@ -17181,7 +17332,7 @@
             ]
           },
           "identity": {
-            "type": "string"
+            "$ref": "#/components/schemas/SpendingChainIdentity"
           },
           "totals": {
             "$ref": "#/components/schemas/SpendingTotalsView"
@@ -17215,6 +17366,13 @@
             }
           }
         }
+      },
+      "SpendingIdentity": {
+        "enum": [
+          "Verified",
+          "PrintedUnverified",
+          "Unknown"
+        ]
       },
       "SpendingReceiptsView": {
         "required": [
@@ -17293,7 +17451,7 @@
             "type": "string"
           },
           "identity": {
-            "type": "string"
+            "$ref": "#/components/schemas/SpendingIdentity"
           },
           "storeId": {
             "type": [
@@ -17419,7 +17577,7 @@
             "$ref": "#/components/schemas/SpendingTotalsView"
           },
           "identity": {
-            "type": "string"
+            "$ref": "#/components/schemas/SpendingIdentity"
           },
           "printedKey": {
             "type": [

@@ -51,17 +51,17 @@ export const getSession = <ThrowOnError extends boolean = false>(options?: Optio
 export const getApiV1ReceiptsById = <ThrowOnError extends boolean = false>(options: Options<GetApiV1ReceiptsByIdData, ThrowOnError>): RequestResult<GetApiV1ReceiptsByIdResponses, GetApiV1ReceiptsByIdErrors, ThrowOnError> => (options.client ?? client).get<GetApiV1ReceiptsByIdResponses, GetApiV1ReceiptsByIdErrors, ThrowOnError>({ url: '/api/v1/receipts/{id}', ...options });
 
 /**
- * Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store are split by the merchant printed on them (identity PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.
+ * Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store (no store, or a store or chain that is not Verified now) are split by the printed merchant key stored on their revision (identity PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.
  */
 export const getSpendingSummary = <ThrowOnError extends boolean = false>(options?: Options<GetSpendingSummaryData, ThrowOnError>): RequestResult<GetSpendingSummaryResponses, GetSpendingSummaryErrors, ThrowOnError> => (options?.client ?? client).get<GetSpendingSummaryResponses, GetSpendingSummaryErrors, ThrowOnError>({ url: '/api/v1/spending/summary', ...options });
 
 /**
- * Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, or the residual unknown group) with the link targets for a store association.
+ * Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, or the residual unknown group) with the link targets for a store association. printedGroup is the opaque printedKey of a group; linked=any also returns the receipts of that printed merchant that already have a store (default unlinked, as in the summary).
  */
 export const listSpendingReceipts = <ThrowOnError extends boolean = false>(options?: Options<ListSpendingReceiptsData, ThrowOnError>): RequestResult<ListSpendingReceiptsResponses, ListSpendingReceiptsErrors, ThrowOnError> => (options?.client ?? client).get<ListSpendingReceiptsResponses, ListSpendingReceiptsErrors, ThrowOnError>({ url: '/api/v1/spending/receipts', ...options });
 
 /**
- * The workspace's own confirmed purchase lines (active published revisions), regardless of consent, store or catalog identity: realized line net, historically applicable units, identity Verified or Unresolved, and promotion where known. Text search covers the verified product name and the printed or manual description; a match on an Unresolved line is labelled as such and never compared.
+ * The workspace's own confirmed purchase lines (active published revisions), regardless of consent, store or catalog identity: realized line net, historically applicable units, identity Verified or Unresolved, and the promotion kind (Regular, GeneralPromotion, Personal, Unknown) read like the market projection does. A line with an unknown quantity has no unit price. Each price has an opaque seriesKey (the market's series rule) when it can be compared; comparable lines have at least one. Text search covers the verified product name and the printed or manual description; a match on an Unresolved line is labelled as such and never compared. Filters: productId and formatId on verified products only, basis, promo=yes|no|unknown.
  */
 export const listPersonalPrices = <ThrowOnError extends boolean = false>(options?: Options<ListPersonalPricesData, ThrowOnError>): RequestResult<ListPersonalPricesResponses, ListPersonalPricesErrors, ThrowOnError> => (options?.client ?? client).get<ListPersonalPricesResponses, ListPersonalPricesErrors, ThrowOnError>({ url: '/api/v1/prices/personal', ...options });
 
@@ -932,17 +932,17 @@ export const submitNutritionCapture = <ThrowOnError extends boolean = false>(opt
 });
 
 /**
- * Shared observed prices of one product or merchandise, with store, sale unit and saved format. A basis filter may select pack or documented drained mass from the same observation. Quality describes the source's physical coverage. Counts are observations, never users; ordering by price requires compatible merchandise, currency, basis and promotion policy.
+ * Shared observed prices of one product or merchandise, with store, sale unit and saved format. A basis filter may select pack or documented drained mass from the same observation. Quality describes the source's physical coverage. Counts are observations, never users; ordering by price requires compatible merchandise, currency, basis and promotion policy. Each price has the opaque seriesKey of its trend series (same rule as the personal prices) and its seriesBasis.
  */
 export const listMarketPrices = <ThrowOnError extends boolean = false>(options?: Options<ListMarketPricesData, ThrowOnError>): RequestResult<ListMarketPricesResponses, ListMarketPricesErrors, ThrowOnError> => (options?.client ?? client).get<ListMarketPricesResponses, ListMarketPricesErrors, ThrowOnError>({ url: '/api/v1/market/prices', ...options });
 
 /**
- * Owner-only diagnostics of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn): filter by status, reason, receipt or line, with the printed line description, the receipt day, the missing identity part, a machine-readable suggestedAction per reason and a summary of the live sources by status and reason.
+ * Owner-only diagnostics of the workspace's price sources (Published, Pending*, Ineligible, Withdrawn): filter by status, reason, receipt or line, with the printed line description, the receipt day, the missing identity part, a machine-readable suggestedAction computed from the reason and the current facts (identity now verified or consent now active: Reevaluate), newest receipt day first, and on the first page a summary of the live sources by status and reason.
  */
 export const listPriceSources = <ThrowOnError extends boolean = false>(options?: Options<ListPriceSourcesData, ThrowOnError>): RequestResult<ListPriceSourcesResponses, ListPriceSourcesErrors, ThrowOnError> => (options?.client ?? client).get<ListPriceSourcesResponses, ListPriceSourcesErrors, ThrowOnError>({ url: '/api/v1/contributions/price-sources', ...options });
 
 /**
- * Owner-only: re-evaluates the live price sources of the workspace (optionally of the listed receipts, at most 100) with the current catalog and receipt facts, under the same locks as a publication. Idempotent, never grants consent and never duplicates an observation.
+ * Owner-only: re-evaluates the live price sources of the workspace (optionally of the listed receipts, at most 100) with the current catalog and receipt facts, under the same locks as a publication. Idempotent, never grants consent and never duplicates an observation. Body at most 16 KiB; rate limited per user.
  */
 export const reevaluatePriceSources = <ThrowOnError extends boolean = false>(options: Options<ReevaluatePriceSourcesData, ThrowOnError>): RequestResult<ReevaluatePriceSourcesResponses, ReevaluatePriceSourcesErrors, ThrowOnError> => (options.client ?? client).post<ReevaluatePriceSourcesResponses, ReevaluatePriceSourcesErrors, ThrowOnError>({
     url: '/api/v1/contributions/price-sources/reevaluate',

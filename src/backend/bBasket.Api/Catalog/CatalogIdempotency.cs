@@ -12,7 +12,8 @@ namespace bBasket.Api.Catalog;
 
 /// <summary>
 /// Optional <c>Idempotency-Key</c> for catalog writes (curator POSTs, proposals, decisions, authorizations). One
-/// transaction takes a per-(actor, key) advisory lock, replays a stored result for the same operation and payload,
+/// transaction takes a per-(actor, key) advisory lock, replays a stored result for the same operation (method, path and
+/// the actor's workspace) and payload,
 /// rejects the same key with another operation or payload (409), otherwise runs the handler and stores the result (status,
 /// Location, ETag and body)
 /// durably in the same commit. Failed attempts roll back entirely and are not stored, so they can be retried.
@@ -31,7 +32,9 @@ internal sealed class CatalogIdempotencyFilter(BasketDbContext db, RequestActor 
 
         var ct = http.RequestAborted;
         var keyHash = Hex(values[0]!);
-        var operation = $"{http.Request.Method} {http.Request.Path.Value?.ToLowerInvariant()}";
+        // The workspace is part of the operation: the same key in another workspace of the same actor is never a replay (409 instead).
+        var operation = $"{http.Request.Method} {http.Request.Path.Value?.ToLowerInvariant()}" +
+            (actor.WorkspaceId is { } workspace ? $" ws:{workspace:N}" : "");
         var payloadHash = Hex(JsonSerializer.Serialize(context.Arguments.Where(IsPayload).ToArray(), json.Value.SerializerOptions));
         var options = json.Value.SerializerOptions;
 

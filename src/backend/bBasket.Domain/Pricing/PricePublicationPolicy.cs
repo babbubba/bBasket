@@ -63,22 +63,22 @@ public static class PricePublicationPolicy
 
     public static PriceSourceDecision Decide(PriceSourceFacts facts)
     {
-        if (!facts.ReceiptActive) return new(PriceSourceOutcome.Withdrawn, "ReceiptVoided");
-        if (!facts.RevisionCurrent) return new(PriceSourceOutcome.Withdrawn, "ReceiptRevisionSuperseded");
-        if (!facts.Reconciled) return new(PriceSourceOutcome.Ineligible, "ReceiptDiscrepancy");
-        if (facts.LineKind != PriceLineKind.Product) return new(PriceSourceOutcome.Ineligible, "NotAProductLine");
+        if (!facts.ReceiptActive) return new(PriceSourceOutcome.Withdrawn, PriceSourceReasons.ReceiptVoided);
+        if (!facts.RevisionCurrent) return new(PriceSourceOutcome.Withdrawn, PriceSourceReasons.ReceiptRevisionSuperseded);
+        if (!facts.Reconciled) return new(PriceSourceOutcome.Ineligible, PriceSourceReasons.ReceiptDiscrepancy);
+        if (facts.LineKind != PriceLineKind.Product) return new(PriceSourceOutcome.Ineligible, PriceSourceReasons.NotAProductLine);
 
         if (facts.ProductId is null || facts.StoreId is null)
-            return new(PriceSourceOutcome.PendingIdentity, "VerifiedIdentityRequired");
-        if (!facts.ProductVerified) return new(PriceSourceOutcome.PendingIdentity, "IdentitySuspended");
-        if (!facts.StoreVerified) return new(PriceSourceOutcome.PendingIdentity, "IdentitySuspended");
-        if (facts.FormatId is not null && !facts.FormatVerified) return new(PriceSourceOutcome.PendingIdentity, "IdentitySuspended");
+            return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.VerifiedIdentityRequired);
+        if (!facts.ProductVerified) return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.IdentitySuspended);
+        if (!facts.StoreVerified) return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.IdentitySuspended);
+        if (facts.FormatId is not null && !facts.FormatVerified) return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.IdentitySuspended);
 
         if (facts.Currency is not { Length: 3 } currency || !currency.All(char.IsAsciiLetter))
-            return new(PriceSourceOutcome.PendingReview, "CurrencyUnknown");
-        if (!facts.QuantityKnown || facts.Quantity is not > 0m) return new(PriceSourceOutcome.PendingReview, "QuantityUncertain");
-        if (!PriceUnitParser.TryParse(facts.SaleUnit, out var saleUnit)) return new(PriceSourceOutcome.PendingReview, "SaleUnitUnknown");
-        if (facts.NetAmount is not > 0m) return new(PriceSourceOutcome.PendingReview, "PriceUnknown");
+            return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.CurrencyUnknown);
+        if (!facts.QuantityKnown || facts.Quantity is not > 0m) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.QuantityUncertain);
+        if (!PriceUnitParser.TryParse(facts.SaleUnit, out var saleUnit)) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.SaleUnitUnknown);
+        if (facts.NetAmount is not > 0m) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.PriceUnknown);
 
         var attribution = Attribute(facts, out var attributionReason);
         if (attributionReason is not null)
@@ -88,7 +88,7 @@ public static class PricePublicationPolicy
         PriceFormatSnapshot? format = null;
         if (facts.FormatId is not null)
         {
-            if (!TryFormat(facts.Format, out format)) return new(PriceSourceOutcome.PendingReview, "FormatUnitUnknown");
+            if (!TryFormat(facts.Format, out format)) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.FormatUnitUnknown);
         }
         var line = new PriceLineInput(PriceLineKind.Product, facts.Quantity, saleUnit, facts.PrintedUnitPrice, facts.NetAmount, facts.Currency);
         PriceNormalization price;
@@ -100,16 +100,16 @@ public static class PricePublicationPolicy
         }
         catch (OverflowException)
         {
-            return new(PriceSourceOutcome.PendingReview, "PriceOutsidePrecision");
+            return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.PriceOutsidePrecision);
         }
-        if (price.Status == NormalizationStatus.Ineligible) return new(PriceSourceOutcome.Ineligible, "NotAProductLine");
-        if (!price.IsKnown) return new(PriceSourceOutcome.PendingReview, "NormalizationUnknown");
+        if (price.Status == NormalizationStatus.Ineligible) return new(PriceSourceOutcome.Ineligible, PriceSourceReasons.NotAProductLine);
+        if (!price.IsKnown) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.NormalizationUnknown);
         if (!FitsMarketNumeric(price.Numerator, 4) || !FitsMarketNumeric(price.UnitSalePrice, NormalizedPriceScale) ||
             !FitsMarketNumeric(price.NormalizedValue, NormalizedPriceScale) || !FitsMarketNumeric(price.Denominator, NormalizedPriceScale))
-            return new(PriceSourceOutcome.PendingReview, "PriceOutsidePrecision");
+            return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.PriceOutsidePrecision);
 
-        if (!facts.Authorized) return new(PriceSourceOutcome.PendingAuthorization, "PriceOptInRequired", price);
-        return new(PriceSourceOutcome.Published, "Eligible", price, attribution.SeparablePersonalDiscount is > 0m);
+        if (!facts.Authorized) return new(PriceSourceOutcome.PendingAuthorization, PriceSourceReasons.PriceOptInRequired, price);
+        return new(PriceSourceOutcome.Published, PriceSourceReasons.Eligible, price, attribution.SeparablePersonalDiscount is > 0m);
     }
 
     // Both numeric(18,4) and numeric(24,10) have fourteen integer digits. PostgreSQL rounds ties away from zero.
@@ -124,12 +124,22 @@ public static class PricePublicationPolicy
     /// Reason is set only when no market value can exist; Kind Personal marks a never-separable personal discount.
     /// </summary>
     internal static PriceAttribution Attribute(PriceSourceFacts facts, out string? reason)
+        => Attribute(facts.LineDiscounts, facts.UnattributedDocumentDiscount, out reason);
+
+    /// <summary>
+    /// The promotion kind (spec 06: Regular, GeneralPromotion, Personal, Unknown) of a line from its discount facts, the same
+    /// classification the publication policy applies: no discount on the line and no unattributed document discount is Regular.
+    /// </summary>
+    public static PromotionKind PromotionOf(IReadOnlyList<LineDiscountFact> lineDiscounts, bool unattributedDocumentDiscount)
+        => Attribute(lineDiscounts, unattributedDocumentDiscount, out _).Kind;
+
+    private static PriceAttribution Attribute(IReadOnlyList<LineDiscountFact> lineDiscounts, bool unattributedDocumentDiscount, out string? reason)
     {
         reason = null;
         decimal general = 0m, personal = 0m;
-        var unknownOrigin = facts.UnattributedDocumentDiscount;
+        var unknownOrigin = unattributedDocumentDiscount;
         var personalWithoutAmount = false;
-        foreach (var discount in facts.LineDiscounts)
+        foreach (var discount in lineDiscounts)
         {
             if (!discount.InclusionKnown) { unknownOrigin = true; continue; }
             if (discount.Origin == DiscountOrigin.Unknown) { unknownOrigin = true; continue; }
@@ -144,12 +154,12 @@ public static class PricePublicationPolicy
         }
         if (personalWithoutAmount)
         {
-            reason = "PersonalDiscountNotSeparable";
+            reason = PriceSourceReasons.PersonalDiscountNotSeparable;
             return new PriceAttribution(PromotionKind.Personal);
         }
         if (unknownOrigin)
         {
-            reason = "AttributionUnknown";
+            reason = PriceSourceReasons.AttributionUnknown;
             return new PriceAttribution(PromotionKind.Unknown);
         }
         if (general > 0m) return new PriceAttribution(PromotionKind.GeneralPromotion, personal > 0m ? personal : null);

@@ -42,7 +42,7 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
     /// </summary>
     internal async Task RevisionPublishedAsync(ReceiptRevision revision, ReceiptLineVersion[] lines, DateTimeOffset now, CancellationToken ct)
     {
-        await WithdrawReceiptAsync(revision.ReceiptId, "ReceiptRevisionSuperseded", now, ct);
+        await WithdrawReceiptAsync(revision.ReceiptId, PriceSourceReasons.ReceiptRevisionSuperseded, now, ct);
 
         var created = new List<Guid>();
         foreach (var line in lines.Where(row => row.Kind == ReceiptLineKind.Product))
@@ -51,7 +51,7 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
             {
                 Id = Guid.NewGuid(), WorkspaceId = revision.WorkspaceId, ReceiptId = revision.ReceiptId, RevisionId = revision.Id,
                 LineIdentityId = line.LineIdentityId, LineVersionId = line.Id, RuleVersion = PricePublicationPolicy.RuleVersion,
-                Status = PriceSourceStatus.PendingReview, Reason = "Evaluating", UpdatedAt = now
+                Status = PriceSourceStatus.PendingReview, Reason = PriceSourceReasons.Evaluating, UpdatedAt = now
             };
             db.PriceObservationSources.Add(source);
             created.Add(source.Id);
@@ -163,7 +163,10 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
         return workspaces.Count;
     }
 
-    internal async Task<int> ReevaluateWorkspaceAsync(Guid workspaceId, CancellationToken ct)
+    /// <summary>How many live sources an evaluation looked at (after the locks) and how many of them changed status, reason or observation.</summary>
+    internal sealed record Reevaluation(int Evaluated, int Changed);
+
+    internal async Task<Reevaluation> ReevaluateWorkspaceAsync(Guid workspaceId, CancellationToken ct)
     {
         var ids = await db.Database.SqlQuery<Guid>($"""
             SELECT id AS "Value" FROM personal.price_observation_sources WHERE workspace_id = {workspaceId} AND status <> 'Withdrawn' ORDER BY id
@@ -172,7 +175,7 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
     }
 
     /// <summary>Re-evaluates the live sources of the given receipts of one workspace (the owner's retry after correcting a receipt).</summary>
-    internal async Task<int> ReevaluateReceiptsAsync(Guid workspaceId, Guid[] receiptIds, CancellationToken ct)
+    internal async Task<Reevaluation> ReevaluateReceiptsAsync(Guid workspaceId, Guid[] receiptIds, CancellationToken ct)
     {
         var ids = await db.Database.SqlQuery<Guid>($"""
             SELECT id AS "Value" FROM personal.price_observation_sources
@@ -183,10 +186,10 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
 
     // ---- Evaluation ------------------------------------------------------------------------------------------------
 
-    /// <summary>Evaluates and applies the given sources under the lock order; returns how many changed.</summary>
-    internal async Task<int> ReevaluateAsync(Guid[] sourceIds, Publishing? publishing, CancellationToken ct)
+    /// <summary>Evaluates and applies the given sources under the lock order; returns how many live ones were evaluated and changed.</summary>
+    internal async Task<Reevaluation> ReevaluateAsync(Guid[] sourceIds, Publishing? publishing, CancellationToken ct)
     {
-        if (sourceIds.Length == 0) return 0;
+        if (sourceIds.Length == 0) return new Reevaluation(0, 0);
         var now = clock.GetUtcNow();
         var refs = await db.Database.SqlQuery<IdentityRefRow>($"""
             SELECT s.workspace_id AS "WorkspaceId", l.product_id AS "ProductId", l.format_id AS "FormatId", r.store_id AS "StoreId"
@@ -210,18 +213,14 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
         // State read after the locks (READ COMMITTED sees whatever committed while we waited).
         var sources = await db.PriceObservationSources.IgnoreQueryFilters().AsNoTracking()
             .Where(row => sourceIds.Contains(row.Id) && row.Status != PriceSourceStatus.Withdrawn).OrderBy(row => row.Id).ToListAsync(ct);
-        if (sources.Count == 0) return 0;
+        if (sources.Count == 0) return new Reevaluation(0, 0);
         var receiptIds = sources.Select(row => row.ReceiptId).Distinct().ToArray();
         var revisionIds = sources.Select(row => row.RevisionId).Distinct().ToArray();
         var lineIds = sources.Select(row => row.LineVersionId).Distinct().ToArray();
         var receipts = await db.Receipts.IgnoreQueryFilters().AsNoTracking().Where(row => receiptIds.Contains(row.Id)).ToDictionaryAsync(row => row.Id, ct);
         var revisions = await db.ReceiptRevisions.IgnoreQueryFilters().AsNoTracking().Where(row => revisionIds.Contains(row.Id)).ToDictionaryAsync(row => row.Id, ct);
         var lines = await db.ReceiptLineVersions.IgnoreQueryFilters().AsNoTracking().Where(row => lineIds.Contains(row.Id)).ToDictionaryAsync(row => row.Id, ct);
-        var components = await db.EconomicComponents.IgnoreQueryFilters().AsNoTracking().Where(row => revisionIds.Contains(row.SnapshotId) &&
-            row.IsPublished && (row.Kind == EconomicComponentKind.Base || row.Kind == EconomicComponentKind.Discount)).ToListAsync(ct);
-        var basesById = components.Where(row => row.Kind == EconomicComponentKind.Base && row.Inclusion == EconomicInclusion.Counted)
-            .ToDictionary(row => row.Id);
-        var discounts = components.Where(row => row.Kind == EconomicComponentKind.Discount).ToLookup(row => row.SnapshotId);
+        var components = await DiscountFacts.LoadAsync(db.EconomicComponents.IgnoreQueryFilters(), receiptIds, revisionIds, ct);
         var observations = await db.PriceObservations.AsNoTracking().Where(row => observationIds.Contains(row.Id)).ToDictionaryAsync(row => row.Id, ct);
 
         var decisions = new List<(PriceObservationSource Source, ReceiptRevision Revision, ReceiptLineVersion Line, PriceSourceDecision Decision, Guid? AuthorizationId)>();
@@ -232,7 +231,7 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
             var line = lines[source.LineVersionId];
             authorizations.TryGetValue(source.WorkspaceId, out var authorization);
             var isPublishing = publishing is not null && publishing.ReceiptId == source.ReceiptId;
-            var revisionDiscounts = discounts[source.RevisionId].ToArray();
+            var discounts = DiscountFacts.For(components[source.RevisionId], line.Id);
             var facts = new PriceSourceFacts
             {
                 ReceiptActive = isPublishing || receipt.Status == ReceiptStatus.Active,
@@ -253,16 +252,8 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
                 Currency = revision.Currency, Quantity = line.Quantity,
                 QuantityKnown = line.QuantitySource != ValueOrigin.Unknown, SaleUnit = line.SaleUnit,
                 PrintedUnitPrice = line.PrintedUnitPrice, NetAmount = line.NetAmount,
-                LineDiscounts = revisionDiscounts.Where(row => row.Inclusion == EconomicInclusion.IncludedInOther
-                        ? row.ParentComponentId is { } parent && basesById.GetValueOrDefault(parent)?.LineVersionId == line.Id
-                        : row.LineVersionId == line.Id)
-                    .Select(row => new LineDiscountFact(row.SignedAmount, row.Attribution switch
-                    {
-                        DiscountAttribution.General => DiscountOrigin.General, DiscountAttribution.Personal => DiscountOrigin.Personal,
-                        _ => DiscountOrigin.Unknown
-                    }, row.Inclusion != EconomicInclusion.Unknown)).ToArray(),
-                UnattributedDocumentDiscount = revisionDiscounts.Any(row => row.LineVersionId == null && row.Attribution != DiscountAttribution.Personal &&
-                    row.Inclusion != EconomicInclusion.IncludedInOther),
+                LineDiscounts = discounts.LineDiscounts,
+                UnattributedDocumentDiscount = discounts.UnattributedDocumentDiscount,
                 Authorized = authorization?.IsAuthorized == true
             };
             decisions.Add((source, revision, line, PricePublicationPolicy.Decide(facts), authorization?.Id));
@@ -319,7 +310,7 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
                 WHERE id = {source.Id}
                 """, ct);
         }
-        return changed;
+        return new Reevaluation(sources.Count, changed);
     }
 
     // ---- Locks -----------------------------------------------------------------------------------------------------

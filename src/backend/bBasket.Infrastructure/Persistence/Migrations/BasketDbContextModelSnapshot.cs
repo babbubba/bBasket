@@ -3820,6 +3820,16 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("previous_revision_id");
 
+                    b.Property<string>("PrintedMerchantKey")
+                        .HasMaxLength(700)
+                        .HasColumnType("character varying(700)")
+                        .HasColumnName("printed_merchant_key");
+
+                    b.Property<string>("PrintedMerchantKeyVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("printed_merchant_key_version");
+
                     b.Property<DateTimeOffset>("PublishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("published_at");
@@ -3883,6 +3893,9 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkspaceId", "FiscalFingerprint")
                         .HasFilter("fiscal_fingerprint IS NOT NULL");
 
+                    b.HasIndex("WorkspaceId", "PrintedMerchantKey")
+                        .HasDatabaseName("ix_receipt_revisions_printed_merchant_key");
+
                     b.HasIndex("WorkspaceId", "PublishedByUserId");
 
                     b.HasIndex("WorkspaceId", "ReceiptId", "PreviousRevisionId");
@@ -3899,6 +3912,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_receipt_revisions_number", "revision_number > 0");
 
                             t.HasCheckConstraint("ck_receipt_revisions_previous", "(previous_revision_id IS NOT NULL AND previous_revision_id <> id AND revision_number > 1)\nOR (previous_revision_id IS NULL AND revision_number = 1)");
+
+                            t.HasCheckConstraint("ck_receipt_revisions_printed_merchant_key", "printed_merchant_key IS NULL OR (printed_merchant_key_version IS NOT NULL AND starts_with(printed_merchant_key, printed_merchant_key_version || ':'))");
 
                             t.HasCheckConstraint("ck_receipt_revisions_reconciliation", "(reconciliation_status = 'Reconciled' AND computed_due = declared_total)\nOR (reconciliation_status = 'Discrepancy' AND reason IS NOT NULL AND btrim(reason) <> '')");
                         });

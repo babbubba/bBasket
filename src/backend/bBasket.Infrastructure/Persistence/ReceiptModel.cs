@@ -84,14 +84,20 @@ internal static class ReceiptModel
                     (reconciliation_status = 'Reconciled' AND computed_due = declared_total)
                     OR (reconciliation_status = 'Discrepancy' AND reason IS NOT NULL AND btrim(reason) <> '')
                     """);
+                table.HasCheckConstraint("ck_receipt_revisions_printed_merchant_key",
+                    "printed_merchant_key IS NULL OR (printed_merchant_key_version IS NOT NULL AND starts_with(printed_merchant_key, printed_merchant_key_version || ':'))");
             });
             revision.Property(row => row.ReconciliationStatus).HasConversion<string>().HasMaxLength(24);
             revision.Property(row => row.Currency).HasMaxLength(3);
             revision.Property(row => row.DeclaredTotal).HasPrecision(18, 2);
             revision.Property(row => row.ComputedDue).HasPrecision(18, 2);
             revision.Property(row => row.TimeZone).HasMaxLength(64);
+            revision.Property(row => row.PrintedMerchantKey).HasMaxLength(700);
+            revision.Property(row => row.PrintedMerchantKeyVersion).HasMaxLength(16);
             revision.HasAlternateKey(row => new { row.WorkspaceId, row.ReceiptId, row.Id });
             revision.HasIndex(row => new { row.WorkspaceId, row.ReceiptId, row.RevisionNumber }).IsUnique();
+            // Spending groups and drill-down of a printed merchant, per workspace.
+            revision.HasIndex(row => new { row.WorkspaceId, row.PrintedMerchantKey }).HasDatabaseName("ix_receipt_revisions_printed_merchant_key");
             revision.HasOne<Receipt>().WithMany()
                 .HasForeignKey(row => new { row.WorkspaceId, row.ReceiptId })
                 .HasPrincipalKey(row => new { row.WorkspaceId, row.Id })

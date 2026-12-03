@@ -26,6 +26,24 @@ public static partial class AddressNormalizer
     /// <summary>Normalized street + civic key, or null when the text has no letters or digits before the postal code.</summary>
     public static string? Normalize(string? raw)
     {
+        var tokens = Tokens(raw, out _);
+        return tokens is null || tokens.Count == 0 ? null : string.Join(' ', tokens);
+    }
+
+    /// <summary>
+    /// The locality part of a printed address that <see cref="Normalize"/> leaves out of the street key: the postal code when exactly
+    /// one is printed, otherwise the province code ending the line after a civic number (<c>Via X 12 MI</c> is <c>MI</c>), otherwise
+    /// null (city words printed without a postal code stay in the street key). Grouping only; never a lookup of a store.
+    /// </summary>
+    public static string? Locality(string? raw)
+    {
+        if (PostalCode(raw) is { } postal) return postal;
+        return Tokens(raw, out var province) is null ? null : province;
+    }
+
+    private static List<string>? Tokens(string? raw, out string? province)
+    {
+        province = null;
         var text = Fold(raw);
         if (text is null) return null;
         // The street type is expanded on the dotted raw form ("V.ROMA", "P.ZZA GARIBALDI"), before punctuation is folded.
@@ -50,8 +68,11 @@ public static partial class AddressNormalizer
         // has no civic number before it and is kept.
         if (tokens.Count >= 3 && Provinces.Contains(tokens[^1]) &&
             tokens.Take(tokens.Count - 1).Any(token => token == "SNC" || CivicToken().IsMatch(token)))
+        {
+            province = tokens[^1];
             tokens.RemoveAt(tokens.Count - 1);
-        return tokens.Count == 0 ? null : string.Join(' ', tokens);
+        }
+        return tokens;
     }
 
     /// <summary>

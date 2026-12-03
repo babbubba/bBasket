@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using bBasket.Api.Security;
+using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.WebUtilities;
@@ -9,24 +11,24 @@ namespace bBasket.Api.Receipts;
 
 internal static class SpendingEndpoints
 {
-    public const string Verified = "Verified";
-    public const string PrintedUnverified = "PrintedUnverified";
-    public const string Unknown = "Unknown";
-
     public static void MapSpending(this RouteGroupBuilder api)
     {
         api.MapGet("/spending/summary", GetSummaryAsync)
             .RequireAuthorization(BasketPolicies.Workspace)
             .WithTags("Spending")
             .WithName("GetSpendingSummary")
-            .WithSummary("Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store are split by the merchant printed on them (identity PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.")
-            .ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+            .WithSummary("Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store " +
+                "(no store, or a store or chain that is not Verified now) are split by the printed merchant key stored on their revision (identity " +
+                "PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.")
+            .Produces<SpendingSummaryView>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(422);
         api.MapGet("/spending/receipts", ListReceiptsAsync)
             .RequireAuthorization(BasketPolicies.Workspace)
             .WithTags("Spending")
             .WithName("ListSpendingReceipts")
-            .WithSummary("Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, or the residual unknown group) with the link targets for a store association.")
-            .Produces<SpendingReceiptsView>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+            .WithSummary("Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, " +
+                "or the residual unknown group) with the link targets for a store association. printedGroup is the opaque printedKey of a group; " +
+                "linked=any also returns the receipts of that printed merchant that already have a store (default unlinked, as in the summary).")
+            .Produces<SpendingReceiptsView>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(422);
     }
 
     private static async Task<Results<Ok<SpendingSummaryView>, ProblemHttpResult>> GetSummaryAsync(
@@ -40,8 +42,8 @@ internal static class SpendingEndpoints
         if (chainId == Guid.Empty || storeId == Guid.Empty || unknownStore == true && (storeId.HasValue || chainId.HasValue))
             return Invalid("invalid_store_filter");
 
-        // All three receipt tables use the request's workspace filter. The published pointer picks one revision per receipt.
-        var current = Filter(ReceiptHistory.ActiveRevisions(db), from, to, currency, storeId, unknownStore == true);
+        var classified = Classify(db, from, to, currency, storeId, chainId);
+        if (unknownStore == true) classified = classified.Where(row => !row.VerifiedStore);
 
         // Count and sum applied amounts before joining, so a split payment cannot multiply a receipt's due.
         var applied = from payment in db.ReceiptPayments.AsNoTracking()
@@ -54,66 +56,63 @@ internal static class SpendingEndpoints
                           HasInconsistentChange = (bool?)payments.Any(payment => payment.Tendered.HasValue && payment.Change.HasValue &&
                               payment.Tendered.Value - payment.Change.Value != payment.AppliedAmount)
                       };
-        var classified = from revision in current
-                         join store in db.Stores.AsNoTracking() on revision.StoreId equals store.Id into stores
-                         from store in stores.DefaultIfEmpty()
-                         join chain in db.RetailChains.AsNoTracking() on store.ChainId equals chain.Id into chains
-                         from chain in chains.DefaultIfEmpty()
-                         join payment in applied on revision.Id equals payment.RevisionId into payments
-                         from payment in payments.DefaultIfEmpty()
-                         where chainId == null || store.ChainId == chainId
-                         select new
-                         {
-                             revision.Currency, revision.StoreId, ChainId = (Guid?)store.ChainId,
-                             ChainName = chain.CanonicalName, store.Address, store.City, store.VerifiedStoreCode,
-                             revision.MerchantName, revision.MerchantAddress,
-                             revision.DeclaredTotal, revision.ComputedDue, revision.ReconciliationStatus,
-                             Applied = payment.Total,
-                             Covered = payment.Total == revision.DeclaredTotal && payment.HasInconsistentChange == false
-                         };
+        var rows = from row in classified
+                   join payment in applied on row.RevisionId equals payment.RevisionId into payments
+                   from payment in payments.DefaultIfEmpty()
+                   select new
+                   {
+                       row.Currency, row.StoreId, row.ChainId, row.ChainName, row.StoreAddress, row.StoreCity, row.StoreCode, row.VerifiedStore,
+                       row.PrintedKey, row.DeclaredTotal, row.ComputedDue, row.Reconciliation,
+                       Applied = payment.Total,
+                       Covered = payment.Total == row.DeclaredTotal && payment.HasInconsistentChange == false
+                   };
 
-        // Verified stores: grouped in SQL, exactly as before.
-        var verifiedGroups = await classified.Where(row => row.StoreId != null)
-            .GroupBy(row => new { row.Currency, row.StoreId, row.ChainId, row.ChainName, row.Address, row.City, row.VerifiedStoreCode })
+        // Verified stores and printed merchant groups are both grouped in SQL (the printed key is persisted on the revision).
+        var verifiedGroups = await rows.Where(row => row.VerifiedStore)
+            .GroupBy(row => new { row.Currency, row.StoreId, row.ChainId, row.ChainName, row.StoreAddress, row.StoreCity, row.StoreCode })
             .Select(group => new
             {
                 group.Key,
                 Amounts = new Totals(
                     group.Count(), group.Sum(row => row.DeclaredTotal), group.Sum(row => row.ComputedDue),
-                    group.Count(row => row.ReconciliationStatus == ReconciliationStatus.Discrepancy),
+                    group.Count(row => row.Reconciliation == ReconciliationStatus.Discrepancy),
                     group.Sum(row => row.Applied) ?? 0m,
                     group.Count(row => row.Covered), group.Count(row => row.Applied != null))
             }).ToArrayAsync(ct);
-
-        // Receipts without a verified store: one row each, grouped by the printed merchant key (text normalization cannot run in SQL).
-        var looseRows = await classified.Where(row => row.StoreId == null).Select(row => new
-        {
-            row.Currency, row.MerchantName, row.MerchantAddress, row.DeclaredTotal, row.ComputedDue, row.ReconciliationStatus,
-            row.Applied, row.Covered
-        }).ToArrayAsync(ct);
-        var loose = looseRows.Select(row => new LooseRow(row.Currency, row.MerchantName, row.MerchantAddress,
-            new Totals(1, row.DeclaredTotal, row.ComputedDue, row.ReconciliationStatus == ReconciliationStatus.Discrepancy ? 1 : 0,
-                row.Applied ?? 0m, row.Covered ? 1 : 0, row.Applied != null ? 1 : 0))).ToArray();
+        var printedGroups = await rows.Where(row => !row.VerifiedStore)
+            .GroupBy(row => new { row.Currency, row.PrintedKey })
+            .Select(group => new
+            {
+                group.Key,
+                Amounts = new Totals(
+                    group.Count(), group.Sum(row => row.DeclaredTotal), group.Sum(row => row.ComputedDue),
+                    group.Count(row => row.Reconciliation == ReconciliationStatus.Discrepancy),
+                    group.Sum(row => row.Applied) ?? 0m,
+                    group.Count(row => row.Covered), group.Count(row => row.Applied != null))
+            }).ToArrayAsync(ct);
+        // The label of a printed group is its most frequent printed spelling (ties by ordinal order): counted in SQL per spelling.
+        var names = await classified.Where(row => !row.VerifiedStore && row.PrintedKey != null && row.MerchantName != null)
+            .GroupBy(row => new { row.Currency, row.PrintedKey, Text = row.MerchantName })
+            .Select(group => new Spelling(group.Key.Currency, group.Key.PrintedKey!, group.Key.Text!, group.Count())).ToArrayAsync(ct);
+        var addresses = await classified.Where(row => !row.VerifiedStore && row.PrintedKey != null && row.MerchantAddress != null)
+            .GroupBy(row => new { row.Currency, row.PrintedKey, Text = row.MerchantAddress })
+            .Select(group => new Spelling(group.Key.Currency, group.Key.PrintedKey!, group.Key.Text!, group.Count())).ToArrayAsync(ct);
 
         var groups = verifiedGroups.Select(row => new Group(row.Key.Currency, row.Key.ChainId, row.Key.ChainName, row.Key.StoreId,
-                row.Key.Address, row.Key.City, row.Key.VerifiedStoreCode, Verified, null, null, null, row.Amounts)).ToList();
-        foreach (var bucket in loose.GroupBy(row => (row.Currency, Key: PrintedMerchantKey.Of(row.MerchantName, row.MerchantAddress))))
-        {
-            var amounts = Totals.Sum(bucket.Select(row => row.Amounts));
-            groups.Add(bucket.Key.Key is null
-                ? new Group(bucket.Key.Currency, null, null, null, null, null, null, Unknown, null, null, null, amounts)
-                : new Group(bucket.Key.Currency, null, null, null, null, null, null, PrintedUnverified, bucket.Key.Key,
-                    Display(bucket.Select(row => row.MerchantName)), Display(bucket.Select(row => row.MerchantAddress)), amounts));
-        }
+                row.Key.StoreAddress, row.Key.StoreCity, row.Key.StoreCode, SpendingIdentity.Verified, null, null, null, row.Amounts)).ToList();
+        groups.AddRange(printedGroups.Select(row => row.Key.PrintedKey is null
+            ? new Group(row.Key.Currency, null, null, null, null, null, null, SpendingIdentity.Unknown, null, null, null, row.Amounts)
+            : new Group(row.Key.Currency, null, null, null, null, null, null, SpendingIdentity.PrintedUnverified, row.Key.PrintedKey,
+                Display(names, row.Key.Currency, row.Key.PrintedKey), Display(addresses, row.Key.Currency, row.Key.PrintedKey), row.Amounts)));
 
         var summaries = groups.GroupBy(row => row.Currency).OrderBy(group => group.Key, StringComparer.Ordinal).Select(group =>
             new SpendingCurrencyView(group.Key, Totals.Sum(group.Select(row => row.Amounts)).View(),
                 group.GroupBy(row => new { row.ChainId, row.ChainName })
                     .OrderBy(chain => chain.Key.ChainName, StringComparer.OrdinalIgnoreCase)
                     .Select(chain => new SpendingChainView(chain.Key.ChainId, chain.Key.ChainName,
-                        chain.Key.ChainId is null ? "Unverified" : Verified,
+                        chain.Key.ChainId is null ? SpendingChainIdentity.Unverified : SpendingChainIdentity.Verified,
                         Totals.Sum(chain.Select(row => row.Amounts)).View(),
-                        chain.OrderBy(row => Rank(row.Identity))
+                        chain.OrderBy(row => row.Identity)
                             .ThenBy(row => row.City, StringComparer.OrdinalIgnoreCase)
                             .ThenBy(row => row.Address, StringComparer.OrdinalIgnoreCase)
                             .ThenBy(row => row.PrintedName, StringComparer.OrdinalIgnoreCase)
@@ -127,17 +126,25 @@ internal static class SpendingEndpoints
 
     private static async Task<Results<Ok<SpendingReceiptsView>, ProblemHttpResult>> ListReceiptsAsync(
         DateOnly? from, DateOnly? to, string? currency, Guid? chainId, Guid? storeId, bool? unknownStore, string? printedGroup,
-        bool? unknownGroup, int? limit, string? cursor, BasketDbContext db, CancellationToken ct)
+        bool? unknownGroup, string? linked, int? limit, string? cursor, BasketDbContext db, CancellationToken ct)
     {
         currency = currency?.Trim().ToUpperInvariant();
         if (from > to) return Invalid("invalid_period");
         if (currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper)))
             return Invalid("invalid_currency");
         var printed = string.IsNullOrWhiteSpace(printedGroup) ? null : printedGroup.Trim();
+        // The key is opaque to clients, but only a key of the current version can match a stored one.
+        if (printed is not null && !PrintedMerchantKey.IsCurrent(printed)) return Invalid("invalid_printed_group");
         var residual = unknownGroup == true;
-        var looseOnly = unknownStore == true || printed is not null || residual;
-        if (chainId == Guid.Empty || storeId == Guid.Empty || printed?.Length > PrintedMerchantKey.MaxKeyLength ||
-            looseOnly && (storeId.HasValue || chainId.HasValue) || printed is not null && residual)
+        bool? anyLink = linked?.Trim().ToLowerInvariant() switch
+        {
+            null => false, "unlinked" => false, "any" => true, _ => null
+        };
+        if (anyLink is null || linked is not null && printed is null) return Invalid("invalid_store_filter");
+        var unverifiedOnly = unknownStore == true || residual || printed is not null && anyLink == false;
+        if (chainId == Guid.Empty || storeId == Guid.Empty ||
+            (unknownStore == true || printed is not null || residual) && (storeId.HasValue || chainId.HasValue) ||
+            printed is not null && (residual || unknownStore == true && anyLink == true))
             return Invalid("invalid_store_filter");
         var take = limit ?? 25;
         if (take is < 1 or > 100) return Invalid("invalid_limit");
@@ -148,80 +155,62 @@ internal static class SpendingEndpoints
             if (after is null) return Invalid("invalid_cursor");
         }
 
-        var current = Filter(ReceiptHistory.ActiveRevisions(db), from, to, currency, storeId, looseOnly);
-        var joined = from revision in current
-                     join receipt in db.Receipts.AsNoTracking() on revision.ReceiptId equals receipt.Id
-                     join s in db.Stores.AsNoTracking() on revision.StoreId equals s.Id into stores
-                     from store in stores.DefaultIfEmpty()
-                     join c in db.RetailChains.AsNoTracking() on store.ChainId equals c.Id into chains
-                     from chain in chains.DefaultIfEmpty()
-                     where chainId == null || store.ChainId == chainId
-                     select new
-                     {
-                         revision.ReceiptId, RevisionId = revision.Id, revision.RevisionNumber, revision.PurchaseDate, revision.Currency,
-                         revision.DeclaredTotal, revision.ComputedDue, revision.ReconciliationStatus, revision.StoreId,
-                         ChainId = (Guid?)store.ChainId, ChainName = chain.CanonicalName, StoreAddress = store.Address, StoreCity = store.City,
-                         revision.MerchantName, revision.MerchantAddress, receipt.WorkingDraftId
-                     };
-        Row[] page;
-        if (printed is null && !residual)
-        {
-            if (after is { } position)
-                joined = joined.Where(row => row.PurchaseDate < position.Day || row.PurchaseDate == position.Day && row.ReceiptId.CompareTo(position.ReceiptId) < 0);
-            page = (await joined.OrderByDescending(row => row.PurchaseDate).ThenByDescending(row => row.ReceiptId).Take(take + 1).ToArrayAsync(ct))
-                .Select(row => new Row(row.ReceiptId, row.RevisionId, row.RevisionNumber, row.PurchaseDate, row.Currency, row.DeclaredTotal,
-                    row.ComputedDue, row.ReconciliationStatus, row.StoreId, row.ChainId, row.ChainName, row.StoreAddress, row.StoreCity,
-                    row.MerchantName, row.MerchantAddress, row.WorkingDraftId)).ToArray();
-        }
-        else
-        {
-            // The printed key is computed in code: the candidate set (receipts without a verified store) is loaded and filtered here.
-            var candidates = (await joined.ToArrayAsync(ct)).Select(row => new Row(row.ReceiptId, row.RevisionId, row.RevisionNumber,
-                row.PurchaseDate, row.Currency, row.DeclaredTotal, row.ComputedDue, row.ReconciliationStatus, row.StoreId, row.ChainId,
-                row.ChainName, row.StoreAddress, row.StoreCity, row.MerchantName, row.MerchantAddress, row.WorkingDraftId));
-            var matching = candidates.Where(row =>
-            {
-                var key = PrintedMerchantKey.Of(row.MerchantName, row.MerchantAddress);
-                return printed is not null ? key == printed : key is null;
-            }).OrderByDescending(row => row.PurchaseDate).ThenByDescending(row => row.ReceiptId).AsEnumerable();
-            if (after is { } position)
-                matching = matching.Where(row => row.PurchaseDate < position.Day || row.PurchaseDate == position.Day && row.ReceiptId.CompareTo(position.ReceiptId) < 0);
-            page = matching.Take(take + 1).ToArray();
-        }
+        var rows = Classify(db, from, to, currency, storeId, chainId);
+        if (unverifiedOnly) rows = rows.Where(row => !row.VerifiedStore);
+        if (printed is not null) rows = rows.Where(row => row.PrintedKey == printed);
+        if (residual) rows = rows.Where(row => row.PrintedKey == null);
+        if (after is { } position)
+            rows = rows.Where(row => row.PurchaseDate < position.Day || row.PurchaseDate == position.Day && row.ReceiptId.CompareTo(position.ReceiptId) < 0);
+        var page = await rows.OrderByDescending(row => row.PurchaseDate).ThenByDescending(row => row.ReceiptId).Take(take + 1).ToArrayAsync(ct);
 
-        var items = page.Take(take).Select(row =>
-        {
-            var key = row.StoreId is null ? PrintedMerchantKey.Of(row.MerchantName, row.MerchantAddress) : null;
-            var identity = row.StoreId is not null ? Verified : key is null ? Unknown : PrintedUnverified;
-            return new SpendingReceiptView(row.ReceiptId, row.RevisionId, row.RevisionNumber, row.PurchaseDate, row.Currency,
-                ReceiptInput.Format(row.DeclaredTotal, 2)!, ReceiptInput.Format(row.ComputedDue, 2)!,
-                row.Reconciliation.ToString(), identity, row.StoreId, row.ChainId, row.ChainName, row.StoreAddress, row.StoreCity, key,
-                row.MerchantName, row.MerchantAddress,
-                new SpendingStoreLinkView(row.WorkingDraftId is null, row.WorkingDraftId is null ? null : "WorkingDraftOpen", row.WorkingDraftId));
-        }).ToArray();
+        var items = page.Take(take).Select(row => new SpendingReceiptView(row.ReceiptId, row.RevisionId, row.RevisionNumber, row.PurchaseDate,
+            row.Currency, ReceiptInput.Format(row.DeclaredTotal, 2)!, ReceiptInput.Format(row.ComputedDue, 2)!, row.Reconciliation.ToString(),
+            row.VerifiedStore ? SpendingIdentity.Verified : row.PrintedKey is null ? SpendingIdentity.Unknown : SpendingIdentity.PrintedUnverified,
+            row.StoreId, row.ChainId, row.ChainName, row.StoreAddress, row.StoreCity, row.PrintedKey, row.MerchantName, row.MerchantAddress,
+            new SpendingStoreLinkView(row.WorkingDraftId is null, row.WorkingDraftId is null ? null : "WorkingDraftOpen", row.WorkingDraftId))).ToArray();
         var next = page.Length > take
             ? WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(new SpendingCursor(page[take - 1].PurchaseDate, page[take - 1].ReceiptId)))
             : null;
         return TypedResults.Ok(new SpendingReceiptsView(items, next));
     }
 
-    private static IQueryable<ReceiptRevision> Filter(IQueryable<ReceiptRevision> current, DateOnly? from, DateOnly? to, string? currency,
-        Guid? storeId, bool unverifiedOnly)
+    /// <summary>
+    /// The active published revisions of the workspace with their store, chain and printed key. A store counts as verified only while the
+    /// store and its chain are Verified (as for prices): a suspended or never verified store groups by the printed merchant like no store.
+    /// All three receipt tables use the request's workspace filter; the published pointer picks one revision per receipt.
+    /// </summary>
+    private static IQueryable<ClassifiedRow> Classify(BasketDbContext db, DateOnly? from, DateOnly? to, string? currency, Guid? storeId, Guid? chainId)
     {
+        var current = ReceiptHistory.ActiveRevisions(db);
         if (from is { } first) current = current.Where(revision => revision.PurchaseDate >= first);
         if (to is { } last) current = current.Where(revision => revision.PurchaseDate <= last);
         if (currency is not null) current = current.Where(revision => revision.Currency == currency);
         if (storeId is { } storeFilter) current = current.Where(revision => revision.StoreId == storeFilter);
-        if (unverifiedOnly) current = current.Where(revision => revision.StoreId == null);
-        return current;
+        var rows = from revision in current
+                   join receipt in db.Receipts.AsNoTracking() on revision.ReceiptId equals receipt.Id
+                   join s in db.Stores.AsNoTracking() on revision.StoreId equals s.Id into stores
+                   from store in stores.DefaultIfEmpty()
+                   join c in db.RetailChains.AsNoTracking() on store.ChainId equals c.Id into chains
+                   from chain in chains.DefaultIfEmpty()
+                   select new ClassifiedRow
+                   {
+                       ReceiptId = revision.ReceiptId, RevisionId = revision.Id, RevisionNumber = revision.RevisionNumber,
+                       PurchaseDate = revision.PurchaseDate, Currency = revision.Currency, DeclaredTotal = revision.DeclaredTotal,
+                       ComputedDue = revision.ComputedDue, Reconciliation = revision.ReconciliationStatus, StoreId = revision.StoreId,
+                       ChainId = (Guid?)store.ChainId, ChainName = chain.CanonicalName, StoreAddress = store.Address, StoreCity = store.City,
+                       StoreCode = store.VerifiedStoreCode,
+                       VerifiedStore = store != null && store.IsVerified && chain != null && chain.Status == CatalogStatus.Verified,
+                       PrintedKey = revision.PrintedMerchantKey, MerchantName = revision.MerchantName, MerchantAddress = revision.MerchantAddress,
+                       WorkingDraftId = receipt.WorkingDraftId
+                   };
+        if (chainId is { } chainFilter) rows = rows.Where(row => row.ChainId == chainFilter);
+        return rows;
     }
 
-    private static int Rank(string identity) => identity switch { Verified => 0, PrintedUnverified => 1, _ => 2 };
-
-    /// <summary>The most frequent printed spelling of a group (ties by ordinal order), so the label is stable between requests.</summary>
-    private static string? Display(IEnumerable<string?> values) => values.Select(value => value?.Trim())
-        .Where(value => !string.IsNullOrEmpty(value)).GroupBy(value => value!)
-        .OrderByDescending(group => group.Count()).ThenBy(group => group.Key, StringComparer.Ordinal)
+    private static string? Display(Spelling[] spellings, string currency, string key) => spellings
+        .Where(row => row.Currency == currency && row.Key == key)
+        .GroupBy(row => row.Text.Trim()).Where(group => group.Key.Length > 0)
+        .OrderByDescending(group => group.Sum(row => row.Count)).ThenBy(group => group.Key, StringComparer.Ordinal)
         .Select(group => group.Key).FirstOrDefault();
 
     private static SpendingCursor? ReadCursor(string value)
@@ -239,19 +228,38 @@ internal static class SpendingEndpoints
     }
 
     private static ProblemHttpResult Invalid(string code) =>
-        TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest,
+        TypedResults.Problem(statusCode: StatusCodes.Status422UnprocessableEntity,
             extensions: new Dictionary<string, object?> { ["code"] = code });
 
     private sealed record SpendingCursor(DateOnly Day, Guid ReceiptId);
 
-    private sealed record LooseRow(string Currency, string? MerchantName, string? MerchantAddress, Totals Amounts);
+    private sealed record Spelling(string Currency, string Key, string Text, int Count);
+
+    private sealed class ClassifiedRow
+    {
+        public Guid ReceiptId { get; init; }
+        public Guid RevisionId { get; init; }
+        public int RevisionNumber { get; init; }
+        public DateOnly PurchaseDate { get; init; }
+        public required string Currency { get; init; }
+        public decimal DeclaredTotal { get; init; }
+        public decimal ComputedDue { get; init; }
+        public ReconciliationStatus Reconciliation { get; init; }
+        public Guid? StoreId { get; init; }
+        public Guid? ChainId { get; init; }
+        public string? ChainName { get; init; }
+        public string? StoreAddress { get; init; }
+        public string? StoreCity { get; init; }
+        public string? StoreCode { get; init; }
+        public bool VerifiedStore { get; init; }
+        public string? PrintedKey { get; init; }
+        public string? MerchantName { get; init; }
+        public string? MerchantAddress { get; init; }
+        public Guid? WorkingDraftId { get; init; }
+    }
 
     private sealed record Group(string Currency, Guid? ChainId, string? ChainName, Guid? StoreId, string? Address, string? City,
-        string? StoreCode, string Identity, string? PrintedKey, string? PrintedName, string? PrintedAddress, Totals Amounts);
-
-    private sealed record Row(Guid ReceiptId, Guid RevisionId, int RevisionNumber, DateOnly PurchaseDate, string Currency,
-        decimal DeclaredTotal, decimal ComputedDue, ReconciliationStatus Reconciliation, Guid? StoreId, Guid? ChainId, string? ChainName,
-        string? StoreAddress, string? StoreCity, string? MerchantName, string? MerchantAddress, Guid? WorkingDraftId);
+        string? StoreCode, SpendingIdentity Identity, string? PrintedKey, string? PrintedName, string? PrintedAddress, Totals Amounts);
 
     private sealed record Totals(int Receipts, decimal Declared, decimal Computed, int Discrepancies,
         decimal Applied, int Covered, int Recorded)
@@ -267,6 +275,14 @@ internal static class SpendingEndpoints
     }
 }
 
+/// <summary>Verified: a catalog store whose store and chain are Verified. PrintedUnverified: a printed merchant key group (text only). Unknown: no printed merchant name.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SpendingIdentity>))]
+internal enum SpendingIdentity { Verified, PrintedUnverified, Unknown }
+
+/// <summary>Verified: a catalog chain. Unverified: the bucket of the receipts without a verified store (<c>ChainId</c> null).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SpendingChainIdentity>))]
+internal enum SpendingChainIdentity { Verified, Unverified }
+
 internal sealed record SpendingSummaryView(SpendingCurrencyView[] Currencies);
 internal sealed record SpendingCurrencyView(string Currency, SpendingTotalsView Totals, SpendingChainView[] Chains);
 
@@ -274,15 +290,16 @@ internal sealed record SpendingCurrencyView(string Currency, SpendingTotalsView 
 /// <c>Identity</c> is <c>Verified</c> for a catalog chain and <c>Unverified</c> for the bucket of receipts without a verified
 /// store (<c>ChainId</c> null), whose <c>Stores</c> are the printed-merchant groups.
 /// </summary>
-internal sealed record SpendingChainView(Guid? ChainId, string? ChainName, string Identity, SpendingTotalsView Totals, SpendingStoreView[] Stores);
+internal sealed record SpendingChainView(Guid? ChainId, string? ChainName, SpendingChainIdentity Identity, SpendingTotalsView Totals, SpendingStoreView[] Stores);
 
 /// <summary>
-/// One spending group. <c>Identity</c>: <c>Verified</c> (a catalog store, <c>StoreId</c> set), <c>PrintedUnverified</c> (receipts whose printed
-/// merchant normalizes to the same <c>PrintedKey</c>: a text grouping, never a verified identity; <c>PrintedName</c>/<c>PrintedAddress</c> are the
-/// most frequent printed spellings) or <c>Unknown</c> (no printed merchant at all). Drill-down: <c>storeId</c>, <c>printedGroup=PrintedKey</c> or <c>unknownGroup=true</c>.
+/// One spending group. <c>Identity</c>: <c>Verified</c> (a catalog store, <c>StoreId</c> set), <c>PrintedUnverified</c> (receipts whose revision
+/// has the same opaque <c>PrintedKey</c>: same printed name, street and postal code; a text grouping, never a verified identity; <c>PrintedName</c>/
+/// <c>PrintedAddress</c> are the most frequent printed spellings) or <c>Unknown</c> (no printed merchant at all). Drill-down: <c>storeId</c>,
+/// <c>printedGroup=PrintedKey</c> or <c>unknownGroup=true</c>.
 /// </summary>
 internal sealed record SpendingStoreView(Guid? StoreId, string? Address, string? City, string? StoreCode, SpendingTotalsView Totals,
-    string Identity, string? PrintedKey, string? PrintedName, string? PrintedAddress);
+    SpendingIdentity Identity, string? PrintedKey, string? PrintedName, string? PrintedAddress);
 /// <summary>Payment coverage describes whether the recorded applied amounts cover the declared due on each receipt.</summary>
 internal sealed record SpendingTotalsView(int ReceiptCount, string DeclaredDue, string ComputedDue, string Difference,
     int DiscrepancyCount, string? AppliedPayments, int CoveredPaymentCount, int PartialPaymentCount, int MissingPaymentCount);
@@ -291,10 +308,11 @@ internal sealed record SpendingReceiptsView(SpendingReceiptView[] Items, string?
 
 /// <summary>
 /// One receipt of a spending group. <c>RevisionId</c> is the active published revision (the <c>expectedRevisionId</c> of a store relink);
-/// <c>StoreLink</c> says whether an association can start now. Identity is as in <see cref="SpendingStoreView"/>.
+/// <c>PrintedKey</c> is the printed merchant key of that revision (also on receipts with a store); <c>StoreLink</c> says whether an
+/// association can start now. Identity is as in <see cref="SpendingStoreView"/>.
 /// </summary>
 internal sealed record SpendingReceiptView(Guid ReceiptId, Guid RevisionId, int RevisionNumber, DateOnly PurchaseDate, string Currency,
-    string DeclaredDue, string ComputedDue, string ReconciliationStatus, string Identity, Guid? StoreId, Guid? ChainId, string? ChainName,
+    string DeclaredDue, string ComputedDue, string ReconciliationStatus, SpendingIdentity Identity, Guid? StoreId, Guid? ChainId, string? ChainName,
     string? StoreAddress, string? StoreCity, string? PrintedKey, string? PrintedMerchant, string? PrintedAddress, SpendingStoreLinkView StoreLink);
 
 /// <summary><c>Possible</c> is false while the receipt has an open working draft (<c>BlockedReason</c> WorkingDraftOpen): the store is then edited on that draft.</summary>

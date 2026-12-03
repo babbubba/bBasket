@@ -64,6 +64,8 @@ if (migrating || backfillingPrices)
         foreach (var collision in keys.Collisions)
             Console.WriteLine($"Retailer key collision (correlation {keys.CorrelationId}): {collision.EntityType} {collision.EntityId} " +
                 $"has the key of {collision.ExistingId}.");
+        var printed = await PrintedMerchantKeyBackfill.RunAsync(scope.ServiceProvider.GetRequiredService<BasketDbContext>(), CancellationToken.None);
+        Console.WriteLine($"Printed merchant keys computed for {printed} receipt revision(s).");
     }
 
     var workspaces = await scope.ServiceProvider.GetRequiredService<PriceProjection>().BackfillAllAsync(CancellationToken.None);

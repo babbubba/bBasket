@@ -469,7 +469,7 @@ export type MarketPriceView = {
     normalizedPrice: string;
     basis: string;
     normalizedUnit: string;
-    promotion: string;
+    promotion: PricePromotion;
     quality: string;
     ruleVersion: string;
     formatNetQuantity: null | string;
@@ -479,6 +479,8 @@ export type MarketPriceView = {
     formatPackCount: null | number | string;
     formatQuantityPerPiece: null | string;
     formatPerPieceUnit: null | string;
+    seriesKey: null | string;
+    seriesBasis: PriceSeriesBasis;
 };
 
 export type MerchandiseProductInput = {
@@ -715,6 +717,12 @@ export type PersonalFormatView = {
     perPieceUnit: null | string;
 };
 
+export type PersonalPriceIdentity = 'Verified' | 'Unresolved';
+
+export type PersonalPriceMatch = 'ProductName' | 'PrintedText';
+
+export type PersonalPriceNotComparable = 'NotAProductLine' | 'IdentityUnresolved' | 'QuantityUnknown' | 'NoNormalizedPrice';
+
 export type PersonalPricesView = {
     items: Array<PersonalPriceView>;
     nextCursor: null | string;
@@ -744,19 +752,25 @@ export type PersonalPriceView = {
     storeId: null | string;
     chainId: null | string;
     printedDescription: null | string;
-    identity: string;
-    matchedOn: null | string;
-    promotion: string;
+    identity: PersonalPriceIdentity;
+    matchedOn: null | PersonalPriceMatch;
+    promotion: PricePromotion;
     quantityOrigin: string;
     comparable: boolean;
-    comparableReason: null | string;
+    comparableReason: null | PersonalPriceNotComparable;
 };
 
 export type PersonalUnitPriceView = {
     basis: string;
     amount: string;
     unit: string;
+    seriesBasis: PriceSeriesBasis;
+    seriesKey: null | string;
 };
+
+export type PricePromotion = 'Regular' | 'GeneralPromotion' | 'Personal' | 'Unknown';
+
+export type PriceSeriesBasis = 'NetMass' | 'DrainedMass' | 'Volume' | 'Item' | 'Pack';
 
 export type PriceSourceReasonCount = {
     status: string;
@@ -790,7 +804,7 @@ export type PriceSourceStatusCount = {
 export type PriceSourcesView = {
     items: Array<PriceSourceView>;
     nextCursor: null | string;
-    summary: PriceSourcesSummaryView;
+    summary: null | PriceSourcesSummaryView;
 };
 
 export type PriceSourceView = {
@@ -1386,6 +1400,7 @@ export type ReceiptRevisionView = {
     images: Array<ReceiptImageView>;
     payments: Array<ReceiptPaymentView>;
     lineage: Array<ReceiptLineageInput>;
+    printedKey: null | string;
 };
 
 export type ReceiptSegmentGeometry = {
@@ -1634,10 +1649,12 @@ export type SpecialistRow = {
     avgKnownCostUsd: null | number | string;
 };
 
+export type SpendingChainIdentity = 'Verified' | 'Unverified';
+
 export type SpendingChainView = {
     chainId: null | string;
     chainName: null | string;
-    identity: string;
+    identity: SpendingChainIdentity;
     totals: SpendingTotalsView;
     stores: Array<SpendingStoreView>;
 };
@@ -1647,6 +1664,8 @@ export type SpendingCurrencyView = {
     totals: SpendingTotalsView;
     chains: Array<SpendingChainView>;
 };
+
+export type SpendingIdentity = 'Verified' | 'PrintedUnverified' | 'Unknown';
 
 export type SpendingReceiptsView = {
     items: Array<SpendingReceiptView>;
@@ -1662,7 +1681,7 @@ export type SpendingReceiptView = {
     declaredDue: string;
     computedDue: string;
     reconciliationStatus: string;
-    identity: string;
+    identity: SpendingIdentity;
     storeId: null | string;
     chainId: null | string;
     chainName: null | string;
@@ -1686,7 +1705,7 @@ export type SpendingStoreView = {
     city: null | string;
     storeCode: null | string;
     totals: SpendingTotalsView;
-    identity: string;
+    identity: SpendingIdentity;
     printedKey: null | string;
     printedName: null | string;
     printedAddress: null | string;
@@ -2071,10 +2090,6 @@ export type GetSpendingSummaryData = {
 
 export type GetSpendingSummaryErrors = {
     /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
      * Unauthorized
      */
     401: ProblemDetails;
@@ -2082,6 +2097,10 @@ export type GetSpendingSummaryErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
 };
 
 export type GetSpendingSummaryError = GetSpendingSummaryErrors[keyof GetSpendingSummaryErrors];
@@ -2107,6 +2126,7 @@ export type ListSpendingReceiptsData = {
         unknownStore?: boolean;
         printedGroup?: string;
         unknownGroup?: boolean;
+        linked?: string;
         limit?: number | string;
         cursor?: string;
     };
@@ -2115,10 +2135,6 @@ export type ListSpendingReceiptsData = {
 
 export type ListSpendingReceiptsErrors = {
     /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
      * Unauthorized
      */
     401: ProblemDetails;
@@ -2126,6 +2142,10 @@ export type ListSpendingReceiptsErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
 };
 
 export type ListSpendingReceiptsError = ListSpendingReceiptsErrors[keyof ListSpendingReceiptsErrors];
@@ -2148,8 +2168,10 @@ export type ListPersonalPricesData = {
         currency?: string;
         q?: string;
         productId?: string;
+        formatId?: string;
         storeId?: string;
         chainId?: string;
+        basis?: string;
         limit?: number | string;
         cursor?: string;
         identity?: string;
@@ -2160,10 +2182,6 @@ export type ListPersonalPricesData = {
 
 export type ListPersonalPricesErrors = {
     /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
      * Unauthorized
      */
     401: ProblemDetails;
@@ -2171,6 +2189,10 @@ export type ListPersonalPricesErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
 };
 
 export type ListPersonalPricesError = ListPersonalPricesErrors[keyof ListPersonalPricesErrors];
@@ -6051,6 +6073,10 @@ export type ReevaluatePriceSourcesData = {
 
 export type ReevaluatePriceSourcesErrors = {
     /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
      * Forbidden
      */
     403: ProblemDetails;
@@ -6059,9 +6085,21 @@ export type ReevaluatePriceSourcesErrors = {
      */
     404: ProblemDetails;
     /**
+     * Payload Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Unsupported Media Type
+     */
+    415: ProblemDetails;
+    /**
      * Unprocessable Entity
      */
     422: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
 };
 
 export type ReevaluatePriceSourcesError = ReevaluatePriceSourcesErrors[keyof ReevaluatePriceSourcesErrors];

@@ -153,6 +153,11 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
 
     private void ValidateWorkspaceWrites()
     {
+        // Every published revision gets its printed merchant key when it is inserted, whatever the publication path.
+        foreach (var revision in ChangeTracker.Entries<ReceiptRevision>())
+            if (revision.State == EntityState.Added && revision.Entity.PrintedMerchantKeyVersion is null)
+                revision.Entity.StampPrintedMerchantKey();
+
         foreach (var row in ChangeTracker.Entries<IWorkspaceOwned>())
         {
             if (row.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))

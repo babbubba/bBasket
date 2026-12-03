@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using bBasket.Api.Market;
 using bBasket.Api.Security;
 using bBasket.Domain.Pricing;
@@ -11,38 +12,50 @@ namespace bBasket.Api.Receipts;
 
 internal static class PersonalPriceEndpoints
 {
+    /// <summary>Rows read per round when a filter can only be decided in code (promotion yes/unknown, basis).</summary>
+    private const int ScanChunk = 200;
+
     public static void MapPersonalPrices(this RouteGroupBuilder api)
     {
         api.MapGet("/prices/personal", ListAsync).RequireAuthorization(BasketPolicies.Workspace)
             .AddEndpointFilter(ReceiptEndpoints.HandleErrorsAsync)
             .WithTags("Spending").WithName("ListPersonalPrices")
-            .WithSummary("The workspace's own confirmed purchase lines (active published revisions), regardless of consent, store or catalog identity: realized line net, historically applicable units, " +
-                "identity Verified or Unresolved, and promotion where known. Text search covers the verified product name and the printed or manual description; a match on an Unresolved line is labelled as such and never compared.")
-            .Produces<PersonalPricesView>().ProducesProblem(400).ProducesProblem(401).ProducesProblem(403);
+            .WithSummary("The workspace's own confirmed purchase lines (active published revisions), regardless of consent, store or catalog identity: realized line net, " +
+                "historically applicable units, identity Verified or Unresolved, and the promotion kind (Regular, GeneralPromotion, Personal, Unknown) read like the market " +
+                "projection does. A line with an unknown quantity has no unit price. Each price has an opaque seriesKey (the market's series rule) when it can be " +
+                "compared; comparable lines have at least one. Text search covers the verified product name and the printed or manual description; a match on an " +
+                "Unresolved line is labelled as such and never compared. Filters: productId and formatId on verified products only, basis, promo=yes|no|unknown.")
+            .Produces<PersonalPricesView>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(422);
     }
 
     private static async Task<PersonalPricesView> ListAsync(DateOnly? from, DateOnly? to, string? currency, string? q,
-        Guid? productId, Guid? storeId, Guid? chainId, int? limit, string? cursor, string? identity, string? promo,
+        Guid? productId, Guid? formatId, Guid? storeId, Guid? chainId, string? basis, int? limit, string? cursor, string? identity, string? promo,
         BasketDbContext db, CancellationToken ct)
     {
-        if (from > to) throw new ReceiptApiException(400, "invalid_period");
+        if (from > to) throw Invalid("invalid_period");
         currency = currency?.Trim().ToUpperInvariant();
         if (currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper)))
-            throw new ReceiptApiException(400, "invalid_currency");
-        if (productId == Guid.Empty || storeId == Guid.Empty || chainId == Guid.Empty)
-            throw new ReceiptApiException(400, "invalid_price_filter");
+            throw Invalid("invalid_currency");
+        if (productId == Guid.Empty || formatId == Guid.Empty || storeId == Guid.Empty || chainId == Guid.Empty)
+            throw Invalid("invalid_price_filter");
         var take = limit ?? 25;
-        if (take is < 1 or > 100) throw new ReceiptApiException(400, "invalid_limit");
+        if (take is < 1 or > 100) throw Invalid("invalid_limit");
         var term = q?.Trim().ToLowerInvariant();
-        if (term?.Length > 120) throw new ReceiptApiException(400, "invalid_price_filter");
+        if (term?.Length > 120) throw Invalid("invalid_price_filter");
         bool? wantVerified = identity is null ? null : identity.Trim().ToLowerInvariant() switch
         {
-            "verified" => true, "unresolved" => false, _ => throw new ReceiptApiException(400, "invalid_price_filter")
+            "verified" => true, "unresolved" => false, _ => throw Invalid("invalid_price_filter")
         };
-        bool? wantPromo = promo is null ? null : promo.Trim().ToLowerInvariant() switch
+        // yes = a known promotion (general or personal), no = Regular, unknown = not attributable (PromotionKind Unknown).
+        PromotionKind[]? wantPromo = promo is null ? null : promo.Trim().ToLowerInvariant() switch
         {
-            "yes" => true, "no" => false, _ => throw new ReceiptApiException(400, "invalid_price_filter")
+            "yes" => [PromotionKind.GeneralPromotion, PromotionKind.Personal], "no" => [PromotionKind.Regular],
+            "unknown" => [PromotionKind.Unknown], _ => throw Invalid("invalid_price_filter")
         };
+        PriceBasis? wantBasis = basis is null ? null
+            : Enum.TryParse<PriceBasis>(basis.Trim(), true, out var parsedBasis) && Enum.IsDefined(parsedBasis) && !int.TryParse(basis, out _)
+                ? parsedBasis : throw Invalid("invalid_price_filter");
+        PersonalCursor? after = cursor is null ? null : ReadCursor(cursor);
 
         var query =
             from revision in ReceiptHistory.ActiveRevisions(db)
@@ -56,52 +69,82 @@ internal static class PersonalPriceEndpoints
             join c in db.RetailChains.AsNoTracking() on store.ChainId equals c.Id into chains
             from chain in chains.DefaultIfEmpty()
             where line.Kind == ReceiptLineKind.Product || line.Kind == ReceiptLineKind.Return || line.Kind == ReceiptLineKind.Unknown
-            // Promotion where known: a discount component on this line (directly or through its base component) is a promotion;
-            // none on the line and no document discount that cannot be attributed to a line is "no promotion"; otherwise unknown.
-            let lineDiscount = db.EconomicComponents.Any(c => c.SnapshotId == revision.Id && c.IsPublished &&
-                c.Kind == EconomicComponentKind.Discount && (c.LineVersionId == line.Id ||
-                    db.EconomicComponents.Any(b => b.Id == c.ParentComponentId && b.LineVersionId == line.Id)))
-            let unattributedDiscount = db.EconomicComponents.Any(c => c.SnapshotId == revision.Id && c.IsPublished &&
-                c.Kind == EconomicComponentKind.Discount && c.LineVersionId == null && c.ParentComponentId == null)
-            select new
+            // SQL side of DiscountFacts (receipt id first, on the snapshot index): a line is Regular exactly when no discount is attached to
+            // it and the document has no unattributed discount. Which promotion a discounted line has is decided by the shared builder.
+            let lineDiscount = db.EconomicComponents.Any(d => d.ReceiptId == revision.ReceiptId && d.SnapshotId == revision.Id && d.IsPublished &&
+                d.Kind == EconomicComponentKind.Discount && (d.Inclusion == EconomicInclusion.IncludedInOther
+                    ? db.EconomicComponents.Any(b => b.ReceiptId == revision.ReceiptId && b.SnapshotId == revision.Id && b.IsPublished &&
+                        b.Id == d.ParentComponentId && b.Kind == EconomicComponentKind.Base && b.Inclusion == EconomicInclusion.Counted &&
+                        b.LineVersionId == line.Id)
+                    : d.LineVersionId == line.Id))
+            let documentDiscount = db.EconomicComponents.Any(d => d.ReceiptId == revision.ReceiptId && d.SnapshotId == revision.Id && d.IsPublished &&
+                d.Kind == EconomicComponentKind.Discount && d.LineVersionId == null && d.Attribution != DiscountAttribution.Personal &&
+                d.Inclusion != EconomicInclusion.IncludedInOther)
+            select new Row
             {
                 Revision = revision, Line = line, Product = product, Format = format, Store = store, Chain = chain,
-                LineDiscount = lineDiscount, UnattributedDiscount = unattributedDiscount,
+                Discounted = lineDiscount || documentDiscount,
                 IsVerified = product != null && product.Status == CatalogStatus.Verified
             };
 
         if (from is { } first) query = query.Where(row => row.Revision.PurchaseDate >= first);
         if (to is { } last) query = query.Where(row => row.Revision.PurchaseDate <= last);
         if (currency is not null) query = query.Where(row => row.Revision.Currency == currency);
-        if (productId is { } productFilter) query = query.Where(row => row.Line.ProductId == productFilter);
+        // Product and format filters select verified identities only: an unresolved or suspended link is not that product.
+        if (productId is { } productFilter) query = query.Where(row => row.IsVerified && row.Line.ProductId == productFilter);
+        if (formatId is { } formatFilter) query = query.Where(row => row.IsVerified && row.Line.FormatId == formatFilter);
         if (storeId is { } storeFilter) query = query.Where(row => row.Revision.StoreId == storeFilter);
-        if (chainId is { } chainFilter) query = query.Where(row => row.Store.ChainId == chainFilter);
+        if (chainId is { } chainFilter) query = query.Where(row => row.Store!.ChainId == chainFilter);
         if (wantVerified is { } verifiedFilter) query = query.Where(row => row.IsVerified == verifiedFilter);
-        if (wantPromo == true) query = query.Where(row => row.LineDiscount);
-        if (wantPromo == false) query = query.Where(row => !row.LineDiscount && !row.UnattributedDiscount);
+        if (wantPromo is [PromotionKind.Regular]) query = query.Where(row => !row.Discounted);
+        else if (wantPromo is not null) query = query.Where(row => row.Discounted);
+        // A basis needs a product line with a known quantity (necessary condition; the normalization decides).
+        if (wantBasis is not null)
+            query = query.Where(row => row.Line.Kind == ReceiptLineKind.Product && row.Line.QuantitySource != ValueOrigin.Unknown && row.Line.Quantity > 0m);
         if (!string.IsNullOrEmpty(term))
-            query = query.Where(row => row.IsVerified && row.Product.CanonicalName.ToLower().Contains(term) ||
+            query = query.Where(row => row.IsVerified && row.Product!.CanonicalName.ToLower().Contains(term) ||
                 row.Line.ManualDescription!.ToLower().Contains(term) || row.Line.RawText!.ToLower().Contains(term));
-        if (cursor is not null)
+
+        // Keyset (day, receipt, line identity): stable across pages and across a relink of the receipt (line identities survive it).
+        var exactInSql = wantBasis is null && wantPromo is null or [PromotionKind.Regular];
+        var chunk = exactInSql ? take + 1 : ScanChunk;
+        var found = new List<(PersonalPriceView View, PersonalCursor Position)>();
+        var position = after;
+        while (found.Count <= take)
         {
-            var after = ReadCursor(cursor);
-            query = query.Where(row => row.Revision.PurchaseDate < after.Day ||
-                row.Revision.PurchaseDate == after.Day && row.Line.Id.CompareTo(after.LineId) < 0);
+            var window = query;
+            if (position is { } at)
+                window = window.Where(row => row.Revision.PurchaseDate < at.Day || row.Revision.PurchaseDate == at.Day &&
+                    (row.Revision.ReceiptId.CompareTo(at.ReceiptId) < 0 ||
+                     row.Revision.ReceiptId == at.ReceiptId && row.Line.LineIdentityId.CompareTo(at.LineId) < 0));
+            var rows = await window.OrderByDescending(row => row.Revision.PurchaseDate).ThenByDescending(row => row.Revision.ReceiptId)
+                .ThenByDescending(row => row.Line.LineIdentityId).Take(chunk).ToArrayAsync(ct);
+            if (rows.Length == 0) break;
+            var components = await DiscountFacts.LoadAsync(db.EconomicComponents, rows.Select(row => row.Revision.ReceiptId).Distinct().ToArray(),
+                rows.Select(row => row.Revision.Id).Distinct().ToArray(), ct);
+            foreach (var row in rows)
+            {
+                var promotion = row.Discounted ? DiscountFacts.For(components[row.Revision.Id], row.Line.Id).Promotion : PromotionKind.Regular;
+                var view = View(row, promotion, wantBasis, term);
+                if (wantPromo is not null && !wantPromo.Contains(promotion)) continue;
+                if (wantBasis is not null && view.Prices.Length == 0) continue;
+                found.Add((view, new PersonalCursor(row.Revision.PurchaseDate, row.Revision.ReceiptId, row.Line.LineIdentityId)));
+                if (found.Count > take) break;
+            }
+            if (rows.Length < chunk) break;
+            position = new PersonalCursor(rows[^1].Revision.PurchaseDate, rows[^1].Revision.ReceiptId, rows[^1].Line.LineIdentityId);
         }
 
-        var rows = await query.OrderByDescending(row => row.Revision.PurchaseDate).ThenByDescending(row => row.Line.Id)
-            .Take(take + 1).ToArrayAsync(ct);
-        var items = rows.Take(take).Select(row => View(row.Revision, row.Line, row.IsVerified ? row.Product : null, row.Format,
-            row.Store, row.Chain, row.LineDiscount, row.UnattributedDiscount, term)).ToArray();
-        var next = rows.Length > take ? WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(
-            new PersonalCursor(rows[take - 1].Revision.PurchaseDate, rows[take - 1].Line.Id))) : null;
-        return new PersonalPricesView(items, next);
+        var next = found.Count > take ? WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(found[take - 1].Position)) : null;
+        return new PersonalPricesView(found.Take(take).Select(row => row.View).ToArray(), next);
     }
 
-    private static PersonalPriceView View(ReceiptRevision revision, ReceiptLineVersion line, CommercialProduct? product,
-        ProductFormat? format, Store? store, RetailChain? chain, bool lineDiscount,
-        bool unattributedDiscount, string? term)
+    private static PersonalPriceView View(Row row, PromotionKind promotion, PriceBasis? onlyBasis, string? term)
     {
+        var (revision, line, format) = (row.Revision, row.Line, row.Format);
+        var product = row.IsVerified ? row.Product : null;
+        // An unknown quantity (no origin, or none printed) never yields a unit or normalized price: only the line net is shown.
+        var quantityKnown = line.QuantitySource != ValueOrigin.Unknown && line.Quantity is > 0m;
         // The line pins the format ID. Superseding a format creates a separate row and leaves its published quantities intact.
         var netQuantity = line.FormatNetQuantity ?? format?.NetQuantity;
         var netUnit = line.FormatNetUnit ?? format?.NetUnit;
@@ -110,41 +153,40 @@ internal static class PersonalPriceEndpoints
         var physical = netQuantity.HasValue || format?.DrainedQuantity is not null || format?.PackCount is not null;
         var applied = new PriceLineInput(PriceLineKind.Product,
             line.Quantity, ReadUnit(line.SaleUnit), line.PrintedUnitPrice, line.NetAmount, revision.Currency);
-        var prices = line.Kind != ReceiptLineKind.Product ? [] :
-            Enum.GetValues<PriceBasis>().Select(basis => PriceNormalizer.NormalizePersonal(applied, physical ? snapshot : null, basis))
+        var identity = product is null ? null : (Guid?)PriceSeries.ComparisonIdentity(product.Id, product.MerchandiseProductId);
+        var prices = line.Kind != ReceiptLineKind.Product || !quantityKnown ? [] :
+            (onlyBasis is { } wanted ? [wanted] : Enum.GetValues<PriceBasis>())
+                .Select(basis => PriceNormalizer.NormalizePersonal(applied, physical ? snapshot : null, basis))
                 .Where(normalized => normalized.IsKnown)
                 .Select(normalized => new PersonalUnitPriceView(normalized.Basis!.Value.ToString(), Format(normalized.NormalizedValue)!,
-                    MarketQuery.DenominatorText(normalized.Basis!.Value))).ToArray();
+                    PriceSeries.Unit(normalized.Basis!.Value), PriceContracts.Series(normalized.Basis!.Value),
+                    PriceSeries.Key(identity, normalized.Basis!.Value, revision.Currency, line.FormatId))).ToArray();
         var printed = line.ManualDescription ?? line.RawText;
-        var identity = product is null ? "Unresolved" : "Verified";
-        var matchedOn = string.IsNullOrEmpty(term) ? null
-            : product is not null && product.CanonicalName.Contains(term, StringComparison.OrdinalIgnoreCase) ? "ProductName" : "PrintedText";
-        var comparable = line.Kind == ReceiptLineKind.Product && product is not null && prices.Length > 0;
-        var reason = comparable ? null : line.Kind != ReceiptLineKind.Product ? "NotAProductLine"
-            : product is null ? "IdentityUnresolved" : "NoNormalizedPrice";
+        PersonalPriceMatch? matchedOn = string.IsNullOrEmpty(term) ? null
+            : product is not null && product.CanonicalName.Contains(term, StringComparison.OrdinalIgnoreCase) ? PersonalPriceMatch.ProductName
+            : PersonalPriceMatch.PrintedText;
+        var comparable = prices.Any(price => price.SeriesKey is not null);
+        PersonalPriceNotComparable? reason = comparable ? null
+            : line.Kind != ReceiptLineKind.Product ? PersonalPriceNotComparable.NotAProductLine
+            : product is null ? PersonalPriceNotComparable.IdentityUnresolved
+            : !quantityKnown ? PersonalPriceNotComparable.QuantityUnknown
+            : PersonalPriceNotComparable.NoNormalizedPrice;
         return new PersonalPriceView(revision.ReceiptId, line.LineIdentityId, revision.PurchaseDate, revision.Currency,
-            product?.CanonicalName ?? printed, line.Kind.ToString(), chain?.CanonicalName,
-            store?.Address, store?.City, revision.MerchantName, line.SaleUnit, Format(line.Quantity),
+            product?.CanonicalName ?? printed, line.Kind.ToString(), row.Chain?.CanonicalName,
+            row.Store?.Address, row.Store?.City, revision.MerchantName, line.SaleUnit, quantityKnown ? Format(line.Quantity) : null,
             ReceiptInput.Format(line.NetAmount, 2), Format(line.ManualUnitPrice ?? line.PrintedUnitPrice), prices,
             new PersonalFormatView(Format(netQuantity), netUnit, Format(format?.DrainedQuantity), format?.DrainedUnit,
                 format?.PackCount, Format(format?.QuantityPerPiece), format?.NetUnit),
             revision.Id, product?.Id, product?.CanonicalName, line.FormatId, revision.StoreId,
-            store?.ChainId, printed, identity, matchedOn, lineDiscount ? "Discounted" : unattributedDiscount ? "Unknown" : "None",
-            line.QuantitySource.ToString(), comparable, reason);
+            row.Store?.ChainId, printed, product is null ? PersonalPriceIdentity.Unresolved : PersonalPriceIdentity.Verified, matchedOn,
+            PriceContracts.Promotion(promotion), line.QuantitySource.ToString(), comparable, reason);
     }
 
     private static string? Format(decimal? value) => value?.ToString("0.##########", CultureInfo.InvariantCulture);
 
-    private static PriceUnit? ReadUnit(string? unit) => unit?.Trim().ToLowerInvariant() switch
-    {
-        "g" or "gr" or "gram" or "grams" or "grammi" => PriceUnit.Gram,
-        "kg" or "kilo" or "kilogram" or "kilograms" or "chilo" or "chilogrammi" => PriceUnit.Kilogram,
-        "ml" or "milliliter" or "millilitri" => PriceUnit.Milliliter,
-        "cl" or "centiliter" or "centilitri" => PriceUnit.Centiliter,
-        "l" or "lt" or "liter" or "litre" or "litri" or "litro" => PriceUnit.Liter,
-        "pz" or "pc" or "pcs" or "piece" or "pieces" or "pezzo" or "pezzi" or "n" or "nr" or "unit" or "unita" => PriceUnit.Piece,
-        _ => null
-    };
+    private static PriceUnit? ReadUnit(string? unit) => PriceUnitParser.TryParse(unit, out var parsed) ? parsed : null;
+
+    private static ReceiptApiException Invalid(string code) => new(422, code);
 
     private static PersonalCursor ReadCursor(string value)
     {
@@ -153,24 +195,58 @@ internal static class PersonalPriceEndpoints
             try
             {
                 if (JsonSerializer.Deserialize<PersonalCursor>(WebEncoders.Base64UrlDecode(value)) is { } cursor &&
-                    cursor.Day != default && cursor.LineId != Guid.Empty)
+                    cursor.Day != default && cursor.ReceiptId != Guid.Empty && cursor.LineId != Guid.Empty)
                     return cursor;
             }
             catch (Exception exception) when (exception is FormatException or JsonException) { }
         }
-        throw new ReceiptApiException(400, "invalid_price_cursor");
+        throw Invalid("invalid_price_cursor");
     }
 
-    private sealed record PersonalCursor(DateOnly Day, Guid LineId);
+    private sealed record PersonalCursor(DateOnly Day, Guid ReceiptId, Guid LineId);
+
+    private sealed class Row
+    {
+        public required ReceiptRevision Revision { get; init; }
+        public required ReceiptLineVersion Line { get; init; }
+        public CommercialProduct? Product { get; init; }
+        public ProductFormat? Format { get; init; }
+        public Store? Store { get; init; }
+        public RetailChain? Chain { get; init; }
+        public bool Discounted { get; init; }
+        public bool IsVerified { get; init; }
+    }
 }
 
+[JsonConverter(typeof(JsonStringEnumConverter<PersonalPriceIdentity>))]
+internal enum PersonalPriceIdentity { Verified, Unresolved }
+
+[JsonConverter(typeof(JsonStringEnumConverter<PersonalPriceMatch>))]
+internal enum PersonalPriceMatch { ProductName, PrintedText }
+
+/// <summary>Why a line has no comparable price: not a product line, no verified product, unknown quantity, or no price on any series.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PersonalPriceNotComparable>))]
+internal enum PersonalPriceNotComparable { NotAProductLine, IdentityUnresolved, QuantityUnknown, NoNormalizedPrice }
+
 internal sealed record PersonalPricesView(PersonalPriceView[] Items, string? NextCursor);
+
+/// <summary>
+/// One own purchase line. <c>LineNet</c> is always shown when known; <c>SaleQuantity</c> and <c>Prices</c> only when the quantity is known
+/// (<c>QuantityOrigin</c> not Unknown). <c>Promotion</c> is the promotion kind of the line as the market projection reads it.
+/// <c>Comparable</c> is true when at least one price has a <c>SeriesKey</c>; otherwise <c>ComparableReason</c> says why.
+/// </summary>
 internal sealed record PersonalPriceView(Guid ReceiptId, Guid LineId, DateOnly Date, string Currency, string? Name, string Kind,
     string? Chain, string? StoreAddress, string? StoreCity, string? PrintedMerchant, string? SaleUnit, string? SaleQuantity,
     string? LineNet, string? RecordedUnitPrice, PersonalUnitPriceView[] Prices, PersonalFormatView Format,
     Guid RevisionId, Guid? ProductId, string? ProductName, Guid? FormatId, Guid? StoreId, Guid? ChainId, string? PrintedDescription,
-    string Identity, string? MatchedOn, string Promotion, string QuantityOrigin, bool Comparable, string? ComparableReason);
-/// <summary><c>Unit</c> is the denominator of <c>Amount</c> (kg, l, pz or pack): a trend series is one (product, basis, unit, currency).</summary>
-internal sealed record PersonalUnitPriceView(string Basis, string Amount, string Unit);
+    PersonalPriceIdentity Identity, PersonalPriceMatch? MatchedOn, PricePromotion Promotion, string QuantityOrigin, bool Comparable,
+    PersonalPriceNotComparable? ComparableReason);
+
+/// <summary>
+/// A normalized price of the line in one basis. <c>Unit</c> is the denominator (kg, l, pz or pack). <c>SeriesKey</c> is the opaque key of
+/// its trend series (same rule as the market's: comparison identity, basis, unit, currency and, for Pack, format), null when the price can be
+/// compared with nothing (unresolved identity, pack price without format); <c>SeriesBasis</c> is the basis as an enum.
+/// </summary>
+internal sealed record PersonalUnitPriceView(string Basis, string Amount, string Unit, PriceSeriesBasis SeriesBasis, string? SeriesKey);
 internal sealed record PersonalFormatView(string? NetQuantity, string? NetUnit, string? DrainedQuantity, string? DrainedUnit,
     int? PackCount, string? PerPieceQuantity, string? PerPieceUnit);
