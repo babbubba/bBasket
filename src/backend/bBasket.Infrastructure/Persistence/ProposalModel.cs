@@ -167,6 +167,7 @@ internal static class ProposalModel
             operation.Property(row => row.Operation).HasMaxLength(200);
             operation.Property(row => row.PayloadHash).HasMaxLength(64);
             operation.Property(row => row.Location).HasMaxLength(400);
+            operation.Property(row => row.ETag).HasMaxLength(64);
             operation.HasOne<BasketUser>().WithMany().HasForeignKey(row => row.ActorId).OnDelete(DeleteBehavior.Cascade);
         });
     }

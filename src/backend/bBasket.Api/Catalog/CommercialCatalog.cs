@@ -327,7 +327,7 @@ internal sealed class CommercialCatalog(BasketDbContext db, CatalogWriter writer
         };
         await writer.WriteAsync(async () =>
         {
-            if (!await db.RetailChains.AnyAsync(chain => chain.Id == input.ChainId, ct))
+            if (!await db.RetailChains.AnyAsync(chain => chain.Id == input.ChainId && chain.Status == CatalogStatus.Verified, ct))
                 throw new CatalogApiException(422, "unknown_retail_chain");
             if (input.StoreId is { } storeId && !await db.Stores.AnyAsync(store => store.Id == storeId && store.ChainId == input.ChainId, ct))
                 throw new CatalogApiException(422, "store_chain_mismatch");

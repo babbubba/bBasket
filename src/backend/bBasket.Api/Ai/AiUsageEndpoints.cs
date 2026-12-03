@@ -430,11 +430,9 @@ internal static class AiUsageEndpoints
         if (request is not { LimitUsd: >= 0 and <= 1_000_000_000m, Enabled: not null } ||
             (request.WarnPercent ?? 80) is < 1 or > 100)
             throw new UsageQueryException(400, "invalid_budget");
-        var values = http.Request.Headers.IfMatch;
-        if (values.Count == 0) throw new UsageQueryException(428, "if_match_required");
-        if (values.Count != 1 || values[0] is not { Length: >= 3 } value || value[0] != '"' || value[^1] != '"' ||
-            !long.TryParse(value.AsSpan(1, value.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version))
-            throw new UsageQueryException(400, "invalid_if_match");
+        var state = IfMatchHeader.Read(http.Request, out var version);
+        if (state == IfMatchState.Missing) throw new UsageQueryException(428, "if_match_required");
+        if (state == IfMatchState.Invalid) throw new UsageQueryException(400, "invalid_if_match");
         var now = clock.GetUtcNow();
         if (!await AiUsageBudgetStore.SaveAsync(db, request.LimitUsd.Value, request.WarnPercent ?? 80, request.Enabled.Value, version, now, token))
             throw new UsageQueryException(412, "budget_version_mismatch");

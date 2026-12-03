@@ -6,11 +6,16 @@ namespace bBasket.Domain.Catalog;
 
 /// <summary>
 /// Versioned, deliberately conservative normalizer for printed store addresses (<c>address-norm-v1</c>), shared by every
-/// write and every lookup of a store address: accents removed, upper case, punctuation folded to single spaces, the
-/// unambiguous Italian street-type abbreviations at the start of the address expanded (<c>V.</c> VIA, <c>V.LE</c> VIALE,
-/// <c>P.ZZA</c>/<c>P.ZA</c> PIAZZA, <c>C.SO</c> CORSO, <c>L.GO</c> LARGO, <c>STR.</c> STRADA, <c>LOC.</c> LOCALITA,
-/// <c>FRAZ.</c> FRAZIONE), <c>S.N.C.</c>/<c>SNC</c> unified as <c>SNC</c> (no civic number), a civic letter glued to its
-/// number (<c>12/A</c> becomes <c>12A</c>) and the civic marker <c>N.</c>/<c>N°</c> dropped before a number.
+/// write and every lookup of a store address. The key is the street and civic number only, whatever the printed layout:
+/// <list type="bullet">
+/// <item>Unicode NFKC, then diacritics removed and upper case; punctuation folded to single spaces.</item>
+/// <item>The unambiguous Italian street-type abbreviations at the start of the address are expanded (<c>V.</c> VIA, <c>V.LE</c> VIALE,
+/// <c>P.ZZA</c>/<c>P.ZA</c> PIAZZA, <c>C.SO</c> CORSO, <c>L.GO</c> LARGO, <c>STR.</c> STRADA, <c>LOC.</c> LOCALITA, <c>FRAZ.</c> FRAZIONE).</item>
+/// <item><c>S.N.C.</c>/<c>SNC</c> become <c>SNC</c> (no civic number); the civic marker <c>N.</c>/<c>N°</c> before a number is dropped;
+/// a civic letter joins its number: <c>12 A</c> = <c>12/A</c> = <c>12A</c>.</item>
+/// <item>Everything from the first isolated five-digit postal code on (postal code, city, province) is cut, so
+/// <c>Via X 12, 00100 Roma RM</c> and <c>Via X 12</c> are the same key; a province code ending the line after the civic number (<c>MI</c>, <c>(MI)</c>) is dropped.</item>
+/// </list>
 /// Anything ambiguous (<c>S.</c> SAN or STRADA, a bare <c>P.</c>, ...) is left untouched, and a different civic number is a
 /// different key. There is no fuzzy logic here: equality only. Any change of behavior needs a new version string.
 /// </summary>
@@ -18,18 +23,11 @@ public static partial class AddressNormalizer
 {
     public const string Version = "address-norm-v1";
 
-    /// <summary>Normalized key, or null when the text has no letters or digits.</summary>
+    /// <summary>Normalized street + civic key, or null when the text has no letters or digits before the postal code.</summary>
     public static string? Normalize(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw)) return null;
-        var builder = new StringBuilder(raw.Length);
-        foreach (var character in raw.Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
-            builder.Append(char.ToUpperInvariant(character));
-        }
-        // Ordinal indicators (N°, Nº) are not letters of the address; a civic letter after a slash joins its number (12/A = 12A).
-        var text = CivicLetter().Replace(builder.ToString().Replace('º', ' ').Replace('ª', ' ').Trim(), "$1$2");
+        var text = Fold(raw);
+        if (text is null) return null;
         // The street type is expanded on the dotted raw form ("V.ROMA", "P.ZZA GARIBALDI"), before punctuation is folded.
         var start = StreetType().Match(text);
         if (start.Success)
@@ -43,12 +41,22 @@ public static partial class AddressNormalizer
         var key = Spaces().Replace(folded.ToString(), " ").Trim();
         key = NoCivicNumber().Replace(key, "SNC");
         key = CivicMarker().Replace(key, "");
-        return key.Length == 0 ? null : key;
+        key = CivicLetter().Replace(key, "$1$2");
+        var tokens = key.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        // The postal code starts the locality part of the line (city, province): the key is what comes before it.
+        var postal = tokens.Count < 2 ? -1 : tokens.FindIndex(1, token => token.Length == 5 && token.All(char.IsAsciiDigit));
+        if (postal > 0) tokens.RemoveRange(postal, tokens.Count - postal);
+        // A trailing province code follows the civic number ("Via X 12 Roma RM"); a street that ends with such a word ("Via del Re")
+        // has no civic number before it and is kept.
+        if (tokens.Count >= 3 && Provinces.Contains(tokens[^1]) &&
+            tokens.Take(tokens.Count - 1).Any(token => token == "SNC" || CivicToken().IsMatch(token)))
+            tokens.RemoveAt(tokens.Count - 1);
+        return tokens.Count == 0 ? null : string.Join(' ', tokens);
     }
 
     /// <summary>
-    /// Best-effort civic number of a normalized address: the last short number (optionally with a letter) or <c>SNC</c> that is
-    /// not a five-digit postal code. Used only to qualify candidates, never to match.
+    /// Best-effort civic number of a normalized address: the last short number (optionally with a letter) or <c>SNC</c>.
+    /// Used only to qualify candidates, never to match.
     /// </summary>
     public static string? Civic(string? normalized)
     {
@@ -67,11 +75,55 @@ public static partial class AddressNormalizer
         return codes.Length == 1 ? codes[0] : null;
     }
 
+    /// <summary>
+    /// Splits a printed address line at its unambiguous postal code: the street part (as printed, trimmed of separators), the postal
+    /// code and the words after it without a final province code ("Via X 12, 00100 Roma RM" is "Via X 12", "00100", "Roma").
+    /// Without one unambiguous postal code the whole text is the street and the other parts are null.
+    /// </summary>
+    public static (string? Street, string? PostalCode, string? City) Split(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return (null, null, null);
+        var text = raw.Trim();
+        var postal = PostalCode(text);
+        if (postal is null) return (text, null, null);
+        var index = PostalToken().Match(text).Index;
+        var street = text[..index].Trim(' ', ',', '-', '.', ';');
+        var tail = text[(index + postal.Length)..].Trim(' ', ',', '-', '.', ';');
+        tail = ProvinceSuffix().Replace(tail, "").Trim(' ', ',', '-', '.', '(', ')');
+        return (street.Length == 0 ? null : street, postal, tail.Length is > 0 and <= 120 && tail.Any(char.IsLetter) ? tail : null);
+    }
+
+    /// <summary>NFKC, ordinal indicators dropped, diacritics removed, upper case; null when empty.</summary>
+    private static string? Fold(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+        // Ordinal indicators (N°, Nº) are not letters of the address: NFKC would turn them into O and A.
+        var compatible = raw.Replace('º', ' ').Replace('ª', ' ').Replace('°', ' ').Normalize(NormalizationForm.FormKC);
+        var builder = new StringBuilder(compatible.Length);
+        foreach (var character in compatible.Normalize(NormalizationForm.FormD))
+        {
+            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
+            builder.Append(char.ToUpperInvariant(character));
+        }
+        var text = builder.ToString().Normalize(NormalizationForm.FormC).Trim();
+        return text.Length == 0 ? null : text;
+    }
+
     private static readonly KeyValuePair<string, string>[] Types =
     [
         new("viale", "VIALE"), new("piazza", "PIAZZA"), new("corso", "CORSO"), new("largo", "LARGO"),
         new("strada", "STRADA"), new("localita", "LOCALITA"), new("frazione", "FRAZIONE"), new("via", "VIA")
     ];
+
+    /// <summary>Italian province codes, dropped only as the last token after a civic number.</summary>
+    private static readonly HashSet<string> Provinces = new(StringComparer.Ordinal)
+    {
+        "AG", "AL", "AN", "AO", "AP", "AQ", "AR", "AT", "AV", "BA", "BG", "BI", "BL", "BN", "BO", "BR", "BS", "BT", "BZ", "CA", "CB", "CE",
+        "CH", "CL", "CN", "CO", "CR", "CS", "CT", "CZ", "EN", "FC", "FE", "FG", "FI", "FM", "FR", "GE", "GO", "GR", "IM", "IS", "KR", "LC",
+        "LE", "LI", "LO", "LT", "LU", "MB", "MC", "ME", "MI", "MN", "MO", "MS", "MT", "NA", "NO", "NU", "OR", "PA", "PC", "PD", "PE", "PG",
+        "PI", "PN", "PO", "PR", "PT", "PU", "PV", "PZ", "RA", "RC", "RE", "RG", "RI", "RM", "RN", "RO", "SA", "SI", "SO", "SP", "SR", "SS",
+        "SU", "SV", "TA", "TE", "TN", "TO", "TP", "TR", "TS", "TV", "UD", "VA", "VB", "VC", "VE", "VI", "VR", "VT", "VV"
+    };
 
     [GeneratedRegex(@"^(?:(?<viale>V\.LE\.?(?![A-Z])|VLE\.)|(?<piazza>P\.ZZA\.?(?![A-Z])|P\.ZA\.?(?![A-Z])|PZZA\.|PZA\.)|(?<corso>C\.SO\.?(?![A-Z])|CSO\.)|(?<largo>L\.GO\.?(?![A-Z])|LGO\.)|(?<strada>STR\.)|(?<localita>LOC\.)|(?<frazione>FRAZ\.)|(?<via>V\.))\s*")]
     private static partial Regex StreetType();
@@ -85,7 +137,8 @@ public static partial class AddressNormalizer
     [GeneratedRegex(@"(?<![A-Z0-9])N (?=\d)")]
     private static partial Regex CivicMarker();
 
-    [GeneratedRegex(@"(?<![A-Z0-9])(\d{1,4}) ?/ ?([A-Z])(?![A-Z0-9])")]
+    /// <summary>A one-letter civic suffix joins its number once punctuation is folded: "12/A", "12 A" and "12A" are "12A".</summary>
+    [GeneratedRegex(@"(?<![A-Z0-9])(\d{1,4}) ([A-Z])(?![A-Z0-9])")]
     private static partial Regex CivicLetter();
 
     [GeneratedRegex(@"^\d{1,4}[A-Z]?$")]
@@ -93,4 +146,7 @@ public static partial class AddressNormalizer
 
     [GeneratedRegex(@"(?<!\d)\d{5}(?!\d)")]
     private static partial Regex PostalToken();
+
+    [GeneratedRegex(@"[\s,(]+[A-Za-z]{2}\)?$")]
+    private static partial Regex ProvinceSuffix();
 }

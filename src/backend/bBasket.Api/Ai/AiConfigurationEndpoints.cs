@@ -64,11 +64,9 @@ internal static partial class AiConfigurationEndpoints
         if (request.Model.Length > limit || (provider == AiProviderKind.OpenRouter && !SlugCharacters().IsMatch(request.Model)))
             throw new AiConfigurationException(400, "invalid_model_selection");
 
-        var values = http.Request.Headers.IfMatch;
-        if (values.Count == 0) throw new AiConfigurationException(428, "if_match_required");
-        if (values.Count != 1 || values[0] is not { Length: >= 3 } value || value[0] != '"' || value[^1] != '"' ||
-            !long.TryParse(value.AsSpan(1, value.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version))
-            throw new AiConfigurationException(400, "invalid_if_match");
+        var state = IfMatchHeader.Read(http.Request, out var version);
+        if (state == IfMatchState.Missing) throw new AiConfigurationException(428, "if_match_required");
+        if (state == IfMatchState.Invalid) throw new AiConfigurationException(400, "invalid_if_match");
 
         var updated = await store.SaveAsync(Enum.Parse<AiSpecialist>(specialist), provider, request.Model, version,
             actor.UserId, actor.SecurityStamp, token);

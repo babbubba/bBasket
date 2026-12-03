@@ -1,6 +1,3 @@
-using System.Globalization;
-using System.Text;
-using System.Text.RegularExpressions;
 using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -19,18 +16,15 @@ public sealed class StoreResolverOptions
     public double SimilarityFloor { get; set; } = 0.35;
 }
 
-/// <summary>The merchant facts printed on a receipt (or typed by its owner). Every field is optional; nothing is ever invented.</summary>
-public sealed record PrintedMerchant(string? Name, string? Address, string? VatNumber = null, string? StoreCode = null,
-    string? PostalCode = null);
-
 /// <summary>
-/// Deterministic store resolution from the printed merchant facts of a draft (no AI): the chain comes from an exact chain alias or
-/// canonical name; a store is assigned only through a verified store code inside that chain, or through the unique exact
-/// <see cref="AddressNormalizer"/> key of that chain. Anything else (address variants, ambiguity, conflicts) is returned as
-/// candidates with evidence flags and never assigned: pg_trgm proposes, it never decides. A VAT number belongs to a legal entity
-/// that can operate many stores and chains, so it only qualifies a candidate and never identifies a store.
+/// Deterministic store resolution from the printed merchant facts of a draft (no AI): the chain comes from an exact verified chain
+/// alias or normalized name; a store is assigned only through a verified store code inside that chain, or, when no code is printed,
+/// through the unique exact <see cref="AddressNormalizer"/> key (street and civic) of that chain. Anything else (address variants,
+/// ambiguity, a printed code the catalog does not know, a code and an address that disagree) is returned as candidates with evidence
+/// flags and never assigned: pg_trgm proposes, it never decides. A VAT number belongs to a legal entity that can operate many stores
+/// and chains, so it only qualifies a candidate and never identifies a store. Only Verified chains and stores are read.
 /// </summary>
-public sealed partial class StoreResolver(BasketDbContext db, IOptions<StoreResolverOptions>? options = null)
+public sealed class StoreResolver(BasketDbContext db, IOptions<StoreResolverOptions>? options = null)
 {
     private readonly StoreResolverOptions settings = options?.Value ?? new StoreResolverOptions();
 
@@ -53,17 +47,16 @@ public sealed partial class StoreResolver(BasketDbContext db, IOptions<StoreReso
     /// <summary>Resolution of printed facts, ignoring any store already chosen on the draft (a fresh look at the evidence).</summary>
     public async Task<ReceiptStoreResolution> ResolveAsync(PrintedMerchant printed, CancellationToken ct)
     {
-        var name = Key(printed.Name);
+        var name = RetailerNormalizer.NameKey(printed.Name);
         if (name is null) return Unresolved(null, ResolutionReasons.NoMerchantName);
-        var chains = await ChainLookup.FindAsync(db, name, null, ct);
+        var chains = await ChainLookup.FindAsync(db, name, null, verifiedOnly: true, ct);
         if (chains.Length == 0) return Unresolved(null, ResolutionReasons.UnknownChain);
         if (chains.Length > 1) return Unresolved(null, ResolutionReasons.AmbiguousChain);
         var chainId = chains[0];
 
-        var code = printed.StoreCode?.Trim().ToUpperInvariant();
-        if (code is { Length: 0 }) code = null;
+        var code = RetailerNormalizer.StoreCode(printed.StoreCode);
         var address = AddressNormalizer.Normalize(printed.Address);
-        var postalCode = RetailerKeys.PostalCode(printed.PostalCode);
+        var postalCode = RetailerNormalizer.PostalCode(printed.PostalCode);
         var limit = Limit;
         var verified = db.Stores.AsNoTracking().Where(row => row.IsVerified && row.ChainId == chainId);
         var byCode = code is not null
@@ -74,13 +67,21 @@ public sealed partial class StoreResolver(BasketDbContext db, IOptions<StoreReso
         var byAddress = exactAddress.Where(row => postalCode is null || row.PostalCode is null || row.PostalCode == postalCode).ToArray();
 
         var reasons = new List<string>();
-        // The printed code is unique inside a chain; a different store at the same address is a conflict, not a tie-break.
-        if (byCode.Length == 1 && (byAddress.Length == 0 || byAddress.All(row => row.Id == byCode[0].Id)))
-            return Matched(chainId, byCode[0]);
-        if (byCode.Length == 0 && byAddress.Length == 1) return Matched(chainId, byAddress[0]);
-        if (byCode.Length >= 1 && byAddress.Any(row => byCode.All(coded => coded.Id != row.Id))) reasons.Add(ResolutionReasons.StoreConflict);
-        else if (byCode.Length == 0 && byAddress.Length > 1) reasons.Add(ResolutionReasons.StoreAddressAmbiguous);
-        if (code is not null && byCode.Length == 0) reasons.Add(ResolutionReasons.StoreCodeUnknown);
+        if (code is not null)
+        {
+            // The printed code is unique inside a chain; a different store at the same address is a conflict, never a tie-break.
+            if (byCode.Length == 1)
+            {
+                if (byAddress.All(row => row.Id == byCode[0].Id)) return Matched(chainId, byCode[0]);
+                reasons.Add(ResolutionReasons.StoreConflict);
+            }
+            // A printed code the catalog does not know never resolves through the address: a store at that address with another
+            // verified code is a conflict; one without a code may be the same store, which only the owner can confirm.
+            else if (byAddress.Any(row => row.VerifiedStoreCode is not null)) reasons.AddRange([ResolutionReasons.StoreConflict, ResolutionReasons.StoreCodeUnknown]);
+            else reasons.Add(ResolutionReasons.StoreCodeUnknown);
+        }
+        else if (byAddress.Length == 1) return Matched(chainId, byAddress[0]);
+        else if (byAddress.Length > 1) reasons.Add(ResolutionReasons.StoreAddressAmbiguous);
 
         var candidates = new Dictionary<Guid, (Store Store, List<string> Matches, double? Similarity)>();
         foreach (var store in byCode) Add(store, "StoreCode", null);
@@ -105,11 +106,11 @@ public sealed partial class StoreResolver(BasketDbContext db, IOptions<StoreReso
             .ThenByDescending(row => row.Similarity ?? 0).ThenBy(row => row.Store.Id).Take(limit).ToArray();
         var vats = await VatsAsync(chosen.Select(row => row.Store.LegalEntityId).OfType<Guid>().Distinct().ToArray(), ct);
         var country = await db.RetailChains.AsNoTracking().Where(row => row.Id == chainId).Select(row => row.Country).SingleAsync(ct);
-        var printedVat = RetailerKeys.Vat(printed.VatNumber, country);
+        var printedVat = RetailerNormalizer.Vat(printed.VatNumber, country);
         return new ReceiptStoreResolution("Candidates", chainId, null,
             chosen.Select(row => new ReceiptStoreCandidate(row.Store.Id, row.Store.VerifiedStoreCode, row.Store.Address, row.Store.City,
                 row.Matches.ToArray(), row.Store.PostalCode, row.Store.ChainId, row.Similarity,
-                Evidence(row.Store, chainId, address, postalCode, code, printedVat,
+                Evidence(row.Store, address, RetailerNormalizer.NameKey(printed.Address), postalCode, code, printedVat,
                     row.Store.LegalEntityId is { } legal && vats.TryGetValue(legal, out var vat) ? vat : null))).ToArray(),
             reasons);
 
@@ -122,20 +123,20 @@ public sealed partial class StoreResolver(BasketDbContext db, IOptions<StoreReso
 
     /// <summary>
     /// What a store has in common with the printed facts. Each flag is true (same), false (different) or null (not comparable:
-    /// one side is missing). The city is only ever positive evidence: it is found inside the printed address text.
+    /// one side is missing). The city is only ever positive evidence: it is found inside the whole printed address line (<paramref name="printedText"/>, name-key form). Candidates always
+    /// belong to the recognized chain, so there is no chain flag.
     /// </summary>
-    public static StoreEvidence Evidence(Store store, Guid chainId, string? printedAddressKey, string? printedPostalCode,
-        string? printedCode, string? printedVat, string? storeVat)
+    public static StoreEvidence Evidence(Store store, string? printedAddressKey, string? printedText, string? printedPostalCode, string? printedCode,
+        string? printedVat, string? storeVat)
     {
         bool? Same(string? left, string? right) => left is null || right is null ? null : string.Equals(left, right, StringComparison.Ordinal);
-        var storeAddress = store.NormalizedAddress;
         var printedCivic = AddressNormalizer.Civic(printedAddressKey);
-        var storeCivic = AddressNormalizer.Civic(storeAddress);
-        var cityKey = AddressNormalizer.Normalize(store.City);
-        bool? city = cityKey is not null && printedAddressKey is not null && $" {printedAddressKey} ".Contains($" {cityKey} ", StringComparison.Ordinal)
+        var storeCivic = AddressNormalizer.Civic(store.NormalizedAddress);
+        var cityKey = RetailerNormalizer.NameKey(store.City);
+        bool? city = cityKey is not null && printedText is not null && $" {printedText} ".Contains($" {cityKey} ", StringComparison.Ordinal)
             ? true : null;
-        return new StoreEvidence(store.ChainId == chainId, Same(printedPostalCode, RetailerKeys.PostalCode(store.PostalCode)), city,
-            Same(printedCivic, storeCivic), Same(printedCode, store.VerifiedStoreCode?.Trim().ToUpperInvariant()), Same(printedVat, storeVat));
+        return new StoreEvidence(Same(printedPostalCode, RetailerNormalizer.PostalCode(store.PostalCode)), city,
+            Same(printedCivic, storeCivic), Same(printedCode, RetailerNormalizer.StoreCode(store.VerifiedStoreCode)), Same(printedVat, storeVat));
     }
 
     private async Task<Dictionary<Guid, string>> VatsAsync(Guid[] legalEntityIds, CancellationToken ct)
@@ -147,66 +148,4 @@ public sealed partial class StoreResolver(BasketDbContext db, IOptions<StoreReso
 
     private static ReceiptStoreResolution Unresolved(Guid? chainId, string reason, IReadOnlyList<string>? more = null)
         => new("Unresolved", chainId, null, [], [reason, .. more ?? []]);
-
-    /// <summary>
-    /// Uppercase, accents removed, punctuation folded to single spaces; equality only. Mirrors the retailer catalog key
-    /// (Api <c>RetailerText.Key</c>) that normalizes chain names and aliases at write time: keep both in sync. Store addresses use
-    /// <see cref="AddressNormalizer"/> instead.
-    /// </summary>
-    internal static string? Key(string? value)
-    {
-        value = value?.Trim();
-        if (string.IsNullOrEmpty(value) || value.Any(char.IsControl)) return null;
-        var builder = new StringBuilder(value.Length);
-        foreach (var character in value.Normalize(NormalizationForm.FormD))
-        {
-            if (CharUnicodeInfo.GetUnicodeCategory(character) == UnicodeCategory.NonSpacingMark) continue;
-            builder.Append(char.IsLetterOrDigit(character) ? char.ToUpperInvariant(character) : ' ');
-        }
-        var key = Spaces().Replace(builder.ToString(), " ").Trim();
-        return key.Length == 0 ? null : key;
-    }
-
-    [GeneratedRegex(" {2,}")]
-    private static partial Regex Spaces();
-}
-
-/// <summary>Normalizers of the small retailer facts compared as text (the VAT number and the postal code).</summary>
-public static class RetailerKeys
-{
-    public static string? PostalCode(string? value)
-    {
-        value = value?.Replace(" ", "", StringComparison.Ordinal).Trim().ToUpperInvariant();
-        return string.IsNullOrEmpty(value) ? null : value;
-    }
-
-    /// <summary>Normalizes a printed VAT number: separators dropped and a matching country prefix removed. Null when not plausible.</summary>
-    public static string? Vat(string? value, string country)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return null;
-        var vat = new string(value.ToUpperInvariant().Where(character => character is not (' ' or '.' or '-' or '/')).ToArray());
-        if (vat.Length > 2 && vat.StartsWith(country, StringComparison.Ordinal)) vat = vat[2..];
-        return vat.Length is >= 2 and <= 20 && vat.All(char.IsAsciiLetterOrDigit) ? vat : null;
-    }
-}
-
-/// <summary>Exact chain lookup by normalized name or alias; shared by the resolver and the retailer approval (one definition of "same chain").</summary>
-public static class ChainLookup
-{
-    /// <summary>Chains whose normalized alias or canonical name equals <paramref name="key"/> (optionally in one country).</summary>
-    public static async Task<Guid[]> FindAsync(BasketDbContext db, string key, string? country, CancellationToken ct)
-    {
-        // Banner aliases are stored normalized (equality only); the canonical name has no normalized column, so the database
-        // narrows by the first printed word and the exact comparison runs on the few rows returned.
-        var scoped = db.RetailChains.AsNoTracking().Where(row => country == null || row.Country == country);
-        var byAlias = await scoped.Where(row => row.Aliases.Contains(key)).OrderBy(row => row.Id).Select(row => row.Id).Take(5).ToArrayAsync(ct);
-        var first = key.Split(' ')[0];
-        var rows = await scoped.Where(row => EF.Functions.ILike(row.CanonicalName, "%" + EscapeLike(first) + "%", "\\"))
-            .OrderBy(row => row.Id).Select(row => new { row.Id, row.CanonicalName }).Take(200).ToArrayAsync(ct);
-        return byAlias.Concat(rows.Where(row => StoreResolver.Key(row.CanonicalName) == key).Select(row => row.Id)).Distinct().Order().ToArray();
-    }
-
-    private static string EscapeLike(string value)
-        => value.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal)
-            .Replace("_", "\\_", StringComparison.Ordinal);
 }

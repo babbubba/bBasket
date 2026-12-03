@@ -92,8 +92,9 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
     }
 
     /// <summary>
-    /// A product or format changed status (suspension, reinstate, deprecation, merge): the sources whose line points at it
-    /// are re-evaluated across workspaces. The caller holds the changed catalog row.
+    /// A product, format, store or chain changed status (suspension, reinstate, deprecation, merge): the sources whose line (or
+    /// whose revision's store, or that store's chain) points at it are re-evaluated across workspaces. The caller holds the changed
+    /// catalog row. A store counts as verified only while its chain is Verified too.
     /// </summary>
     internal async Task IdentityChangedAsync(ProposalTargetType type, Guid id, CancellationToken ct)
     {
@@ -108,6 +109,17 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
                 SELECT s.id AS "Value" FROM personal.price_observation_sources s
                 JOIN personal.receipt_line_versions l ON l.id = s.line_version_id
                 WHERE s.status <> 'Withdrawn' AND l.format_id = {id} ORDER BY s.id
+                """).ToListAsync(ct),
+            ProposalTargetType.Store => await db.Database.SqlQuery<Guid>($"""
+                SELECT s.id AS "Value" FROM personal.price_observation_sources s
+                JOIN personal.receipt_revisions r ON r.id = s.revision_id
+                WHERE s.status <> 'Withdrawn' AND r.store_id = {id} ORDER BY s.id
+                """).ToListAsync(ct),
+            ProposalTargetType.RetailChain => await db.Database.SqlQuery<Guid>($"""
+                SELECT s.id AS "Value" FROM personal.price_observation_sources s
+                JOIN personal.receipt_revisions r ON r.id = s.revision_id
+                JOIN catalog.stores st ON st.id = r.store_id
+                WHERE s.status <> 'Withdrawn' AND st.chain_id = {id} ORDER BY s.id
                 """).ToListAsync(ct),
             _ => []
         };
@@ -350,7 +362,9 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
                      """).ToListAsync(ct))
             state.Formats[row.Id] = row;
         foreach (var row in await db.Database.SqlQuery<StoreRow>($"""
-                     SELECT id AS "Id", is_verified AS "IsVerified" FROM catalog.stores WHERE id = ANY({stores}) ORDER BY id FOR SHARE
+                     SELECT s.id AS "Id", (s.is_verified AND c.status = 'Verified') AS "IsVerified"
+                     FROM catalog.stores s JOIN catalog.retail_chains c ON c.id = s.chain_id
+                     WHERE s.id = ANY({stores}) ORDER BY s.id FOR SHARE
                      """).ToListAsync(ct))
             state.Stores[row.Id] = row.IsVerified;
         return state;

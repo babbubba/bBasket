@@ -137,7 +137,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                 throw new CatalogApiException(422, "mapping_conflict");
             var reuseId = choice?.ReuseCanonicalId ?? item.TargetCanonicalId;
             // Retailer records are never duplicated: the same normalized keys mean the same global record (link, not create).
-            if (reuseId is null && CatalogRecordSql.IsRetailer(item.TargetType)) reuseId = await RetailerApproval.FindExistingAsync(db, payload, Resolve, ct);
+            if (reuseId is null && CatalogRecordSql.IsRetailer(item.TargetType)) reuseId = await RetailerApproval.FindExistingAsync(db, item.LocalKey, payload, Resolve, ct);
             if (reuseId is { } existingId)
             {
                 var status = await CatalogRecordSql.LockAsync(db, item.TargetType, existingId, exclusive: false, ct)
@@ -218,22 +218,30 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                     });
                     break;
                 case ChainPayload chain:
-                    db.RetailChains.Add(new RetailChain { Id = id, CanonicalName = chain.Name, Country = chain.Country, Aliases = chain.Aliases });
+                    db.RetailChains.Add(new RetailChain
+                    {
+                        Id = id, CanonicalName = chain.Name, NormalizedName = chain.NormalizedName, Country = chain.Country, Aliases = chain.Aliases,
+                        Status = CatalogStatus.Verified
+                    });
                     break;
                 case LegalEntityPayload legal:
-                    db.RetailerLegalEntities.Add(new RetailerLegalEntity { Id = id, LegalName = legal.LegalName, Country = legal.Country, VatNumber = legal.VatNumber });
+                    db.RetailerLegalEntities.Add(new RetailerLegalEntity
+                    {
+                        Id = id, LegalName = legal.LegalName, NormalizedName = legal.NormalizedName, Country = legal.Country, VatNumber = legal.VatNumber,
+                        Status = CatalogStatus.Verified
+                    });
                     break;
                 case StorePayload store:
                     var storeChain = Resolve(store.Chain)!.Value;
                     var chainCountry = db.RetailChains.Local.FirstOrDefault(row => row.Id == storeChain)?.Country
                         ?? await db.RetailChains.AsNoTracking().Where(row => row.Id == storeChain).Select(row => row.Country).SingleAsync(ct);
-                    var storeKey = AddressNormalizer.Normalize(store.Address);
-                    db.Stores.Add(new Store
+                    var createdStore = new Store
                     {
-                        Id = id, ChainId = storeChain, LegalEntityId = Resolve(store.LegalEntity), VerifiedStoreCode = store.StoreCode, Address = store.Address,
-                        NormalizedAddress = storeKey, AddressNormalizerVersion = storeKey is null ? null : AddressNormalizer.Version, City = store.City,
-                        PostalCode = store.PostalCode, Country = store.Country ?? chainCountry, TimeZone = store.TimeZone, IsVerified = true
-                    });
+                        Id = id, ChainId = storeChain, LegalEntityId = Resolve(store.LegalEntity), VerifiedStoreCode = store.StoreCode, City = store.City,
+                        PostalCode = store.PostalCode, Country = store.Country ?? chainCountry, TimeZone = store.TimeZone, Status = CatalogStatus.Verified
+                    };
+                    createdStore.SetAddress(store.Address);
+                    db.Stores.Add(createdStore);
                     break;
                 case NutritionPayload nutrition:
                     await NutritionApproval.CreateAsync(db, id, nutrition, DateOnly.FromDateTime(now.UtcDateTime), curator.SaveAsync, ct);
@@ -262,7 +270,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             }
             db.CatalogRecordMetas.Add(new CatalogRecordMeta
             {
-                EntityType = item.TargetType, EntityId = id, Origin = CatalogRecordSql.IsRetailer(item.TargetType) ? CatalogOrigin.Curator : CatalogOrigin.Contribution,
+                EntityType = item.TargetType, EntityId = id, Origin = CatalogOrigin.Contribution,
                 Version = 1, UpdatedAt = now
             });
             canonical[item.LocalKey] = (id, 1, false);
@@ -366,6 +374,23 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             var item = await db.CatalogReviewItems.SingleOrDefaultAsync(row => row.Id == id, ct) ?? throw new CatalogApiException(404, "not_found");
             if (item.Status == ReviewItemStatus.Resolved) return await ViewAsync(item, ct);
             var current = await CatalogRecordSql.LockAsync(db, item.EntityType, item.EntityId, exclusive: true, ct);
+            if (item.Reason == RetailerKeyBackfill.CollisionReason && current == CatalogStatus.Verified)
+            {
+                // A key collision found by the backfill never suspended anything: Reinstate keeps the record as it is (acknowledged),
+                // Deprecate retires this duplicate. The curator can also edit the store or map later proposals first.
+                if (input.Resolution == "Deprecate")
+                {
+                    await CatalogRecordSql.SetStatusAsync(db, item.EntityType, item.EntityId, CatalogStatus.Verified, CatalogStatus.Deprecated, ct);
+                    await CatalogRecordSql.BumpVersionAsync(db, item.EntityType, item.EntityId, null, ct);
+                    await prices.IdentityChangedAsync(item.EntityType, item.EntityId, ct);
+                }
+                item.Status = ReviewItemStatus.Resolved;
+                item.ResolvedAt = clock.GetUtcNow();
+                item.Resolution = input.Resolution;
+                CatalogAudit.Record(db, item.EntityType.ToString(), item.EntityId, input.Resolution == "Deprecate" ? "DeprecatedByCurator" : "CollisionAcknowledged",
+                    actor.UserId, curator.CorrelationId, new { reason = item.Reason });
+                return await ViewAsync(item, ct);
+            }
             if (current != CatalogStatus.Conflicting) throw new CatalogApiException(409, "record_state_changed");
             var target = input.Resolution == "Reinstate" ? CatalogStatus.Verified : CatalogStatus.Deprecated;
             try
@@ -432,7 +457,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         }.Where(part => part is not null)),
         IdentifierPayload identifier => $"GTIN {identifier.Gtin}",
         NutritionPayload nutrition => NutritionApproval.Describe(nutrition),
-        ChainPayload chain => $"Retail chain {chain.Name} ({chain.Country})" + (chain.Aliases.Length == 0 ? "" : $", {chain.Aliases.Length} alias(es)"),
+        ChainPayload chain => $"Retail chain {chain.Name} ({chain.Country})" + (chain.Aliases.Length == 0 ? "" : $", aliases: {string.Join(", ", chain.Aliases)}"),
         LegalEntityPayload legal => $"Legal entity {legal.LegalName} ({legal.Country})" + (legal.VatNumber is null ? "" : $", VAT {legal.VatNumber}"),
         StorePayload store => "Store" + (store.StoreCode is null ? "" : $" code {store.StoreCode}") + (store.Address is null ? "" : $" at {store.Address}") +
             (store.City is null ? "" : $", {store.City}") + (store.PostalCode is null ? "" : $" {store.PostalCode}"),

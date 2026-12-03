@@ -30,7 +30,7 @@ public static class ResolutionReasons
     public const string StoreConflict = "StoreConflict";
     /// <summary>Several verified stores of the chain share the printed address: the owner picks one.</summary>
     public const string StoreAddressAmbiguous = "StoreAddressAmbiguous";
-    /// <summary>The printed store code is not a verified code of the recognized chain.</summary>
+    /// <summary>The printed store code is not a verified code of the recognized chain (the address then only suggests).</summary>
     public const string StoreCodeUnknown = "StoreCodeUnknown";
     /// <summary>Only suggestions exist (address variants, partial evidence); none was assigned.</summary>
     public const string StoreCandidatesOnly = "StoreCandidatesOnly";
@@ -70,8 +70,10 @@ public sealed record ReceiptStoreCandidate(Guid StoreId, string? StoreCode, stri
 /// <summary>
 /// What a candidate has in common with the printed receipt: each flag is true (same), false (different) or null (not comparable,
 /// one side is missing). <c>City</c> is only ever true or null; <c>Vat</c> compares the legal entity's VAT, never selects a store.
+/// Every candidate belongs to the recognized chain (<see cref="ReceiptStoreResolution.ChainId"/>). Reviews stored before X4-B1-fix
+/// may still carry a <c>sameChain</c> field: it is ignored when read.
 /// </summary>
-public sealed record StoreEvidence(bool SameChain, bool? PostalCode, bool? City, bool? Civic, bool? StoreCode, bool? Vat);
+public sealed record StoreEvidence(bool? PostalCode, bool? City, bool? Civic, bool? StoreCode, bool? Vat);
 
 /// <summary>
 /// Per economic line. <c>Kind</c> is the AliasResolver kind (Gtin, RetailerCode, PrivateOverride, VerifiedAlias, Candidates,

@@ -833,6 +833,7 @@ export type PrintedMerchantView = {
     city: null | string;
     postalCode: null | string;
     country: null | string;
+    street?: null | string;
 };
 
 export type ProbeRequest = {
@@ -1736,7 +1737,6 @@ export type StoreEditInput = {
 };
 
 export type StoreEvidence = {
-    sameChain: boolean;
     postalCode: null | boolean;
     city: null | boolean;
     civic: null | boolean;
@@ -1762,9 +1762,9 @@ export type StoreRelinkInput = {
 
 export type StoreRelinkPreviewItem = {
     receiptId: string;
-    revisionId: string;
-    revisionNumber: number | string;
-    purchaseDate: string;
+    revisionId: null | string;
+    revisionNumber: null | number | string;
+    purchaseDate: null | string;
     merchantName: null | string;
     currentStoreId: null | string;
     currentChainId: null | string;
@@ -1773,6 +1773,8 @@ export type StoreRelinkPreviewItem = {
     state: string;
     pendingReason: null | string;
     selectable: boolean;
+    possibleDuplicate: boolean;
+    duplicateReceiptIds: Array<string>;
 };
 
 export type StoreRelinkPreviewView = {
@@ -1796,6 +1798,11 @@ export type StoreRelinkResultView = {
 export type StoreRelinkSelectionInput = {
     receiptId: null | string;
     expectedRevisionId: null | string;
+};
+
+export type StoreSearchView = {
+    items: Array<StoreView>;
+    nextCursor: null | string;
 };
 
 export type StoreView = {
@@ -3878,6 +3885,36 @@ export type CreateStoreResponses = {
 };
 
 export type CreateStoreResponse = CreateStoreResponses[keyof CreateStoreResponses];
+
+export type SearchStoresData = {
+    body?: never;
+    path?: never;
+    query?: {
+        q?: string;
+        chainId?: string;
+        limit?: number | string;
+        cursor?: string;
+    };
+    url: '/api/v1/catalog/stores/search';
+};
+
+export type SearchStoresErrors = {
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type SearchStoresError = SearchStoresErrors[keyof SearchStoresErrors];
+
+export type SearchStoresResponses = {
+    /**
+     * OK
+     */
+    200: StoreSearchView;
+};
+
+export type SearchStoresResponse = SearchStoresResponses[keyof SearchStoresResponses];
 
 export type GetStoreData = {
     body?: never;

@@ -232,41 +232,24 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
 
         var now = clock.GetUtcNow();
         var prior = await db.ReceiptRevisions.AsNoTracking().SingleAsync(row => row.Id == current && row.ReceiptId == receiptId, ct);
-        var snapshot = await ReceiptSnapshot.ReadAsync(db, receiptId, prior.Id, published: true, ct);
-        var revision = new ReceiptRevision
-        {
-            Id = Guid.NewGuid(), WorkspaceId = workspace, ReceiptId = receiptId, PreviousRevisionId = prior.Id,
-            PublishedFromDraftId = prior.PublishedFromDraftId, RevisionNumber = prior.RevisionNumber + 1, PublishedByUserId = actor.UserId,
-            PublishedAt = now, Reason = RelinkReason, ReconciliationStatus = prior.ReconciliationStatus, StoreId = prior.StoreId,
-            MerchantName = prior.MerchantName, MerchantAddress = prior.MerchantAddress, MerchantVatNumber = prior.MerchantVatNumber,
-            ReceiptNumber = prior.ReceiptNumber, PurchaseDate = prior.PurchaseDate, PurchaseTime = prior.PurchaseTime, TimeZone = prior.TimeZone,
-            Currency = prior.Currency, DeclaredTotal = prior.DeclaredTotal, ComputedDue = prior.ComputedDue, FiscalFingerprint = prior.FiscalFingerprint
-        };
-        db.ReceiptRevisions.Add(revision);
-        await db.SaveChangesAsync(ct);
         // Same content, same line identities; only the selected lines change (non-economic revision, amounts are copied as they are).
-        var copied = snapshot.CopyTo(db, revision.Id, published: true, evaluated: null);
-        foreach (var item in work)
-        {
-            var line = copied.Single(row => row.LineIdentityId == item.View.LineIdentityId);
-            CatalogLinking.Apply(line, item.Target, item.View.TargetFormatId);
-            db.CatalogLinkEvents.Add(new CatalogLinkEvent
+        var published = await NonEconomicRevision.PublishAsync(db, prices, actor.UserId, now, receipt, prior, RelinkReason, header: null,
+            lines: (revision, copied) =>
             {
-                Id = Guid.NewGuid(), WorkspaceId = workspace, ReceiptId = receiptId, SnapshotId = revision.Id, IsPublished = true,
-                LineIdentityId = line.LineIdentityId, ProposalId = item.Target.ProposalId, BundleId = bundleId, Action = CatalogLinkAction.Relinked,
-                ProductId = line.ProductId, FormatId = line.FormatId, Reason = RelinkReason, ActorId = actor.UserId, CreatedAt = now
-            });
-        }
-        await db.SaveChangesAsync(ct);
-        await prices.RevisionPublishedAsync(revision, copied, now, ct);
-        receipt.PublishedRevisionId = revision.Id;
-        receipt.Version++;
-        db.ReceiptLifecycleAudits.Add(new ReceiptLifecycleAudit
-        {
-            Id = Guid.NewGuid(), WorkspaceId = workspace, ReceiptId = receiptId, ActorId = actor.UserId, RevisionId = revision.Id,
-            ReceiptVersion = receipt.Version, Action = ReceiptLifecycleAction.Relinked, Reason = RelinkReason, CreatedAt = now
-        });
-        return new RelinkReceiptResult(receiptId, revision.Id, revision.RevisionNumber, work.Select(row => row.View.LineIdentityId).ToArray(), false);
+                foreach (var item in work)
+                {
+                    var line = copied.Single(row => row.LineIdentityId == item.View.LineIdentityId);
+                    CatalogLinking.Apply(line, item.Target, item.View.TargetFormatId);
+                    db.CatalogLinkEvents.Add(new CatalogLinkEvent
+                    {
+                        Id = Guid.NewGuid(), WorkspaceId = workspace, ReceiptId = receiptId, SnapshotId = revision.Id, IsPublished = true,
+                        LineIdentityId = line.LineIdentityId, ProposalId = item.Target.ProposalId, BundleId = bundleId, Action = CatalogLinkAction.Relinked,
+                        ProductId = line.ProductId, FormatId = line.FormatId, Reason = RelinkReason, ActorId = actor.UserId, CreatedAt = now
+                    });
+                }
+            }, ct);
+        return new RelinkReceiptResult(receiptId, published.Revision.Id, published.Revision.RevisionNumber,
+            work.Select(row => row.View.LineIdentityId).ToArray(), false);
     }
 
     // ---- Candidate computation (shared by preview and relink) ------------------------------------------------------

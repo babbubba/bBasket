@@ -994,7 +994,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_catalog_sources_status", "status IN ('Active', 'Revoked')");
 
-                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
 
                             t.HasCheckConstraint("ck_catalog_sources_version", "canonical_version > 0 AND authorization_version > 0");
                         });
@@ -1094,6 +1094,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("ETag")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("etag");
 
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
@@ -1249,7 +1254,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_catalog_proposals_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn')");
 
-                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
                         });
                 });
 
@@ -1403,7 +1408,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_record_meta_origin", "origin IN ('Curator', 'Contribution')");
 
-                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
 
                             t.HasCheckConstraint("ck_record_meta_version", "version > 0");
                         });
@@ -1462,7 +1467,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_review_items_status", "status IN ('Open', 'Resolved')");
 
-                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
                         });
                 });
 
@@ -4073,13 +4078,31 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2)")
                         .HasColumnName("country");
 
+                    b.Property<string>("NormalizedName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Country", "CanonicalName");
 
+                    b.HasIndex("Country", "NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("ux_retail_chains_country_normalized_name")
+                        .HasFilter("normalized_name IS NOT NULL");
+
                     b.ToTable("retail_chains", "catalog", t =>
                         {
                             t.HasCheckConstraint("ck_retail_chains_country", "country ~ '^[A-Z]{2}$'");
+
+                            t.HasCheckConstraint("ck_retail_chains_status", "status IN ('Verified', 'Conflicting', 'Deprecated')");
                         });
                 });
 
@@ -4102,12 +4125,25 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(240)")
                         .HasColumnName("legal_name");
 
+                    b.Property<string>("NormalizedName")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
                     b.Property<string>("VatNumber")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("vat_number");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Country", "NormalizedName");
 
                     b.HasIndex("Country", "VatNumber")
                         .IsUnique()
@@ -4116,6 +4152,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.ToTable("retailer_legal_entities", "catalog", t =>
                         {
                             t.HasCheckConstraint("ck_retailer_legal_entities_country", "country ~ '^[A-Z]{2}$'");
+
+                            t.HasCheckConstraint("ck_retailer_legal_entities_status", "status IN ('Verified', 'Conflicting', 'Deprecated')");
 
                             t.HasCheckConstraint("ck_retailer_legal_entities_vat", "vat_number IS NULL OR vat_number ~ '^[A-Z0-9]{2,20}$'");
                         });
@@ -4195,6 +4233,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("address");
 
+                    b.Property<string>("AddressNormalizerVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("address_normalizer_version");
+
                     b.Property<Guid>("ChainId")
                         .HasColumnType("uuid")
                         .HasColumnName("chain_id");
@@ -4226,6 +4269,12 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("postal_code");
 
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
                     b.Property<string>("TimeZone")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -4240,6 +4289,12 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("LegalEntityId");
 
+                    b.HasIndex("NormalizedAddress")
+                        .HasDatabaseName("ix_stores_address_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedAddress"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedAddress"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("ChainId", "NormalizedAddress");
 
                     b.HasIndex("ChainId", "VerifiedStoreCode")
@@ -4250,7 +4305,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_stores_country", "country ~ '^[A-Z]{2}$'");
 
-                            t.HasCheckConstraint("ck_stores_verified_code", "verified_store_code IS NULL OR (is_verified AND btrim(verified_store_code) <> '')");
+                            t.HasCheckConstraint("ck_stores_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Deprecated')");
+
+                            t.HasCheckConstraint("ck_stores_status_verified", "is_verified = (status = 'Verified')");
+
+                            t.HasCheckConstraint("ck_stores_verified_code", "verified_store_code IS NULL OR (status <> 'Proposed' AND btrim(verified_store_code) <> '')");
                         });
                 });
 

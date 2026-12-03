@@ -236,10 +236,13 @@ internal sealed class ReceiptWorkflow(
     {
         if (input.Header is { } header)
         {
-            if (header.StoreId is { } store &&
-                !await db.Stores.AnyAsync(row => row.Id == store && row.IsVerified, ct))
+            if (header.StoreId is { } store && store != draft.StoreId)
             {
-                throw new ReceiptApiException(422, "invalid_receipt_store");
+                var chain = await db.Stores.AsNoTracking().Where(row => row.Id == store && row.IsVerified).Select(row => (Guid?)row.ChainId)
+                    .SingleOrDefaultAsync(ct) ?? throw new ReceiptApiException(422, "invalid_receipt_store");
+                // The same rule as the store relink of a published receipt: never a store of another known chain.
+                if (await bBasket.Api.Catalog.StoreChainRule.MismatchAsync(db, chain, draft.StoreId, header.MerchantName, ct))
+                    throw new ReceiptApiException(422, bBasket.Api.Catalog.StoreChainRule.MismatchCode);
             }
 
             draft.StoreId = header.StoreId;
@@ -302,7 +305,13 @@ internal sealed class ReceiptWorkflow(
             decision?.Resolution.ToString(), decision?.CandidateReceiptId);
     }
 
-    private IQueryable<Receipt> Candidates(Guid receiptId, string fingerprint)
+    private IQueryable<Receipt> Candidates(Guid receiptId, string fingerprint) => DuplicateCandidates(db, receiptId, fingerprint);
+
+    /// <summary>
+    /// The duplicate rule, shared with every flow that changes a fingerprint (store relink preview): another non-voided receipt of the
+    /// workspace whose working draft or published revision has the same fiscal fingerprint.
+    /// </summary>
+    internal static IQueryable<Receipt> DuplicateCandidates(BasketDbContext db, Guid receiptId, string fingerprint)
         => db.Receipts.AsNoTracking().Where(row => row.Id != receiptId && row.Status != ReceiptStatus.Voided &&
             (db.ReceiptDrafts.Any(draft => draft.Id == row.WorkingDraftId && draft.FiscalFingerprint == fingerprint) ||
              db.ReceiptRevisions.Any(revision => revision.Id == row.PublishedRevisionId && revision.FiscalFingerprint == fingerprint)));

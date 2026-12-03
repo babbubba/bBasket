@@ -7,13 +7,18 @@ using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Api.Catalog;
 
-internal sealed record StoreRelinkPreviewItem(Guid ReceiptId, Guid RevisionId, int RevisionNumber, DateOnly PurchaseDate, string? MerchantName,
-    Guid? CurrentStoreId, Guid? CurrentChainId, bool ChainChanges, int ProductLines, string State, string? PendingReason, bool Selectable);
-
 /// <summary>
-/// Preview of attaching a verified store to the explicitly chosen published receipts of the owner. <c>State</c>: Ready, AlreadyLinked
-/// (the revision already has this store) or Pending with a reason (ReceiptVoided, WorkingDraftOpen, NoPublishedRevision).
+/// One receipt of a store relink preview. Revision fields are null when the receipt has no published revision. <c>State</c>: Ready,
+/// AlreadyLinked (the revision already has this store) or Pending with <c>PendingReason</c> (ReceiptVoided, WorkingDraftOpen,
+/// NoPublishedRevision, StoreChainMismatch: the receipt is known to belong to another chain). <c>PossibleDuplicate</c> is true when,
+/// with the new store, the receipt's duplicate fingerprint equals the one of other live receipts (<c>DuplicateReceiptIds</c>, at most 10):
+/// the relink is still allowed, nothing is merged; the owner decides.
 /// </summary>
+internal sealed record StoreRelinkPreviewItem(Guid ReceiptId, Guid? RevisionId, int? RevisionNumber, DateOnly? PurchaseDate, string? MerchantName,
+    Guid? CurrentStoreId, Guid? CurrentChainId, bool ChainChanges, int ProductLines, string State, string? PendingReason, bool Selectable,
+    bool PossibleDuplicate, Guid[] DuplicateReceiptIds);
+
+/// <summary>Preview of attaching a verified store to the explicitly chosen published receipts of the owner.</summary>
 internal sealed record StoreRelinkPreviewView(Guid StoreId, Guid ChainId, StoreRelinkPreviewItem[] Receipts);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
@@ -28,9 +33,10 @@ internal sealed record StoreRelinkResultView(Guid StoreId, StoreRelinkReceiptRes
 
 /// <summary>
 /// Owner side of «this published receipt belongs to that store» (X4.04). The selection is always explicit (receipt ids, never "every
-/// receipt of a chain"). Confirming publishes a new non-economic revision per receipt, reason <c>store-relink</c>: same amounts, lines,
-/// line identities and printed evidence, only the store differs; the price sources of the receipt are then withdrawn and evaluated
-/// again for the new revision. A retry is a no-op. Other workspaces never see these receipts (404).
+/// receipt of a chain"). Confirming publishes a new non-economic revision per receipt, reason <c>store-relink</c> (shared
+/// <see cref="NonEconomicRevision"/> publisher): same amounts, lines, line identities and printed evidence, only the store (and so the
+/// duplicate fingerprint) differs; the price sources of the receipt are then withdrawn and evaluated again for the new revision. A store
+/// of another known chain is refused (<see cref="StoreChainRule"/>). A retry is a no-op. Other workspaces never see these receipts (404).
 /// </summary>
 internal sealed class StoreRelink(BasketDbContext db, PrivateWriter writer, PriceProjection prices, RequestActor actor, TimeProvider clock)
 {
@@ -40,27 +46,37 @@ internal sealed class StoreRelink(BasketDbContext db, PrivateWriter writer, Pric
     public async Task<StoreRelinkPreviewView> PreviewAsync(Guid storeId, Guid[] receiptIds, CancellationToken ct)
     {
         var receipts = Selection(receiptIds);
+        // The receipts are read first: a receipt of another workspace is 404 whatever store is asked for.
+        var rows = await db.Receipts.AsNoTracking().Where(row => receipts.Contains(row.Id)).ToArrayAsync(ct);
+        if (rows.Length != receipts.Length) throw new CatalogApiException(404, "not_found");
         var store = await db.Stores.AsNoTracking().Where(row => row.Id == storeId && row.IsVerified)
             .Select(row => new { row.Id, row.ChainId }).SingleOrDefaultAsync(ct) ?? throw new CatalogApiException(422, "invalid_receipt_store");
-        var rows = await db.Receipts.AsNoTracking().Where(row => receipts.Contains(row.Id)).ToArrayAsync(ct);
         var items = new List<StoreRelinkPreviewItem>();
-        foreach (var receiptId in receipts)
+        foreach (var receipt in rows.OrderBy(row => row.Id))
         {
-            var receipt = rows.SingleOrDefault(row => row.Id == receiptId) ?? throw new CatalogApiException(404, "not_found");
             if (receipt.PublishedRevisionId is not { } revisionId)
             {
-                items.Add(new StoreRelinkPreviewItem(receiptId, Guid.Empty, 0, default, null, null, null, false, 0, "Pending", "NoPublishedRevision", false));
+                items.Add(new StoreRelinkPreviewItem(receipt.Id, null, null, null, null, null, null, false, 0, "Pending", "NoPublishedRevision", false,
+                    false, []));
                 continue;
             }
             var revision = await db.ReceiptRevisions.AsNoTracking().SingleAsync(row => row.Id == revisionId, ct);
             Guid? currentChain = revision.StoreId is { } current
                 ? await db.Stores.AsNoTracking().Where(row => row.Id == current).Select(row => (Guid?)row.ChainId).SingleOrDefaultAsync(ct) : null;
             var lines = await db.ReceiptLineVersions.AsNoTracking().CountAsync(row => row.IsPublished && row.SnapshotId == revisionId && row.Kind == ReceiptLineKind.Product, ct);
+            var mismatch = revision.StoreId != storeId && await StoreChainRule.MismatchAsync(db, store.ChainId, revision.StoreId, revision.MerchantName, ct);
             var (state, reason) = receipt.Status == ReceiptStatus.Voided ? ("Pending", "ReceiptVoided")
                 : receipt.WorkingDraftId is not null ? ("Pending", "WorkingDraftOpen")
-                : revision.StoreId == storeId ? ("AlreadyLinked", null) : ("Ready", (string?)null);
-            items.Add(new StoreRelinkPreviewItem(receiptId, revisionId, revision.RevisionNumber, revision.PurchaseDate, revision.MerchantName,
-                revision.StoreId, currentChain, currentChain is { } chain && chain != store.ChainId, lines, state, reason, state == "Ready"));
+                : revision.StoreId == storeId ? ("AlreadyLinked", null)
+                : mismatch ? ("Pending", "StoreChainMismatch") : ("Ready", (string?)null);
+            // The fingerprint the new revision would have, checked with the duplicate rule of the receipt workflow (nothing is merged).
+            var duplicates = state == "Ready" && Fingerprint(revision, storeId) is { } print
+                ? await ReceiptWorkflow.DuplicateCandidates(db, receipt.Id, print).OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)
+                    .Select(row => row.Id).Take(10).ToArrayAsync(ct)
+                : [];
+            items.Add(new StoreRelinkPreviewItem(receipt.Id, revisionId, revision.RevisionNumber, revision.PurchaseDate, revision.MerchantName,
+                revision.StoreId, currentChain, currentChain is { } chain && chain != store.ChainId, lines, state, reason, state == "Ready",
+                duplicates.Length > 0, duplicates));
         }
         return new StoreRelinkPreviewView(store.Id, store.ChainId, items.ToArray());
     }
@@ -76,17 +92,18 @@ internal sealed class StoreRelink(BasketDbContext db, PrivateWriter writer, Pric
         return writer.RunAsync(async () =>
         {
             await prices.LockReceiptPublicationAsync(writer.Workspace, ct);
-            // Verified stores are global and immutable in identity; the row is locked so it cannot be unverified while we link it.
+            // The store row is locked so it cannot be suspended while we link it.
             if (await CatalogRecordSql.LockAsync(db, ProposalTargetType.Store, storeId, exclusive: false, ct) != CatalogStatus.Verified)
                 throw new CatalogApiException(422, "invalid_receipt_store");
+            var chainId = await db.Stores.AsNoTracking().Where(row => row.Id == storeId).Select(row => row.ChainId).SingleAsync(ct);
             var results = new List<StoreRelinkReceiptResult>();
             foreach (var selection in selections.OrderBy(row => row.ReceiptId))
-                results.Add(await RelinkReceiptAsync(storeId, selection.ReceiptId!.Value, selection.ExpectedRevisionId!.Value, ct));
+                results.Add(await RelinkReceiptAsync(storeId, chainId, selection.ReceiptId!.Value, selection.ExpectedRevisionId!.Value, ct));
             return new StoreRelinkResultView(storeId, results.ToArray());
         }, ct);
     }
 
-    private async Task<StoreRelinkReceiptResult> RelinkReceiptAsync(Guid storeId, Guid receiptId, Guid expectedRevisionId, CancellationToken ct)
+    private async Task<StoreRelinkReceiptResult> RelinkReceiptAsync(Guid storeId, Guid chainId, Guid receiptId, Guid expectedRevisionId, CancellationToken ct)
     {
         var workspace = writer.Workspace;
         var receipt = await db.Receipts.FromSqlInterpolated($"""
@@ -105,40 +122,18 @@ internal sealed class StoreRelink(BasketDbContext db, PrivateWriter writer, Pric
         }
         if (prior.StoreId == storeId) return new StoreRelinkReceiptResult(receiptId, current, prior.RevisionNumber, true);
         if (receipt.WorkingDraftId is not null) throw new CatalogApiException(409, "working_draft_open");
+        if (await StoreChainRule.MismatchAsync(db, chainId, prior.StoreId, prior.MerchantName, ct))
+            throw new CatalogApiException(422, StoreChainRule.MismatchCode, new Dictionary<string, object?> { ["receiptId"] = receiptId });
 
-        var now = clock.GetUtcNow();
-        var snapshot = await ReceiptSnapshot.ReadAsync(db, receiptId, prior.Id, published: true, ct);
-        // The duplicate fingerprint is scoped by store (or printed name and address), so it follows the new store.
-        var fingerprint = ReceiptFingerprint.For(new ReceiptDraft
-        {
-            StoreId = storeId, MerchantName = prior.MerchantName, MerchantAddress = prior.MerchantAddress, PurchaseDate = prior.PurchaseDate,
-            ReceiptNumber = prior.ReceiptNumber, DeclaredTotal = prior.DeclaredTotal, Currency = prior.Currency
-        }) ?? prior.FiscalFingerprint;
-        var revision = new ReceiptRevision
-        {
-            Id = Guid.NewGuid(), WorkspaceId = workspace, ReceiptId = receiptId, PreviousRevisionId = prior.Id,
-            PublishedFromDraftId = prior.PublishedFromDraftId, RevisionNumber = prior.RevisionNumber + 1, PublishedByUserId = actor.UserId,
-            PublishedAt = now, Reason = Reason, ReconciliationStatus = prior.ReconciliationStatus, StoreId = storeId,
-            MerchantName = prior.MerchantName, MerchantAddress = prior.MerchantAddress, MerchantVatNumber = prior.MerchantVatNumber,
-            ReceiptNumber = prior.ReceiptNumber, PurchaseDate = prior.PurchaseDate, PurchaseTime = prior.PurchaseTime, TimeZone = prior.TimeZone,
-            Currency = prior.Currency, DeclaredTotal = prior.DeclaredTotal, ComputedDue = prior.ComputedDue, FiscalFingerprint = fingerprint
-        };
-        db.ReceiptRevisions.Add(revision);
-        await db.SaveChangesAsync(ct);
-        // Same lines, line identities, amounts, payments and printed evidence: only the store of the revision changes.
-        var copied = snapshot.CopyTo(db, revision.Id, published: true, evaluated: null);
-        await db.SaveChangesAsync(ct);
-        // The previous revision's price sources are withdrawn and the new revision's lines are evaluated with the new store.
-        await prices.RevisionPublishedAsync(revision, copied, now, ct);
-        receipt.PublishedRevisionId = revision.Id;
-        receipt.Version++;
-        db.ReceiptLifecycleAudits.Add(new ReceiptLifecycleAudit
-        {
-            Id = Guid.NewGuid(), WorkspaceId = workspace, ReceiptId = receiptId, ActorId = actor.UserId, RevisionId = revision.Id,
-            ReceiptVersion = receipt.Version, Action = ReceiptLifecycleAction.Relinked, Reason = Reason, CreatedAt = now
-        });
-        return new StoreRelinkReceiptResult(receiptId, revision.Id, revision.RevisionNumber, false);
+        // Only the store changes; the publisher recomputes the duplicate fingerprint (scoped by store) from the new header.
+        var published = await NonEconomicRevision.PublishAsync(db, prices, actor.UserId, clock.GetUtcNow(), receipt, prior, Reason,
+            header: revision => revision.StoreId = storeId, lines: null, ct);
+        return new StoreRelinkReceiptResult(receiptId, published.Revision.Id, published.Revision.RevisionNumber, false);
     }
+
+    private static string? Fingerprint(ReceiptRevision revision, Guid storeId)
+        => ReceiptFingerprint.For(storeId, revision.MerchantName, revision.MerchantAddress, revision.PurchaseDate, revision.ReceiptNumber,
+            revision.DeclaredTotal, revision.Currency);
 
     private static Guid[] Selection(Guid[] ids)
     {

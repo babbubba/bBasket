@@ -181,6 +181,8 @@ public sealed class CatalogOperation
     public required string PayloadHash { get; set; }
     public int StatusCode { get; set; }
     public string? Location { get; set; }
+    /// <summary>The ETag header of the stored result (replayed with it), or null.</summary>
+    public string? ETag { get; set; }
     public required string ResultJson { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }

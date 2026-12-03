@@ -86,6 +86,11 @@ internal static class RetailerEndpoints
         read.MapGet("/stores", (Guid chainId, int? limit, RetailerCatalog service, CancellationToken ct)
                 => service.ListStoresAsync(chainId, limit, ct))
             .WithName("ListStores").WithSummary("List verified stores of a chain.");
+        read.MapGet("/stores/search", (string? q, Guid? chainId, int? limit, string? cursor, RetailerCatalog service, CancellationToken ct)
+                => service.SearchStoresAsync(q, chainId, limit, cursor, ct))
+            .WithName("SearchStores")
+            .WithSummary("Server-side search of verified stores (optional chainId): every word of q, normalized like a printed address, must match the address key, city, postal code or store code. Keyset paging: limit 1..100 (default 50), cursor = nextCursor.")
+            .ProducesProblem(422);
         read.MapGet("/stores/{id:guid}", async (Guid id, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
             {
                 if (await service.GetStoreAsync(id, ct) is not { } store) return Results.NotFound();
@@ -101,7 +106,7 @@ internal static class RetailerEndpoints
                 return store;
             })
             .WithName("UpdateStore")
-            .WithSummary("Curator only: replace the editable fields of a verified store (If-Match with the store version, audited, address key recomputed). Another store with the same code or address key is a 409.")
+            .WithSummary("Curator only: replace the editable fields of a verified store, legal entity included (a verified legal entity of the store's country; chain and country are fixed). If-Match with the store version, audited, address key recomputed. Another store with the same code or address key is a 409.")
             .ProducesProblem(403).ProducesProblem(404).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428)
             .IfMatchRequired();
         curate.MapPost("/stores", async (StoreInput input, RetailerCatalog service, CancellationToken ct) =>
@@ -130,27 +135,25 @@ internal static class RetailerEndpoints
 
     internal static void WriteEtag(HttpContext http, long? version)
     {
-        if (version is { } value) http.Response.Headers.ETag = $"\"{value.ToString(CultureInfo.InvariantCulture)}\"";
+        if (version is { } value) http.Response.Headers.ETag = IfMatchHeader.Format(value);
     }
 
     /// <summary>The strong ETag the client read: 428 when absent, 400 when malformed.</summary>
-    internal static long ReadIfMatch(HttpContext http)
+    internal static long ReadIfMatch(HttpContext http) => IfMatchHeader.Read(http.Request, out var version) switch
     {
-        var values = http.Request.Headers.IfMatch;
-        if (values.Count == 0) throw new CatalogApiException(428, "if_match_required");
-        if (values.Count != 1 || values[0] is not { Length: >= 3 } value || value[0] != '"' || value[^1] != '"' ||
-            !long.TryParse(value.AsSpan(1, value.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version))
-            throw new CatalogApiException(400, "invalid_if_match");
-        return version;
-    }
+        IfMatchState.Missing => throw new CatalogApiException(428, "if_match_required"),
+        IfMatchState.Invalid => throw new CatalogApiException(400, "invalid_if_match"),
+        _ => version
+    };
 
     internal static async ValueTask<object?> HandleErrorsAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
         try { return await next(context); }
         catch (CatalogApiException exception)
         {
-            return TypedResults.Problem(statusCode: exception.StatusCode,
-                extensions: new Dictionary<string, object?> { ["code"] = exception.Code });
+            var extensions = new Dictionary<string, object?> { ["code"] = exception.Code };
+            foreach (var (name, value) in exception.Details ?? new Dictionary<string, object?>()) extensions[name] = value;
+            return TypedResults.Problem(statusCode: exception.StatusCode, extensions: extensions);
         }
     }
 }

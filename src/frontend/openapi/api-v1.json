@@ -3970,6 +3970,73 @@
         }
       }
     },
+    "/api/v1/catalog/stores/search": {
+      "get": {
+        "tags": [
+          "Retailers"
+        ],
+        "summary": "Server-side search of verified stores (optional chainId): every word of q, normalized like a printed address, must match the address key, city, postal code or store code. Keyset paging: limit 1..100 (default 50), cursor = nextCursor.",
+        "operationId": "SearchStores",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "chainId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreSearchView"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/catalog/stores/{id}": {
       "get": {
         "tags": [
@@ -4015,7 +4082,7 @@
         "tags": [
           "Retailers"
         ],
-        "summary": "Curator only: replace the editable fields of a verified store (If-Match with the store version, audited, address key recomputed). Another store with the same code or address key is a 409.",
+        "summary": "Curator only: replace the editable fields of a verified store, legal entity included (a verified legal entity of the store's country; chain and country are fixed). If-Match with the store version, audited, address key recomputed. Another store with the same code or address key is a 409.",
         "operationId": "UpdateStore",
         "parameters": [
           {
@@ -5902,8 +5969,8 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -5912,8 +5979,8 @@
               }
             }
           },
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -6907,8 +6974,8 @@
           "required": true
         },
         "responses": {
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -6917,8 +6984,8 @@
               }
             }
           },
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -12755,6 +12822,12 @@
               "null",
               "string"
             ]
+          },
+          "street": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -17600,7 +17673,6 @@
       },
       "StoreEvidence": {
         "required": [
-          "sameChain",
           "postalCode",
           "city",
           "civic",
@@ -17609,9 +17681,6 @@
         ],
         "type": "object",
         "properties": {
-          "sameChain": {
-            "type": "boolean"
-          },
           "postalCode": {
             "type": [
               "null",
@@ -17746,7 +17815,9 @@
           "productLines",
           "state",
           "pendingReason",
-          "selectable"
+          "selectable",
+          "possibleDuplicate",
+          "duplicateReceiptIds"
         ],
         "type": "object",
         "properties": {
@@ -17755,19 +17826,26 @@
             "format": "uuid"
           },
           "revisionId": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "uuid"
           },
           "revisionNumber": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
+              "null",
               "integer",
               "string"
             ],
             "format": "int32"
           },
           "purchaseDate": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "format": "date"
           },
           "merchantName": {
@@ -17812,6 +17890,16 @@
           },
           "selectable": {
             "type": "boolean"
+          },
+          "possibleDuplicate": {
+            "type": "boolean"
+          },
+          "duplicateReceiptIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
           }
         }
       },
@@ -17911,6 +17999,27 @@
           }
         },
         "additionalProperties": false
+      },
+      "StoreSearchView": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "StoreView": {
         "required": [

@@ -1,12 +1,14 @@
-using bBasket.Api.Security;
+using System.Text.Json;
 using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Api.Catalog;
 
 /// <summary>
-/// Global retailer records: chains, legal entities and stores. Writes are curator-only until the proposal flow (T24).
+/// Global retailer records: chains, legal entities and stores. Direct writes are curator-only; ordinary users propose (T24/X4).
+/// Reads show Verified records only (a suspended record leaves every list, lookup and resolution until a curator reinstates it).
 /// Store resolution is deterministic and returns candidates; it never assigns a store to a receipt.
 /// </summary>
 internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
@@ -15,22 +17,22 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
 
     public async Task<RetailChainView[]> ListChainsAsync(string? query, string? country, int? limit, CancellationToken ct)
     {
-        var rows = db.RetailChains.AsNoTracking();
+        var rows = VerifiedChains();
         if (country is not null) { var code = RetailerText.Country(country); rows = rows.Where(row => row.Country == code); }
         if (RetailerText.Optional(query, 200) is { } text)
         {
             var pattern = RetailerText.LikePattern(text);
             var alias = RetailerText.Key(text, 200);
             rows = rows.Where(row => EF.Functions.ILike(row.CanonicalName, pattern, "\\") ||
-                (alias != null && row.Aliases.Contains(alias)));
+                (alias != null && (row.Aliases.Contains(alias) || row.NormalizedName == alias)));
         }
         return await rows.OrderBy(row => row.CanonicalName).ThenBy(row => row.Id).Take(Limit(limit))
-            .Select(row => new RetailChainView(row.Id, row.CanonicalName, row.Country, row.Aliases)).ToArrayAsync(ct);
+            .Select(row => new RetailChainView(row.Id, row.CanonicalName, row.Country, row.Aliases, null)).ToArrayAsync(ct);
     }
 
     public async Task<RetailChainView?> GetChainAsync(Guid id, CancellationToken ct)
     {
-        var chain = await db.RetailChains.AsNoTracking().Where(row => row.Id == id)
+        var chain = await VerifiedChains().Where(row => row.Id == id)
             .Select(row => new RetailChainView(row.Id, row.CanonicalName, row.Country, row.Aliases, null)).SingleOrDefaultAsync(ct);
         return chain is null ? null : chain with { Version = await CatalogRecordSql.VersionAsync(db, ProposalTargetType.RetailChain, id, ct) };
     }
@@ -41,7 +43,7 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
         var key = RetailerText.Key(input.Alias, 200) ?? throw new CatalogApiException(422, "invalid_catalog_text");
         return ChangeAliasesAsync(id, expectedVersion, chain =>
         {
-            if (chain.Aliases.Contains(key, StringComparer.Ordinal) || RetailerText.Key(chain.CanonicalName, 200) == key) return false;
+            if (chain.Aliases.Contains(key, StringComparer.Ordinal) || chain.NormalizedName == key) return false;
             if (chain.Aliases.Length >= 20) throw new CatalogApiException(422, "invalid_catalog_text");
             chain.Aliases = [.. chain.Aliases, key];
             return true;
@@ -64,11 +66,12 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
         => writer.WriteAsync(async () =>
         {
             await writer.LockAsync(RetailerApproval.LockKey, ct);
-            await CatalogRecordSql.LockAsync(db, ProposalTargetType.RetailChain, id, exclusive: true, ct);
-            var chain = await db.RetailChains.SingleOrDefaultAsync(row => row.Id == id, ct) ?? throw new CatalogApiException(404, "not_found");
+            if (await CatalogRecordSql.LockAsync(db, ProposalTargetType.RetailChain, id, exclusive: true, ct) != CatalogStatus.Verified)
+                throw new CatalogApiException(404, "not_found");
+            var chain = await db.RetailChains.SingleAsync(row => row.Id == id, ct);
             var version = await CatalogRecordSql.VersionAsync(db, ProposalTargetType.RetailChain, id, ct);
             if (version != expectedVersion) throw new CatalogApiException(412, "stale_version");
-            if (addedKey is not null && await RetailerApproval.FindChainAsync(db, chain.Country, [addedKey], chain.Id, ct) is not null)
+            if (addedKey is not null && (await RetailerApproval.MatchingChainsAsync(db, chain.Country, [addedKey], chain.Id, ct)).Length > 0)
                 throw new CatalogApiException(409, "retail_chain_alias_in_use");
             if (!change(chain)) return new RetailChainView(chain.Id, chain.CanonicalName, chain.Country, chain.Aliases, version);
             await writer.SaveAsync(ct);
@@ -78,20 +81,21 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
 
     public async Task<RetailChainView> CreateChainAsync(RetailChainInput input, CancellationToken ct)
     {
+        var name = RetailerText.Required(input.CanonicalName, 200);
         var chain = new RetailChain
         {
-            Id = Guid.NewGuid(), CanonicalName = RetailerText.Required(input.CanonicalName, 200),
+            Id = Guid.NewGuid(), CanonicalName = name,
+            NormalizedName = RetailerText.Key(name, 200) ?? throw new CatalogApiException(422, "invalid_catalog_text"),
             Country = RetailerText.Country(input.Country),
             Aliases = (input.Aliases ?? []).Select(alias => RetailerText.Key(alias, 200)
                 ?? throw new CatalogApiException(422, "invalid_catalog_text")).Distinct(StringComparer.Ordinal).ToArray()
         };
         if (chain.Aliases.Length > 20) throw new CatalogApiException(422, "invalid_catalog_text");
-        var name = RetailerText.Key(chain.CanonicalName, 200) ?? throw new CatalogApiException(422, "invalid_catalog_text");
         await writer.WriteAsync(async () =>
         {
             await writer.LockAsync(RetailerApproval.LockKey, ct);
             // The same normalized name or alias in the same country is the same chain: never a second record.
-            if (await RetailerApproval.FindChainAsync(db, chain.Country, [name, .. chain.Aliases], null, ct) is not null)
+            if ((await RetailerApproval.MatchingChainsAsync(db, chain.Country, [chain.NormalizedName, .. chain.Aliases], null, ct)).Length > 0)
                 throw new CatalogApiException(409, "retail_chain_exists");
             db.RetailChains.Add(chain);
         }, ct);
@@ -101,7 +105,7 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
     public async Task<RetailerLegalEntityView[]> ListLegalEntitiesAsync(string? query, string? country, string? vatNumber,
         int? limit, CancellationToken ct)
     {
-        var rows = db.RetailerLegalEntities.AsNoTracking();
+        var rows = VerifiedLegalEntities();
         if (country is not null || vatNumber is not null)
         {
             var code = RetailerText.Country(country);
@@ -118,23 +122,23 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
     }
 
     public Task<RetailerLegalEntityView?> GetLegalEntityAsync(Guid id, CancellationToken ct)
-        => db.RetailerLegalEntities.AsNoTracking().Where(row => row.Id == id)
+        => VerifiedLegalEntities().Where(row => row.Id == id)
             .Select(row => new RetailerLegalEntityView(row.Id, row.LegalName, row.Country, row.VatNumber)).SingleOrDefaultAsync(ct);
 
     public async Task<RetailerLegalEntityView> CreateLegalEntityAsync(RetailerLegalEntityInput input, CancellationToken ct)
     {
         var country = RetailerText.Country(input.Country);
+        var name = RetailerText.Required(input.LegalName, 240);
         var legal = new RetailerLegalEntity
         {
-            Id = Guid.NewGuid(), LegalName = RetailerText.Required(input.LegalName, 240), Country = country,
-            VatNumber = RetailerText.VatNumber(input.VatNumber, country)
+            Id = Guid.NewGuid(), LegalName = name, NormalizedName = RetailerText.Key(name, 240) ?? throw new CatalogApiException(422, "invalid_catalog_text"),
+            Country = country, VatNumber = RetailerText.VatNumber(input.VatNumber, country)
         };
         await writer.WriteAsync(async () =>
         {
             await writer.LockAsync(RetailerApproval.LockKey, ct);
-            var name = RetailerText.Key(legal.LegalName, 240) ?? throw new CatalogApiException(422, "invalid_catalog_text");
             // The unique VAT index answers 409 itself; without a VAT the exact normalized name is the identity.
-            if (legal.VatNumber is null && await RetailerApproval.FindLegalEntityAsync(db, country, null, name, ct) is not null)
+            if (legal.VatNumber is null && await RetailerApproval.FindLegalEntityAsync(db, null, country, null, legal.NormalizedName, ct) is not null)
                 throw new CatalogApiException(409, "legal_entity_exists");
             db.RetailerLegalEntities.Add(legal);
         }, ct);
@@ -145,6 +149,53 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
         => await Verified().Where(row => row.ChainId == chainId).OrderBy(row => row.NormalizedAddress).ThenBy(row => row.Id)
             .Take(Limit(limit)).Select(Project()).ToArrayAsync(ct);
 
+    /// <summary>
+    /// Server-side store search (verified stores only, optionally inside one chain). Every word of <paramref name="query"/>, normalized
+    /// with the address normalizer (street types expanded, accents and punctuation folded), must appear in the address key, the city,
+    /// the postal code or the store code (substring; the address part uses the trigram index). Keyset paging on (address key, id).
+    /// </summary>
+    public async Task<StoreSearchView> SearchStoresAsync(string? query, Guid? chainId, int? limit, string? cursor, CancellationToken ct)
+    {
+        var take = Limit(limit);
+        var text = RetailerText.Optional(query, 200);
+        var words = text is null ? [] : (AddressNormalizer.Normalize(text) ?? RetailerNormalizer.NameKey(text) ?? "")
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).Take(8).ToArray();
+        if (text is not null && words.Length == 0) throw new CatalogApiException(422, "invalid_catalog_text");
+        var rows = Verified();
+        if (chainId is { } chain) rows = rows.Where(row => row.ChainId == chain);
+        foreach (var word in words)
+        {
+            var pattern = RetailerText.LikePattern(word);
+            rows = rows.Where(row => EF.Functions.ILike(row.NormalizedAddress ?? "", pattern, "\\") || EF.Functions.ILike(row.City ?? "", pattern, "\\") ||
+                EF.Functions.ILike(row.PostalCode ?? "", pattern, "\\") || EF.Functions.ILike(row.VerifiedStoreCode ?? "", pattern, "\\"));
+        }
+        if (cursor is not null)
+        {
+            var after = ReadCursor(cursor) ?? throw new CatalogApiException(422, "invalid_cursor");
+            rows = rows.Where(row => string.Compare(row.NormalizedAddress ?? "", after.Address) > 0 ||
+                ((row.NormalizedAddress ?? "") == after.Address && row.Id.CompareTo(after.Id) > 0));
+        }
+        var page = await rows.OrderBy(row => row.NormalizedAddress ?? "").ThenBy(row => row.Id).Take(take + 1)
+            .Select(row => new { View = new StoreView(row.Id, row.ChainId, row.LegalEntityId, row.VerifiedStoreCode, row.Address, row.City,
+                row.PostalCode, row.Country, row.TimeZone, null), Key = row.NormalizedAddress ?? "" }).ToArrayAsync(ct);
+        var next = page.Length > take
+            ? WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(new StoreCursor(page[take - 1].Key, page[take - 1].View.Id)))
+            : null;
+        return new StoreSearchView(page.Take(take).Select(row => row.View).ToArray(), next);
+    }
+
+    private sealed record StoreCursor(string Address, Guid Id);
+
+    private static StoreCursor? ReadCursor(string value)
+    {
+        try
+        {
+            return value.Length <= 1024 && JsonSerializer.Deserialize<StoreCursor>(WebEncoders.Base64UrlDecode(value)) is { Address: not null } cursor &&
+                cursor.Id != Guid.Empty ? cursor : null;
+        }
+        catch (Exception exception) when (exception is FormatException or JsonException) { return null; }
+    }
+
     public async Task<StoreView?> GetStoreAsync(Guid id, CancellationToken ct)
     {
         var store = await Verified().Where(row => row.Id == id).Select(Project()).SingleOrDefaultAsync(ct);
@@ -153,8 +204,9 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
 
     /// <summary>
     /// Curator edit of a verified store (If-Match on the global version, audited with the changed field names, version bumped).
-    /// The address key is recomputed with the current normalizer; chain and country never change. Another store with the same
-    /// code, or the same address key in the chain, is a 409.
+    /// The legal entity may change (it must be a verified legal entity of the store's country); chain and country never change. The
+    /// address key is recomputed with the current normalizer. Another store with the same code, or the same address key in the chain,
+    /// is a 409.
     /// </summary>
     public Task<StoreView> UpdateStoreAsync(Guid id, StoreEditInput input, long expectedVersion, CancellationToken ct)
     {
@@ -169,19 +221,17 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
         return writer.WriteAsync(async () =>
         {
             await writer.LockAsync(RetailerApproval.LockKey, ct);
-            await CatalogRecordSql.LockAsync(db, ProposalTargetType.Store, id, exclusive: true, ct);
-            var store = await db.Stores.SingleOrDefaultAsync(row => row.Id == id && row.IsVerified, ct) ?? throw new CatalogApiException(404, "not_found");
+            if (await CatalogRecordSql.LockAsync(db, ProposalTargetType.Store, id, exclusive: true, ct) != CatalogStatus.Verified)
+                throw new CatalogApiException(404, "not_found");
+            var store = await db.Stores.SingleAsync(row => row.Id == id, ct);
             var version = await CatalogRecordSql.VersionAsync(db, ProposalTargetType.Store, id, ct);
             if (version != expectedVersion) throw new CatalogApiException(412, "stale_version");
-            if (input.LegalEntityId is { } legal && !await db.RetailerLegalEntities.AnyAsync(row => row.Id == legal, ct))
-                throw new CatalogApiException(422, "unknown_legal_entity");
-            if (await RetailerApproval.FindStoreAsync(db, store.ChainId, code, key, postal, id, ct) is not null)
+            if (input.LegalEntityId is { } legal) await RequireLegalEntityAsync(legal, store.Country, ct);
+            if (await RetailerApproval.FindStoreAsync(db, null, store.ChainId, code, key, postal, id, ct) is not null)
                 throw new CatalogApiException(409, "store_already_exists");
             store.LegalEntityId = input.LegalEntityId;
             store.VerifiedStoreCode = code;
-            store.Address = address;
-            store.NormalizedAddress = key;
-            store.AddressNormalizerVersion = key is null ? null : AddressNormalizer.Version;
+            store.SetAddress(address);
             store.City = city;
             store.PostalCode = postal;
             store.TimeZone = timeZone;
@@ -202,25 +252,31 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
         var store = new Store
         {
             Id = Guid.NewGuid(), ChainId = input.ChainId, LegalEntityId = input.LegalEntityId, VerifiedStoreCode = code,
-            Address = address, NormalizedAddress = AddressNormalizer.Normalize(address),
-            AddressNormalizerVersion = address is null ? null : AddressNormalizer.Version, City = RetailerText.Optional(input.City, 120),
-            PostalCode = RetailerText.PostalCode(input.PostalCode), Country = "", TimeZone = timeZone, IsVerified = true
+            City = RetailerText.Optional(input.City, 120), PostalCode = RetailerText.PostalCode(input.PostalCode), Country = "",
+            TimeZone = timeZone, Status = CatalogStatus.Verified
         };
+        store.SetAddress(address);
         await writer.WriteAsync(async () =>
         {
             await writer.LockAsync(RetailerApproval.LockKey, ct);
-            var chainCountry = await db.RetailChains.Where(row => row.Id == input.ChainId).Select(row => row.Country)
+            var chainCountry = await VerifiedChains().Where(row => row.Id == input.ChainId).Select(row => row.Country)
                 .SingleOrDefaultAsync(ct) ?? throw new CatalogApiException(422, "unknown_retail_chain");
-            if (input.LegalEntityId is { } legal && !await db.RetailerLegalEntities.AnyAsync(row => row.Id == legal, ct))
-                throw new CatalogApiException(422, "unknown_legal_entity");
             store.Country = input.Country is null ? chainCountry : RetailerText.Country(input.Country);
+            if (input.LegalEntityId is { } legal) await RequireLegalEntityAsync(legal, store.Country, ct);
             // One store per verified code (DB constraint) and per address key and postal code: the same keys are the same store.
-            var addressKey = store.NormalizedAddress;
-            if (await RetailerApproval.FindStoreAsync(db, input.ChainId, code is null ? null : code, addressKey, store.PostalCode, null, ct) is not null)
+            if (await RetailerApproval.FindStoreAsync(db, null, input.ChainId, code, store.NormalizedAddress, store.PostalCode, null, ct) is not null)
                 throw new CatalogApiException(409, "store_already_exists");
             db.Stores.Add(store);
         }, ct);
         return ToView(store);
+    }
+
+    /// <summary>A store's legal entity must be a verified legal entity of the same country (422 unknown_legal_entity / legal_entity_country_mismatch).</summary>
+    private async Task RequireLegalEntityAsync(Guid legalEntityId, string country, CancellationToken ct)
+    {
+        var legalCountry = await VerifiedLegalEntities().Where(row => row.Id == legalEntityId).Select(row => row.Country).SingleOrDefaultAsync(ct)
+            ?? throw new CatalogApiException(422, "unknown_legal_entity");
+        if (legalCountry != country) throw new CatalogApiException(422, "legal_entity_country_mismatch");
     }
 
     public async Task<StoreCandidatesView> FindStoreCandidatesAsync(StoreCandidateInput input, CancellationToken ct)
@@ -231,14 +287,14 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
         string? country = input.Country is null ? null : RetailerText.Country(input.Country);
         if (input.ChainId is { } chainId)
         {
-            country ??= await db.RetailChains.Where(row => row.Id == chainId).Select(row => row.Country).SingleOrDefaultAsync(ct);
+            country ??= await VerifiedChains().Where(row => row.Id == chainId).Select(row => row.Country).SingleOrDefaultAsync(ct);
         }
 
         RetailerLegalEntityView? legalEntity = null;
         if (country is not null && RetailerText.VatNumber(input.VatNumber, country) is { } vat)
         {
             // The legal entity is informative only: one VAT number can operate many stores and chains.
-            legalEntity = await db.RetailerLegalEntities.AsNoTracking().Where(row => row.Country == country && row.VatNumber == vat)
+            legalEntity = await VerifiedLegalEntities().Where(row => row.Country == country && row.VatNumber == vat)
                 .Select(row => new RetailerLegalEntityView(row.Id, row.LegalName, row.Country, row.VatNumber)).SingleOrDefaultAsync(ct);
         }
 
@@ -270,6 +326,11 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
     }
 
     private IQueryable<Store> Verified() => db.Stores.AsNoTracking().Where(row => row.IsVerified);
+
+    private IQueryable<RetailChain> VerifiedChains() => db.RetailChains.AsNoTracking().Where(row => row.Status == CatalogStatus.Verified);
+
+    private IQueryable<RetailerLegalEntity> VerifiedLegalEntities()
+        => db.RetailerLegalEntities.AsNoTracking().Where(row => row.Status == CatalogStatus.Verified);
 
     private static System.Linq.Expressions.Expression<Func<Store, StoreView>> Project()
         => row => new StoreView(row.Id, row.ChainId, row.LegalEntityId, row.VerifiedStoreCode, row.Address, row.City,
