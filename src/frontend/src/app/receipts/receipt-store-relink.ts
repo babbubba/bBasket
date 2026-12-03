@@ -3,7 +3,7 @@ import { afterNextRender, Component, computed, effect, ElementRef, inject, Injec
 import { RouterLink } from '@angular/router';
 import { IonButton } from '@ionic/angular';
 import { listSpendingReceipts, previewStoreRelink, readRetailerProposalPrefill, relinkPublishedReceiptsToStore } from '../api/generated/sdk.gen';
-import type { ListSpendingReceiptsData, ReceiptRevisionView, RetailerPrefillView, StoreRelinkPreviewItem, StoreView } from '../api/generated/types.gen';
+import type { ReceiptRevisionView, SpendingReceiptsView, RetailerPrefillView, StoreRelinkPreviewItem, StoreView } from '../api/generated/types.gen';
 import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
 import { RetailerDirectory } from '../shared/retailer-directory';
 import { explainProblem } from '../shared/problems';
@@ -14,14 +14,6 @@ import { StorePicker } from './store-picker';
 import { StoreProposal } from './store-proposal';
 
 type Step = 'idle' | 'choose' | 'preview';
-
-/**
- * Revisione pubblicata con la chiave opaca del gruppo «esercente stampato» (`pmk1:…`). B2-fix la aggiunge a `ReceiptRevisionView`:
- * finché il client generato non la espone è letta come campo facoltativo. La chiave non viene mai costruita dal client.
- */
-export type RevisionWithPrinted = ReceiptRevisionView & { printedKey?: string | null };
-/** Filtro `linked=any` di B2-fix: include anche gli scontrini del gruppo già associati a un punto vendita. */
-type SameMerchantQuery = NonNullable<ListSpendingReceiptsData['query']> & { linked?: 'any' | 'unlinked' };
 
 interface Other { receiptId: string; }
 interface SameMerchant { key: string; items: Other[]; truncated: boolean; }
@@ -49,7 +41,7 @@ export class ReceiptStoreRelink {
   private readonly request = latestRequest();
   protected readonly directory = inject(RetailerDirectory);
   readonly receiptId = input.required<string>();
-  readonly revision = input.required<RevisionWithPrinted>();
+  readonly revision = input.required<ReceiptRevisionView>();
   readonly blockedByDraft = input(false);
   readonly curator = input(false);
   /** Numero di scontrini effettivamente aggiornati (0 se erano già associati). */
@@ -67,6 +59,8 @@ export class ReceiptStoreRelink {
   /** Scontrino che il server ha rifiutato perché di un'altra insegna (422 `store_chain_mismatch`). */
   protected readonly mismatch = signal<string | null>(null);
   protected readonly othersTruncated = signal(false);
+  /** Il server non ha accettato la chiave del gruppo: niente elenco degli altri scontrini, solo questo. */
+  protected readonly othersUnavailable = signal(false);
   private others: SameMerchant | null = null;
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private readonly stepHeading = viewChild<ElementRef<HTMLElement>>('stepHeading');
@@ -74,7 +68,8 @@ export class ReceiptStoreRelink {
   protected readonly available = computed(() => this.revision().isCurrent && this.revision().receiptStatus !== 'Voided');
   protected readonly currentStoreId = computed(() => this.revision().header.storeId);
   protected readonly merchant = computed(() => this.revision().header.merchantName);
-  protected readonly printedKey = computed(() => this.revision().printedKey ?? null);
+  /** Chiave opaca del gruppo «esercente stampato» (`pmk1:…`) della revisione: rimandata tale e quale, mai costruita dal client. */
+  protected readonly printedKey = computed(() => this.revision().printedKey);
   protected readonly self = computed(() => this.items().find(item => item.receiptId === this.receiptId()) ?? null);
   protected readonly more = computed(() => this.items().filter(item => item.receiptId !== this.receiptId()));
   protected readonly changes = computed(() => (this.self()?.selectable ? 1 : 0) + this.more().filter(item => this.picked().has(item.receiptId) && item.selectable).length);
@@ -203,6 +198,7 @@ export class ReceiptStoreRelink {
     this.busy.set(false);
     this.others = null;
     this.othersTruncated.set(false);
+    this.othersUnavailable.set(false);
   }
 
   /**
@@ -216,8 +212,20 @@ export class ReceiptStoreRelink {
     const found: Other[] = [];
     let cursor: string | undefined;
     do {
-      const query: SameMerchantQuery = { printedGroup: key, linked: 'any', limit: pageSize, cursor };
-      const { data } = await this.client.read(listSpendingReceipts({ ...withTicket(this.client.options(), ticket), query }));
+      let data: SpendingReceiptsView;
+      try {
+        // `linked=any`: anche gli scontrini del gruppo già associati a un punto vendita (magari quello sbagliato).
+        data = (await this.client.read(listSpendingReceipts({ ...withTicket(this.client.options(), ticket),
+          query: { printedGroup: key, linked: 'any', limit: pageSize, cursor } }))).data;
+      } catch (error) {
+        // Chiave non più accettata dal server (422 `invalid_printed_group`): l'associazione di questo scontrino resta possibile,
+        // solo senza l'elenco degli altri. Ogni altro errore interrompe l'anteprima.
+        if (!(error instanceof RequestFailed) || error.code !== 'invalid_printed_group') throw error;
+        if (!ticket.current()) return [];
+        this.others = { key, items: [], truncated: false };
+        this.othersUnavailable.set(true);
+        return [];
+      }
       if (!ticket.current()) return [];
       found.push(...data.items.filter(item => item.receiptId !== this.receiptId() && !found.some(other => other.receiptId === item.receiptId)));
       cursor = data.nextCursor ?? undefined;

@@ -83,7 +83,7 @@
             </li>
           }
         </ul>
-      } @else if (merchant() && !printedKey()) {
+      } @else if (merchant() && (!printedKey() || othersUnavailable())) {
         <p class="muted">Gli altri scontrini con lo stesso esercente stampato non sono disponibili per questa revisione.</p>
       }
 
