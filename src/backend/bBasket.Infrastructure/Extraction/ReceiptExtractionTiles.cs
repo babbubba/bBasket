@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
@@ -122,7 +123,7 @@ internal sealed record TileLayout(TranscriptionBand Band, AiReceiptLayout Layout
 /// Transcription of one segment: one call when the segment is not much taller than wide, otherwise balanced overlapping
 /// tiles, one call each, whose layouts are merged deterministically. Nothing is deduplicated by text alone.
 /// </summary>
-internal static class ReceiptTranscription
+internal static partial class ReceiptTranscription
 {
     /// <summary>
     /// Reads the segment through <paramref name="read"/> (one transcriber call per image, parsed into a layout), refines every
@@ -163,28 +164,37 @@ internal static class ReceiptTranscription
         return AiResult<AiReceiptLayout>.Success(Merge(tiles, height));
     }
 
-    private sealed class Entry(AiLayoutLine line, decimal? center, decimal height)
+    private sealed class Entry(AiLayoutLine line, decimal? center, decimal height, int tile, decimal tileTop, decimal tileBottom)
     {
         public AiLayoutLine Line { get; set; } = line;
         public decimal? Center { get; } = center;
         public decimal Height { get; } = height;
         public bool Keep { get; set; } = true;
+        public int Tile { get; set; } = tile;
+        public AiMergeOutcome Outcome { get; set; } = AiMergeOutcome.Single;
+        public List<AiEvidenceConflict> Conflicts { get; } = [];
+
+        /// <summary>Distance of the box center from the nearest edge of the tile that read it: larger = better seen.</summary>
+        public decimal Depth { get; } = center is { } c ? Math.Min(c - tileTop, tileBottom - c) : 0;
     }
 
     /// <summary>
     /// Merges tile layouts (ordered from the top) into one layout in segment coordinates, boxes normalized to the segment.
     /// In an overlap the upper tile keeps the rows whose box center is above the middle of the band and the lower tile those
-    /// below it. Rows are never merged because their text is equal: only a row read by both tiles at the cut, same normalized
-    /// text and centers closer than half a row height, is one row; a row the cut would drop from both tiles is kept once.
-    /// When the two reads of that same physical row differ only because one of them misses cells or words the other read (a
-    /// price omitted at the top edge of the lower tile), the fuller read survives in the slot the cut assigned: evidence is
-    /// fused, never invented; two reads that disagree on any text are left to the cut, unchanged.
+    /// below it. Rows are never merged because their text is equal: only a row read by both tiles at the cut, centers closer
+    /// than half a row height, is one row (the role is compared, not required). Two equal reads, or one strictly fuller than the
+    /// other (a price omitted at the top edge of the lower tile), give one row without conflict. Two discordant reads of the same
+    /// physical row always give exactly one row, whichever side of the cut their boxes fall on: the one the cut kept, or, when the
+    /// cut kept both or neither, the one seen farther from its own tile edge (the upper on a tie); the other read travels as a
+    /// conflict (TileReadDisagreement, TileEconomicDisagreement when the money tokens differ, TileRowDuplicated when both were
+    /// kept) and the layout is incomplete whenever the conflict is economic or the cut could not decide. A read in an overlap that
+    /// no read of the other tile overlaps is kept even on the wrong side of the cut, and the layout is incomplete.
     /// A row without a box that may lie in an overlap is kept and the layout is marked incomplete.
     /// </summary>
     public static AiReceiptLayout Merge(IReadOnlyList<TileLayout> tiles, int segmentHeight)
     {
         var height = (decimal)segmentHeight;
-        var entries = tiles.Select(tile => tile.Layout.Lines.Select(line => ToSegment(line, tile.Band, height)).ToList()).ToList();
+        var entries = tiles.Select((tile, index) => tile.Layout.Lines.Select(line => ToSegment(line, tile.Band, height, index)).ToList()).ToList();
         var cuts = Enumerable.Range(0, tiles.Count - 1).Select(index =>
         {
             var top = tiles[index + 1].Band.Top / height;
@@ -213,41 +223,91 @@ internal static class ReceiptTranscription
             var lower = InBand(entries[cut + 1], cuts[cut].Top, cuts[cut].Bottom);
             var pairs = (from a in upper
                 from b in lower
-                let fuller = Fuller(a, b)
-                where SamePlace(a, b) && (SameText(a, b) || fuller is not null)
+                where SamePlace(a, b)
                 orderby Math.Abs(a.Center!.Value - b.Center!.Value)
-                select (A: a, B: b, Fuller: fuller)).ToList();
+                select (A: a, B: b)).ToList();
             var used = new HashSet<Entry>();
-            foreach (var (a, b, fuller) in pairs)
+            foreach (var (a, b) in pairs)
             {
                 if (used.Contains(a) || used.Contains(b)) continue;
                 used.Add(a);
                 used.Add(b);
+                var sameRole = a.Line.Role == b.Line.Role;
+                var fuller = sameRole ? Fuller(a, b) : null;
                 if (fuller is not null)
                 {
                     // Same physical row, one read a strict subset of the other: one row survives, carrying the fuller read.
                     // The slot is the one the cut kept (the upper tile's when both or neither were kept), so order is unchanged.
                     var slot = a.Keep || !b.Keep ? a : b;
                     slot.Line = fuller.Line;
+                    slot.Tile = fuller.Tile;
+                    slot.Outcome = AiMergeOutcome.FusedFuller;
                     (a.Keep, b.Keep) = (slot == a, slot == b);
                     continue;
                 }
-                // Read by both tiles and kept by both, or dropped by both: exactly one read survives (the taller box, the
-                // upper tile's on a tie). Kept by one only is the normal case of the cut.
-                if (a.Keep != b.Keep) continue;
-                var survivor = b.Height > a.Height ? b : a;
-                (a.Keep, b.Keep) = (survivor == a, survivor == b);
+                if (sameRole && SameText(a, b))
+                {
+                    // Equal reads kept by both tiles, or dropped by both: exactly one survives (the taller box, the upper
+                    // tile's on a tie). Kept by one only is the normal case of the cut.
+                    var survivor = a.Keep != b.Keep ? (a.Keep ? a : b) : b.Height > a.Height ? b : a;
+                    (a.Keep, b.Keep) = (survivor == a, survivor == b);
+                    survivor.Outcome = AiMergeOutcome.CutKept;
+                    continue;
+                }
+                incomplete |= ResolveDiscordant(a, b);
             }
+
+            // A read the cut drops that nothing of the other tile overlaps is the only evidence of its row: kept, flagged.
+            foreach (var (side, others) in new[] { (upper, lower), (lower, upper) })
+                foreach (var entry in side)
+                    if (!entry.Keep && !used.Contains(entry) &&
+                        !others.Any(other => Math.Abs(other.Center!.Value - entry.Center!.Value) < (other.Height + entry.Height) / 2))
+                    {
+                        entry.Keep = true;
+                        incomplete = true;
+                    }
         }
 
-        return new AiReceiptLayout([.. entries.SelectMany(tile => tile.Where(entry => entry.Keep).Select(entry => entry.Line))], incomplete);
+        return new AiReceiptLayout([.. entries.SelectMany(tile => tile.Where(entry => entry.Keep).Select(Finish))], incomplete, tiles.Count);
     }
+
+    /// <summary>Two discordant reads of one physical row: exactly one survives and carries the other as a conflict. True when the layout must be incomplete.</summary>
+    private static bool ResolveDiscordant(Entry a, Entry b)
+    {
+        var economic = !MoneyTokens(a.Line.Text).SequenceEqual(MoneyTokens(b.Line.Text));
+        var decidedByCut = a.Keep != b.Keep;
+        var survivor = decidedByCut ? (a.Keep ? a : b) : b.Depth > a.Depth ? b : a;
+        var other = survivor == a ? b : a;
+        var code = economic ? AiEvidenceConflictCodes.TileEconomicDisagreement
+            : !decidedByCut && a.Keep ? AiEvidenceConflictCodes.TileRowDuplicated
+            : AiEvidenceConflictCodes.TileReadDisagreement;
+        (a.Keep, b.Keep) = (survivor == a, survivor == b);
+        survivor.Outcome = AiMergeOutcome.ConflictKept;
+        survivor.Conflicts.Add(new AiEvidenceConflict(code, other.Line.Text));
+        return economic || !decidedByCut;
+    }
+
+    private static string[] MoneyTokens(string text)
+        => [.. text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+            .Select(word => word.Trim('*', '€', '-', '−', '+'))
+            .Where(word => MoneyToken().IsMatch(word)).Select(word => word.Replace(',', '.')).Order(StringComparer.Ordinal)];
+
+    [GeneratedRegex(@"^\d+[.,]\d{2}$")]
+    private static partial Regex MoneyToken();
+
+    private static AiLayoutLine Finish(Entry entry) => entry.Line with
+    {
+        TileIndex = entry.Tile,
+        MergeOutcome = entry.Outcome,
+        Conflicts = entry.Conflicts.Count == 0 ? entry.Line.Conflicts : [.. entry.Line.Conflicts ?? [], .. entry.Conflicts]
+    };
 
     private static Entry[] InBand(List<Entry> entries, decimal top, decimal bottom)
         => [.. entries.Where(entry => entry.Center is { } center && center >= top && center <= bottom)];
 
     private static bool SamePlace(Entry a, Entry b)
-        => a.Line.Role == b.Line.Role && Math.Abs(a.Center!.Value - b.Center!.Value) < Math.Min(a.Height, b.Height) / 2;
+        => Math.Abs(a.Center!.Value - b.Center!.Value) < Math.Min(a.Height, b.Height) / 2;
+
 
     private static bool SameText(Entry a, Entry b) => Normalize(a.Line.Text) == Normalize(b.Line.Text);
 
@@ -304,11 +364,16 @@ internal static class ReceiptTranscription
         return anchor?.Center is not { } center ? overlaps.Count > 0 : overlaps.Any(overlap => center >= overlap.Top && center <= overlap.Bottom);
     }
 
-    private static Entry ToSegment(AiLayoutLine line, TranscriptionBand band, decimal segmentHeight)
+    private static Entry ToSegment(AiLayoutLine line, TranscriptionBand band, decimal segmentHeight, int tile)
     {
-        if (line.Bbox is not { } box) return new Entry(line, null, 0);
-        var top = Math.Round((band.Top + box.Y * band.Height) / segmentHeight, 6);
-        var tall = Math.Round(box.Height * band.Height / segmentHeight, 6);
-        return new Entry(line with { Bbox = new AiBoundingBox(box.X, top, box.Width, tall) }, top + tall / 2, tall);
+        var (bandTop, bandBottom) = (band.Top / segmentHeight, (band.Top + band.Height) / segmentHeight);
+        var raw = line.RawBbox is { } rawBox ? Convert(rawBox) : null;
+        if (line.Bbox is not { } box) return new Entry(line with { RawBbox = raw }, null, 0, tile, bandTop, bandBottom);
+        var moved = Convert(box);
+        return new Entry(line with { Bbox = moved, RawBbox = raw }, moved.Y + moved.Height / 2, moved.Height, tile, bandTop, bandBottom);
+
+        AiBoundingBox Convert(AiBoundingBox source) => new(source.X,
+            Math.Round((band.Top + source.Y * band.Height) / segmentHeight, 6), source.Width,
+            Math.Round(source.Height * band.Height / segmentHeight, 6));
     }
 }
