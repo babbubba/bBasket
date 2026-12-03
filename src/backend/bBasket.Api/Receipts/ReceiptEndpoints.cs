@@ -13,6 +13,7 @@ internal static class ReceiptEndpoints
         services.AddScoped<ReceiptWorkflow>();
         services.AddScoped<ReceiptPublicationWorkflow>();
         services.AddScoped<ReceiptHistory>();
+        services.AddScoped<ReceiptAmountAttestation>();
     }
 
     public static void MapReceiptIntake(this RouteGroupBuilder api)
@@ -36,6 +37,7 @@ internal static class ReceiptEndpoints
         intake.MapGet("/jobs/{id:guid}", ReadJobAsync).WithName("ReadReceiptJob")
             .Produces<ReceiptJobView>().ProducesProblem(404);
         ReceiptPublicationEndpoints.Map(intake);
+        ReceiptAmountAttestation.Map(intake);
     }
 
     private static async Task<IResult> CreateManualAsync(ReceiptDraftInput input, HttpContext context,

@@ -964,6 +964,15 @@ export type ProviderSettingsDto = {
     lastTest: null | ConnectionTestRecordDto;
 };
 
+export type ReceiptAmountAttestationResponse = {
+    receiptId: string;
+    draftId: string;
+    draftVersion: number | string;
+    lineIdentityId: string;
+    amountAssociation: string;
+    changed: boolean;
+};
+
 export type ReceiptAnomaly = {
     code: string;
     eventKind: string;
@@ -1162,6 +1171,7 @@ export type ReceiptLineView = {
     proposalId?: null | string;
     proposalBundleId?: null | string;
     proposalStatus?: null | string;
+    amountAssociation?: string;
 };
 
 export type ReceiptListItem = {
@@ -2211,6 +2221,59 @@ export type ReadReceiptJobResponses = {
 };
 
 export type ReadReceiptJobResponse = ReadReceiptJobResponses[keyof ReadReceiptJobResponses];
+
+export type AttestReceiptLineAmountData = {
+    body?: never;
+    headers: {
+        'If-Match': string;
+        'Idempotency-Key': string;
+    };
+    path: {
+        receiptId: string;
+        draftId: string;
+        lineIdentityId: string;
+    };
+    query?: never;
+    url: '/api/v1/receipts/{receiptId}/drafts/{draftId}/lines/{lineIdentityId}/amount-attestation';
+};
+
+export type AttestReceiptLineAmountErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type AttestReceiptLineAmountError = AttestReceiptLineAmountErrors[keyof AttestReceiptLineAmountErrors];
+
+export type AttestReceiptLineAmountResponses = {
+    /**
+     * OK
+     */
+    200: ReceiptAmountAttestationResponse;
+};
+
+export type AttestReceiptLineAmountResponse = AttestReceiptLineAmountResponses[keyof AttestReceiptLineAmountResponses];
 
 export type ReadReceiptDraftData = {
     body?: never;

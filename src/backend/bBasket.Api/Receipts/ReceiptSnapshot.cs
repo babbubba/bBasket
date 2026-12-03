@@ -126,7 +126,9 @@ internal sealed record ReceiptSnapshot(RawPrintedFragment[] Fragments, ReceiptLi
             ComputedUnitPrice = row.ComputedUnitPrice, PrintedAmount = row.PrintedAmount,
             NetAmount = evaluated is null ? row.NetAmount : evaluated[row.Id].NetAmount, VatRate = row.VatRate,
             QuantitySource = row.QuantitySource, UnitPriceSource = row.UnitPriceSource,
-            FormatNetQuantity = row.FormatNetQuantity, FormatNetUnit = row.FormatNetUnit, ResolutionSource = row.ResolutionSource
+            FormatNetQuantity = row.FormatNetQuantity, FormatNetUnit = row.FormatNetUnit, ResolutionSource = row.ResolutionSource,
+            // ADR-36: the association (and an owner attestation) travels with the line into the revision and back into a revision draft.
+            AmountAssociation = row.AmountAssociation
         }).ToArray();
         db.ReceiptLineVersions.AddRange(copiedLines);
 
