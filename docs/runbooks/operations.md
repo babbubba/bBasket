@@ -75,6 +75,7 @@ Il backup è un punto nel tempo. Tutto ciò che è accaduto dopo non c'è: scont
 | Derivati (JPEG ridimensionato per l'AI) | Conservati finché referenziati | Non purgati automaticamente |
 | Staging di upload non completati | Scade a 24 h dall'ultimo uso; metadati terminali 7 giorni; file orfani dopo 48 h | Solo con il comando di manutenzione `bBasket.Api --sweep-storage` (§8): **non è schedulato**, va eseguito dall'operatore |
 | Output grezzo AI / testo OCR | Non persistito | Nessun payload grezzo nel database né nei log |
+| Diagnostica strutturata dell'estrazione (ADR-36) | Disattivata di default; se attivata, per job: JSON per stadio nello storage privato del workspace, TTL 72 h (massimo 336 h), nessuna cifratura applicativa (D6) | Job Quartz `extraction-diagnostics-purge` ogni 15 minuti, attivo anche a cattura spenta (§11) |
 | Idempotenza (`receipt_operations` e simili) | 7 giorni dopo lo stato terminale | Rimosse dallo sweep |
 | Backup | 14 giornalieri + 4 settimanali, cifrati dall'operatore | Manuale (§3) |
 
@@ -120,3 +121,22 @@ Il backup è un punto nel tempo. Tutto ciò che è accaduto dopo non c'è: scont
 | 503 dalla readiness | `docker compose ps`, log di `api` e `postgres`; i job interrotti vengono ripresi dalla riconciliazione Quartz all'avvio |
 
 Non allegare a ticket o chat log con dati reali, originali o dump: usare conteggi, ID e hash.
+
+## 11. Diagnostica strutturata dell'estrazione (ADR-36, EV05)
+
+Strumento dell'operatore per capire perché una lettura è sbagliata. **Disattivato di default**, non attivabile dal pannello admin AI: solo configurazione di deploy.
+
+| Variabile (appsettings `Diagnostics:ReceiptExtraction:*`) | Default | Note |
+|---|---|---|
+| `Diagnostics__ReceiptExtraction__Enabled` | `false` | Solo `true` valido; qualsiasi altro valore = spento. Richiede riavvio di `api` |
+| `Diagnostics__ReceiptExtraction__RetentionHours` | `72` | Mancante o ≤ 0 = 72; oltre 336 = 336 |
+| `Diagnostics__ReceiptExtraction__MaxBytesPerJob` | `4194304` | Tra 64 KiB e 32 MiB; un singolo artefatto al massimo un quarto |
+
+Esempio (nessun segreto): `Diagnostics__ReceiptExtraction__Enabled=true`, `Diagnostics__ReceiptExtraction__RetentionHours=72`.
+
+- **Contenuto per job, segmento e tile:** SHA-256 e dimensione dell'immagine della tile (mai i byte), contratto/versione/provider/modello e testo delle istruzioni e dello schema, prompt dell'interprete, risposte grezze del trascrittore e dell'interprete, layout letto/raffinato/fuso, evidenza canonica, esiti spaziali, estrazione assemblata, riepilogo del ledger, anomalie. **Sono dati privati dello scontrino**: stessa protezione degli originali (storage privato del workspace, nessuna cifratura applicativa, decisione D6). Mai chiavi o header del provider.
+- **Dove:** oggetti nello storage del workspace (chiavi opache) e indice `processing.receipt_extraction_diagnostics` (id, hash, dimensioni, scadenza; nessun testo). Un fallimento della cattura viene solo loggato (stadio, id, tipo di eccezione) e non cambia né fa fallire il job.
+- **Lettura (solo API, nessuna UI):** `GET /api/v1/receipts/{receiptId}/jobs/{jobId}/diagnostics` (elenco) e `.../diagnostics/{artifactId}` (JSON). Serve la capability `AiConfigurationAdmin` **e** l'appartenenza al workspace proprietario dello scontrino; un altro workspace riceve 404. 404 anche se la funzione è spenta o l'artefatto è scaduto. Ogni lettura scrive una riga in `processing.receipt_extraction_diagnostic_access` (attore, job, artefatto, ora; mai contenuto) prima di restituire i dati.
+- **Scadenza:** il job Quartz `extraction-diagnostics-purge` (gruppo `processing-maintenance`, ogni 15 minuti) cancella prima l'oggetto, poi la riga d'indice, anche con la cattura spenta. Lo sweep degli orfani (`--sweep-storage`) non tocca gli oggetti ancora indicizzati.
+- **Cancellazione anticipata (su richiesta del proprietario):** impostare `expires_at = now()` sulle righe del job e attendere il purge (o eseguire lo sweep dopo aver cancellato le righe); disattivare `Enabled` non cancella nulla di per sé.
+- **Backup:** i backup del database contengono solo l'indice; i byte stanno nel volume `receipt-storage`, quindi seguono la rotazione dei suoi backup.

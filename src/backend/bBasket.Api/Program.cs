@@ -109,6 +109,7 @@ api.MapAiConfiguration();
 api.MapAiProviderSettings();
 api.MapAiUsage();
 api.MapReceiptExtraction();
+api.MapExtractionDiagnostics();
 api.MapRetailerCatalog();
 api.MapCommercialCatalog();
 api.MapCatalogProposals();
