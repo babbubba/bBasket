@@ -27,9 +27,32 @@ public sealed class AddressNormalizerTests
     [InlineData("Via Fixture N° 12", "VIA FIXTURE 12")]
     [InlineData("Via Fixture 12/A", "VIA FIXTURE 12A")]
     [InlineData("Via Fixture 12A", "VIA FIXTURE 12A")]
-    [InlineData("Via Fixture 12 - 00100 Roma", "VIA FIXTURE 12 00100 ROMA")]
+    [InlineData("Via Fixture 12 A", "VIA FIXTURE 12A")]
+    [InlineData("Via Fixture １２", "VIA FIXTURE 12")]
+    // R1-2: the key is street + civic only; postal code, city and province never change it.
+    [InlineData("Via Fixture 12 - 00100 Roma", "VIA FIXTURE 12")]
+    [InlineData("Via Fixture 12, 00100 Roma RM", "VIA FIXTURE 12")]
+    [InlineData("Via Fixture 12 00100 Roma (RM)", "VIA FIXTURE 12")]
+    [InlineData("Via Fixture 12 (MI)", "VIA FIXTURE 12")]
     public void Variants_of_one_address_share_one_key(string raw, string expected)
         => Assert.Equal(expected, AddressNormalizer.Normalize(raw));
+
+    [Fact]
+    public void A_street_ending_with_a_province_like_word_keeps_it_without_a_civic_number()
+    {
+        Assert.Equal("VIA DEL RE", AddressNormalizer.Normalize("Via del Re"));
+        Assert.Equal("VIA DEL RE 3", AddressNormalizer.Normalize("Via del Re 3"));
+        Assert.Equal("12345", AddressNormalizer.Normalize("12345"));
+    }
+
+    [Fact]
+    public void A_printed_line_splits_at_its_postal_code()
+    {
+        Assert.Equal(("Via Fixture 12", "00100", "Roma"), AddressNormalizer.Split("Via Fixture 12, 00100 Roma RM"));
+        Assert.Equal(("Via Fixture 12", "00100", "Roma"), AddressNormalizer.Split("Via Fixture 12 - 00100 Roma (RM)"));
+        Assert.Equal(("Via Fixture 12", (string?)null, (string?)null), AddressNormalizer.Split("Via Fixture 12"));
+        Assert.Equal(AddressNormalizer.Normalize("Via Fixture 12"), AddressNormalizer.Normalize(AddressNormalizer.Split("Via Fixture 12, 00100 Roma").Street));
+    }
 
     [Fact]
     public void A_different_civic_number_is_a_different_key()

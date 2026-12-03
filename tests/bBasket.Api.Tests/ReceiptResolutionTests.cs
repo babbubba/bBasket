@@ -482,9 +482,10 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
     [Fact]
     public void The_store_key_matches_the_catalog_key_used_when_chains_and_stores_are_written()
     {
-        Assert.Equal("CAFFE ROMA 1", StoreResolver.Key("  Caffè  Roma, 1 "));
-        Assert.Null(StoreResolver.Key("  "));
-        Assert.Equal("VIA ROMA 10 A", StoreResolver.Key("Via Roma 10/A"));
+        // One name key for the resolver and the catalog writes (Domain), the API wrapper only adds input validation.
+        Assert.Equal("CAFFE ROMA 1", bBasket.Domain.Catalog.RetailerNormalizer.NameKey("  Caffè  Roma, 1 "));
+        Assert.Null(bBasket.Domain.Catalog.RetailerNormalizer.NameKey("  "));
+        Assert.Equal("VIA ROMA 10 A", bBasket.Domain.Catalog.RetailerNormalizer.NameKey("Via Roma 10/A"));
     }
 
     // ---------------------------------------------------------------- helpers

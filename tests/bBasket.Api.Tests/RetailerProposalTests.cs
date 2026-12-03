@@ -17,8 +17,10 @@ namespace bBasket.Api.Tests;
 /// resolution with evidence, and the store relink of published receipts. Everything is synthetic.
 /// </summary>
 [Collection(nameof(IdentityDatabase))]
-public sealed class RetailerProposalTests(IdentityDatabase factory)
+public sealed partial class RetailerProposalTests(IdentityDatabase factory)
 {
+    private IdentityDatabase Fixture => factory;
+
     private sealed record Client(HttpClient Http, string Token) : IDisposable
     {
         public void Dispose() => Http.Dispose();
@@ -96,7 +98,8 @@ public sealed class RetailerProposalTests(IdentityDatabase factory)
             Assert.Equal((AddressNormalizer.Normalize($"Via Fixture {sfx[..3]}, 12, 00100 Roma RM"), AddressNormalizer.Version), (row.NormalizedAddress, row.AddressNormalizerVersion));
             Assert.Equal([$"INS SINT {sfx.ToUpperInvariant()}"], (await db.RetailChains.AsNoTracking().SingleAsync(item => item.Id == chain)).Aliases);
             var meta = await db.CatalogRecordMetas.Where(item => item.EntityId == chain || item.EntityId == legal || item.EntityId == store).ToListAsync();
-            Assert.All(meta, item => Assert.Equal(CatalogOrigin.Curator, item.Origin));
+            // R1-3: approved from a contribution, so the records follow the revocation rules of every other contributed record.
+            Assert.All(meta, item => Assert.Equal(CatalogOrigin.Contribution, item.Origin));
             var audit = await db.CatalogAuditEvents.Where(item => item.EntityId == store || item.EntityId == chain || item.EntityId == legal).ToListAsync();
             Assert.Equal(3, audit.Count(item => item.Action == "Created" && item.ActorId == factory.AccountB.Id));
         }
@@ -231,10 +234,10 @@ public sealed class RetailerProposalTests(IdentityDatabase factory)
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
         await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE catalog.stores SET normalized_address = 'PZA VECCHIA 4', address_normalizer_version = NULL WHERE id = {store}");
-        Assert.True(await StoreAddressBackfill.RunAsync(db, default) >= 1);
+        Assert.True((await RetailerKeyBackfill.RunAsync(db, default)).Stores >= 1);
         var row = await db.Stores.AsNoTracking().SingleAsync(item => item.Id == store);
         Assert.Equal(("PIAZZA VECCHIA 4", AddressNormalizer.Version), (row.NormalizedAddress, row.AddressNormalizerVersion));
-        Assert.Equal(0, await StoreAddressBackfill.RunAsync(db, default));
+        Assert.Equal(0, (await RetailerKeyBackfill.RunAsync(db, default)).Stores);
     }
 
     // ---- A03: deterministic resolution, address variants are candidates, shared VAT and same-chain stores are not confused
@@ -280,7 +283,7 @@ public sealed class RetailerProposalTests(IdentityDatabase factory)
         Assert.Equal(one, best.StoreId);
         Assert.Contains("AddressSimilar", best.Matches);
         Assert.True(best.Similarity > 0.35);
-        Assert.Equal((true, true, true, true), (best.Evidence!.SameChain, best.Evidence.Civic, best.Evidence.Vat, best.Evidence.City));
+        Assert.Equal((true, true, true), (best.Evidence!.Civic, best.Evidence.Vat, best.Evidence.City));
         // 5. A different civic number is a different store: still only a candidate, with the civic flagged as different.
         var otherCivic = await resolver.ResolveAsync(new PrintedMerchant(alias, $"{street} 13", null, null, null), default);
         Assert.Equal("Candidates", otherCivic.Kind);
@@ -424,14 +427,15 @@ public sealed class RetailerProposalTests(IdentityDatabase factory)
         new { key = "store", type = "Store", chainKey = "chain", legalEntityKey = "legal", storeCode = code, address, city = "Roma", postalCode = "00100" }
     ];
 
-    private static async Task<NewReceipt> NewReceiptAsync(Client client, Guid? store, string merchant, string address, string? vat, int lines = 1)
+    private static async Task<NewReceipt> NewReceiptAsync(Client client, Guid? store, string merchant, string address, string? vat, int lines = 1,
+        string? number = null)
     {
         var body = new
         {
             header = new
             {
                 storeId = store, merchantName = merchant, merchantAddress = address, merchantVatNumber = vat, purchaseDate = "2026-11-30", currency = "EUR",
-                receiptNumber = Guid.NewGuid().ToString("N"), declaredTotal = (3.00m * lines).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
+                receiptNumber = number ?? Guid.NewGuid().ToString("N"), declaredTotal = (3.00m * lines).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)
             },
             lines = Enumerable.Range(1, lines).Select(index => new
             {

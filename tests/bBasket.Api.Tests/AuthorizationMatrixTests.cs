@@ -184,6 +184,16 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
                 new { productId = factory.SharedProductId });
             Assert.Equal(HttpStatusCode.Created, capture.StatusCode);
             var captureId = (await capture.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            // A verified store (global): the peer can name it, but never the owner's receipt (X4 prefill, relink preview, relink).
+            var storeId = Guid.NewGuid();
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+                var chainId = Guid.NewGuid();
+                db.RetailChains.Add(new RetailChain { Id = chainId, CanonicalName = $"Matrix chain {chainId:N}", NormalizedName = $"MATRIX CHAIN {chainId:N}".ToUpperInvariant(), Country = "IT" });
+                db.Stores.Add(new Store { Id = storeId, ChainId = chainId, Country = "IT", IsVerified = true });
+                await db.SaveChangesAsync();
+            }
 
             // Control: the owner reads the original; private, no-store, hardened, byte-identical.
             using var ownImage = await owner.Http.GetAsync(imageHref);
@@ -198,7 +208,11 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
             {
                 $"/api/v1/receipts/{receiptId}", draftUrl, draftUrl + "/extraction", draftUrl + "/review",
                 $"/api/v1/receipts/{receiptId}/revisions", $"/api/v1/receipts/{receiptId}/revisions/{revisionId}",
-                imageHref, openStage.Location, openStage.Location + "/pages/0", $"/api/v1/nutrition/captures/{captureId}"
+                imageHref, openStage.Location, openStage.Location + "/pages/0", $"/api/v1/nutrition/captures/{captureId}",
+                $"/api/v1/catalog/retailer-proposals/prefill?receiptId={receiptId}",
+                $"/api/v1/catalog/retailer-proposals/prefill?receiptId={receiptId}&draftId={draftId}",
+                $"/api/v1/catalog/retailer-proposals/prefill?receiptId={openReceipt}&draftId={openDraft}",
+                $"/api/v1/catalog/store-relink-preview?storeId={storeId}&receiptId={receiptId}"
             };
             var writes = new (HttpMethod Method, string Url, object? Body)[]
             {
@@ -213,7 +227,9 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
                 (HttpMethod.Delete, openStage.Location, null),
                 (HttpMethod.Put, $"/api/v1/nutrition/captures/{captureId}", new { expectedVersion = 1 }),
                 (HttpMethod.Post, $"/api/v1/nutrition/captures/{captureId}/submit", new { }),
-                (HttpMethod.Delete, $"/api/v1/nutrition/captures/{captureId}", null)
+                (HttpMethod.Delete, $"/api/v1/nutrition/captures/{captureId}", null),
+                (HttpMethod.Post, "/api/v1/catalog/store-relink",
+                    new { storeId, selections = new[] { new { receiptId, expectedRevisionId = revisionId } } })
             };
 
             var failures = new List<string>();
