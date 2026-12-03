@@ -1,0 +1,259 @@
+{
+  "LayoutIncomplete": false,
+  "Fragments": [
+    {
+      "Id": "L1",
+      "Order": 1,
+      "Text": "CAFFETTERIA IMMAGINARIA",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L2",
+      "Order": 2,
+      "Text": "CORSO DELLE IDEE 21",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L3",
+      "Order": 3,
+      "Text": "CAFFE DEMO 1,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L4",
+      "Order": 4,
+      "Text": "BRIOCHE FITTIZIA 1,70",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.13,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L5",
+      "Order": 5,
+      "Text": "SUCCO PROVA 3,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.16,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L6",
+      "Order": 6,
+      "Text": "THE FINTO 3,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.19,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L7",
+      "Order": 7,
+      "Text": "TOTALE",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.4,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L8",
+      "Order": 8,
+      "Text": "9,90",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.4,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L9",
+      "Order": 9,
+      "Text": "CONTANTI",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.43,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L10",
+      "Order": 10,
+      "Text": "10,00",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.43,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L11",
+      "Order": 11,
+      "Text": "RESTO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.46,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L12",
+      "Order": 12,
+      "Text": "0,10",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.46,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L13",
+      "Order": 13,
+      "Text": "21.06.2026 08:05",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.5,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    }
+  ],
+  "Tokens": [
+    {
+      "Id": "N1",
+      "FragmentId": "L2",
+      "Printed": "21",
+      "Form": "integer",
+      "Value": 21
+    },
+    {
+      "Id": "N2",
+      "FragmentId": "L3",
+      "Printed": "1,20",
+      "Form": "money",
+      "Value": 1.20
+    },
+    {
+      "Id": "N3",
+      "FragmentId": "L4",
+      "Printed": "1,70",
+      "Form": "money",
+      "Value": 1.70
+    },
+    {
+      "Id": "N4",
+      "FragmentId": "L5",
+      "Printed": "3,50",
+      "Form": "money",
+      "Value": 3.50
+    },
+    {
+      "Id": "N5",
+      "FragmentId": "L6",
+      "Printed": "3,50",
+      "Form": "money",
+      "Value": 3.50
+    },
+    {
+      "Id": "N6",
+      "FragmentId": "L8",
+      "Printed": "9,90",
+      "Form": "money",
+      "Value": 9.90
+    },
+    {
+      "Id": "N7",
+      "FragmentId": "L10",
+      "Printed": "10,00",
+      "Form": "money",
+      "Value": 10.00
+    },
+    {
+      "Id": "N8",
+      "FragmentId": "L12",
+      "Printed": "0,10",
+      "Form": "money",
+      "Value": 0.10
+    },
+    {
+      "Id": "N9",
+      "FragmentId": "L13",
+      "Printed": "21.06.2026",
+      "Form": "date",
+      "Value": null
+    },
+    {
+      "Id": "N10",
+      "FragmentId": "L13",
+      "Printed": "08:05",
+      "Form": "time",
+      "Value": null
+    }
+  ]
+}

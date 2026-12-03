@@ -1,0 +1,471 @@
+{
+  "Merchant": {
+    "ChainName": "OFFICINA DEL GUSTO FITTIZIA",
+    "LegalName": null,
+    "VatNumber": null,
+    "StoreAddress": "VIALE DEI MODELLI 15",
+    "StoreCode": null,
+    "Evidence": [
+      "L1",
+      "L2"
+    ]
+  },
+  "Document": {
+    "LocalDate": "2026-09-02",
+    "LocalTime": "11:30",
+    "Timezone": null,
+    "Number": null,
+    "Currency": null,
+    "Total": "19.00",
+    "TaxTotal": null,
+    "Evidence": {
+      "LocalDate": "L17",
+      "Total": "L16",
+      "Number": null,
+      "LocalTime": "L17",
+      "Currency": null
+    }
+  },
+  "Coverage": {
+    "Pages": [
+      0
+    ],
+    "Incomplete": true
+  },
+  "Fragments": [
+    {
+      "FragmentId": "L1",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 1,
+      "RawText": "OFFICINA DEL GUSTO FITTIZIA",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.021,
+        "Width": 0.4,
+        "Height": 0.015488
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L2",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 2,
+      "RawText": "VIALE DEI MODELLI 15",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.036488,
+        "Width": 0.4,
+        "Height": 0.015488
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L3",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 3,
+      "RawText": "ARTICOLO PREZZO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.078225,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L4",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 4,
+      "RawText": "ZUCCHERO DI PROVA 1,05",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.09905,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L5",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 5,
+      "RawText": "FARINA FINTA 0,89",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.119875,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L6",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 6,
+      "RawText": "OLIVE DEMO 2,35",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1407,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L7",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 7,
+      "RawText": "TONNO IMMAGINARIO 3,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.161525,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L8",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 8,
+      "RawText": "RISO SINTETICO 1,90",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.18235,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L9",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 9,
+      "RawText": "SUBTOTALE 20,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.483525,
+        "Width": 0.8,
+        "Height": 0.012075
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L10",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 10,
+      "RawText": "SCONTO CARTA -1,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.5044,
+        "Width": 0.8,
+        "Height": 0.012075
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L11",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 11,
+      "RawText": "SALE FINO FITTIZIO 0,60",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.573175,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L12",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 12,
+      "RawText": "PEPE DEMO 2,40",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.588794,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L13",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 13,
+      "RawText": "ACETO DI PROVA 1,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.604412,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L14",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 14,
+      "RawText": "SPEZIE FINTE 2,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.620031,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L15",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 15,
+      "RawText": "TOTALE",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.774775,
+        "Width": 0.2,
+        "Height": 0.0126
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L16",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 16,
+      "RawText": "19,00",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.774775,
+        "Width": 0.2,
+        "Height": 0.0126
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L17",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 17,
+      "RawText": "02/09/2026 11:30",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.812575,
+        "Width": 0.5,
+        "Height": 0.0126
+      },
+      "BoxQuality": "Detected"
+    }
+  ],
+  "Lines": [
+    {
+      "Sequence": 1,
+      "RawText": "ZUCCHERO DI PROVA 1,05",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "1.05",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L4"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 2,
+      "RawText": "FARINA FINTA 0,89",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "0.89",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L5"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 3,
+      "RawText": "OLIVE DEMO 2,35",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "2.35",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L6"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 4,
+      "RawText": "TONNO IMMAGINARIO 3,20",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "3.20",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L7"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 5,
+      "RawText": "RISO SINTETICO 1,90",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "1.90",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L8"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 6,
+      "RawText": "SALE FINO FITTIZIO 0,60",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "0.60",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L11"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 7,
+      "RawText": "PEPE DEMO 2,40",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "2.40",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L12"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 8,
+      "RawText": "ACETO DI PROVA 1,50",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "1.50",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L13"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 9,
+      "RawText": "SPEZIE FINTE 2,20",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "2.20",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L14"
+      ],
+      "AnnotationFragmentIds": null
+    }
+  ],
+  "Adjustments": [
+    {
+      "FragmentIds": [
+        "L10"
+      ],
+      "RawText": "SCONTO CARTA -1,00",
+      "LineSequence": null,
+      "Amount": "-1.00",
+      "Kind": "Discount",
+      "Inclusion": "Counted",
+      "PromotionKind": "Unknown"
+    }
+  ],
+  "Payments": [],
+  "Warnings": [],
+  "Anomalies": [
+    {
+      "Code": "UncoveredAmount",
+      "EventKind": "Unknown",
+      "RawText": "SUBTOTALE 20,00",
+      "AmountText": "20,00",
+      "PageIndex": 0,
+      "SegmentIndex": 0,
+      "FragmentIds": [
+        "L9"
+      ],
+      "Reason": "UncoveredPrintedAmount",
+      "LineIdentityId": null,
+      "SourceFragmentIds": null,
+      "Status": null
+    }
+  ]
+}

@@ -1,0 +1,237 @@
+{
+  "LayoutIncomplete": false,
+  "Fragments": [
+    {
+      "Id": "L1",
+      "Order": 1,
+      "Text": "MERCATINO DEL TEST",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L2",
+      "Order": 2,
+      "Text": "VICOLO DEI CAMPIONI 5",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L3",
+      "Order": 3,
+      "Text": "SHAMPOO FINTO 22,0% 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SHAMPOO FINTO",
+        "22,0%",
+        "4,00"
+      ]
+    },
+    {
+      "Id": "L4",
+      "Order": 4,
+      "Text": "SCONTO 25% -1,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.132,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SCONTO 25%",
+        "",
+        "-1,00"
+      ]
+    },
+    {
+      "Id": "L5",
+      "Order": 5,
+      "Text": "BISCOTTI DEMO 10,0% 2,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.164,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BISCOTTI DEMO",
+        "10,0%",
+        "2,50"
+      ]
+    },
+    {
+      "Id": "L6",
+      "Order": 6,
+      "Text": "SCONTO FEDELTA' 0,50-",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SCONTO FEDELTA'",
+        "",
+        "0,50-"
+      ]
+    },
+    {
+      "Id": "L7",
+      "Order": 7,
+      "Text": "BUONO SPESA 1,00-",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.228,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BUONO SPESA",
+        "",
+        "1,00-"
+      ]
+    },
+    {
+      "Id": "L8",
+      "Order": 8,
+      "Text": "TOTALE EURO 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L9",
+      "Order": 9,
+      "Text": "CARTA DI DEBITO 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.33,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    }
+  ],
+  "Tokens": [
+    {
+      "Id": "N1",
+      "FragmentId": "L2",
+      "Printed": "5",
+      "Form": "integer",
+      "Value": 5
+    },
+    {
+      "Id": "N2",
+      "FragmentId": "L3",
+      "Printed": "22,0%",
+      "Form": "rate",
+      "Value": 22.0
+    },
+    {
+      "Id": "N3",
+      "FragmentId": "L3",
+      "Printed": "4,00",
+      "Form": "money",
+      "Value": 4.00
+    },
+    {
+      "Id": "N4",
+      "FragmentId": "L4",
+      "Printed": "25%",
+      "Form": "rate",
+      "Value": 25
+    },
+    {
+      "Id": "N5",
+      "FragmentId": "L4",
+      "Printed": "-1,00",
+      "Form": "money",
+      "Value": -1.00
+    },
+    {
+      "Id": "N6",
+      "FragmentId": "L5",
+      "Printed": "10,0%",
+      "Form": "rate",
+      "Value": 10.0
+    },
+    {
+      "Id": "N7",
+      "FragmentId": "L5",
+      "Printed": "2,50",
+      "Form": "money",
+      "Value": 2.50
+    },
+    {
+      "Id": "N8",
+      "FragmentId": "L6",
+      "Printed": "0,50-",
+      "Form": "money",
+      "Value": -0.50
+    },
+    {
+      "Id": "N9",
+      "FragmentId": "L7",
+      "Printed": "1,00-",
+      "Form": "money",
+      "Value": -1.00
+    },
+    {
+      "Id": "N10",
+      "FragmentId": "L8",
+      "Printed": "EURO",
+      "Form": "currency",
+      "Value": null
+    },
+    {
+      "Id": "N11",
+      "FragmentId": "L8",
+      "Printed": "4,00",
+      "Form": "money",
+      "Value": 4.00
+    },
+    {
+      "Id": "N12",
+      "FragmentId": "L9",
+      "Printed": "4,00",
+      "Form": "money",
+      "Value": 4.00
+    }
+  ]
+}

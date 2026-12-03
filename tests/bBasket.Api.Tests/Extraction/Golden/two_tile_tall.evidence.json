@@ -1,0 +1,380 @@
+{
+  "LayoutIncomplete": false,
+  "Fragments": [
+    {
+      "Id": "L1",
+      "Order": 1,
+      "Text": "OFFICINA DEL GUSTO FITTIZIA",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.021,
+        "Width": 0.4,
+        "Height": 0.015488
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L2",
+      "Order": 2,
+      "Text": "VIALE DEI MODELLI 15",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.036488,
+        "Width": 0.4,
+        "Height": 0.015488
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L3",
+      "Order": 3,
+      "Text": "ARTICOLO PREZZO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.078225,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "ARTICOLO",
+        "PREZZO"
+      ]
+    },
+    {
+      "Id": "L4",
+      "Order": 4,
+      "Text": "ZUCCHERO DI PROVA 1,05",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.09905,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "ZUCCHERO DI PROVA",
+        "1,05"
+      ]
+    },
+    {
+      "Id": "L5",
+      "Order": 5,
+      "Text": "FARINA FINTA 0,89",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.119875,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "FARINA FINTA",
+        "0,89"
+      ]
+    },
+    {
+      "Id": "L6",
+      "Order": 6,
+      "Text": "OLIVE DEMO 2,35",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1407,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "OLIVE DEMO",
+        "2,35"
+      ]
+    },
+    {
+      "Id": "L7",
+      "Order": 7,
+      "Text": "TONNO IMMAGINARIO 3,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.161525,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "TONNO IMMAGINARIO",
+        "3,20"
+      ]
+    },
+    {
+      "Id": "L8",
+      "Order": 8,
+      "Text": "RISO SINTETICO 1,90",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.18235,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "RISO SINTETICO",
+        "1,90"
+      ]
+    },
+    {
+      "Id": "L9",
+      "Order": 9,
+      "Text": "SUBTOTALE 20,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.483525,
+        "Width": 0.8,
+        "Height": 0.012075
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L10",
+      "Order": 10,
+      "Text": "SCONTO CARTA -1,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.5044,
+        "Width": 0.8,
+        "Height": 0.012075
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L11",
+      "Order": 11,
+      "Text": "SALE FINO FITTIZIO 0,60",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.573175,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SALE FINO FITTIZIO",
+        "0,60"
+      ]
+    },
+    {
+      "Id": "L12",
+      "Order": 12,
+      "Text": "PEPE DEMO 2,40",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.588794,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PEPE DEMO",
+        "2,40"
+      ]
+    },
+    {
+      "Id": "L13",
+      "Order": 13,
+      "Text": "ACETO DI PROVA 1,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.604412,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "ACETO DI PROVA",
+        "1,50"
+      ]
+    },
+    {
+      "Id": "L14",
+      "Order": 14,
+      "Text": "SPEZIE FINTE 2,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.620031,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SPEZIE FINTE",
+        "2,20"
+      ]
+    },
+    {
+      "Id": "L15",
+      "Order": 15,
+      "Text": "TOTALE",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.774775,
+        "Width": 0.2,
+        "Height": 0.0126
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L16",
+      "Order": 16,
+      "Text": "19,00",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.774775,
+        "Width": 0.2,
+        "Height": 0.0126
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L17",
+      "Order": 17,
+      "Text": "02/09/2026 11:30",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.812575,
+        "Width": 0.5,
+        "Height": 0.0126
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    }
+  ],
+  "Tokens": [
+    {
+      "Id": "N1",
+      "FragmentId": "L2",
+      "Printed": "15",
+      "Form": "integer",
+      "Value": 15
+    },
+    {
+      "Id": "N2",
+      "FragmentId": "L4",
+      "Printed": "1,05",
+      "Form": "money",
+      "Value": 1.05
+    },
+    {
+      "Id": "N3",
+      "FragmentId": "L5",
+      "Printed": "0,89",
+      "Form": "money",
+      "Value": 0.89
+    },
+    {
+      "Id": "N4",
+      "FragmentId": "L6",
+      "Printed": "2,35",
+      "Form": "money",
+      "Value": 2.35
+    },
+    {
+      "Id": "N5",
+      "FragmentId": "L7",
+      "Printed": "3,20",
+      "Form": "money",
+      "Value": 3.20
+    },
+    {
+      "Id": "N6",
+      "FragmentId": "L8",
+      "Printed": "1,90",
+      "Form": "money",
+      "Value": 1.90
+    },
+    {
+      "Id": "N7",
+      "FragmentId": "L9",
+      "Printed": "20,00",
+      "Form": "money",
+      "Value": 20.00
+    },
+    {
+      "Id": "N8",
+      "FragmentId": "L10",
+      "Printed": "-1,00",
+      "Form": "money",
+      "Value": -1.00
+    },
+    {
+      "Id": "N9",
+      "FragmentId": "L11",
+      "Printed": "0,60",
+      "Form": "money",
+      "Value": 0.60
+    },
+    {
+      "Id": "N10",
+      "FragmentId": "L12",
+      "Printed": "2,40",
+      "Form": "money",
+      "Value": 2.40
+    },
+    {
+      "Id": "N11",
+      "FragmentId": "L13",
+      "Printed": "1,50",
+      "Form": "money",
+      "Value": 1.50
+    },
+    {
+      "Id": "N12",
+      "FragmentId": "L14",
+      "Printed": "2,20",
+      "Form": "money",
+      "Value": 2.20
+    },
+    {
+      "Id": "N13",
+      "FragmentId": "L16",
+      "Printed": "19,00",
+      "Form": "money",
+      "Value": 19.00
+    },
+    {
+      "Id": "N14",
+      "FragmentId": "L17",
+      "Printed": "02/09/2026",
+      "Form": "date",
+      "Value": null
+    },
+    {
+      "Id": "N15",
+      "FragmentId": "L17",
+      "Printed": "11:30",
+      "Form": "time",
+      "Value": null
+    }
+  ]
+}

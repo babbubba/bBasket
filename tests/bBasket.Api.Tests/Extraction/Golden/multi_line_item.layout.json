@@ -1,0 +1,101 @@
+{
+  "Lines": [
+    {
+      "Text": "DELIZIE DI ESEMPIO",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "VIA DELLE PROVE 99",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "FORMAGGIO DI PROVA",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "0,350 kg x 12,00 EUR/kg 4,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.124,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "SALUME DEMO STAGIONATO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.148,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "2 x 2,10 4,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.172,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "CRACKER IMMAGINARI 1,35",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "TOTALE EURO 9,75",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    }
+  ],
+  "Incomplete": false
+}

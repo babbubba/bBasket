@@ -1,0 +1,161 @@
+{
+  "Lines": [
+    {
+      "Text": "CAFFETTERIA IMMAGINARIA",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "CORSO DELLE IDEE 21",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "CAFFE DEMO 1,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "BRIOCHE FITTIZIA 1,70",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.13,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "SUCCO PROVA 3,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.16,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "THE FINTO 3,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.19,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "TOTALE",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.4,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "9,90",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.4,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "CONTANTI",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.43,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "10,00",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.43,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "RESTO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.46,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "0,10",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.46,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "21.06.2026 08:05",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.5,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    }
+  ],
+  "Incomplete": false
+}

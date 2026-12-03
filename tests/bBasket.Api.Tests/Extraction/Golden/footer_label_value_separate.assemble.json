@@ -1,0 +1,311 @@
+{
+  "Merchant": {
+    "ChainName": "CAFFETTERIA IMMAGINARIA",
+    "LegalName": null,
+    "VatNumber": null,
+    "StoreAddress": "CORSO DELLE IDEE 21",
+    "StoreCode": null,
+    "Evidence": [
+      "L1",
+      "L2"
+    ]
+  },
+  "Document": {
+    "LocalDate": "2026-06-21",
+    "LocalTime": "08:05",
+    "Timezone": null,
+    "Number": null,
+    "Currency": null,
+    "Total": "9.90",
+    "TaxTotal": null,
+    "Evidence": {
+      "LocalDate": "L13",
+      "Total": "L8",
+      "Number": null,
+      "LocalTime": "L13",
+      "Currency": null
+    }
+  },
+  "Coverage": {
+    "Pages": [
+      0
+    ],
+    "Incomplete": false
+  },
+  "Fragments": [
+    {
+      "FragmentId": "L1",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 1,
+      "RawText": "CAFFETTERIA IMMAGINARIA",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L2",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 2,
+      "RawText": "CORSO DELLE IDEE 21",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L3",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 3,
+      "RawText": "CAFFE DEMO 1,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L4",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 4,
+      "RawText": "BRIOCHE FITTIZIA 1,70",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.13,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L5",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 5,
+      "RawText": "SUCCO PROVA 3,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.16,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L6",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 6,
+      "RawText": "THE FINTO 3,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.19,
+        "Width": 0.8,
+        "Height": 0.03
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L7",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 7,
+      "RawText": "TOTALE",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.4,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L8",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 8,
+      "RawText": "9,90",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.4,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L9",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 9,
+      "RawText": "CONTANTI",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.43,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L10",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 10,
+      "RawText": "10,00",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.43,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L11",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 11,
+      "RawText": "RESTO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.46,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L12",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 12,
+      "RawText": "0,10",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.46,
+        "Width": 0.2,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L13",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 13,
+      "RawText": "21.06.2026 08:05",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.5,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    }
+  ],
+  "Lines": [
+    {
+      "Sequence": 1,
+      "RawText": "CAFFE DEMO 1,20",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "1.20",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L3"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 2,
+      "RawText": "BRIOCHE FITTIZIA 1,70",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "1.70",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L4"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 3,
+      "RawText": "SUCCO PROVA 3,50",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "3.50",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L5"
+      ],
+      "AnnotationFragmentIds": null
+    },
+    {
+      "Sequence": 4,
+      "RawText": "THE FINTO 3,50",
+      "Kind": "Product",
+      "Quantity": null,
+      "QuantitySource": "Unknown",
+      "SaleUnit": null,
+      "UnitPrice": null,
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "3.50",
+      "VatRate": null,
+      "PrintedProductCode": null,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L6"
+      ],
+      "AnnotationFragmentIds": null
+    }
+  ],
+  "Adjustments": [],
+  "Payments": [
+    {
+      "FragmentIds": [
+        "L9",
+        "L10",
+        "L11",
+        "L12"
+      ],
+      "Method": "Cash",
+      "Amount": "9.90",
+      "Tendered": "10.00",
+      "Change": "0.10",
+      "RawText": "CONTANTI\n10,00\nRESTO\n0,10"
+    }
+  ],
+  "Warnings": [],
+  "Anomalies": []
+}

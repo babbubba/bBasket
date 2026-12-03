@@ -1,0 +1,133 @@
+{
+  "Lines": [
+    {
+      "Text": "BOTTEGA CAMPIONE",
+      "Bbox": {
+        "X": 0.25,
+        "Y": 0.02,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "PIAZZA DEI CAMPIONI 3",
+      "Bbox": {
+        "X": 0.25,
+        "Y": 0.04,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "DESCRIZIONE QTA PREZZO IMPORTO",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.1,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "Quality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "DESCRIZIONE",
+        "QTA",
+        "PREZZO",
+        "IMPORTO"
+      ]
+    },
+    {
+      "Text": "UOVA FINTE 3 1,20 3,60",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.14,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "UOVA FINTE",
+        "3",
+        "1,20",
+        "3,60"
+      ]
+    },
+    {
+      "Text": "MELE SINTETICHE 2,5 1,80 4,50",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.18,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "MELE SINTETICHE",
+        "2,5",
+        "1,80",
+        "4,50"
+      ]
+    },
+    {
+      "Text": "SACCHETTO 0,10 0,10",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.22,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SACCHETTO",
+        "",
+        "0,10",
+        "0,10"
+      ]
+    },
+    {
+      "Text": "TOTALE COMPLESSIVO EUR 8,20",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.3,
+        "Width": 0.84,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "CARTA DI CREDITO 8,20",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.33,
+        "Width": 0.84,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "12-04-2026 17:40",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.36,
+        "Width": 0.42,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    }
+  ],
+  "Incomplete": false
+}
