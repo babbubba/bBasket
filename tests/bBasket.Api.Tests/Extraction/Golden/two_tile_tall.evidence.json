@@ -12,8 +12,7 @@
         "Height": 0.015488
       },
       "BoxQuality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L2",
@@ -26,8 +25,7 @@
         "Height": 0.015488
       },
       "BoxQuality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L3",
@@ -142,8 +140,7 @@
         "Height": 0.012075
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L10",
@@ -156,8 +153,7 @@
         "Height": 0.012075
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L11",
@@ -238,8 +234,7 @@
         "Height": 0.0126
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L16",
@@ -252,8 +247,7 @@
         "Height": 0.0126
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L17",
@@ -266,8 +260,7 @@
         "Height": 0.0126
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     }
   ],
   "Tokens": [
@@ -366,15 +359,13 @@
       "Id": "N14",
       "FragmentId": "L17",
       "Printed": "02/09/2026",
-      "Form": "date",
-      "Value": null
+      "Form": "date"
     },
     {
       "Id": "N15",
       "FragmentId": "L17",
       "Printed": "11:30",
-      "Form": "time",
-      "Value": null
+      "Form": "time"
     }
   ]
 }

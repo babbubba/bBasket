@@ -12,8 +12,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L2",
@@ -26,8 +25,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L3",
@@ -116,8 +114,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L8",
@@ -130,8 +127,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L9",
@@ -144,8 +140,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     }
   ],
   "Tokens": [
@@ -216,8 +211,7 @@
       "Id": "N10",
       "FragmentId": "L7",
       "Printed": "EUR",
-      "Form": "currency",
-      "Value": null
+      "Form": "currency"
     },
     {
       "Id": "N11",
@@ -237,15 +231,13 @@
       "Id": "N13",
       "FragmentId": "L9",
       "Printed": "12-04-2026",
-      "Form": "date",
-      "Value": null
+      "Form": "date"
     },
     {
       "Id": "N14",
       "FragmentId": "L9",
       "Printed": "17:40",
-      "Form": "time",
-      "Value": null
+      "Form": "time"
     }
   ]
 }

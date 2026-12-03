@@ -36,23 +36,14 @@
         "L3"
       ],
       "Amount": "N3",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": "N2",
-      "Method": null,
-      "Parent": null
+      "VatRate": "N2"
     },
     {
       "Kind": "Discount",
       "Refs": [
         "L4"
       ],
-      "Amount": "N5",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N5"
     },
     {
       "Kind": "Item",
@@ -60,47 +51,28 @@
         "L5"
       ],
       "Amount": "N7",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": "N6",
-      "Method": null,
-      "Parent": null
+      "VatRate": "N6"
     },
     {
       "Kind": "Discount",
       "Refs": [
         "L6"
       ],
-      "Amount": "N8",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N8"
     },
     {
       "Kind": "Discount",
       "Refs": [
         "L7"
       ],
-      "Amount": "N9",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N9"
     },
     {
       "Kind": "Discount",
       "Refs": [
         "L99"
       ],
-      "Amount": "N9",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N9"
     },
     {
       "Kind": "AppliedPayment",
@@ -108,11 +80,7 @@
         "L9"
       ],
       "Amount": "N11",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": "Card",
-      "Parent": null
+      "Method": "Card"
     }
   ]
 }

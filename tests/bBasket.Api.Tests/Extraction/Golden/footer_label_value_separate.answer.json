@@ -43,48 +43,28 @@
       "Refs": [
         "L3"
       ],
-      "Amount": "N2",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N2"
     },
     {
       "Kind": "Item",
       "Refs": [
         "L4"
       ],
-      "Amount": "N3",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N3"
     },
     {
       "Kind": "Item",
       "Refs": [
         "L5"
       ],
-      "Amount": "N4",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N4"
     },
     {
       "Kind": "Item",
       "Refs": [
         "L6"
       ],
-      "Amount": "N5",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N5"
     },
     {
       "Kind": "Tendered",
@@ -92,12 +72,7 @@
         "L9",
         "L10"
       ],
-      "Amount": "N7",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N7"
     },
     {
       "Kind": "Change",
@@ -105,12 +80,7 @@
         "L11",
         "L12"
       ],
-      "Amount": "N8",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N8"
     }
   ]
 }

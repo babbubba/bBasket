@@ -1,28 +1,17 @@
 {
   "Merchant": {
     "ChainName": "DELIZIE DI ESEMPIO",
-    "LegalName": null,
-    "VatNumber": null,
     "StoreAddress": "VIA DELLE PROVE 99",
-    "StoreCode": null,
     "Evidence": [
       "L1",
       "L2"
     ]
   },
   "Document": {
-    "LocalDate": null,
-    "LocalTime": null,
-    "Timezone": null,
-    "Number": null,
     "Currency": "EUR",
     "Total": "9.75",
-    "TaxTotal": null,
     "Evidence": {
-      "LocalDate": null,
       "Total": "L8",
-      "Number": null,
-      "LocalTime": null,
       "Currency": "L8"
     }
   },
@@ -153,18 +142,14 @@
       "Kind": "Product",
       "Quantity": "0.350",
       "QuantitySource": "Printed",
-      "SaleUnit": null,
       "UnitPrice": "12.00",
       "UnitPriceSource": "Printed",
       "LineAmount": "4.20",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L3",
         "L4"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 2,
@@ -172,36 +157,26 @@
       "Kind": "Product",
       "Quantity": "2",
       "QuantitySource": "Printed",
-      "SaleUnit": null,
       "UnitPrice": "2.10",
       "UnitPriceSource": "Printed",
       "LineAmount": "4.20",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L5",
         "L6"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 3,
       "RawText": "CRACKER IMMAGINARI 1,35",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "1.35",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L7"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     }
   ],
   "Adjustments": [],

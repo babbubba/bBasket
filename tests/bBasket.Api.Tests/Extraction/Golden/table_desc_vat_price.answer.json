@@ -57,11 +57,7 @@
         "L4"
       ],
       "Amount": "N3",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": "N2",
-      "Method": null,
-      "Parent": null
+      "VatRate": "N2"
     },
     {
       "Kind": "Item",
@@ -69,11 +65,7 @@
         "L5"
       ],
       "Amount": "N5",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": "N4",
-      "Method": null,
-      "Parent": null
+      "VatRate": "N4"
     },
     {
       "Kind": "Item",
@@ -81,11 +73,7 @@
         "L6"
       ],
       "Amount": "N7",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": "N6",
-      "Method": null,
-      "Parent": null
+      "VatRate": "N6"
     },
     {
       "Kind": "Item",
@@ -93,11 +81,7 @@
         "L7"
       ],
       "Amount": "N9",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": "N8",
-      "Method": null,
-      "Parent": null
+      "VatRate": "N8"
     }
   ]
 }

@@ -12,8 +12,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L2",
@@ -26,8 +25,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L3",
@@ -130,8 +128,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Id": "L9",
@@ -144,8 +141,7 @@
         "Height": 0.02
       },
       "BoxQuality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     }
   ],
   "Tokens": [
@@ -216,8 +212,7 @@
       "Id": "N10",
       "FragmentId": "L8",
       "Printed": "EURO",
-      "Form": "currency",
-      "Value": null
+      "Form": "currency"
     },
     {
       "Id": "N11",

@@ -1,28 +1,17 @@
 {
   "Merchant": {
     "ChainName": "MERCATINO DEL TEST",
-    "LegalName": null,
-    "VatNumber": null,
     "StoreAddress": "VICOLO DEI CAMPIONI 5",
-    "StoreCode": null,
     "Evidence": [
       "L1",
       "L2"
     ]
   },
   "Document": {
-    "LocalDate": null,
-    "LocalTime": null,
-    "Timezone": null,
-    "Number": null,
     "Currency": "EUR",
     "Total": "4.00",
-    "TaxTotal": null,
     "Evidence": {
-      "LocalDate": null,
       "Total": "L8",
-      "Number": null,
-      "LocalTime": null,
       "Currency": "L8"
     }
   },
@@ -165,37 +154,27 @@
       "Sequence": 1,
       "RawText": "SHAMPOO FINTO 22,0% 4,00",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "4.00",
       "VatRate": 22.0,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L3"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 2,
       "RawText": "BISCOTTI DEMO 10,0% 2,50",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "2.50",
       "VatRate": 10.0,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     }
   ],
   "Adjustments": [
@@ -204,7 +183,6 @@
         "L4"
       ],
       "RawText": "SCONTO 25% -1,00",
-      "LineSequence": null,
       "Amount": "-1.00",
       "Kind": "Discount",
       "Inclusion": "Counted",
@@ -215,7 +193,6 @@
         "L6"
       ],
       "RawText": "SCONTO FEDELTA' 0,50-",
-      "LineSequence": null,
       "Amount": "-0.50",
       "Kind": "Discount",
       "Inclusion": "Counted",
@@ -226,7 +203,6 @@
         "L7"
       ],
       "RawText": "BUONO SPESA 1,00-",
-      "LineSequence": null,
       "Amount": "-1.00",
       "Kind": "Discount",
       "Inclusion": "Counted",
@@ -249,10 +225,7 @@
       "FragmentIds": [
         "L7"
       ],
-      "Reason": "InvalidFragmentReference",
-      "LineIdentityId": null,
-      "SourceFragmentIds": null,
-      "Status": null
+      "Reason": "InvalidFragmentReference"
     },
     {
       "Code": "DroppedEvent",
@@ -264,10 +237,7 @@
       "FragmentIds": [
         "L9"
       ],
-      "Reason": "TokenOutsideCitedFragments",
-      "LineIdentityId": null,
-      "SourceFragmentIds": null,
-      "Status": null
+      "Reason": "TokenOutsideCitedFragments"
     }
   ]
 }

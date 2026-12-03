@@ -1,10 +1,7 @@
 {
   "Merchant": {
     "ChainName": "CAFFETTERIA IMMAGINARIA",
-    "LegalName": null,
-    "VatNumber": null,
     "StoreAddress": "CORSO DELLE IDEE 21",
-    "StoreCode": null,
     "Evidence": [
       "L1",
       "L2"
@@ -13,17 +10,11 @@
   "Document": {
     "LocalDate": "2026-06-21",
     "LocalTime": "08:05",
-    "Timezone": null,
-    "Number": null,
-    "Currency": null,
     "Total": "9.90",
-    "TaxTotal": null,
     "Evidence": {
       "LocalDate": "L13",
       "Total": "L8",
-      "Number": null,
-      "LocalTime": "L13",
-      "Currency": null
+      "LocalTime": "L13"
     }
   },
   "Coverage": {
@@ -221,73 +212,49 @@
       "Sequence": 1,
       "RawText": "CAFFE DEMO 1,20",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "1.20",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L3"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 2,
       "RawText": "BRIOCHE FITTIZIA 1,70",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "1.70",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L4"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 3,
       "RawText": "SUCCO PROVA 3,50",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "3.50",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 4,
       "RawText": "THE FINTO 3,50",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "3.50",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L6"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     }
   ],
   "Adjustments": [],

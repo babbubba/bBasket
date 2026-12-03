@@ -9,8 +9,7 @@
         "Height": 0.02
       },
       "Quality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "VIA DEGLI ESEMPI 7",
@@ -21,8 +20,7 @@
         "Height": 0.02
       },
       "Quality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "DESCRIZIONE IVA PREZZO",
@@ -113,8 +111,7 @@
         "Height": 0.02
       },
       "Quality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "05/03/2026 10:15 DOC. 0001-0042",
@@ -125,8 +122,7 @@
         "Height": 0.02
       },
       "Quality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     }
   ],
   "Incomplete": false

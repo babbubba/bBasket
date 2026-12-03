@@ -51,10 +51,7 @@
       ],
       "Amount": "N4",
       "Quantity": "N2",
-      "UnitPrice": "N3",
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "UnitPrice": "N3"
     },
     {
       "Kind": "Item",
@@ -63,22 +60,14 @@
       ],
       "Amount": "N7",
       "Quantity": "N5",
-      "UnitPrice": "N6",
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "UnitPrice": "N6"
     },
     {
       "Kind": "Item",
       "Refs": [
         "L6"
       ],
-      "Amount": "N9",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N9"
     },
     {
       "Kind": "AppliedPayment",
@@ -86,11 +75,7 @@
         "L8"
       ],
       "Amount": "N12",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": "Card",
-      "Parent": null
+      "Method": "Card"
     }
   ]
 }

@@ -1,10 +1,7 @@
 {
   "Merchant": {
     "ChainName": "EMPORIO DELLE PROVE",
-    "LegalName": null,
-    "VatNumber": null,
     "StoreAddress": "VIA DEGLI ESEMPI 7",
-    "StoreCode": null,
     "Evidence": [
       "L1",
       "L2"
@@ -13,11 +10,9 @@
   "Document": {
     "LocalDate": "2026-03-05",
     "LocalTime": "10:15",
-    "Timezone": null,
     "Number": "0001-0042",
     "Currency": "EUR",
     "Total": "7.75",
-    "TaxTotal": null,
     "Evidence": {
       "LocalDate": "L9",
       "Total": "L8",
@@ -165,73 +160,53 @@
       "Sequence": 1,
       "RawText": "PANE DI PROVA 4,0% 2,30",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "2.30",
       "VatRate": 4.0,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L4"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 2,
       "RawText": "LATTE FINTO 10,0% 1,10",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "1.10",
       "VatRate": 10.0,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 3,
       "RawText": "BIBITA TEST 22,0% 3,40",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "3.40",
       "VatRate": 22.0,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L6"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 4,
       "RawText": "PASTA DEMO 10,0% 0,95",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "0.95",
       "VatRate": 10.0,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L7"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     }
   ],
   "Adjustments": [],

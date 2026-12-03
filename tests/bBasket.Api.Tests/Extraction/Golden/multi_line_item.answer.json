@@ -38,10 +38,7 @@
       ],
       "Amount": "N5",
       "Quantity": "N2",
-      "UnitPrice": "N3",
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "UnitPrice": "N3"
     },
     {
       "Kind": "Item",
@@ -51,22 +48,14 @@
       ],
       "Amount": "N8",
       "Quantity": "N6",
-      "UnitPrice": "N7",
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "UnitPrice": "N7"
     },
     {
       "Kind": "Item",
       "Refs": [
         "L7"
       ],
-      "Amount": "N9",
-      "Quantity": null,
-      "UnitPrice": null,
-      "VatRate": null,
-      "Method": null,
-      "Parent": null
+      "Amount": "N9"
     }
   ]
 }

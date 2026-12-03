@@ -9,8 +9,7 @@
         "Height": 0.015488
       },
       "Quality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "VIALE DEI MODELLI 15",
@@ -21,8 +20,7 @@
         "Height": 0.015488
       },
       "Quality": "Estimated",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "ARTICOLO PREZZO",
@@ -123,8 +121,7 @@
         "Height": 0.012075
       },
       "Quality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "SCONTO CARTA -1,00",
@@ -135,8 +132,7 @@
         "Height": 0.012075
       },
       "Quality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "SALE FINO FITTIZIO 0,60",
@@ -207,8 +203,7 @@
         "Height": 0.0126
       },
       "Quality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "19,00",
@@ -219,8 +214,7 @@
         "Height": 0.0126
       },
       "Quality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     },
     {
       "Text": "02/09/2026 11:30",
@@ -231,8 +225,7 @@
         "Height": 0.0126
       },
       "Quality": "Detected",
-      "Role": "Text",
-      "Cells": null
+      "Role": "Text"
     }
   ],
   "Incomplete": false

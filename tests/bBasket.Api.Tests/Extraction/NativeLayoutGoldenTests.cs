@@ -21,9 +21,11 @@ public sealed class NativeLayoutGoldenTests
 {
     private const string RegenVariable = "BBASKET_REGEN_GOLDEN";
 
+    // Null-valued properties are omitted: additive optional fields (ADR-36) must not change the golden of the native path.
     private static readonly JsonSerializerOptions Json = new()
     {
         WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         Converters = { new JsonStringEnumConverter() },
     };
@@ -93,7 +95,7 @@ public sealed class NativeLayoutGoldenTests
 
 /// <summary>Synthetic fixtures: fictional merchant, fictional items, invented prices. No real receipt content.</summary>
 internal sealed record NativeLayoutGoldenFixture(string Name, Func<Task<AiReceiptLayout>> ReadLayoutAsync,
-    Func<ReceiptReferenceAssembler.Evidence, AiReceiptReferences> Answer, ReceiptSegmentGeometry Geometry);
+    Func<ReceiptEvidence, AiReceiptReferences> Answer, ReceiptSegmentGeometry Geometry);
 
 internal static class NativeLayoutGoldenFixtures
 {
@@ -102,14 +104,14 @@ internal static class NativeLayoutGoldenFixtures
     // ---- helpers: resolve fragments and tokens of the prepared evidence by printed text -------------------------------------------
 
     /// <summary>Fragment id by text prefix, optionally the nth match ("PREFIX" or "PREFIX|1").</summary>
-    private static string Frag(ReceiptReferenceAssembler.Evidence evidence, string spec)
+    private static string Frag(ReceiptEvidence evidence, string spec)
     {
         var (prefix, nth) = Split(spec);
         return evidence.Fragments.Values.Where(fragment => fragment.Text.StartsWith(prefix, StringComparison.Ordinal)).ElementAt(nth).Id;
     }
 
     /// <summary>Token id by "FRAGMENT-PREFIX|printed" or "FRAGMENT-PREFIX|printed|nth" (nth among the matching tokens).</summary>
-    private static string Tok(ReceiptReferenceAssembler.Evidence evidence, string spec)
+    private static string Tok(ReceiptEvidence evidence, string spec)
     {
         var parts = spec.Split('|');
         var nth = parts.Length > 2 ? int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture) : 0;
@@ -131,7 +133,7 @@ internal static class NativeLayoutGoldenFixtures
     private static AiReceiptLayout Parse(string otsl) => ReceiptLayoutReader.Parse(otsl).Value!;
 
     private static NativeLayoutGoldenFixture Single(string name, string otsl,
-        Func<ReceiptReferenceAssembler.Evidence, AiReceiptReferences> answer)
+        Func<ReceiptEvidence, AiReceiptReferences> answer)
         => new(name, () => Task.FromResult(Parse(otsl)), answer, Whole);
 
     // ---- fixtures -----------------------------------------------------------------------------------------------------------------

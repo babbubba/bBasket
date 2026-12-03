@@ -1,10 +1,7 @@
 {
   "Merchant": {
     "ChainName": "OFFICINA DEL GUSTO FITTIZIA",
-    "LegalName": null,
-    "VatNumber": null,
     "StoreAddress": "VIALE DEI MODELLI 15",
-    "StoreCode": null,
     "Evidence": [
       "L1",
       "L2"
@@ -13,17 +10,11 @@
   "Document": {
     "LocalDate": "2026-09-02",
     "LocalTime": "11:30",
-    "Timezone": null,
-    "Number": null,
-    "Currency": null,
     "Total": "19.00",
-    "TaxTotal": null,
     "Evidence": {
       "LocalDate": "L17",
       "Total": "L16",
-      "Number": null,
-      "LocalTime": "L17",
-      "Currency": null
+      "LocalTime": "L17"
     }
   },
   "Coverage": {
@@ -277,163 +268,109 @@
       "Sequence": 1,
       "RawText": "ZUCCHERO DI PROVA 1,05",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "1.05",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L4"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 2,
       "RawText": "FARINA FINTA 0,89",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "0.89",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 3,
       "RawText": "OLIVE DEMO 2,35",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "2.35",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L6"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 4,
       "RawText": "TONNO IMMAGINARIO 3,20",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "3.20",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L7"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 5,
       "RawText": "RISO SINTETICO 1,90",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "1.90",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L8"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 6,
       "RawText": "SALE FINO FITTIZIO 0,60",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "0.60",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L11"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 7,
       "RawText": "PEPE DEMO 2,40",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "2.40",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L12"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 8,
       "RawText": "ACETO DI PROVA 1,50",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "1.50",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L13"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     },
     {
       "Sequence": 9,
       "RawText": "SPEZIE FINTE 2,20",
       "Kind": "Product",
-      "Quantity": null,
       "QuantitySource": "Unknown",
-      "SaleUnit": null,
-      "UnitPrice": null,
       "UnitPriceSource": "Unknown",
       "LineAmount": "2.20",
-      "VatRate": null,
-      "PrintedProductCode": null,
       "PageIndex": 0,
       "FragmentIds": [
         "L14"
-      ],
-      "AnnotationFragmentIds": null
+      ]
     }
   ],
   "Adjustments": [
@@ -442,7 +379,6 @@
         "L10"
       ],
       "RawText": "SCONTO CARTA -1,00",
-      "LineSequence": null,
       "Amount": "-1.00",
       "Kind": "Discount",
       "Inclusion": "Counted",
@@ -462,10 +398,7 @@
       "FragmentIds": [
         "L9"
       ],
-      "Reason": "UncoveredPrintedAmount",
-      "LineIdentityId": null,
-      "SourceFragmentIds": null,
-      "Status": null
+      "Reason": "UncoveredPrintedAmount"
     }
   ]
 }
