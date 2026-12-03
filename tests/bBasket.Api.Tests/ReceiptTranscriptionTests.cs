@@ -147,6 +147,130 @@ public sealed class ReceiptTranscriptionTests
         Assert.Equal(AiBoxQuality.Refined, merged.Lines[1].Quality);
     }
 
+    private static AiLayoutLine Discordant(string text, decimal centerPx, TranscriptionBand tile)
+        => At(text, centerPx, tile) with { Role = AiLayoutRole.TableRow, Cells = text.Split(' ') };
+
+    [Fact]
+    public void Consistent_overlap_rows_are_deduplicated_and_carry_tile_provenance()
+    {
+        var merged = Merge(
+            Layout(lines: [At("ALFA", 100, Upper), At("BETA 1,00", 940, Upper)]),
+            Layout(lines: [At("BETA 1,00", 940, Lower), At("DELTA", 1500, Lower)]));
+        Assert.Equal(["ALFA", "BETA 1,00", "DELTA"], merged.Lines.Select(line => line.Text));
+        Assert.False(merged.Incomplete);
+        Assert.Equal(2, merged.TileCount);
+        Assert.Equal([0, 0, 1], merged.Lines.Select(line => line.TileIndex));
+        Assert.Equal([AiMergeOutcome.Single, AiMergeOutcome.CutKept, AiMergeOutcome.Single], merged.Lines.Select(line => line.MergeOutcome));
+        Assert.All(merged.Lines, line => Assert.Null(line.Conflicts));
+    }
+
+    [Fact]
+    public void A_row_entirely_inside_one_tile_is_untouched_and_raw_boxes_move_to_segment_coordinates()
+    {
+        var row = At("ALFA 1,00", 300, Upper) with { RawBbox = new AiBoundingBox(.1m, 280m / 1008, .5m, 30m / 1008) };
+        var merged = Merge(Layout(lines: [row]), Layout(lines: [At("DELTA", 1500, Lower)]));
+        var line = merged.Lines[0];
+        Assert.Equal((0, AiMergeOutcome.Single), (line.TileIndex, line.MergeOutcome));
+        Assert.Null(line.Conflicts);
+        Assert.Equal(row.Bbox!.Y * 1008m / SegmentHeight, line.Bbox!.Y, 5);
+        Assert.Equal(280m / SegmentHeight, line.RawBbox!.Y, 5);
+        Assert.Equal(30m / SegmentHeight, line.RawBbox.Height, 5);
+        Assert.Equal((.1m, .5m), (line.RawBbox.X, line.RawBbox.Width));
+    }
+
+    [Fact]
+    public void Discordant_reads_with_boxes_on_opposite_sides_of_the_cut_give_one_row_a_conflict_and_an_incomplete_layout()
+    {
+        // Upper 956 is above the middle (960) and kept; lower 964 is below it and kept: both kept, previously both emitted.
+        var both = Merge(
+            Layout(lines: [Discordant("ARTICOLO 2,49", 956, Upper)]),
+            Layout(lines: [Discordant("ARTICOLO 2,94", 964, Lower), At("DELTA", 1500, Lower)]));
+        Assert.Equal(["ARTICOLO 2,49", "DELTA"], both.Lines.Select(line => line.Text));
+        Assert.True(both.Incomplete);
+        var conflict = Assert.Single(both.Lines[0].Conflicts!);
+        Assert.Equal((AiEvidenceConflictCodes.TileEconomicDisagreement, "ARTICOLO 2,94"), (conflict.Code, conflict.AlternativeText));
+        Assert.Equal(AiMergeOutcome.ConflictKept, both.Lines[0].MergeOutcome);
+
+        // The text differs but the money does not, and the cut keeps both: still one row, flagged as duplicated.
+        var duplicated = Merge(
+            Layout(lines: [Discordant("ARTICOLO X 2,49", 956, Upper)]),
+            Layout(lines: [Discordant("ARTICOL0 Y 2,49", 964, Lower)]));
+        Assert.Single(duplicated.Lines);
+        Assert.True(duplicated.Incomplete);
+        Assert.Equal(AiEvidenceConflictCodes.TileRowDuplicated, duplicated.Lines[0].Conflicts![0].Code);
+    }
+
+    [Fact]
+    public void Discordant_reads_the_cut_would_drop_from_both_tiles_are_not_lost()
+    {
+        // H5D0: upper 966 and lower 958 are on the wrong side of the cut for their own tile. Both dropped, previously silent.
+        // The lower tile sees the row farther from its edge (46 px against 42 px) and wins.
+        var merged = Merge(
+            Layout(lines: [Discordant("ARTICOLO 2,49", 966, Upper)]),
+            Layout(lines: [Discordant("ARTICOLO 2,94", 958, Lower), At("DELTA", 1500, Lower)]));
+        Assert.Equal(["ARTICOLO 2,94", "DELTA"], merged.Lines.Select(line => line.Text));
+        Assert.True(merged.Incomplete);
+        Assert.Equal(1, merged.Lines[0].TileIndex);
+        var conflict = Assert.Single(merged.Lines[0].Conflicts!);
+        Assert.Equal((AiEvidenceConflictCodes.TileEconomicDisagreement, "ARTICOLO 2,49"), (conflict.Code, conflict.AlternativeText));
+
+        // Equal depth: the upper tile wins, deterministically, and the read order of the tiles does not matter.
+        var tie = Merge(
+            Layout(lines: [Discordant("ARTICOLO 2,49", 962, Upper)]),
+            Layout(lines: [Discordant("ARTICOLO 2,94", 958, Lower)]));
+        Assert.Equal(["ARTICOLO 2,49"], tie.Lines.Select(line => line.Text));
+        Assert.True(tie.Incomplete);
+    }
+
+    [Fact]
+    public void Discordant_reads_the_cut_decides_keep_one_row_with_a_conflict_without_incompleteness_unless_economic()
+    {
+        // Same money, other words: the cut keeps the lower read (center 970), the upper one travels as the alternative.
+        var words = Merge(
+            Layout(lines: [Discordant("ARTICOLO ROSSO 2,49", 968, Upper)]),
+            Layout(lines: [Discordant("ARTICOLO R0SSO 2,49", 970, Lower)]));
+        Assert.Equal(["ARTICOLO R0SSO 2,49"], words.Lines.Select(line => line.Text));
+        Assert.False(words.Incomplete);
+        Assert.Equal(AiEvidenceConflictCodes.TileReadDisagreement, words.Lines[0].Conflicts![0].Code);
+        Assert.Equal("ARTICOLO ROSSO 2,49", words.Lines[0].Conflicts![0].AlternativeText);
+
+        var money = Merge(
+            Layout(lines: [Discordant("ARTICOLO 2,49", 968, Upper)]),
+            Layout(lines: [Discordant("ARTICOLO 2,94", 970, Lower)]));
+        Assert.Single(money.Lines);
+        Assert.True(money.Incomplete);
+    }
+
+    [Fact]
+    public void A_read_the_cut_drops_that_the_other_tile_never_saw_is_kept_and_flagged()
+    {
+        // The upper tile reads a row below the middle; the lower tile has no read anywhere near it.
+        var merged = Merge(Layout(lines: [At("ALFA 1,00", 985, Upper)]), Layout(lines: [At("DELTA", 1500, Lower)]));
+        Assert.Equal(["ALFA 1,00", "DELTA"], merged.Lines.Select(line => line.Text));
+        Assert.True(merged.Incomplete);
+    }
+
+    [Fact]
+    public void Three_tile_segments_resolve_each_cut_independently()
+    {
+        // 2832 px: tiles 0..1008, 912..1920, 1824..2832; cuts at 960 and 1872 (ZETA: the lower tile sees it farther from its edge).
+        var bands = new TranscriptionBand[] { new(0, 1008), new(912, 1008), new(1824, 1008) };
+        AiLayoutLine In(string text, decimal centerPx, int tile) => Discordant(text, centerPx, bands[tile]);
+        var merged = ReceiptTranscription.Merge(
+        [
+            new TileLayout(bands[0], Layout(lines: [In("ALFA 1,00", 200, 0), In("BETA 2,00", 956, 0)])),
+            new TileLayout(bands[1], Layout(lines: [In("BETA 2,00", 956, 1), In("GAMMA 3,00", 1400, 1), In("ZETA 4,00", 1870, 1)])),
+            new TileLayout(bands[2], Layout(lines: [In("ZETA 4,50", 1878, 2), In("OMEGA 5,00", 2500, 2)]))
+        ], 2832);
+        Assert.Equal(["ALFA 1,00", "BETA 2,00", "GAMMA 3,00", "ZETA 4,50", "OMEGA 5,00"], merged.Lines.Select(line => line.Text));
+        Assert.Equal(3, merged.TileCount);
+        Assert.Equal([0, 0, 1, 2, 2], merged.Lines.Select(line => line.TileIndex));
+        Assert.True(merged.Incomplete);
+        var zeta = Assert.Single(merged.Lines[3].Conflicts!);
+        Assert.Equal((AiEvidenceConflictCodes.TileEconomicDisagreement, "ZETA 4,00"), (zeta.Code, zeta.AlternativeText));
+        Assert.Null(merged.Lines[1].Conflicts);
+    }
+
     private static byte[] Jpeg(int width, int height)
     {
         using var bitmap = new SKBitmap(width, height);
