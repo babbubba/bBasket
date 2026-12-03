@@ -13,7 +13,7 @@ using bBasket.Infrastructure.Persistence;
 namespace bBasket.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(BasketDbContext))]
-    [Migration("20261203214002_EvExtractionDiagnostics")]
+    [Migration("20261203225825_EvExtractionDiagnostics")]
     partial class EvExtractionDiagnostics
     {
         /// <inheritdoc />
@@ -3602,6 +3602,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AmountAssociation")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("NotAssessed")
+                        .HasColumnName("amount_association");
+
                     b.Property<decimal?>("ComputedUnitPrice")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)")
@@ -3778,6 +3786,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("receipt_line_versions", "personal", t =>
                         {
+                            t.HasCheckConstraint("ck_line_versions_amount_association", "amount_association IN ('NotAssessed', 'Verified', 'Unverified', 'Conflict', 'Manual', 'Attested')");
+
                             t.HasCheckConstraint("ck_line_versions_format", "format_id IS NULL OR product_id IS NOT NULL");
 
                             t.HasCheckConstraint("ck_line_versions_quantity", "quantity >= 0");

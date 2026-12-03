@@ -53,3 +53,8 @@ Also not executed: migration applied to a real PostgreSQL, the second `AddQuartz
 
 ## Ripresa
 Coordinator: commit, regenerate the migration after D and X4, run the Postgres suite (3 new DB tests plus the authorization matrix, which enumerates the two new routes with policies AiConfigurationAdmin+Workspace).
+
+## Rebase sull'epic (6bc326f)
+- `git merge 6bc326f`: nessun conflitto (ReceiptExtractorStage e ReceiptEvidence si fondono; provenance EV00 e cattura coesistono).
+- Migrazione rigenerata dopo `EvAmountAssociation`: `20261203225825_EvExtractionDiagnostics` (+Designer); la vecchia `20261203214002_*` e' stata eliminata; snapshot preso dal lato epic e rigenerato (+128 righe additive: sole le due tabelle di diagnostica). Procedura: copia di src/backend senza global.json, `dotnet-ef migrations add EvExtractionDiagnostics --no-build`. `has-pending-model-changes` dopo il rebuild: "No changes have been made to the model since the last migration."
+- Test (build exit 0): filtro regressione incl. AmountMatrix, PriceGating, ExtractionDiagnostics, NativeLayoutGolden, ReceiptEvidence ecc.: exit 0, 233 passati, 9 saltati (DB / pending-target), 0 falliti.
