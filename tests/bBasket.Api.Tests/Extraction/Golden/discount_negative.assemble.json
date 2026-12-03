@@ -62,7 +62,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SHAMPOO FINTO",
+        "22,0%",
+        "4,00"
+      ]
     },
     {
       "FragmentId": "L4",
@@ -76,7 +82,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SCONTO 25%",
+        "",
+        "-1,00"
+      ]
     },
     {
       "FragmentId": "L5",
@@ -90,7 +102,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BISCOTTI DEMO",
+        "10,0%",
+        "2,50"
+      ]
     },
     {
       "FragmentId": "L6",
@@ -104,7 +122,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SCONTO FEDELTA'",
+        "",
+        "0,50-"
+      ]
     },
     {
       "FragmentId": "L7",
@@ -118,7 +142,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BUONO SPESA",
+        "",
+        "1,00-"
+      ]
     },
     {
       "FragmentId": "L8",
@@ -161,7 +191,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L3"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 2,
@@ -174,7 +205,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     }
   ],
   "Adjustments": [

@@ -68,7 +68,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "DESCRIZIONE",
+        "IVA",
+        "PREZZO"
+      ]
     },
     {
       "FragmentId": "L4",
@@ -82,7 +88,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PANE DI PROVA",
+        "4,0%",
+        "2,30"
+      ]
     },
     {
       "FragmentId": "L5",
@@ -96,7 +108,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "LATTE FINTO",
+        "10,0%",
+        "1,10"
+      ]
     },
     {
       "FragmentId": "L6",
@@ -110,7 +128,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BIBITA TEST",
+        "22,0%",
+        "3,40"
+      ]
     },
     {
       "FragmentId": "L7",
@@ -124,7 +148,13 @@
         "Width": 0.8,
         "Height": 0.032
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PASTA DEMO",
+        "10,0%",
+        "0,95"
+      ]
     },
     {
       "FragmentId": "L8",
@@ -167,7 +197,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L4"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 2,
@@ -180,7 +211,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 3,
@@ -193,7 +225,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L6"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 4,
@@ -206,7 +239,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L7"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     }
   ],
   "Adjustments": [],

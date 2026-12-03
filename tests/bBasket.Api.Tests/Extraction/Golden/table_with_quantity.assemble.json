@@ -66,7 +66,14 @@
         "Width": 0.84,
         "Height": 0.04
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "DESCRIZIONE",
+        "QTA",
+        "PREZZO",
+        "IMPORTO"
+      ]
     },
     {
       "FragmentId": "L4",
@@ -80,7 +87,14 @@
         "Width": 0.84,
         "Height": 0.04
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "UOVA FINTE",
+        "3",
+        "1,20",
+        "3,60"
+      ]
     },
     {
       "FragmentId": "L5",
@@ -94,7 +108,14 @@
         "Width": 0.84,
         "Height": 0.04
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "MELE SINTETICHE",
+        "2,5",
+        "1,80",
+        "4,50"
+      ]
     },
     {
       "FragmentId": "L6",
@@ -108,7 +129,14 @@
         "Width": 0.84,
         "Height": 0.04
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SACCHETTO",
+        "",
+        "0,10",
+        "0,10"
+      ]
     },
     {
       "FragmentId": "L7",
@@ -166,7 +194,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L4"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 2,
@@ -180,7 +209,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 3,
@@ -192,7 +222,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L6"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     }
   ],
   "Adjustments": [],

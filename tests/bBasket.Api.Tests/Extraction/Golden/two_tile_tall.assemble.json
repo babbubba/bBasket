@@ -64,7 +64,12 @@
         "Width": 0.8,
         "Height": 0.020825
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "ARTICOLO",
+        "PREZZO"
+      ]
     },
     {
       "FragmentId": "L4",
@@ -78,7 +83,12 @@
         "Width": 0.8,
         "Height": 0.020825
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "ZUCCHERO DI PROVA",
+        "1,05"
+      ]
     },
     {
       "FragmentId": "L5",
@@ -92,7 +102,12 @@
         "Width": 0.8,
         "Height": 0.020825
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "FARINA FINTA",
+        "0,89"
+      ]
     },
     {
       "FragmentId": "L6",
@@ -106,7 +121,12 @@
         "Width": 0.8,
         "Height": 0.020825
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "OLIVE DEMO",
+        "2,35"
+      ]
     },
     {
       "FragmentId": "L7",
@@ -120,7 +140,12 @@
         "Width": 0.8,
         "Height": 0.020825
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "TONNO IMMAGINARIO",
+        "3,20"
+      ]
     },
     {
       "FragmentId": "L8",
@@ -134,7 +159,12 @@
         "Width": 0.8,
         "Height": 0.020825
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "RISO SINTETICO",
+        "1,90"
+      ]
     },
     {
       "FragmentId": "L9",
@@ -176,7 +206,12 @@
         "Width": 0.8,
         "Height": 0.015619
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SALE FINO FITTIZIO",
+        "0,60"
+      ]
     },
     {
       "FragmentId": "L12",
@@ -190,7 +225,12 @@
         "Width": 0.8,
         "Height": 0.015619
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PEPE DEMO",
+        "2,40"
+      ]
     },
     {
       "FragmentId": "L13",
@@ -204,7 +244,12 @@
         "Width": 0.8,
         "Height": 0.015619
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "ACETO DI PROVA",
+        "1,50"
+      ]
     },
     {
       "FragmentId": "L14",
@@ -218,7 +263,12 @@
         "Width": 0.8,
         "Height": 0.015619
       },
-      "BoxQuality": "Estimated"
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SPEZIE FINTE",
+        "2,20"
+      ]
     },
     {
       "FragmentId": "L15",
@@ -274,7 +324,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L4"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 2,
@@ -286,7 +337,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 3,
@@ -298,7 +350,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L6"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 4,
@@ -310,7 +363,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L7"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 5,
@@ -322,7 +376,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L8"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 6,
@@ -334,7 +389,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L11"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 7,
@@ -346,7 +402,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L12"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 8,
@@ -358,7 +415,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L13"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 9,
@@ -370,7 +428,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L14"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     }
   ],
   "Adjustments": [

@@ -149,7 +149,8 @@
       "FragmentIds": [
         "L3",
         "L4"
-      ]
+      ],
+      "AmountAssociation": "Unverified"
     },
     {
       "Sequence": 2,
@@ -164,7 +165,8 @@
       "FragmentIds": [
         "L5",
         "L6"
-      ]
+      ],
+      "AmountAssociation": "Unverified"
     },
     {
       "Sequence": 3,
@@ -176,12 +178,14 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L7"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     }
   ],
   "Adjustments": [],
   "Payments": [],
   "Warnings": [
+    "AmountAssociationUnverified",
     "MissingFact:Date"
   ],
   "Anomalies": []

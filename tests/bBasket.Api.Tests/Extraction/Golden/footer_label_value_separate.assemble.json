@@ -218,7 +218,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L3"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 2,
@@ -230,7 +231,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L4"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 3,
@@ -242,7 +244,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L5"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     },
     {
       "Sequence": 4,
@@ -254,7 +257,8 @@
       "PageIndex": 0,
       "FragmentIds": [
         "L6"
-      ]
+      ],
+      "AmountAssociation": "Verified"
     }
   ],
   "Adjustments": [],
