@@ -1,4 +1,5 @@
 using System.Text.Json;
+using bBasket.Domain.Pricing;
 using bBasket.Infrastructure.Extraction;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Resolution;
@@ -139,7 +140,10 @@ internal static class ReceiptDraftLines
                 PrintedUnitPrice = prior?.PrintedUnitPrice, ManualUnitPrice = keepsPrintedPrice ? null : unitPrice,
                 UnitPriceSource = keepsPrintedPrice ? prior!.UnitPriceSource : unitPrice.HasValue ? ValueOrigin.Manual : ValueOrigin.Unknown,
                 PrintedAmount = prior?.PrintedAmount, ManualLineAmount = keepsPrintedAmount ? null : lineAmount,
-                VatRate = prior?.VatRate
+                VatRate = prior?.VatRate,
+                // ADR-36: only a real change of the shown amount makes it Manual; a plain re-save keeps the association.
+                AmountAssociation = LineAmountAssociations.AfterOwnerSave(prior?.AmountAssociation,
+                    prior?.ManualLineAmount ?? prior?.PrintedAmount, lineAmount)
             });
         }
     }
@@ -249,6 +253,7 @@ internal static class ReceiptDraftLines
             ReceiptInput.Format(line.ManualLineAmount ?? line.PrintedAmount, 2),
             line.QuantitySource.ToString(), line.UnitPriceSource.ToString(), line.ManualSourceFragmentId,
             line.ProductId, line.FormatId, line.ResolutionSource.ToString(),
-            printed, name, source, edited, ReceiptLineText.OccurrenceKey(line), line.ProposalId, proposal?.BundleId, proposal?.Status.ToString());
+            printed, name, source, edited, ReceiptLineText.OccurrenceKey(line), line.ProposalId, proposal?.BundleId, proposal?.Status.ToString(),
+            line.AmountAssociation.ToString());
     }
 }

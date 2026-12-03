@@ -25,7 +25,11 @@ internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, 
     string QuantitySource, string UnitPriceSource, Guid? ManualSourceFragmentId,
     Guid? ProductId = null, Guid? FormatId = null, string? ResolutionSource = null,
     string? PrintedDescription = null, string? DisplayName = null, string? NameSource = null, bool DescriptionEdited = false,
-    string? OccurrenceKey = null, Guid? ProposalId = null, Guid? ProposalBundleId = null, string? ProposalStatus = null);
+    string? OccurrenceKey = null, Guid? ProposalId = null, Guid? ProposalBundleId = null, string? ProposalStatus = null,
+    string AmountAssociation = "NotAssessed");
+/// <summary>Outcome of the owner's attestation of a line amount (ADR-36): Changed is false when the line was already eligible.</summary>
+internal sealed record ReceiptAmountAttestationResponse(Guid ReceiptId, Guid DraftId, long DraftVersion, Guid LineIdentityId,
+    string AmountAssociation, bool Changed);
 internal sealed record ReceiptImageView(Guid Id, int PageIndex, string MimeType, long Bytes, string Href);
 internal sealed record ReceiptDuplicateView(bool Pending, Guid[] CandidateReceiptIds, string? Decision = null,
     Guid? CandidateReceiptId = null);

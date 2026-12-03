@@ -4,6 +4,43 @@ public enum PriceSourceOutcome { Published, PendingIdentity, PendingAuthorizatio
 
 public enum DiscountOrigin { Unknown, General, Personal }
 
+/// <summary>
+/// How far the amount of a receipt line is known to belong to that line (ADR-36). NotAssessed: no check ran (history saved
+/// before EV, or an extraction path that does not assess). Verified, Unverified, Conflict: the spatial check of the extraction.
+/// Manual: the owner entered or changed the amount. Attested: the owner explicitly confirmed the printed amount of an
+/// Unverified or Conflict line without changing it. Persisted by name: never rename.
+/// </summary>
+public enum LineAmountAssociation { NotAssessed, Verified, Unverified, Conflict, Manual, Attested }
+
+public enum AmountAttestationOutcome { Attested, AlreadyEligible, NotRequired, AmountRequired }
+
+/// <summary>Owner transitions of <see cref="LineAmountAssociation"/> (ADR-36, decision D2). Pure: same input, same result.</summary>
+public static class LineAmountAssociations
+{
+    /// <summary>
+    /// Association of a line after an owner save. A new owner line with an amount is Manual. For an existing line only a real
+    /// change of the amount it shows makes it Manual: saving it again with the same amount (editors send every line on each
+    /// save) never lifts an Unverified or Conflict line. Clearing the amount keeps the previous association (no price anyway).
+    /// </summary>
+    public static LineAmountAssociation AfterOwnerSave(LineAmountAssociation? prior, decimal? shownAmount, decimal? savedAmount)
+    {
+        if (prior is not { } previous) return savedAmount.HasValue ? LineAmountAssociation.Manual : LineAmountAssociation.NotAssessed;
+        return savedAmount.HasValue && savedAmount != shownAmount ? LineAmountAssociation.Manual : previous;
+    }
+
+    /// <summary>
+    /// Explicit owner attestation of the amount a line shows. Only Unverified and Conflict lines need it, and only when they show an
+    /// amount; Manual and Attested lines are already eligible (idempotent no-op); Verified and NotAssessed never need it.
+    /// </summary>
+    public static AmountAttestationOutcome Attest(LineAmountAssociation current, decimal? shownAmount) => current switch
+    {
+        LineAmountAssociation.Manual or LineAmountAssociation.Attested => AmountAttestationOutcome.AlreadyEligible,
+        LineAmountAssociation.Unverified or LineAmountAssociation.Conflict => shownAmount.HasValue
+            ? AmountAttestationOutcome.Attested : AmountAttestationOutcome.AmountRequired,
+        _ => AmountAttestationOutcome.NotRequired
+    };
+}
+
 /// <summary>A counted discount component attached to the line. Inclusion/amount unknown means the line net is not reliable.</summary>
 public sealed record LineDiscountFact(decimal? SignedAmount, DiscountOrigin Origin, bool InclusionKnown = true);
 
@@ -38,6 +75,8 @@ public sealed record PriceSourceFacts
     /// <summary>A counted document-level discount whose attribution is unknown: the line prices may or may not include it.</summary>
     public bool UnattributedDocumentDiscount { get; init; }
     public bool Authorized { get; init; }
+    /// <summary>Association of the line amount with its printed row; history keeps NotAssessed and its previous eligibility.</summary>
+    public LineAmountAssociation AmountAssociation { get; init; } = LineAmountAssociation.NotAssessed;
 }
 
 public sealed record PriceSourceDecision(PriceSourceOutcome Outcome, string Reason, PriceNormalization? Price = null,
@@ -52,10 +91,14 @@ public enum PriceQuality { Normalized, PackPrice }
 /// Deterministic, versioned eligibility of one receipt line to become a shared market price (spec 03 lifecycle point 4,
 /// spec 06). Order: receipt state, identity, derivation, authorization. Pending states say what is missing; nothing is
 /// guessed: an unknown attribution or an unseparable personal discount never yields a market value.
+/// eligibility-v2 (ADR-36, decisions D2/D4): an amount whose association with its printed row is Unverified or in Conflict stays
+/// private (PendingReview) until the owner edits or attests it; Verified, Manual, Attested and NotAssessed (history) follow the
+/// eligibility-v1 rules unchanged.
 /// </summary>
 public static class PricePublicationPolicy
 {
-    public const string PolicyVersion = "eligibility-v1";
+    public const string PolicyVersion = "eligibility-v2";
+    public const string AmountAssociationUnverified = "AmountAssociationUnverified";
     /// <summary>Stored as the source/observation rule version: normalization rule plus eligibility policy.</summary>
     public const string RuleVersion = PriceNormalizer.RuleVersion + "+" + PolicyVersion;
     public const decimal MarketNumericExclusiveLimit = 100_000_000_000_000m;
@@ -74,6 +117,7 @@ public static class PricePublicationPolicy
         if (!facts.StoreVerified) return new(PriceSourceOutcome.PendingIdentity, "IdentitySuspended");
         if (facts.FormatId is not null && !facts.FormatVerified) return new(PriceSourceOutcome.PendingIdentity, "IdentitySuspended");
 
+        if (!AmountTrusted(facts.AmountAssociation)) return new(PriceSourceOutcome.PendingReview, AmountAssociationUnverified);
         if (facts.Currency is not { Length: 3 } currency || !currency.All(char.IsAsciiLetter))
             return new(PriceSourceOutcome.PendingReview, "CurrencyUnknown");
         if (!facts.QuantityKnown || facts.Quantity is not > 0m) return new(PriceSourceOutcome.PendingReview, "QuantityUncertain");
@@ -111,6 +155,13 @@ public static class PricePublicationPolicy
         if (!facts.Authorized) return new(PriceSourceOutcome.PendingAuthorization, "PriceOptInRequired", price);
         return new(PriceSourceOutcome.Published, "Eligible", price, attribution.SeparablePersonalDiscount is > 0m);
     }
+
+    /// <summary>
+    /// False for an amount the extraction could not tie to its row (Unverified) or tied to another row (Conflict). Any value
+    /// this policy does not know is treated as untrusted (fail closed).
+    /// </summary>
+    public static bool AmountTrusted(LineAmountAssociation association) => association is LineAmountAssociation.NotAssessed or
+        LineAmountAssociation.Verified or LineAmountAssociation.Manual or LineAmountAssociation.Attested;
 
     // Both numeric(18,4) and numeric(24,10) have fourteen integer digits. PostgreSQL rounds ties away from zero.
     private static bool FitsMarketNumeric(decimal? value, int scale) => value is { } amount &&

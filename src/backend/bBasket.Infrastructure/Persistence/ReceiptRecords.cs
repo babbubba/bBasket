@@ -1,3 +1,5 @@
+using bBasket.Domain.Pricing;
+
 namespace bBasket.Infrastructure.Persistence;
 
 public sealed class Receipt : IWorkspaceOwned
@@ -103,6 +105,12 @@ public sealed class ReceiptLineVersion : IReceiptSnapshotChild
     public decimal? FormatNetQuantity { get; set; }
     public string? FormatNetUnit { get; set; }
     public ValueOrigin ResolutionSource { get; set; }
+    /// <summary>
+    /// ADR-36: how far the amount is known to belong to this line. Set from the extraction, Manual when the owner changes the
+    /// amount, Attested when the owner confirms an unverified one; copied unchanged into every later snapshot. Rows saved before
+    /// EV stay NotAssessed (decision D4).
+    /// </summary>
+    public LineAmountAssociation AmountAssociation { get; set; }
 }
 
 public sealed class ReceiptLineLineage : IWorkspaceOwned

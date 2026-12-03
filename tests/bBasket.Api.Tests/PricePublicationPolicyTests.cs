@@ -25,7 +25,7 @@ public sealed class PricePublicationPolicyTests
     {
         var decision = PricePublicationPolicy.Decide(Eligible());
         Assert.Equal(PriceSourceOutcome.Published, decision.Outcome);
-        Assert.Equal(PricePublicationPolicy.RuleVersion, "price-norm-v1+eligibility-v1");
+        Assert.Equal("price-norm-v1+eligibility-v2", PricePublicationPolicy.RuleVersion);
         var price = decision.Price!;
         Assert.Equal((PriceBasis.NetMass, PromotionKind.Regular), (price.Basis, price.Promotion));
         Assert.Equal(7.5m, price.NormalizedValue);
@@ -152,6 +152,62 @@ public sealed class PricePublicationPolicyTests
         var decision = PricePublicationPolicy.Decide(Eligible(f => f with { Quantity = 0.000001m, NetAmount = 999_999_999m }));
         Assert.Equal(("PendingReview", "PriceOutsidePrecision"), (decision.Outcome.ToString(), decision.Reason));
     }
+
+    // ---- ADR-36 eligibility-v2: amount association gating (decisions D2, D4) ----------------------------------------
+
+    [Theory]
+    [InlineData(LineAmountAssociation.Verified)]
+    [InlineData(LineAmountAssociation.Manual)]
+    [InlineData(LineAmountAssociation.Attested)]
+    public void Verified_edited_or_attested_amounts_follow_the_ordinary_rules(LineAmountAssociation association)
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible(f => f with { AmountAssociation = association }));
+        Assert.Equal((PriceSourceOutcome.Published, "Eligible"), (decision.Outcome, decision.Reason));
+        Assert.Equal(PricePublicationPolicy.Decide(Eligible()).Price!.NormalizedValue, decision.Price!.NormalizedValue);
+    }
+
+    [Theory]
+    [InlineData(LineAmountAssociation.Unverified)]
+    [InlineData(LineAmountAssociation.Conflict)]
+    public void Unverified_or_conflicting_amounts_stay_private_pending_review_without_a_price(LineAmountAssociation association)
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible(f => f with { AmountAssociation = association }));
+        Assert.Equal((PriceSourceOutcome.PendingReview, "AmountAssociationUnverified"), (decision.Outcome, decision.Reason));
+        Assert.Null(decision.Price);
+        Assert.False(decision.IsPublished);
+        // Not even without the opt-in: review comes before authorization, so nothing is derived for later publication.
+        Assert.Equal(("PendingReview", "AmountAssociationUnverified"), Pair(Eligible(f => f with { AmountAssociation = association, Authorized = false })));
+    }
+
+    [Fact]
+    public void History_not_assessed_keeps_exactly_the_eligibility_v1_decision()
+    {
+        // The default of the facts is NotAssessed: every v1 case above already runs through it. Spot-check a few outcomes again.
+        Assert.Equal(LineAmountAssociation.NotAssessed, Eligible().AmountAssociation);
+        foreach (var change in new Func<PriceSourceFacts, PriceSourceFacts>[]
+                 {
+                     f => f, f => f with { Authorized = false }, f => f with { ProductId = null }, f => f with { Reconciled = false },
+                     f => f with { NetAmount = null }, f => f with { LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.Unknown)] }
+                 })
+        {
+            var legacy = PricePublicationPolicy.Decide(Eligible(change));
+            var verified = PricePublicationPolicy.Decide(Eligible(change) with { AmountAssociation = LineAmountAssociation.Verified });
+            Assert.Equal((legacy.Outcome, legacy.Reason, legacy.Price?.NormalizedValue), (verified.Outcome, verified.Reason, verified.Price?.NormalizedValue));
+        }
+    }
+
+    [Fact]
+    public void Receipt_state_and_identity_are_reported_before_the_amount_association()
+    {
+        Assert.Equal(("Withdrawn", "ReceiptVoided"), Pair(Eligible(f => f with { ReceiptActive = false, AmountAssociation = LineAmountAssociation.Conflict })));
+        Assert.Equal(("Ineligible", "ReceiptDiscrepancy"), Pair(Eligible(f => f with { Reconciled = false, AmountAssociation = LineAmountAssociation.Unverified })));
+        Assert.Equal(("PendingIdentity", "VerifiedIdentityRequired"),
+            Pair(Eligible(f => f with { ProductId = null, AmountAssociation = LineAmountAssociation.Unverified })));
+    }
+
+    [Fact]
+    public void An_unknown_association_value_is_never_trusted()
+        => Assert.Equal(("PendingReview", "AmountAssociationUnverified"), Pair(Eligible(f => f with { AmountAssociation = (LineAmountAssociation)99 })));
 
     [Theory]
     [InlineData("g", PriceUnit.Gram)]

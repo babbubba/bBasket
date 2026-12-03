@@ -1,3 +1,4 @@
+using bBasket.Domain.Pricing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 using static bBasket.Infrastructure.Persistence.BasketDbContext;
@@ -125,8 +126,13 @@ internal static class ReceiptModel
                 table.HasCheckConstraint("ck_line_versions_sequence", "sequence >= 0");
                 table.HasCheckConstraint("ck_line_versions_quantity", "quantity >= 0");
                 table.HasCheckConstraint("ck_line_versions_format", "format_id IS NULL OR product_id IS NOT NULL");
+                table.HasCheckConstraint("ck_line_versions_amount_association",
+                    "amount_association IN ('NotAssessed', 'Verified', 'Unverified', 'Conflict', 'Manual', 'Attested')");
             });
             line.Property(row => row.Kind).HasConversion<string>().HasMaxLength(24);
+            // History (rows saved before ADR-36) is NotAssessed and keeps its eligibility (decision D4).
+            line.Property(row => row.AmountAssociation).HasConversion<string>().HasMaxLength(24)
+                .HasDefaultValue(LineAmountAssociation.NotAssessed);
             line.Property(row => row.QuantitySource).HasConversion<string>().HasMaxLength(24);
             line.Property(row => row.UnitPriceSource).HasConversion<string>().HasMaxLength(24);
             line.Property(row => row.ResolutionSource).HasConversion<string>().HasMaxLength(24);
