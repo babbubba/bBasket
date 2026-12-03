@@ -1,31 +1,32 @@
-import { DatePipe } from '@angular/common';
 import { Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { listSpendingReceipts } from '../api/generated/sdk.gen';
 import type { ListSpendingReceiptsData, SpendingReceiptView } from '../api/generated/types.gen';
 import { ReceiptClient } from '../receipts/receipt-client';
 import { StatusBadge } from '../shared/ui/status-badge';
-import { price } from './price-display';
-import { explainPriceProblem } from './price-text';
+import { latestRequest, withTicket } from '../shared/latest-request';
+import { day, price } from './price-display';
+import { explainPriceProblem, receiptLink } from './price-text';
 
 type Filters = NonNullable<ListSpendingReceiptsData['query']>;
 
 /** Elenco degli scontrini di un gruppo di «La mia spesa», con il collegamento allo scontrino e, se possibile, all'associazione del punto vendita. */
 @Component({
   selector: 'bb-spending-receipts',
-  imports: [DatePipe, RouterLink, StatusBadge],
+  imports: [RouterLink, StatusBadge],
   template: `
     @if (busy() && !rows().length) { <p class="muted" role="status">Caricamento degli scontrini…</p> }
     @if (feedback()) {
-      <p class="sr-feedback" role="alert">{{ feedback() }} <button class="btn btn-tertiary" type="button" (click)="load()">Riprova</button></p>
+      <p class="sr-feedback" role="alert">{{ feedback() }} <button class="btn btn-tertiary" type="button" (click)="retry()">Riprova</button></p>
     }
     @if (loaded() && !rows().length && !feedback()) { <p class="muted">Nessuno scontrino in questo gruppo.</p> }
     @if (rows().length) {
       <ul class="sr-list">
         @for (row of rows(); track row.receiptId) {
+          @let linkable = row.identity !== 'Verified' && row.storeLink.possible;
           <li>
             <div class="sr-main">
-              <strong class="tabular">{{ row.purchaseDate | date:'dd/MM/yyyy' }}</strong>
+              <strong class="tabular">{{ day(row.purchaseDate) }}</strong>
               <strong class="tabular">{{ price(row.declaredDue, row.currency) }}</strong>
             </div>
             <p class="sr-meta">
@@ -39,8 +40,8 @@ type Filters = NonNullable<ListSpendingReceiptsData['query']>;
               }
             </p>
             <div class="sr-actions">
-              <a class="price-link" routerLink="/" [queryParams]="{ scontrino: row.receiptId }">
-                {{ row.identity !== 'Verified' && row.storeLink.possible ? 'Apri e associa il punto vendita' : 'Apri scontrino' }}
+              <a class="text-link" routerLink="/" [queryParams]="receiptLink(row.receiptId, linkable)">
+                {{ linkable ? 'Apri e associa il punto vendita' : 'Apri scontrino' }}
               </a>
               @if (row.identity !== 'Verified' && !row.storeLink.possible) {
                 <span class="sr-meta">
@@ -53,7 +54,9 @@ type Filters = NonNullable<ListSpendingReceiptsData['query']>;
         }
       </ul>
       @if (next()) {
-        <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="load(true)">Carica altri scontrini</button>
+        <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="more()">
+          {{ busy() ? 'Caricamento…' : 'Carica altri scontrini' }}
+        </button>
       }
     }
   `,
@@ -67,12 +70,11 @@ type Filters = NonNullable<ListSpendingReceiptsData['query']>;
     p.sr-meta { margin-block: var(--space-1) 0; }
     .sr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); }
     .sr-feedback { margin: 0; }
-    .tabular { font-variant-numeric: tabular-nums; }
-    .price-link { display: inline-flex; align-items: center; min-height: var(--control-height); color: var(--color-action); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
   `,
 })
 export class SpendingReceipts {
   private readonly client = inject(ReceiptClient);
+  private readonly requests = latestRequest();
   /** Gli stessi from/to/currency del riepilogo, più un solo selettore di gruppo. */
   readonly filters = input.required<Filters>();
   protected readonly rows = signal<SpendingReceiptView[]>([]);
@@ -81,32 +83,52 @@ export class SpendingReceipts {
   protected readonly loaded = signal(false);
   protected readonly feedback = signal('');
   protected readonly price = price;
+  protected readonly day = day;
+  protected readonly receiptLink = receiptLink;
   protected readonly present = (value: string | null): value is string => !!value;
 
   constructor() {
     effect(() => {
-      this.filters();
-      untracked(() => {
-        this.rows.set([]);
-        this.next.set(null);
-        this.loaded.set(false);
-        void this.load();
-      });
+      const filters = this.filters();
+      untracked(() => this.reload(filters));
     });
   }
 
-  protected async load(append = false): Promise<void> {
-    if (this.busy()) return;
-    const cursor = append ? this.next() ?? undefined : undefined;
+  protected retry(): void {
+    this.reload(this.filters());
+  }
+
+  protected async more(): Promise<void> {
+    const cursor = this.next();
+    // Il pulsante è disattivato durante un caricamento: il cursore in mano sarebbe di una pagina che sta per essere sostituita.
+    if (!cursor || this.busy()) return;
+    await this.fetch(this.filters(), cursor);
+  }
+
+  /** Nuovo gruppo o nuovi filtri: annulla la richiesta in volo e riparte da capo. */
+  private reload(filters: Filters): void {
+    this.rows.set([]);
+    this.next.set(null);
+    this.loaded.set(false);
+    void this.fetch(filters);
+  }
+
+  private async fetch(filters: Filters, cursor?: string): Promise<void> {
+    const ticket = this.requests.begin();
     this.busy.set(true);
     this.feedback.set('');
     try {
-      const { data } = await this.client.read(listSpendingReceipts({ ...this.client.options(), query: { ...this.filters(), limit: 25, cursor } }));
-      this.rows.update(current => append ? [...current, ...data.items] : data.items);
+      const { data } = await this.client.read(listSpendingReceipts({
+        ...withTicket(this.client.options(), ticket), query: { ...filters, limit: 25, cursor },
+      }));
+      if (!ticket.current()) return;
+      this.rows.update(current => cursor ? [...current, ...data.items] : data.items);
       this.next.set(data.nextCursor);
       this.loaded.set(true);
     } catch (error) {
-      this.feedback.set(explainPriceProblem(error));
-    } finally { this.busy.set(false); }
+      if (ticket.current()) this.feedback.set(explainPriceProblem(error));
+    } finally {
+      if (ticket.current()) this.busy.set(false);
+    }
   }
 }

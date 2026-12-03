@@ -113,21 +113,8 @@
 
 .result-amount { font-size: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .result-meta + bb-status-badge { display: inline-block; margin-block-start: var(--space-2); }
-.tabular { font-variant-numeric: tabular-nums; }
 .format-filter { margin-block-start: var(--space-1); text-align: start; padding-inline: var(--space-2); }
-
-.price-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--control-height);
-  color: var(--color-action);
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.price-link.inline { display: inline; min-height: 0; }
-.sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.filter-chip .btn { margin-inline-start: var(--space-2); }
 
 /* Ambiti della pagina Prezzi */
 .scope-tabs {

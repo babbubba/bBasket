@@ -6,7 +6,7 @@
 
   @if (feedback()) {
     <bb-empty-state class="results-state" kind="error" heading="Operazione non riuscita" [description]="feedback()">
-      <button stateActions class="btn btn-secondary" type="button" (click)="load()">Riprova</button>
+      <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button>
     </bb-empty-state>
   }
   @if (notice()) { <p class="price-notice" role="status">{{ notice() }}</p> }
@@ -21,7 +21,7 @@
       @if (!overview.sharingEnabled) {
         <p class="price-notice">
           La condivisione dei prezzi non è autorizzata: nessun tuo prezzo entra nel mercato. Puoi decidere nelle
-          <a class="price-link inline" routerLink="/impostazioni" fragment="s-Price">impostazioni di condivisione</a>;
+          <a class="text-link inline" routerLink="/impostazioni" fragment="s-Price">impostazioni di condivisione</a>;
           questa pagina non la attiva mai al posto tuo.
         </p>
       }
@@ -84,23 +84,26 @@
     </section>
   }
 
-  <form class="card price-filters sources-filters" aria-label="Filtri delle fonti" (submit)="$event.preventDefault(); load()">
+  @let query = applied();
+  <form class="card price-filters sources-filters" aria-label="Filtri delle fonti" (submit)="$event.preventDefault(); retry()">
     <label class="field">Stato
-      <select #statusChoice [value]="status()" (change)="setStatus(statusChoice.value)">
+      <select #statusChoice [value]="query.status ?? ''" (change)="setStatus(statusChoice.value)">
         <option value="">Tutti gli stati</option>
-        @for (code of statuses; track code) { <option [value]="code" [selected]="code === status()">{{ statusLabels[code] }}</option> }
+        @for (code of statuses; track code) { <option [value]="code" [selected]="code === query.status">{{ statusLabels[code] }}</option> }
       </select>
     </label>
     <label class="trend-check">
-      <input type="checkbox" [checked]="includeWithdrawn()" (change)="toggleWithdrawn($any($event.target).checked)">
+      <input #withdrawn type="checkbox" [checked]="query.withdrawn" (change)="toggleWithdrawn(withdrawn.checked)">
       Mostra anche le fonti ritirate
     </label>
     @if (filtered()) {
       <button class="btn btn-tertiary" type="button" (click)="clearFilters()">Rimuovi i filtri</button>
     }
   </form>
-  @if (receiptId()) { <p class="muted filter-chip">Solo le fonti di uno scontrino. <a class="price-link inline" routerLink="/" [queryParams]="{ scontrino: receiptId() }">Apri scontrino</a></p> }
-  @if (reason()) { <p class="muted filter-chip">Motivo: {{ reasonLabel(reason()) }}</p> }
+  @if (query.receiptId; as receiptId) {
+    <p class="muted filter-chip">Solo le fonti di uno scontrino. <a class="text-link inline" routerLink="/" [queryParams]="receiptLink(receiptId)">Apri scontrino</a></p>
+  }
+  @if (query.reason; as reason) { <p class="muted filter-chip">Motivo: {{ reasonLabel(reason) }}</p> }
 
   @if (busy() && !items().length) {
     <bb-empty-state class="results-state" kind="loading" heading="Caricamento delle fonti…" />
@@ -131,26 +134,23 @@
             }
             <div class="toolbar source-actions">
               @for (row of actions(source); track row.code) {
-                @switch (row.action.kind) {
-                  @case ('link') {
-                    @let link = $any(row.action);
-                    <a class="btn btn-secondary" [routerLink]="link.route" [queryParams]="link.query" [fragment]="link.fragment">{{ link.label }}</a>
-                  }
-                  @case ('reevaluate') {
-                    <button class="btn btn-secondary" type="button" [disabled]="reevaluating() || busy()" (click)="reevaluate(source.receiptId)">{{ row.action.label }}</button>
-                  }
-                  @default { <span class="muted">{{ row.action.label }}</span> }
+                @if (link(row.action); as target) {
+                  <a class="btn btn-secondary" [routerLink]="target.route" [queryParams]="target.query" [fragment]="target.fragment">{{ target.label }}</a>
+                } @else if (row.action.kind === 'reevaluate') {
+                  <button class="btn btn-secondary" type="button" [disabled]="reevaluating()" (click)="reevaluate(source.receiptId)">{{ row.action.label }}</button>
+                } @else {
+                  <span class="muted">{{ row.action.label }}</span>
                 }
               }
               @if (!actions(source).length) {
-                <a class="price-link" routerLink="/" [queryParams]="{ scontrino: source.receiptId }">Apri scontrino</a>
+                <a class="text-link" routerLink="/" [queryParams]="receiptLink(source.receiptId)">Apri scontrino</a>
               }
             </div>
           </li>
         }
       </ul>
       @if (next()) {
-        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="load(true)">Carica altre fonti</button>
+        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="more()">{{ busy() ? 'Caricamento…' : 'Carica altre fonti' }}</button>
       }
     </section>
   }

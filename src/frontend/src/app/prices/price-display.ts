@@ -5,11 +5,30 @@ export function decimal(value: string, minimumFraction = 0): string {
   return digits ? `${integer},${digits}` : integer;
 }
 
-export function price(value: string, currency: string): string {
-  return `${decimal(value, 2)} ${currency === 'EUR' ? '€' : currency}`;
+function currencySymbol(currency: string): string {
+  return currency === 'EUR' ? '€' : currency;
 }
 
-/** Data di acquisto `AAAA-MM-GG` come `GG/MM/AAAA`, senza passare dal fuso orario. */
+/**
+ * Unico formato degli importi: almeno due decimali, separatori italiani. Gli importi del server (stringhe decimali) sono
+ * mostrati esatti; i valori calcolati per il grafico (numeri, per esempio la media) sono arrotondati a quattro decimali.
+ */
+export function price(value: string | number, currency: string): string {
+  const text = typeof value === 'number' ? value.toFixed(4) : value;
+  return `${decimal(text, 2)} ${currencySymbol(currency)}`;
+}
+
+export function signedPrice(value: number, currency: string): string {
+  const text = price(Math.abs(value), currency);
+  return value > 0 ? `+${text}` : value < 0 ? `−${text}` : text;
+}
+
+export function percent(value: number): string {
+  const text = decimal(Math.abs(value).toFixed(1), 1);
+  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${text} %`;
+}
+
+/** Unico formato delle date: `AAAA-MM-GG` (anche con orario) come `GG/MM/AAAA`, senza passare dal fuso orario. */
 export function day(value: string | null | undefined): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? '');
   return match ? `${match[3]}/${match[2]}/${match[1]}` : value ?? '';

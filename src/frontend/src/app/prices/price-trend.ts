@@ -1,13 +1,14 @@
 import { Component, computed, effect, ElementRef, input, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { day } from './price-display';
-import { amountText, percentText, PointKind, signedAmountText, statsOf, TrendSeries } from './price-series';
+import { day, decimal, percent, price, signedPrice } from './price-display';
+import { PointKind, statsOf, TrendSeries } from './price-series';
 
 const height = 240;
 const margin = { top: 14, right: 16, bottom: 34, left: 56 };
 const kindLabels: Record<PointKind, string> = {
   regular: 'Prezzo ordinario', promo: 'Promozione', personal: 'Sconto personale', unknown: 'Promozione non nota',
 };
+let instances = 0;
 
 function timeOf(date: string): number {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(date);
@@ -32,15 +33,20 @@ export class PriceTrend {
   /** Vero se l'elenco ha altre pagine non ancora caricate: le statistiche valgono per le osservazioni caricate. */
   readonly partial = input(false);
 
+  /** Id univoci per istanza: due grafici nella stessa pagina non condividono etichette accessibili. */
+  protected readonly ids = (() => {
+    const prefix = `bb-trend-${++instances}`;
+    return { title: `${prefix}-title`, summary: `${prefix}-summary`, series: `${prefix}-series` };
+  })();
   protected readonly chosen = signal('');
   protected readonly withoutPromotions = signal(false);
   protected readonly width = signal(560);
   protected readonly height = height;
   protected readonly kindLabels = kindLabels;
   protected readonly day = day;
-  protected readonly amountText = amountText;
-  protected readonly signedAmountText = signedAmountText;
-  protected readonly percentText = percentText;
+  protected readonly price = price;
+  protected readonly signedPrice = signedPrice;
+  protected readonly percent = percent;
 
   protected readonly usable = computed(() => this.series().filter(item => item.points.length > 0));
   protected readonly current = computed(() => {
@@ -54,10 +60,13 @@ export class PriceTrend {
   protected readonly stats = computed(() => statsOf(this.points()));
   protected readonly kinds = computed(() => [...new Set(this.points().map(point => point.kind))]);
   protected readonly hasPromotions = computed(() => !!this.current()?.points.some(point => point.kind === 'promo' || point.kind === 'personal'));
+  /** L'opzione «escludi promozioni» ha tolto tutti i punti della serie: lo si dice invece di mostrare un grafico vuoto. */
+  protected readonly emptiedByFilter = computed(() => this.withoutPromotions() && !!this.current()?.points.length && !this.points().length);
 
   protected readonly chart = computed(() => {
     const points = this.points();
     const width = this.width();
+    const currency = this.current()?.currency ?? '';
     if (!points.length) return null;
     const left = margin.left;
     const right = width - margin.right;
@@ -80,13 +89,12 @@ export class PriceTrend {
       return {
         cx, cy, kind: point.kind,
         diamond: `M${cx} ${cy - 6}L${cx + 6} ${cy}L${cx} ${cy + 6}L${cx - 6} ${cy}Z`,
-        title: `${day(point.date)} · ${amountText(point.amount, this.current()?.currency ?? '')} · ${kindLabels[point.kind]}`,
+        title: `${day(point.date)} · ${price(point.amount, currency)} · ${kindLabels[point.kind]}`,
       };
     });
-    const formatter = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const yTicks = [0, 1, 2, 3].map(index => {
       const value = low + (high - low) * index / 3;
-      return { y: y(value), label: formatter.format(value) };
+      return { y: y(value), label: decimal(value.toFixed(2), 2) };
     });
     const dates = [...new Set(points.map(point => point.date))].sort();
     const first = dates[0] ?? '';
@@ -94,7 +102,8 @@ export class PriceTrend {
     const xTicks = first === last
       ? [{ x: x(timeOf(first)), label: day(first), anchor: 'middle' }]
       : [{ x: x(timeOf(first)), label: day(first), anchor: 'start' }, { x: x(timeOf(last)), label: day(last), anchor: 'end' }];
-    const path = [...dots].sort((a, b) => a.cx - b.cx).map((dot, index) => `${index ? 'L' : 'M'}${dot.cx} ${dot.cy}`).join('');
+    // I punti sono già in ordine di data (e di id a parità di data): la linea li segue nello stesso ordine.
+    const path = dots.map((dot, index) => `${index ? 'L' : 'M'}${dot.cx} ${dot.cy}`).join('');
     return { left, right, top, bottom, dots, yTicks, xTicks, path };
   });
 
@@ -103,7 +112,7 @@ export class PriceTrend {
     const stats = this.stats();
     if (!series || !stats) return '';
     return `Andamento di ${series.label}, in ${series.currency} per ${series.unit}: ${stats.count} osservazioni dal ${day(stats.first.date)} al ${day(stats.last.date)}, `
-      + `ultimo ${amountText(stats.last.amount, series.currency)}, minimo ${amountText(stats.min.amount, series.currency)}, massimo ${amountText(stats.max.amount, series.currency)}.`;
+      + `ultimo ${price(stats.last.amount, series.currency)}, minimo ${price(stats.min.amount, series.currency)}, massimo ${price(stats.max.amount, series.currency)}.`;
   });
 
   constructor() {

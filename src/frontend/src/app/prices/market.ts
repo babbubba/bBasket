@@ -1,19 +1,68 @@
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
+import { distinctUntilChanged, map } from 'rxjs';
 import { listMarketPrices, listPriceSources } from '../api/generated/sdk.gen';
 import type { ListMarketPricesData, MarketPricesView, MarketPriceView, PriceSourcesSummaryView } from '../api/generated/types.gen';
+import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
 import { EmptyState } from '../shared/ui/empty-state';
 import { StatusBadge } from '../shared/ui/status-badge';
-import { basisUnit, decimal, historicFormat, price } from './price-display';
+import { latestRequest, withTicket } from '../shared/latest-request';
+import { basisUnit, day, decimal, historicFormat, price } from './price-display';
 import { marketSeries } from './price-series';
 import { PriceTrend } from './price-trend';
 import { explainPriceProblem, promotionLabels, sourceReasonLabel } from './price-text';
 import { ProductChoice, ProductSearch } from './product-search';
+import {
+  applyQuery, currencyParam, dayParam, formValue, idParam, invertedPeriod, invertedPeriodMessage, oneOf, sameQuery, textParam,
+} from './query-filters';
 import { RetailerFilter } from './retailer-filter';
 
 type MarketFilters = NonNullable<ListMarketPricesData['query']>;
+
+const bases = ['NetMass', 'DrainedMass', 'Volume', 'Item', 'Pack'] as const;
+const promotions = ['Regular', 'GeneralPromotion', 'Any'] as const;
+const qualities = ['Normalized', 'PackPrice'] as const;
+
+/** Filtri applicati, letti dall'indirizzo (`?ambito=mercato&prodotto=…`): unica fonte di verità di risultati e form. */
+interface MarketQuery {
+  product: ProductChoice | null;
+  from?: string;
+  to?: string;
+  chainId?: string;
+  storeId?: string;
+  currency: string;
+  basis?: typeof bases[number];
+  /** Senza parametro: prezzo ordinario, come la prima voce del form. */
+  promo: typeof promotions[number];
+  quality?: typeof qualities[number];
+  formatId?: string;
+  order: 'date' | 'price';
+}
+
+function readQuery(params: ParamMap): MarketQuery {
+  const id = idParam(params, 'prodotto');
+  const kind = params.get('tipo') === 'famiglia' ? 'family' : 'product';
+  const chainId = idParam(params, 'insegna');
+  return {
+    product: id ? { kind, id, label: textParam(params, 'nome') ?? '' } : null,
+    from: dayParam(params, 'dal'), to: dayParam(params, 'al'), chainId, storeId: chainId ? idParam(params, 'negozio') : undefined,
+    currency: currencyParam(params) ?? 'EUR', basis: oneOf(params, 'base', bases), promo: oneOf(params, 'promo', promotions) ?? 'Regular',
+    quality: oneOf(params, 'qualita', qualities), formatId: idParam(params, 'formato'),
+    order: params.get('ordine') === 'prezzo' ? 'price' : 'date',
+  };
+}
+
+function toFilters(query: MarketQuery, product: ProductChoice): MarketFilters {
+  const scope = product.kind === 'family' ? { merchandiseProductId: product.id } : { productId: product.id };
+  return {
+    ...scope, from: query.from, to: query.to, chainId: query.chainId, storeId: query.storeId, currency: query.currency,
+    basis: query.basis, promo: query.promo, quality: query.quality, formatId: query.formatId, order: query.order, limit: 25,
+  };
+}
+
 const comparisonReasons: Record<string, string> = {
   'Incompatible basis': 'Scegli una sola base di confronto.',
   'Incompatible currency': 'Scegli una sola valuta.',
@@ -25,17 +74,27 @@ const comparisonReasons: Record<string, string> = {
 /** «Mercato condiviso»: osservazioni pubblicate da tutti, solo per prodotti verificati; mai righe o scontrini privati. */
 @Component({
   selector: 'bb-market-prices',
-  imports: [DatePipe, NgTemplateOutlet, RouterLink, EmptyState, StatusBadge, PriceTrend, ProductSearch, RetailerFilter],
+  imports: [NgTemplateOutlet, RouterLink, EmptyState, StatusBadge, PriceTrend, ProductSearch, RetailerFilter],
   providers: [ReceiptClient],
   templateUrl: './market.html',
   styleUrl: './prices.css',
 })
 export class Market {
   private readonly client = inject(ReceiptClient);
-  private readonly applied = signal<MarketFilters | null>(null);
-  protected readonly choice = signal<ProductChoice | null>(null);
-  protected readonly chain = signal('');
-  protected readonly store = signal('');
+  private readonly session = inject(Session);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly requests = latestRequest();
+  private readonly sourceRequests = latestRequest();
+  protected readonly applied = toSignal(this.route.queryParamMap.pipe(map(readQuery), distinctUntilChanged(sameQuery)),
+    { requireSync: true });
+  /** Prodotto scelto nella ricerca e non ancora applicato con «Mostra prezzi». */
+  protected readonly pendingProduct = linkedSignal<MarketQuery, ProductChoice | null>({
+    source: () => this.applied(), computation: () => null,
+  });
+  protected readonly product = computed(() => this.pendingProduct() ?? this.applied().product);
+  protected readonly chain = linkedSignal(() => this.applied().chainId ?? '');
+  protected readonly store = linkedSignal(() => this.applied().storeId ?? '');
   protected readonly results = signal<MarketPricesView | null>(null);
   protected readonly busy = signal(false);
   protected readonly feedback = signal('');
@@ -43,15 +102,23 @@ export class Market {
   protected readonly sourcesFailed = signal(false);
   protected readonly price = price;
   protected readonly decimal = decimal;
+  protected readonly day = day;
   protected readonly basisUnit = basisUnit;
   protected readonly promotions = promotionLabels;
   protected readonly series = computed(() => marketSeries(this.results()?.items ?? []));
-  protected readonly sortingByPrice = () => this.applied()?.order === 'price';
-  protected readonly comparingFormat = () => this.applied()?.formatId;
+  protected readonly sortingByPrice = computed(() => this.applied().order === 'price');
+  protected readonly comparingFormat = computed(() => this.applied().formatId);
+  /** Nome del prodotto applicato: quello del server quando ci sono osservazioni, altrimenti quello salvato nell'indirizzo. */
+  protected readonly appliedLabel = computed(() => {
+    const product = this.applied().product;
+    if (!product) return '';
+    const first = this.results()?.items[0];
+    const fromServer = product.kind === 'family' ? first?.merchandiseName : first?.productName;
+    return fromServer || product.label || (product.kind === 'family' ? 'Famiglia selezionata' : 'Prodotto selezionato');
+  });
   /** Filtri che restringono davvero il risultato: l'ordinaria condizione di default conta, perché esclude le promozioni. */
   protected readonly restrictive = computed(() => {
     const filters = this.applied();
-    if (!filters) return [];
     const rows: string[] = [];
     if (filters.from || filters.to) rows.push('il periodo');
     if (filters.chainId || filters.storeId) rows.push('l’insegna o il punto vendita');
@@ -71,45 +138,56 @@ export class Market {
       main: main ? sourceReasonLabel(main.reason, main.status) : '' };
   });
 
+  constructor() {
+    effect(() => {
+      const query = this.applied();
+      const owner = this.session.principal()?.workspaceId;
+      untracked(() => this.reload(query, owner));
+    });
+  }
+
   protected pick(choice: ProductChoice | null): void {
-    this.choice.set(choice);
-    this.results.set(null);
-    this.applied.set(null);
-    this.feedback.set('');
+    this.pendingProduct.set(choice);
   }
 
   protected async searchPrices(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    const choice = this.choice();
-    if (!choice || this.busy()) return;
-    const form = new FormData(event.target as HTMLFormElement);
-    const from = this.formText(form, 'from');
-    const to = this.formText(form, 'to');
-    if (from && to && from > to) {
-      this.feedback.set('La data finale deve coincidere o seguire quella iniziale.');
+    const product = this.product();
+    if (!product || !(event.target instanceof HTMLFormElement)) return;
+    const form = new FormData(event.target);
+    const from = formValue(form, 'from');
+    const to = formValue(form, 'to');
+    if (invertedPeriod(from ?? undefined, to ?? undefined)) {
+      this.feedback.set(invertedPeriodMessage);
       return;
     }
-    const scope = choice.kind === 'family' ? { merchandiseProductId: choice.id } : { productId: choice.id };
-    await this.loadPrices({ ...scope, from, to, chainId: this.chain() || undefined, storeId: this.store() || undefined,
-      currency: this.formText(form, 'currency')?.toUpperCase(), basis: this.formText(form, 'basis'),
-      quality: this.formText(form, 'quality'), promo: this.formText(form, 'promo'), order: 'date', limit: 25 });
+    // Una nuova ricerca riparte dall'ordine per data e da tutti i formati, come la prima interrogazione.
+    await this.navigate({
+      prodotto: product.id, tipo: product.kind === 'family' ? 'famiglia' : null, nome: product.label || null,
+      dal: from, al: to, insegna: this.chain() || null, negozio: (this.chain() && this.store()) || null,
+      valuta: formValue(form, 'currency')?.toUpperCase() ?? null, base: formValue(form, 'basis'),
+      promo: formValue(form, 'promo'), qualita: formValue(form, 'quality'), formato: null, ordine: null,
+    });
   }
 
   protected async sort(): Promise<void> {
-    const filters = this.applied();
-    if (filters && this.results()?.comparison.comparable)
-      await this.loadPrices({ ...filters, order: this.sortingByPrice() ? 'date' : 'price' });
-  }
-
-  protected async more(): Promise<void> {
-    const filters = this.applied();
-    const cursor = this.results()?.nextCursor;
-    if (filters && cursor) await this.loadPrices(filters, cursor);
+    await this.navigate({ ordine: this.sortingByPrice() ? null : 'prezzo' });
   }
 
   protected async compareFormat(formatId?: string): Promise<void> {
-    const filters = this.applied();
-    if (filters) await this.loadPrices({ ...filters, formatId, order: 'date' });
+    await this.navigate({ formato: formatId ?? null, ordine: null });
+  }
+
+  protected async more(): Promise<void> {
+    const product = this.applied().product;
+    const cursor = this.results()?.nextCursor;
+    // Il pulsante è disattivato durante un caricamento: il cursore in mano sarebbe di una pagina che sta per essere sostituita.
+    if (!product || !cursor || this.busy()) return;
+    await this.fetch(this.applied(), product, cursor);
+  }
+
+  protected retry(): void {
+    this.reload(this.applied(), this.session.principal()?.workspaceId);
   }
 
   protected reason(reason: string | null): string {
@@ -121,34 +199,63 @@ export class Market {
       row.formatDrainedUnit, row.formatPackCount, row.formatQuantityPerPiece, row.formatPerPieceUnit);
   }
 
-  private async loadPrices(filters: MarketFilters, cursor?: string): Promise<void> {
-    if (this.busy()) return;
+  private navigate(params: Record<string, string | null>): Promise<void> {
+    return applyQuery(this.router, this.route, params, () => this.retry());
+  }
+
+  /** Nuovi filtri: annulla le richieste in volo e riparte con quelli più recenti; i risultati precedenti non restano visibili. */
+  private reload(query: MarketQuery, owner: string | null | undefined): void {
+    this.results.set(null);
+    this.feedback.set('');
+    this.sourceRequests.cancel();
+    this.sources.set(null);
+    this.sourcesFailed.set(false);
+    if (!owner || !query.product) {
+      this.requests.cancel();
+      this.busy.set(false);
+      return;
+    }
+    if (invertedPeriod(query.from, query.to)) {
+      this.requests.cancel();
+      this.busy.set(false);
+      this.feedback.set(invertedPeriodMessage);
+      return;
+    }
+    void this.fetch(query, query.product);
+  }
+
+  private async fetch(query: MarketQuery, product: ProductChoice, cursor?: string): Promise<void> {
+    const ticket = this.requests.begin();
     this.busy.set(true);
     this.feedback.set('');
     try {
-      const { data } = await this.client.read(listMarketPrices({ ...this.client.options(), query: { ...filters, cursor } }));
-      if (cursor) data.items = [...(this.results()?.items ?? []), ...data.items];
-      this.results.set(data);
-      this.applied.set(filters);
-      if (!data.items.length) void this.loadSources();
+      const { data } = await this.client.read(listMarketPrices({
+        ...withTicket(this.client.options(), ticket), query: { ...toFilters(query, product), cursor },
+      }));
+      if (!ticket.current()) return;
+      const previous = cursor ? this.results()?.items ?? [] : [];
+      this.results.set({ ...data, items: [...previous, ...data.items] });
+      if (!data.items.length && !cursor) void this.loadSources();
     } catch (error) {
-      this.feedback.set(explainPriceProblem(error));
-    } finally { this.busy.set(false); }
+      if (ticket.current()) this.feedback.set(explainPriceProblem(error));
+    } finally {
+      if (ticket.current()) this.busy.set(false);
+    }
   }
 
   /** Diagnostica leggera per lo stato vuoto: solo il riepilogo delle proprie fonti, mai dati di altri. */
   private async loadSources(): Promise<void> {
+    const ticket = this.sourceRequests.begin();
     this.sourcesFailed.set(false);
     try {
-      const { data } = await this.client.read(listPriceSources({ ...this.client.options(), query: { current: true, limit: 1 } }));
-      this.sources.set(data.summary);
+      const { data } = await this.client.read(listPriceSources({
+        ...withTicket(this.client.options(), ticket), query: { current: true, limit: 1 },
+      }));
+      if (ticket.current()) this.sources.set(data.summary);
     } catch {
+      if (!ticket.current()) return;
       this.sources.set(null);
       this.sourcesFailed.set(true);
     }
-  }
-
-  private formText(form: FormData, name: string): string | undefined {
-    return String(form.get(name) ?? '').trim() || undefined;
   }
 }

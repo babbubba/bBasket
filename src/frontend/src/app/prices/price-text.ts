@@ -77,10 +77,13 @@ export function sourceReasonLabel(reason: string | null | undefined, status?: st
 }
 
 /** Azione corretta suggerita dal server: l'interfaccia la traduce in un link o in un pulsante, il server non la esegue mai. */
-export type SourceAction =
-  | { kind: 'link'; label: string; fragment?: string; route: string[]; query?: Record<string, string> }
-  | { kind: 'reevaluate'; label: string }
-  | { kind: 'info'; label: string };
+export interface LinkAction { kind: 'link'; label: string; fragment?: string; route: string[]; query?: Record<string, string> }
+export type SourceAction = LinkAction | { kind: 'reevaluate'; label: string } | { kind: 'info'; label: string };
+
+/** Collegamento allo scontrino; `store` apre direttamente il pannello del punto vendita. */
+export function receiptLink(receiptId: string, store = false): Record<string, string> {
+  return store ? { scontrino: receiptId, sezione: 'punto-vendita' } : { scontrino: receiptId };
+}
 
 const receiptActions: Record<string, string> = {
   ProposeOrLinkProduct: 'Collega o proponi il prodotto nello scontrino',
@@ -92,7 +95,7 @@ const receiptActions: Record<string, string> = {
 
 export function sourceAction(code: string, receiptId: string): SourceAction | null {
   const label = receiptActions[code];
-  if (label) return { kind: 'link', label, route: ['/'], query: { scontrino: receiptId } };
+  if (label) return { kind: 'link', label, route: ['/'], query: receiptLink(receiptId, code === 'AssociateStore') };
   switch (code) {
     case 'EnableSharing': return { kind: 'link', label: 'Valuta la condivisione nelle impostazioni', route: ['/impostazioni'], fragment: 's-Price' };
     case 'WaitForCuratorReview': return { kind: 'info', label: 'In attesa della revisione di un curatore: nessuna azione richiesta.' };
@@ -101,6 +104,10 @@ export function sourceAction(code: string, receiptId: string): SourceAction | nu
   }
 }
 
+/**
+ * Testi degli errori delle API dei prezzi. TODO(F1): spostarli in `byCode` di `shared/problems.ts` (stesse chiavi e testi),
+ * poi rimuovere questa tabella e `explainPriceProblem` a favore di `explainProblem`.
+ */
 export const priceErrors: Record<string, string> = {
   invalid_price_filter: 'Filtro non valido. Aggiorna la pagina e riprova.',
   invalid_period: 'Il periodo non è valido.',

@@ -1,5 +1,7 @@
-import { DatePipe } from '@angular/common';
-import { Component, computed, DestroyRef, effect, inject, signal, untracked } from '@angular/core';
+import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, ParamMap, Router } from '@angular/router';
+import { distinctUntilChanged, map } from 'rxjs';
 import { getSpendingSummary } from '../api/generated/sdk.gen';
 import type {
   ListSpendingReceiptsData, SpendingChainView, SpendingCurrencyView, SpendingStoreView,
@@ -10,13 +12,34 @@ import { explainProblem } from '../shared/problems';
 import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
-import { price, storeLabel } from './price-display';
+import { latestRequest, withTicket } from '../shared/latest-request';
+import { day, price, storeLabel } from './price-display';
+import {
+  applyQuery, currencyParam, dayParam, formValue, idParam, invertedPeriod, invertedPeriodMessage, sameQuery,
+} from './query-filters';
 import { SpendingReceipts } from './spending-receipts';
 
 type SpendingReceiptFilters = NonNullable<ListSpendingReceiptsData['query']>;
 
+/** Filtri applicati, letti dall'indirizzo (`dal`, `al`, `valuta`, `insegna`, `negozio`). */
+interface SpendingQuery {
+  from?: string;
+  to?: string;
+  currency: string;
+  chain: string;
+  store: string;
+}
+
+function readQuery(params: ParamMap): SpendingQuery {
+  const chain = idParam(params, 'insegna') ?? '';
+  return {
+    from: dayParam(params, 'dal'), to: dayParam(params, 'al'), currency: currencyParam(params) ?? 'EUR',
+    chain, store: chain ? idParam(params, 'negozio') ?? '' : '',
+  };
+}
+
 @Component({
-  imports: [DatePipe, EmptyState, PageHeader, StatusBadge, SpendingReceipts],
+  imports: [EmptyState, PageHeader, StatusBadge, SpendingReceipts],
   providers: [ReceiptClient],
   templateUrl: './spending.html',
   styleUrl: './prices.css',
@@ -24,19 +47,26 @@ type SpendingReceiptFilters = NonNullable<ListSpendingReceiptsData['query']>;
 export class Spending {
   private readonly client = inject(ReceiptClient);
   private readonly session = inject(Session);
-  private readonly destroy = inject(DestroyRef);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly requests = latestRequest();
   private readonly rows = signal<SpendingCurrencyView[]>([]);
-  protected readonly currency = signal('EUR');
-  protected readonly chosenChain = signal('');
-  protected readonly chosenStore = signal('');
+  protected readonly applied = toSignal(this.route.queryParamMap.pipe(map(readQuery), distinctUntilChanged(sameQuery)),
+    { requireSync: true });
+  /** Il riepilogo dipende solo dal periodo: valuta, insegna e punto vendita si scelgono sui dati già caricati. */
+  private readonly period = computed(() => ({ from: this.applied().from, to: this.applied().to }), { equal: sameQuery });
+  protected readonly currency = computed(() => this.applied().currency);
   protected readonly busy = signal(false);
+  protected readonly loaded = signal(false);
   protected readonly feedback = signal('');
-  protected readonly period = signal<{ from?: string; to?: string }>({});
   protected readonly sessionActive = computed(() => !!this.session.principal()?.workspaceId);
   protected readonly availableCurrencies = computed(() => [...new Set(['EUR', this.currency(), ...this.rows().map(row => row.currency)])].sort());
   protected readonly current = computed(() => this.rows().find(row => row.currency === this.currency()));
-  protected readonly chain = computed(() => this.current()?.chains.find(row => (row.chainId ?? 'unknown') === this.chosenChain()));
-  protected readonly store = computed(() => this.chain()?.stores.find(row => row.storeId === this.chosenStore()));
+  /** Insegna e punto vendita dell'indirizzo, solo se esistono nei dati del periodo e della valuta. */
+  protected readonly chain = computed(() => this.current()?.chains.find(row => (row.chainId ?? 'unknown') === this.applied().chain));
+  protected readonly store = computed(() => this.chain()?.stores.find(row => row.storeId === this.applied().store));
+  protected readonly chosenChain = computed(() => this.chain() ? this.applied().chain : '');
+  protected readonly chosenStore = computed(() => this.store() ? this.applied().store : '');
   protected readonly totals = computed(() => this.store()?.totals ?? this.chain()?.totals ?? this.current()?.totals);
   protected readonly spendingGroups = computed(() => {
     const chain = this.chain();
@@ -49,27 +79,49 @@ export class Spending {
     return store?.storeId ? { ...this.base(), storeId: store.storeId } : null;
   });
   protected readonly price = price;
+  protected readonly day = day;
   protected readonly storeLabel = storeLabel;
 
   constructor() {
     effect(() => {
+      const period = this.period();
       const owner = this.session.principal()?.workspaceId;
-      untracked(() => {
-        this.rows.set([]);
-        if (owner) void this.load();
-      });
+      untracked(() => this.reload(period, owner));
+    });
+    // Un elenco di scontrini aperto appartiene ai filtri con cui è stato aperto: cambiando filtri si chiude.
+    effect(() => {
+      this.applied();
+      untracked(() => this.openGroup.set(null));
     });
   }
 
-  protected changeCurrency(value: string): void {
-    this.currency.set(value);
-    this.changeChain('');
+  protected async load(event: SubmitEvent): Promise<void> {
+    event.preventDefault();
+    if (!(event.target instanceof HTMLFormElement)) return;
+    const form = new FormData(event.target);
+    const from = formValue(form, 'from');
+    const to = formValue(form, 'to');
+    if (invertedPeriod(from ?? undefined, to ?? undefined)) {
+      this.feedback.set(invertedPeriodMessage);
+      return;
+    }
+    await this.navigate({ dal: from, al: to });
   }
 
-  protected changeChain(value: string): void {
-    this.chosenChain.set(value);
-    this.chosenStore.set('');
-    this.openGroup.set(null);
+  protected async changeCurrency(value: string): Promise<void> {
+    await this.navigate({ valuta: value || null, insegna: null, negozio: null });
+  }
+
+  protected async changeChain(value: string): Promise<void> {
+    await this.navigate({ insegna: value || null, negozio: null });
+  }
+
+  protected async changeStore(value: string): Promise<void> {
+    await this.navigate({ negozio: value || null });
+  }
+
+  protected retry(): void {
+    this.reload(this.period(), this.session.principal()?.workspaceId);
   }
 
   private base(): SpendingReceiptFilters {
@@ -108,29 +160,49 @@ export class Spending {
     return row.storeId ?? row.printedKey ?? 'unknown-group';
   }
 
-  protected async load(event?: SubmitEvent): Promise<void> {
-    event?.preventDefault();
-    const owner = this.session.principal()?.workspaceId;
-    if (!owner || this.busy()) return;
-    const form = event ? new FormData(event.target as HTMLFormElement) : null;
-    const from = String(form?.get('from') ?? '') || undefined;
-    const to = String(form?.get('to') ?? '') || undefined;
+  private navigate(params: Record<string, string | null>): Promise<void> {
+    return applyQuery(this.router, this.route, params, () => this.retry());
+  }
+
+  /** Nuovo periodo: annulla il caricamento in volo e riparte con il periodo più recente. */
+  private reload(period: { from?: string; to?: string }, owner: string | null | undefined): void {
     this.feedback.set('');
-    if (from && to && from > to) {
-      this.feedback.set('La data finale deve coincidere o seguire quella iniziale.');
+    if (!owner) {
+      this.requests.cancel();
+      this.rows.set([]);
+      this.loaded.set(false);
+      this.busy.set(false);
       return;
     }
+    if (invertedPeriod(period.from, period.to)) {
+      this.requests.cancel();
+      this.rows.set([]);
+      this.loaded.set(false);
+      this.busy.set(false);
+      this.feedback.set(invertedPeriodMessage);
+      return;
+    }
+    void this.fetch(period);
+  }
+
+  private async fetch(period: { from?: string; to?: string }): Promise<void> {
+    const ticket = this.requests.begin();
     this.busy.set(true);
     try {
-      const { data } = await this.client.read(getSpendingSummary({ ...this.client.options(), query: { from, to } }));
-      if (this.destroy.destroyed || this.session.principal()?.workspaceId !== owner) return;
+      const { data } = await this.client.read(getSpendingSummary({
+        ...withTicket(this.client.options(), ticket), query: { from: period.from, to: period.to },
+      }));
+      if (!ticket.current()) return;
       this.rows.set(data.currencies);
-      this.period.set({ from, to });
+      this.loaded.set(true);
       this.openGroup.set(null);
-      if (this.chosenChain() && !this.chain()) this.changeChain('');
-      if (this.chosenStore() && !this.store()) this.chosenStore.set('');
     } catch (error) {
-      if (!this.destroy.destroyed && this.session.principal()?.workspaceId === owner) this.feedback.set(explainProblem(error));
-    } finally { this.busy.set(false); }
+      if (!ticket.current()) return;
+      this.rows.set([]);
+      this.loaded.set(false);
+      this.feedback.set(explainProblem(error));
+    } finally {
+      if (ticket.current()) this.busy.set(false);
+    }
   }
 }

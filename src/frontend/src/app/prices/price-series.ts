@@ -4,6 +4,8 @@ import { basisUnit } from './price-display';
 export type PointKind = 'regular' | 'promo' | 'personal' | 'unknown';
 
 export interface TrendPoint {
+  /** Identità stabile del punto, per un ordine deterministico a parità di data. */
+  id: string;
   date: string;
   amount: number;
   kind: PointKind;
@@ -32,8 +34,13 @@ export interface TrendStats {
   changePercent: number | null;
 }
 
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Ordine per data e, a parità di data, per identità del punto: stesso ordine a ogni caricamento e in ogni pagina. */
 function order(a: TrendPoint, b: TrendPoint): number {
-  return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+  return compare(a.date, b.date) || compare(a.id, b.id);
 }
 
 function add(map: Map<string, TrendSeries>, key: string, label: string, basis: string, currency: string, point: TrendPoint): void {
@@ -45,8 +52,14 @@ function add(map: Map<string, TrendSeries>, key: string, label: string, basis: s
 function finish(map: Map<string, TrendSeries>): TrendSeries[] {
   const rows = [...map.values()];
   for (const series of rows) series.points.sort(order);
-  return rows.sort((a, b) => b.points.length - a.points.length || a.label.localeCompare(b.label, 'it'));
+  return rows.sort((a, b) => b.points.length - a.points.length || a.label.localeCompare(b.label, 'it') || compare(a.key, b.key));
 }
+
+/*
+ * FASE 2 (B2-fix, client rigenerato): `seriesKey` e `seriesBasis` diventano campi tipizzati di ogni prezzo personale e di
+ * mercato. Allora: `seriesKeyOf` legge `row.seriesKey`, la base del punto è `row.seriesBasis` (niente ricerca nella chiave),
+ * `marketSeries` usa solo `row.seriesKey` (via la chiave costruita qui) e `pointKind` ricade su `unknown`.
+ */
 
 /** Chiave di serie assegnata dal server (prodotto, base, unità, valuta e formato per le confezioni): mai ricostruita qui. */
 function seriesKeyOf(row: object): string | null {
@@ -79,7 +92,7 @@ export function personalSeries(rows: readonly PersonalPriceView[]): TrendSeries[
     if (!Number.isFinite(amount) || amount <= 0) continue;
     const place = [row.chain, row.storeCity].filter(Boolean).join(' · ') || row.printedMerchant || 'Punto vendita non verificato';
     add(map, key, row.productName ?? row.name ?? 'Prodotto', price.basis, row.currency, {
-      date: row.date, amount, place, receiptId: row.receiptId, kind: pointKind(row.promotion),
+      id: row.lineId, date: row.date, amount, place, receiptId: row.receiptId, kind: pointKind(row.promotion),
     });
   }
   return finish(map);
@@ -94,6 +107,8 @@ export function marketSeries(rows: readonly MarketPriceView[]): TrendSeries[] {
     const key = seriesKeyOf(row)
       ?? [row.productId, row.basis, row.normalizedUnit, row.currency, row.basis === 'Pack' ? row.formatId ?? '' : ''].join('|');
     add(map, key, row.productName, row.basis, row.currency, {
+      // Il mercato non espone un id di osservazione: identità composta dai campi pubblici dell'osservazione.
+      id: [row.date, row.storeId, row.formatId ?? '', row.saleQuantity, row.unitSalePrice, row.normalizedPrice].join('|'),
       date: row.date, amount, place: [row.chainName, row.storeCity].filter(Boolean).join(' · '),
       kind: row.promotion === 'GeneralPromotion' ? 'promo' : 'regular',
     });
@@ -118,20 +133,4 @@ export function statsOf(points: readonly TrendPoint[]): TrendStats | null {
     count: points.length, first, last, min, max, average: sum / points.length, change,
     changePercent: first.amount > 0 ? change / first.amount * 100 : null,
   };
-}
-
-/** Importo con due decimali minimi e al massimo quattro, separatore italiano. */
-export function amountText(value: number, currency: string): string {
-  const text = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 }).format(value);
-  return `${text} ${currency === 'EUR' ? '€' : currency}`;
-}
-
-export function signedAmountText(value: number, currency: string): string {
-  const text = amountText(Math.abs(value), currency);
-  return value > 0 ? `+${text}` : value < 0 ? `−${text}` : text;
-}
-
-export function percentText(value: number): string {
-  const text = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Math.abs(value));
-  return `${value > 0 ? '+' : value < 0 ? '−' : ''}${text} %`;
 }

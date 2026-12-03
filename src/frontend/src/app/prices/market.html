@@ -1,24 +1,38 @@
 <p class="scope-intro">
   Prezzi condivisi dagli scontrini degli utenti che hanno autorizzato la condivisione, solo per prodotti verificati del catalogo e punti vendita verificati.
   Sono prezzi osservati alle date di acquisto, non prezzi correnti. I tuoi acquisti privati sono in
-  <a class="price-link inline" routerLink="/prezzi" [queryParams]="{ ambito: 'personali' }">I miei prezzi</a>.
-  <a class="price-link inline" routerLink="/impostazioni" fragment="s-Price">Condivisione prezzi</a> ·
-  <a class="price-link inline" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
+  <a class="text-link inline" routerLink="/prezzi" [queryParams]="{ ambito: 'personali' }">I miei prezzi</a>.
+  <a class="text-link inline" routerLink="/impostazioni" fragment="s-Price">Condivisione prezzi</a> ·
+  <a class="text-link inline" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
 </p>
 
 <section class="card price-filters" aria-label="Cerca un prodotto nel catalogo">
   <bb-product-search [allowFamily]="true" label="Nome del prodotto" placeholder="Es. Coca-Cola Zero" (chosen)="pick($event)" />
 </section>
 
-@if (choice(); as chosen) {
+@let query = applied();
+@if (product()) {
   <form class="card price-filters" aria-label="Filtri osservazioni" (submit)="searchPrices($event)">
-    <p class="filter-chip full-row">{{ chosen.kind === 'family' ? 'Famiglia di prodotto' : 'Prodotto' }}: <strong>{{ chosen.label }}</strong></p>
-    <label class="field">Dal <input name="from" type="date"></label>
-    <label class="field">Al <input name="to" type="date"></label>
+    @if (query.product; as current) {
+      <p class="filter-chip full-row">
+        {{ current.kind === 'family' ? 'Famiglia di prodotto' : 'Prodotto' }} applicato: <strong>{{ appliedLabel() }}</strong>
+      </p>
+    }
+    @if (pendingProduct(); as pending) {
+      @if (pending.id !== query.product?.id || pending.kind !== query.product?.kind) {
+        <p class="filter-chip full-row" role="status">
+          Scelto: <strong>{{ pending.label }}</strong>. Premi «Mostra prezzi» per applicarlo.
+        </p>
+      }
+    }
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''"></label>
     <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" />
-    <label class="field">Valuta <input name="currency" value="EUR" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
+    <label class="field">Valuta
+      <input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" [value]="query.currency">
+    </label>
     <label class="field">Base
-      <select name="basis">
+      <select name="basis" [value]="query.basis ?? ''">
         <option value="">Tutte le basi</option>
         <option value="NetMass">Per kg netto</option>
         <option value="DrainedMass">Per kg sgocciolato</option>
@@ -28,27 +42,29 @@
       </select>
     </label>
     <label class="field">Promozioni
-      <select name="promo">
+      <select name="promo" [value]="query.promo">
         <option value="Regular">Prezzo ordinario</option>
         <option value="GeneralPromotion">Promozione generale</option>
         <option value="Any">Tutte le condizioni</option>
       </select>
     </label>
     <label class="field">Qualità del dato
-      <select name="quality">
+      <select name="quality" [value]="query.quality ?? ''">
         <option value="">Tutti i dati</option>
         <option value="Normalized">Prezzo normalizzato</option>
         <option value="PackPrice">Solo prezzo a confezione</option>
       </select>
     </label>
-    <button class="btn btn-primary" type="submit" [disabled]="busy()">Mostra prezzi</button>
+    <button class="btn btn-primary" type="submit">Mostra prezzi</button>
   </form>
 }
 
 @if (feedback()) {
-  <bb-empty-state class="results-state" kind="error" heading="Ricerca non riuscita" [description]="feedback()" />
+  <bb-empty-state class="results-state" kind="error" heading="Ricerca non riuscita" [description]="feedback()">
+    @if (query.product) { <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button> }
+  </bb-empty-state>
 }
-@if (busy()) {
+@if (busy() && !results()) {
   <bb-empty-state class="results-state" kind="loading" heading="Caricamento osservazioni…" />
 }
 
@@ -129,7 +145,7 @@
         }
       </ul>
       @if (result.nextCursor) {
-        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="more()">Carica altre osservazioni</button>
+        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="more()">{{ busy() ? 'Caricamento…' : 'Carica altre osservazioni' }}</button>
       }
     }
   </section>
@@ -154,7 +170,7 @@
   @if (row.storeAddress || row.storeCity) {
     <p class="result-meta">{{ row.storeAddress }}@if (row.storeAddress && row.storeCity) { · }{{ row.storeCity }}</p>
   }
-  <p class="result-meta tabular">{{ row.date | date:'dd/MM/yyyy' }} · {{ promotions[row.promotion] ?? row.promotion }}</p>
+  <p class="result-meta tabular">{{ day(row.date) }} · {{ promotions[row.promotion] ?? row.promotion }}</p>
 </ng-template>
 
 <ng-template #values let-row>

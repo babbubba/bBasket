@@ -2,40 +2,55 @@
   <p class="scope-intro">
     I prezzi dei tuoi scontrini confermati, come realmente pagati. Sono privati: li vedi anche senza condividerli, senza punto vendita verificato
     e senza prodotto di catalogo. Il netto della riga è sempre mostrato; il prezzo al kg o al litro solo quando la quantità è documentata.
-    <a class="price-link inline" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
+    <a class="text-link inline" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
   </p>
 
+  @let query = applied();
   <form class="card price-filters" aria-label="Filtri dei miei prezzi" (submit)="search($event)">
-    <label class="field search-field">Prodotto o testo stampato <input name="q" type="search" maxlength="120" placeholder="Es. coca cola zero"></label>
-    <label class="field">Dal <input name="from" type="date"></label>
-    <label class="field">Al <input name="to" type="date"></label>
-    <label class="field">Valuta <input name="currency" value="EUR" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
+    <label class="field search-field">Prodotto o testo stampato
+      <input name="q" type="search" maxlength="120" placeholder="Es. coca cola zero" [value]="query.q ?? ''">
+    </label>
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''"></label>
+    <label class="field">Valuta
+      <input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" [value]="query.currency">
+    </label>
     <label class="field">Identificazione
-      <select name="identity">
+      <select name="identity" [value]="query.identity ?? ''">
         <option value="">Tutte le righe</option>
         <option value="Verified">Identificato (prodotto verificato)</option>
         <option value="Unresolved">Non identificato (testo stampato)</option>
       </select>
     </label>
     <label class="field">Promozione
-      <select name="promo">
+      <select name="promo" [value]="query.promo ?? ''">
         <option value="">Tutte</option>
         <option value="yes">Con promozione</option>
         <option value="no">Senza promozione</option>
       </select>
     </label>
     <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" />
-    <bb-product-search label="Prodotto verificato (facoltativo)" (chosen)="product.set($event)" />
-    <button class="btn btn-primary" type="submit" [disabled]="busy()">Mostra acquisti</button>
+    <bb-product-search label="Prodotto verificato (facoltativo)" (chosen)="chooseProduct($event)" />
+    <button class="btn btn-primary" type="submit">Mostra acquisti</button>
   </form>
-  @if (product(); as chosen) {
-    <p class="muted filter-chip">Filtro prodotto: <strong>{{ chosen.label }}</strong></p>
+  @if (appliedProduct(); as label) {
+    <p class="muted filter-chip">
+      Filtro prodotto applicato: <strong>{{ label }}</strong>
+      <button class="btn btn-tertiary" type="button" (click)="clearProduct()">Rimuovi il filtro prodotto</button>
+    </p>
+  }
+  @if (pendingProduct(); as pending) {
+    @if (pending.id !== query.productId) {
+      <p class="muted filter-chip" role="status">Prodotto scelto: <strong>{{ pending.label }}</strong>. Premi «Mostra acquisti» per applicarlo.</p>
+    }
   }
 
   @if (busy() && !rows().length) {
     <bb-empty-state class="results-state" kind="loading" heading="Caricamento acquisti…" />
   } @else if (feedback()) {
-    <bb-empty-state class="results-state" kind="error" heading="Aggiornamento degli acquisti non riuscito" [description]="feedback()" />
+    <bb-empty-state class="results-state" kind="error" heading="Aggiornamento degli acquisti non riuscito" [description]="feedback()">
+      <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button>
+    </bb-empty-state>
   } @else if (loaded() && !rows().length) {
     <bb-empty-state heading="Nessun acquisto trovato"
       description="Non ci sono acquisti confermati con questi filtri. Prova a cambiare testo, periodo, valuta o rimuovere i filtri su identificazione e promozione." />
@@ -75,7 +90,9 @@
         }
       </ul>
       @if (next()) {
-        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="load(true)">Carica altri acquisti</button>
+        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="more()">
+          {{ busy() ? 'Caricamento…' : 'Carica altri acquisti' }}
+        </button>
       }
     </section>
   }
@@ -102,8 +119,8 @@
 </ng-template>
 
 <ng-template #purchase let-row>
-  <p class="result-meta tabular">{{ row.date | date:'dd/MM/yyyy' }} · {{ location(row) }}</p>
-  <a class="price-link" routerLink="/" [queryParams]="{ scontrino: row.receiptId }">Apri scontrino</a>
+  <p class="result-meta tabular">{{ day(row.date) }} · {{ location(row) }}</p>
+  <a class="text-link" routerLink="/" [queryParams]="{ scontrino: row.receiptId }">Apri scontrino</a>
 </ng-template>
 
 <ng-template #values let-row>

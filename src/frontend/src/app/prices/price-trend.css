@@ -35,6 +35,3 @@
 .trend-table { margin-block-start: var(--space-3); }
 .trend-table summary { cursor: pointer; font-weight: 600; min-block-size: var(--control-height); display: flex; align-items: center; }
 .trend-table .table td { vertical-align: top; overflow-wrap: anywhere; }
-.tabular { font-variant-numeric: tabular-nums; }
-.price-link { display: inline-flex; align-items: center; min-height: var(--control-height); color: var(--color-action); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
-.sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -1,13 +1,13 @@
-<section class="card trend" aria-labelledby="trend-title">
+<section class="card trend" [attr.aria-labelledby]="ids.title">
   <div class="trend-head">
-    <h2 id="trend-title">Andamento dei prezzi</h2>
+    <h2 [id]="ids.title">Andamento dei prezzi</h2>
     <span class="badge">Prezzi osservati, non correnti</span>
   </div>
 
   @if (current(); as series) {
     @if (usable().length > 1) {
-      <label class="field trend-series">Serie confrontabile
-        <select #pick [value]="series.key" (change)="chosen.set(pick.value)">
+      <label class="field trend-series" [for]="ids.series">Serie confrontabile
+        <select #pick [id]="ids.series" [value]="series.key" (change)="chosen.set(pick.value)">
           @for (item of usable(); track item.key) { <option [value]="item.key" [selected]="item.key === series.key">{{ seriesName(item) }}</option> }
         </select>
       </label>
@@ -18,7 +18,7 @@
 
     @if (hasPromotions()) {
       <label class="trend-check">
-        <input type="checkbox" [checked]="withoutPromotions()" (change)="withoutPromotions.set($any($event.target).checked)">
+        <input #promotionsOff type="checkbox" [checked]="withoutPromotions()" (change)="withoutPromotions.set(promotionsOff.checked)">
         Escludi dal grafico e dalle statistiche i prezzi in promozione o con sconto personale
       </label>
     }
@@ -27,17 +27,24 @@
       <p class="price-note-warning" role="note">Ci sono altre osservazioni non ancora caricate: grafico e statistiche valgono per quelle caricate.</p>
     }
 
+    @if (emptiedByFilter()) {
+      <p class="price-note-warning" role="status">
+        Tutte le osservazioni di questa serie sono in promozione o con sconto personale: escludendole non resta nessun prezzo da mostrare.
+        Togli la spunta per vederle.
+      </p>
+    }
+
     @if (stats(); as stats) {
       <dl class="trend-stats">
-        <div><dt>Ultimo</dt><dd>{{ amountText(stats.last.amount, series.currency) }}<small>{{ day(stats.last.date) }}</small></dd></div>
-        <div><dt>Minimo</dt><dd>{{ amountText(stats.min.amount, series.currency) }}<small>{{ day(stats.min.date) }}</small></dd></div>
-        <div><dt>Massimo</dt><dd>{{ amountText(stats.max.amount, series.currency) }}<small>{{ day(stats.max.date) }}</small></dd></div>
-        <div><dt>Media</dt><dd>{{ amountText(stats.average, series.currency) }}<small>media semplice</small></dd></div>
+        <div><dt>Ultimo</dt><dd>{{ price(stats.last.amount, series.currency) }}<small>{{ day(stats.last.date) }}</small></dd></div>
+        <div><dt>Minimo</dt><dd>{{ price(stats.min.amount, series.currency) }}<small>{{ day(stats.min.date) }}</small></dd></div>
+        <div><dt>Massimo</dt><dd>{{ price(stats.max.amount, series.currency) }}<small>{{ day(stats.max.date) }}</small></dd></div>
+        <div><dt>Media</dt><dd>{{ price(stats.average, series.currency) }}<small>media semplice</small></dd></div>
         <div><dt>Osservazioni</dt><dd>{{ stats.count }}</dd></div>
         <div>
           <dt>Variazione</dt>
           @if (stats.count > 1) {
-            <dd>{{ signedAmountText(stats.change, series.currency) }}@if (stats.changePercent !== null) { <small>{{ percentText(stats.changePercent) }}</small> }</dd>
+            <dd>{{ signedPrice(stats.change, series.currency) }}@if (stats.changePercent !== null) { <small>{{ percent(stats.changePercent) }}</small> }</dd>
           } @else {
             <dd>—<small>servono almeno due osservazioni</small></dd>
           }
@@ -52,8 +59,8 @@
     <div #frame class="trend-frame">
       @if (chart(); as c) {
         <svg [attr.viewBox]="'0 0 ' + width() + ' ' + height" [attr.width]="width()" [attr.height]="height" role="img"
-          aria-labelledby="trend-summary">
-          <title id="trend-summary">{{ summary() }}</title>
+          [attr.aria-labelledby]="ids.summary">
+          <title [id]="ids.summary">{{ summary() }}</title>
           @for (tick of c.yTicks; track $index) {
             <line class="grid" [attr.x1]="c.left" [attr.x2]="c.right" [attr.y1]="tick.y" [attr.y2]="tick.y" />
             <text class="axis" [attr.x]="c.left - 8" [attr.y]="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
@@ -89,33 +96,35 @@
       }
     </ul>
 
-    <details class="trend-table">
-      <summary>Valori in tabella</summary>
-      <div class="table-wrap">
-        <table class="table">
-          <caption class="sr-only">Osservazioni della serie {{ series.label }}, importi in {{ series.currency }} per {{ series.unit }}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Data</th><th scope="col" class="num">Prezzo</th><th scope="col">Condizione</th><th scope="col">Punto vendita</th>
-              @if (scope() === 'personal') { <th scope="col">Scontrino</th> }
-            </tr>
-          </thead>
-          <tbody>
-            @for (point of points(); track $index) {
+    @if (points().length) {
+      <details class="trend-table">
+        <summary>Valori in tabella</summary>
+        <div class="table-wrap">
+          <table class="table">
+            <caption class="sr-only">Osservazioni della serie {{ series.label }}, importi in {{ series.currency }} per {{ series.unit }}</caption>
+            <thead>
               <tr>
-                <td class="tabular">{{ day(point.date) }}</td>
-                <td class="num">{{ amountText(point.amount, series.currency) }}</td>
-                <td>{{ kindLabels[point.kind] }}</td>
-                <td>{{ point.place || '—' }}</td>
-                @if (scope() === 'personal') {
-                  <td>@if (point.receiptId) { <a class="price-link" routerLink="/" [queryParams]="{ scontrino: point.receiptId }">Apri scontrino</a> }</td>
-                }
+                <th scope="col">Data</th><th scope="col" class="num">Prezzo</th><th scope="col">Condizione</th><th scope="col">Punto vendita</th>
+                @if (scope() === 'personal') { <th scope="col">Scontrino</th> }
               </tr>
-            }
-          </tbody>
-        </table>
-      </div>
-    </details>
+            </thead>
+            <tbody>
+              @for (point of points(); track $index) {
+                <tr>
+                  <td class="tabular">{{ day(point.date) }}</td>
+                  <td class="num">{{ price(point.amount, series.currency) }}</td>
+                  <td>{{ kindLabels[point.kind] }}</td>
+                  <td>{{ point.place || '—' }}</td>
+                  @if (scope() === 'personal') {
+                    <td>@if (point.receiptId) { <a class="text-link" routerLink="/" [queryParams]="{ scontrino: point.receiptId }">Apri scontrino</a> }</td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      </details>
+    }
   } @else {
     <p class="muted">
       Nessuna serie confrontabile. L’andamento richiede un prodotto verificato, una quantità documentata e prezzi con la stessa base,

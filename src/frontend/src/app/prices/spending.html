@@ -1,52 +1,54 @@
 @if (sessionActive()) {
   <bb-page-header heading="La mia spesa" description="Importi dichiarati e pagamenti degli scontrini confermati e attivi." />
+  @let query = applied();
   <form class="card price-filters" aria-label="Filtri della spesa" (submit)="load($event)">
-    <label class="field">Dal <input name="from" type="date"></label>
-    <label class="field">Al <input name="to" type="date"></label>
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''"></label>
     <label class="field">Valuta
       <select #currencyChoice [value]="currency()" (change)="changeCurrency(currencyChoice.value)">
-        @for (code of availableCurrencies(); track code) { <option [value]="code">{{ code }}</option> }
+        @for (code of availableCurrencies(); track code) { <option [value]="code" [selected]="code === currency()">{{ code }}</option> }
       </select>
     </label>
     <label class="field">Insegna
       <select #chainChoice [value]="chosenChain()" (change)="changeChain(chainChoice.value)">
         <option value="">Tutte le insegne</option>
         @for (row of current()?.chains ?? []; track row.chainId) {
-          <option [value]="row.chainId ?? 'unknown'">{{ chainName(row) }}</option>
+          <option [value]="row.chainId ?? 'unknown'" [selected]="(row.chainId ?? 'unknown') === chosenChain()">{{ chainName(row) }}</option>
         }
       </select>
     </label>
     @if (chain(); as selectedChain) {
       @if (selectedChain.chainId) {
         <label class="field">Punto vendita
-          <select #storeChoice [value]="chosenStore()" (change)="chosenStore.set(storeChoice.value)">
+          <select #storeChoice [value]="chosenStore()" (change)="changeStore(storeChoice.value)">
             <option value="">Tutti i punti vendita</option>
             @for (row of selectedChain.stores; track row.storeId) {
-              <option [value]="row.storeId">{{ storeLabel(row) }}</option>
+              <option [value]="row.storeId" [selected]="row.storeId === chosenStore()">{{ storeLabel(row) }}</option>
             }
           </select>
         </label>
       }
     }
-    <button class="btn btn-primary" type="submit" [disabled]="busy()">Aggiorna periodo</button>
+    <button class="btn btn-primary" type="submit">Aggiorna periodo</button>
   </form>
 
   @if (busy()) {
     <bb-empty-state kind="loading" heading="Caricamento spesa…" />
   } @else {
     @if (feedback()) {
-      <bb-empty-state class="results-state" kind="error" heading="Aggiornamento della spesa non riuscito" [description]="feedback()" />
+      <bb-empty-state class="results-state" kind="error" heading="Aggiornamento della spesa non riuscito" [description]="feedback()">
+        <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button>
+      </bb-empty-state>
     }
     @if (totals(); as total) {
       <section aria-labelledby="spending-total">
         <div class="price-section-head">
           <h2 id="spending-total">Riepilogo in {{ currency() }}</h2>
           <p class="muted results-period">
-            @let range = period();
-            @if (range.from) {
-              Dal {{ range.from | date:'d MMM y' }}@if (range.to) { al {{ range.to | date:'d MMM y' }} }
-            } @else if (range.to) {
-              Fino al {{ range.to | date:'d MMM y' }}
+            @if (query.from) {
+              Dal {{ day(query.from) }}@if (query.to) { al {{ day(query.to) }} }
+            } @else if (query.to) {
+              Fino al {{ day(query.to) }}
             } @else { Tutti i periodi }
           </p>
         </div>
@@ -122,7 +124,7 @@
           }
         </section>
       }
-    } @else if (!feedback()) {
+    } @else if (loaded() && !feedback()) {
       <bb-empty-state heading="Nessuno scontrino confermato" description="Prova a cambiare il periodo o la valuta." />
     }
   }

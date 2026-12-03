@@ -3,10 +3,14 @@ import { listRetailChains, listStores } from '../api/generated/sdk.gen';
 import type { RetailChainView, StoreView } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ReceiptClient } from '../receipts/receipt-client';
+import { latestRequest, withTicket } from '../shared/latest-request';
 import { storeLabel } from './price-display';
 import { explainPriceProblem } from './price-text';
 
-/** Filtro insegna e punto vendita verificati del catalogo: due campi che si inseriscono nella griglia dei filtri della pagina. */
+/**
+ * Filtro insegna e punto vendita verificati del catalogo: due campi che si inseriscono nella griglia dei filtri della pagina.
+ * L'insegna può arrivare dal genitore (filtri dell'indirizzo) o dall'utente: in entrambi i casi si caricano i suoi punti vendita.
+ */
 @Component({
   selector: 'bb-retailer-filter',
   template: `
@@ -36,7 +40,8 @@ import { explainPriceProblem } from './price-text';
 export class RetailerFilter {
   private readonly client = inject(ReceiptClient);
   private readonly session = inject(Session);
-  private request = 0;
+  private readonly chainRequests = latestRequest();
+  private readonly storeRequests = latestRequest();
   readonly chainId = model('');
   readonly storeId = model('');
   protected readonly chains = signal<RetailChainView[]>([]);
@@ -46,29 +51,47 @@ export class RetailerFilter {
 
   constructor() {
     effect(() => {
-      if (this.session.principal()?.workspaceId) untracked(() => void this.loadChains());
+      const owner = this.session.principal()?.workspaceId;
+      untracked(() => {
+        if (owner) void this.loadChains();
+        else this.chainRequests.cancel();
+      });
+    });
+    effect(() => {
+      const chainId = this.chainId();
+      untracked(() => void this.loadStores(chainId));
     });
   }
 
-  protected async changeChain(chainId: string): Promise<void> {
-    const version = ++this.request;
+  /** Scelta dell'utente: un'altra insegna azzera il punto vendita. */
+  protected changeChain(chainId: string): void {
     this.chainId.set(chainId);
     this.storeId.set('');
+  }
+
+  private async loadStores(chainId: string): Promise<void> {
     this.stores.set([]);
     this.feedback.set('');
-    if (!chainId) return;
+    if (!chainId) {
+      this.storeRequests.cancel();
+      return;
+    }
+    const ticket = this.storeRequests.begin();
     try {
-      const { data } = await this.client.read(listStores({ ...this.client.options(), query: { chainId, limit: 100 } }));
-      if (version === this.request) this.stores.set(data);
+      const { data } = await this.client.read(listStores({ ...withTicket(this.client.options(), ticket), query: { chainId, limit: 100 } }));
+      if (ticket.current()) this.stores.set(data);
     } catch (error) {
-      if (version === this.request) this.feedback.set('Punti vendita non disponibili: ' + explainPriceProblem(error));
+      if (ticket.current()) this.feedback.set('Punti vendita non disponibili: ' + explainPriceProblem(error));
     }
   }
 
   private async loadChains(): Promise<void> {
+    const ticket = this.chainRequests.begin();
     try {
-      const { data } = await this.client.read(listRetailChains({ ...this.client.options(), query: { limit: 100 } }));
-      this.chains.set(data);
-    } catch (error) { this.feedback.set('Insegne non disponibili: ' + explainPriceProblem(error)); }
+      const { data } = await this.client.read(listRetailChains({ ...withTicket(this.client.options(), ticket), query: { limit: 100 } }));
+      if (ticket.current()) this.chains.set(data);
+    } catch (error) {
+      if (ticket.current()) this.feedback.set('Insegne non disponibili: ' + explainPriceProblem(error));
+    }
   }
 }

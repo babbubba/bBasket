@@ -1,6 +1,7 @@
 import { Component, inject, input, output, signal } from '@angular/core';
 import { listMerchandiseProducts, searchCommercialProducts } from '../api/generated/sdk.gen';
 import { ReceiptClient } from '../receipts/receipt-client';
+import { latestRequest, withTicket } from '../shared/latest-request';
 import { basisUnit } from './price-display';
 import { explainPriceProblem } from './price-text';
 
@@ -21,17 +22,17 @@ const catalogStatuses: Record<string, string> = {
     <div class="product-search" role="search" [attr.aria-label]="label()">
       @if (allowFamily()) {
         <label class="field">Cerca per
-          <select #type [value]="kind()" [disabled]="busy()" (change)="changeKind(type.value)">
-            <option value="product">Prodotto specifico (SKU)</option>
+          <select #type [value]="kind()" (change)="changeKind(type.value)">
+            <option value="product">Prodotto specifico</option>
             <option value="family">Famiglia di prodotto</option>
           </select>
         </label>
       }
       <label class="field search-field">{{ label() }}
-        <input #text type="search" maxlength="160" [placeholder]="placeholder()" [disabled]="busy()"
+        <input #text type="search" maxlength="160" [placeholder]="placeholder()"
           (keydown.enter)="$event.preventDefault(); search(text.value)">
       </label>
-      <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="search(text.value)">Cerca nel catalogo</button>
+      <button class="btn btn-secondary" type="button" (click)="search(text.value)">Cerca nel catalogo</button>
     </div>
     @if (feedback()) { <p class="product-search-note" role="alert">{{ feedback() }}</p> }
     @if (busy()) { <p class="product-search-note muted" role="status">Ricerca nel catalogo…</p> }
@@ -62,6 +63,7 @@ const catalogStatuses: Record<string, string> = {
 })
 export class ProductSearch {
   private readonly client = inject(ReceiptClient);
+  private readonly requests = latestRequest();
   readonly allowFamily = input(false);
   readonly label = input('Cerca un prodotto verificato');
   readonly placeholder = input('Es. Coca-Cola Zero');
@@ -75,6 +77,8 @@ export class ProductSearch {
   protected readonly feedback = signal('');
 
   protected changeKind(value: string): void {
+    this.requests.cancel();
+    this.busy.set(false);
     this.kind.set(value === 'family' ? 'family' : 'product');
     this.choices.set([]);
     this.searched.set(false);
@@ -87,23 +91,28 @@ export class ProductSearch {
     this.chosen.emit(row ? { kind: this.kind(), id: row.id, label: row.label } : null);
   }
 
+  /** Una nuova ricerca sostituisce quella in volo: conta solo il testo cercato per ultimo. */
   protected async search(value: string): Promise<void> {
     const q = value.trim();
-    if (this.busy()) return;
     this.feedback.set('');
     if (!q) {
+      this.requests.cancel();
+      this.busy.set(false);
       this.feedback.set('Inserisci il nome da cercare.');
       return;
     }
+    const ticket = this.requests.begin();
     this.choose('');
     this.choices.set([]);
     this.busy.set(true);
     this.searched.set(false);
     try {
       const kind = this.kind();
+      const options = withTicket(this.client.options(), ticket);
       const { data } = kind === 'family'
-        ? await this.client.read(listMerchandiseProducts({ ...this.client.options(), query: { q, limit: 30 } }))
-        : await this.client.read(searchCommercialProducts({ ...this.client.options(), query: { q, limit: 30 } }));
+        ? await this.client.read(listMerchandiseProducts({ ...options, query: { q, limit: 30 } }))
+        : await this.client.read(searchCommercialProducts({ ...options, query: { q, limit: 30 } }));
+      if (!ticket.current()) return;
       const candidates: Candidate[] = data.map(row => ({
         id: row.id,
         label: 'variant' in row && row.variant ? `${row.canonicalName} · ${row.variant}` : row.canonicalName,
@@ -116,8 +125,10 @@ export class ProductSearch {
       this.searched.set(true);
       if (choices.length === 1 && choices[0]) this.choose(choices[0].id);
     } catch (error) {
-      this.feedback.set(explainPriceProblem(error));
-    } finally { this.busy.set(false); }
+      if (ticket.current()) this.feedback.set(explainPriceProblem(error));
+    } finally {
+      if (ticket.current()) this.busy.set(false);
+    }
   }
 
   /**
