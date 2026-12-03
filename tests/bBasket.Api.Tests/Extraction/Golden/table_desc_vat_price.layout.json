@@ -1,0 +1,133 @@
+{
+  "Lines": [
+    {
+      "Text": "EMPORIO DELLE PROVE",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "VIA DEGLI ESEMPI 7",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "DESCRIZIONE IVA PREZZO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "DESCRIZIONE",
+        "IVA",
+        "PREZZO"
+      ]
+    },
+    {
+      "Text": "PANE DI PROVA 4,0% 2,30",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.132,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PANE DI PROVA",
+        "4,0%",
+        "2,30"
+      ]
+    },
+    {
+      "Text": "LATTE FINTO 10,0% 1,10",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.164,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "LATTE FINTO",
+        "10,0%",
+        "1,10"
+      ]
+    },
+    {
+      "Text": "BIBITA TEST 22,0% 3,40",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BIBITA TEST",
+        "22,0%",
+        "3,40"
+      ]
+    },
+    {
+      "Text": "PASTA DEMO 10,0% 0,95",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.228,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PASTA DEMO",
+        "10,0%",
+        "0,95"
+      ]
+    },
+    {
+      "Text": "TOTALE EURO 7,75",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Text": "05/03/2026 10:15 DOC. 0001-0042",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.34,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    }
+  ],
+  "Incomplete": false
+}

@@ -1,0 +1,72 @@
+{
+  "Facts": [
+    {
+      "kind": "Merchant",
+      "refs": [
+        "L1"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Address",
+      "refs": [
+        "L2"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Currency",
+      "refs": [
+        "L8"
+      ],
+      "token": "N10"
+    },
+    {
+      "kind": "Total",
+      "refs": [
+        "L8"
+      ],
+      "token": "N11"
+    }
+  ],
+  "Events": [
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L3",
+        "L4"
+      ],
+      "Amount": "N5",
+      "Quantity": "N2",
+      "UnitPrice": "N3",
+      "VatRate": null,
+      "Method": null,
+      "Parent": null
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L5",
+        "L6"
+      ],
+      "Amount": "N8",
+      "Quantity": "N6",
+      "UnitPrice": "N7",
+      "VatRate": null,
+      "Method": null,
+      "Parent": null
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L7"
+      ],
+      "Amount": "N9",
+      "Quantity": null,
+      "UnitPrice": null,
+      "VatRate": null,
+      "Method": null,
+      "Parent": null
+    }
+  ]
+}

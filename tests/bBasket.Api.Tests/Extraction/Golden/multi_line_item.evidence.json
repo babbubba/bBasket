@@ -1,0 +1,196 @@
+{
+  "LayoutIncomplete": false,
+  "Fragments": [
+    {
+      "Id": "L1",
+      "Order": 1,
+      "Text": "DELIZIE DI ESEMPIO",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L2",
+      "Order": 2,
+      "Text": "VIA DELLE PROVE 99",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L3",
+      "Order": 3,
+      "Text": "FORMAGGIO DI PROVA",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L4",
+      "Order": 4,
+      "Text": "0,350 kg x 12,00 EUR/kg 4,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.124,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L5",
+      "Order": 5,
+      "Text": "SALUME DEMO STAGIONATO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.148,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L6",
+      "Order": 6,
+      "Text": "2 x 2,10 4,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.172,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L7",
+      "Order": 7,
+      "Text": "CRACKER IMMAGINARI 1,35",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text",
+      "Cells": null
+    },
+    {
+      "Id": "L8",
+      "Order": 8,
+      "Text": "TOTALE EURO 9,75",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text",
+      "Cells": null
+    }
+  ],
+  "Tokens": [
+    {
+      "Id": "N1",
+      "FragmentId": "L2",
+      "Printed": "99",
+      "Form": "integer",
+      "Value": 99
+    },
+    {
+      "Id": "N2",
+      "FragmentId": "L4",
+      "Printed": "0,350",
+      "Form": "decimal",
+      "Value": 0.350
+    },
+    {
+      "Id": "N3",
+      "FragmentId": "L4",
+      "Printed": "12,00",
+      "Form": "money",
+      "Value": 12.00
+    },
+    {
+      "Id": "N4",
+      "FragmentId": "L4",
+      "Printed": "EUR",
+      "Form": "currency",
+      "Value": null
+    },
+    {
+      "Id": "N5",
+      "FragmentId": "L4",
+      "Printed": "4,20",
+      "Form": "money",
+      "Value": 4.20
+    },
+    {
+      "Id": "N6",
+      "FragmentId": "L6",
+      "Printed": "2",
+      "Form": "integer",
+      "Value": 2
+    },
+    {
+      "Id": "N7",
+      "FragmentId": "L6",
+      "Printed": "2,10",
+      "Form": "money",
+      "Value": 2.10
+    },
+    {
+      "Id": "N8",
+      "FragmentId": "L6",
+      "Printed": "4,20",
+      "Form": "money",
+      "Value": 4.20
+    },
+    {
+      "Id": "N9",
+      "FragmentId": "L7",
+      "Printed": "1,35",
+      "Form": "money",
+      "Value": 1.35
+    },
+    {
+      "Id": "N10",
+      "FragmentId": "L8",
+      "Printed": "EURO",
+      "Form": "currency",
+      "Value": null
+    },
+    {
+      "Id": "N11",
+      "FragmentId": "L8",
+      "Printed": "9,75",
+      "Form": "money",
+      "Value": 9.75
+    }
+  ]
+}

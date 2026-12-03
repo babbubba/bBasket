@@ -1,0 +1,103 @@
+{
+  "Facts": [
+    {
+      "kind": "Merchant",
+      "refs": [
+        "L1"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Address",
+      "refs": [
+        "L2"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Number",
+      "refs": [
+        "L9"
+      ],
+      "token": "N14"
+    },
+    {
+      "kind": "Date",
+      "refs": [
+        "L9"
+      ],
+      "token": "N12"
+    },
+    {
+      "kind": "Time",
+      "refs": [
+        "L9"
+      ],
+      "token": "N13"
+    },
+    {
+      "kind": "Currency",
+      "refs": [
+        "L8"
+      ],
+      "token": "N10"
+    },
+    {
+      "kind": "Total",
+      "refs": [
+        "L8"
+      ],
+      "token": "N11"
+    }
+  ],
+  "Events": [
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L4"
+      ],
+      "Amount": "N3",
+      "Quantity": null,
+      "UnitPrice": null,
+      "VatRate": "N2",
+      "Method": null,
+      "Parent": null
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L5"
+      ],
+      "Amount": "N5",
+      "Quantity": null,
+      "UnitPrice": null,
+      "VatRate": "N4",
+      "Method": null,
+      "Parent": null
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L6"
+      ],
+      "Amount": "N7",
+      "Quantity": null,
+      "UnitPrice": null,
+      "VatRate": "N6",
+      "Method": null,
+      "Parent": null
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L7"
+      ],
+      "Amount": "N9",
+      "Quantity": null,
+      "UnitPrice": null,
+      "VatRate": "N8",
+      "Method": null,
+      "Parent": null
+    }
+  ]
+}

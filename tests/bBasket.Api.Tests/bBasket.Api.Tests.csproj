@@ -13,6 +13,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <None Include="Extraction/Golden/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/backend/bBasket.Api/bBasket.Api.csproj" />
   </ItemGroup>
 </Project>

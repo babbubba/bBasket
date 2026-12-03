@@ -1,0 +1,96 @@
+{
+  "Facts": [
+    {
+      "kind": "Merchant",
+      "refs": [
+        "L1"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Address",
+      "refs": [
+        "L2"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Date",
+      "refs": [
+        "L9"
+      ],
+      "token": "N13"
+    },
+    {
+      "kind": "Time",
+      "refs": [
+        "L9"
+      ],
+      "token": "N14"
+    },
+    {
+      "kind": "Currency",
+      "refs": [
+        "L7"
+      ],
+      "token": "N10"
+    },
+    {
+      "kind": "Total",
+      "refs": [
+        "L7"
+      ],
+      "token": "N11"
+    }
+  ],
+  "Events": [
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L4"
+      ],
+      "Amount": "N4",
+      "Quantity": "N2",
+      "UnitPrice": "N3",
+      "VatRate": null,
+      "Method": null,
+      "Parent": null
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L5"
+      ],
+      "Amount": "N7",
+      "Quantity": "N5",
+      "UnitPrice": "N6",
+      "VatRate": null,
+      "Method": null,
+      "Parent": null
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L6"
+      ],
+      "Amount": "N9",
+      "Quantity": null,
+      "UnitPrice": null,
+      "VatRate": null,
+      "Method": null,
+      "Parent": null
+    },
+    {
+      "Kind": "AppliedPayment",
+      "Refs": [
+        "L8"
+      ],
+      "Amount": "N12",
+      "Quantity": null,
+      "UnitPrice": null,
+      "VatRate": null,
+      "Method": "Card",
+      "Parent": null
+    }
+  ]
+}
