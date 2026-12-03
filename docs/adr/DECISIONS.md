@@ -78,3 +78,22 @@ Richiesta del committente del 2 dicembre 2026; supera in parte ADR-33 (URL fisso
 - **Applicazione a caldo.** Nessun riavvio: catalogo modelli, costo/lookup, probe, client Sparky e ledger usano le impostazioni effettive; il catalogo in cache è invalidato a ogni modifica. Job accodati e in esecuzione fissati prima della modifica falliscono con `provider_settings_changed` attraverso lo stato di errore/retry esistente (versione nel pin della configurazione); un nuovo reprocess usa le nuove impostazioni.
 - **Test di connessione.** Gratuito, solo `GET /key` (OpenRouter) e `GET /models` (llama.cpp), con le impostazioni salvate o con URL/chiave candidati nel body (non salvati). Risposta: esito stabile e latenza, mai corpo remoto; limite 6 richieste/minuto per utente. L'ultimo esito delle impostazioni salvate è in memoria e si azzera a ogni modifica.
 - **Invariati.** Routing per pin, nessun fallback, `data_collection=deny`/`zdr`/`require_parameters`, metering, niente inferenza cloud automatica, modelli per specialista da allowlist server-side.
+
+<a id="adr-36"></a>
+
+## ADR-36 — Evidenza canonica dello scontrino e associazione spaziale degli importi (epic EV)
+
+**Stato: Accepted** (3 dicembre 2026): D2, D4, D5, D7 approvate come proposte, D6 senza cifratura applicativa, D3 (v6 default) subordinata a replay autorizzato; vedi [RECEIPT-EVIDENCE-PLAN §13](../execution/RECEIPT-EVIDENCE-PLAN.md#13-decisioni). Il resto sono correzioni di difetti entro i vincoli di 04/05 e ADR-12/30. Numero 36 perché ADR-35 è riservato a OR10 punto 3.
+
+**Contesto.** Una diagnosi offline (fake provider, 32 esecuzioni sintetiche) ha provato perdite e associazioni errate degli importi: il lettore `receipt-layout-json-v1` conserva prezzo e IVA solo nelle celle e la tokenizzazione legge solo il testo (importi irrecuperabili); i riferimenti citati non sono mai verificati nello spazio (prezzi ruotati di una riga accettati con ledger quadrato e zero anomalie); una riga di sconto letta come annotazione e una riga persa nella fusione delle tile spariscono in silenzio; il totale con etichetta e importo in box separati si perde. Il percorso nativo LFM non perde importi.
+
+**Decisione.**
+1. Un'unica rappresentazione canonica dell'evidenza per segmento: testo canonico (celle unite come nel nativo), celle, token con cella di origine, box raffinato e grezzo con qualità, provenienza (contratto, provider, tile, esito della fusione) e conflitti espliciti; persistita in modo additivo nel checkpoint jsonb.
+2. Associazioni economiche (importo, quantità, prezzo unitario, IVA, sconti, pagamenti, totale) validate deterministicamente con la geometria e la sua incertezza per qualità (regola versionata `spatial-v1`): un'associazione incompatibile con la posizione fisica è rifiutata anche se il totale quadra; un'associazione non verificabile è dichiarata `Unverified`, mai promossa a verificata. Recuperi solo da evidenza verificata, sempre con warning.
+3. Nessuna perdita silenziosa: righe economiche lette come annotazione, letture discordanti delle tile e testo/celle in disaccordo diventano anomalie e copertura incompleta.
+4. Prezzi condivisi solo da righe con associazione verificata, modificata o attestata dal proprietario (policy `eligibility-v2`; storico invariato salvo decisione diversa).
+5. Prompt `receipt-interpret-v6` con riferimenti spaziali compatti (riga visiva, cella) al posto delle bbox; default solo dopo replay autorizzato; la sicurezza non dipende dal prompt.
+6. Modalità diagnostica strutturata opzionale: spenta per default da configurazione di deploy, storage privato del workspace, TTL breve, accesso admin AI limitato al proprio workspace, audit, nessun contenuto nei log.
+7. Percorso nativo `receipt-layout-v1` invariato (golden byte per byte su evidenza e prompt v5).
+
+**Conseguenze.** Due migrazioni additive (stato di associazione per riga; indice della diagnostica), OpenAPI additiva, nuovi codici di anomalia; più righe in revisione con trascrittori senza box affidabili; nessuna nuova dipendenza. Piano ed esecuzione: [RECEIPT-EVIDENCE-PLAN](../execution/RECEIPT-EVIDENCE-PLAN.md).
