@@ -145,6 +145,7 @@ export class ReceiptStoreRelink {
 
   protected back(): void {
     this.request.cancel();
+    this.busy.set(false);
     this.items.set([]);
     this.error.set('');
     this.stale.set(false);

@@ -102,7 +102,7 @@ export class RetailerAdmin {
 
   protected closeChain(): void {
     this.storeRequest.cancel();
-    this.legalRequest.cancel();
+    this.resetLegalSearch();
     this.chain.set(null);
     this.editing.set(null);
     this.stores.set(null);
@@ -183,16 +183,22 @@ export class RetailerAdmin {
     return this.run(async () => {
       const store = await this.client.read(getStore({ ...this.client.options(), path: { id } }));
       const legal = await this.legalEntity(store.data.legalEntityId);
-      this.legalQuery.set('');
-      this.legalResults.set(null);
+      this.resetLegalSearch();
       this.editing.set({ store: { data: store.data, etag: store.etag }, legal, latest: null });
       this.focus(this.editHeading);
     });
   }
 
   protected cancelEdit(): void {
-    this.legalRequest.cancel();
+    this.resetLegalSearch();
     this.editing.set(null);
+  }
+
+  private resetLegalSearch(): void {
+    this.legalRequest.cancel();
+    this.legalBusy.set(false);
+    this.legalQuery.set('');
+    this.legalResults.set(null);
   }
 
   /** Dopo un 412: sostituisce il modulo con la versione attuale del punto vendita (le modifiche non salvate vanno riapplicate). */
@@ -228,8 +234,7 @@ export class RetailerAdmin {
 
   protected chooseLegal(legal: RetailerLegalEntityView | null): void {
     this.editing.update(current => current ? { ...current, legal } : current);
-    this.legalResults.set(null);
-    this.legalQuery.set('');
+    this.resetLegalSearch();
   }
 
   protected saveStore(form: HTMLFormElement): Promise<void> {
