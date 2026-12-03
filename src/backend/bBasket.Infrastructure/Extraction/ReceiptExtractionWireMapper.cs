@@ -23,11 +23,14 @@ internal static class ReceiptExtractionWireMapper
             new AiReceiptDocument(document.LocalDate, document.LocalTime, document.Timezone, document.Number, document.Currency,
                 document.Total, document.TaxTotal, DocumentEvidence(document, sources)),
             value.Coverage,
+            // Canonical-evidence fields (ADR-36) are carried as they are: null stays null, so unchanged fragments and lines keep
+            // the checkpoint shape they had before.
             value.Fragments.Select(row => new AiReceiptFragment(row.FragmentId, row.PageIndex, row.SegmentId, row.Order, row.RawText,
-                kinds.GetValueOrDefault(row.FragmentId, "Unknown"), row.Bbox, row.BoxQuality)).ToArray(),
+                kinds.GetValueOrDefault(row.FragmentId, "Unknown"), row.Bbox, row.BoxQuality, row.Role, row.Cells, row.TranscriberText,
+                row.RawBbox, row.Provenance, row.Conflicts)).ToArray(),
             value.Lines.Select(row => new AiReceiptLine(row.Sequence, row.RawText, row.Kind, row.Quantity, row.QuantitySource,
                 row.SaleUnit, row.UnitPrice, row.UnitPriceSource, row.LineAmount, row.VatRate?.ToString("0.####", CultureInfo.InvariantCulture),
-                row.PrintedProductCode, row.PageIndex, row.FragmentIds, [], row.AnnotationFragmentIds)).ToArray(),
+                row.PrintedProductCode, row.PageIndex, row.FragmentIds, [], row.AnnotationFragmentIds, row.AmountAssociation)).ToArray(),
             value.Adjustments.Select(row => new AiReceiptAdjustment(row.FragmentIds, row.RawText, row.LineSequence,
                 row.Amount, row.Kind, row.Inclusion, row.PromotionKind, [])).ToArray(),
             value.Payments.Select(row => new AiReceiptPayment(row.FragmentIds, row.Method, row.Amount, row.Tendered,
