@@ -19,8 +19,12 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         Converters = { new AiBoundingBoxJsonConverter() }
     };
 
+    /// <param name="observe">
+    /// Optional diagnostics observer (ADR-36): receives the raw exchange of the call once the provider answered. Null when
+    /// diagnostics are disabled. It cannot change the result: a failing observer is logged (type only) and ignored.
+    /// </param>
     public async Task<AiResult<T>> RunForJobAsync<T>(ProcessingExecution execution, AiContract<T> contract,
-        AiInput input, CancellationToken cancellationToken) where T : class
+        AiInput input, CancellationToken cancellationToken, Func<AiRawExchange, Task>? observe = null) where T : class
     {
         if (configuration is null || jobs is null) throw new InvalidOperationException("Processing budget is not configured.");
         if (cancellationToken.IsCancellationRequested) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Cancelled));
@@ -35,7 +39,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
                 token => jobs.ReserveCallAsync(execution, token), cancellationToken,
                 new AiUsageOperation(AiOperationKind.ReceiptJob, execution.JobId, execution.WorkspaceId, execution.Attempt,
                     execution.Generation, null, execution.ConfigurationVersion),
-                configuration.RecordedSettingsVersion(execution.ConfigurationVersion, pin));
+                configuration.RecordedSettingsVersion(execution.ConfigurationVersion, pin), observe);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -85,13 +89,13 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
 
     // Callers outside receipt processing must supply their own quota boundary; receipt work uses RunForJobAsync.
     public Task<AiResult<T>> RunAsync<T>(AiContract<T> contract, AiModelPin pin, Guid correlationId, AiInput input,
-        CancellationToken cancellationToken) where T : class
+        CancellationToken cancellationToken, Func<AiRawExchange, Task>? observe = null) where T : class
         => RunAsync(contract, pin, correlationId, input, ProviderTimeout, _ => Task.FromResult(true), cancellationToken,
-            new AiUsageOperation(AiOperationKind.Direct, correlationId));
+            new AiUsageOperation(AiOperationKind.Direct, correlationId), observe: observe);
 
     private async Task<AiResult<T>> RunAsync<T>(AiContract<T> contract, AiModelPin pin, Guid correlationId, AiInput input,
         TimeSpan deadline, Func<CancellationToken, Task<bool>> reserve, CancellationToken cancellationToken,
-        AiUsageOperation operation, long? settingsVersion = null) where T : class
+        AiUsageOperation operation, long? settingsVersion = null, Func<AiRawExchange, Task>? observe = null) where T : class
     {
         var inputBytes = Encoding.UTF8.GetByteCount(input.Text) + input.Images.Sum(image => (long)image.Bytes.Length);
         if (correlationId == Guid.Empty || pin.Specialist != contract.Specialist || pin.Version != contract.Version ||
@@ -136,6 +140,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
                 contract.Schema, input, contract.MaxOutputTokens, settingsVersion), timeout.Token);
             providerDuration.Stop();
             var (result, discarded) = Map(contract, input, response);
+            if (observe is not null) await ObserveAsync(observe, contract, pin, input, response);
             if (handle is { } finished) await usage!.CompleteAsync(finished, response, result.Failure, providerDuration.ElapsedMilliseconds);
             logger.LogInformation("AI {Specialist} {Provider} {Outcome}. Provider {ProviderMs} ms; total {ElapsedMs} ms; input {InputBytes} bytes; output {OutputBytes} bytes; tokens {InputTokens}/{OutputTokens}; discarded items {Discarded}. {Detail}",
                 contract.Specialist, pin.Provider, result.Failure?.Code.ToString() ?? "Validated", providerDuration.ElapsedMilliseconds,
@@ -155,6 +160,22 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         {
             await usage!.AbortAsync(handle.Value, dispatched, response, AiFailureCode.ProviderFailure, providerDuration.ElapsedMilliseconds);
             throw;
+        }
+    }
+
+    private async Task ObserveAsync<T>(Func<AiRawExchange, Task> observe, AiContract<T> contract, AiModelPin pin, AiInput input,
+        AiProviderResult response) where T : class
+    {
+        try
+        {
+            var schema = contract.Schema.ValueKind is JsonValueKind.Undefined or JsonValueKind.Null ? null : contract.Schema.GetRawText();
+            await observe(new AiRawExchange(contract.Specialist, contract.Version, pin.Provider, pin.Model, pin.ServerModelId,
+                pin.StructuredOutput, contract.Instructions, schema, input.Text, response.Text, response.Failure?.Code.ToString()));
+        }
+        catch (Exception exception)
+        {
+            // Never the exchange content: the diagnostics observer is best effort and cannot change the job.
+            logger.LogWarning("AI diagnostics observer failed ({Type}).", exception.GetType().Name);
         }
     }
 
@@ -217,4 +238,15 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
     }
 
     private static bool SubjectAllowed(AiInput input, string id) => input.AllowedSubjectIds?.Contains(id) == true;
+}
+
+/// <summary>
+/// One provider exchange as seen by the diagnostics observer. Instructions, schema and input text are the contract's and the
+/// caller's own; RawText is what the provider returned (private printed content, no headers, no keys); never logged.
+/// </summary>
+public sealed record AiRawExchange(AiSpecialist Specialist, string ContractVersion, AiProviderKind Provider, string Model,
+    string ServerModelId, bool StructuredOutput, string Instructions, string? SchemaJson, string InputText, string? RawText,
+    string? FailureCode)
+{
+    public override string ToString() => nameof(AiRawExchange);
 }

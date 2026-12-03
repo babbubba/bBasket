@@ -18,6 +18,7 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
         var pages = db.ReceiptUploadPages.IgnoreQueryFilters();
         var images = db.ReceiptImages.IgnoreQueryFilters();
         var nutritionImages = db.NutritionImages.IgnoreQueryFilters();
+        var diagnostics = db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters();
         var expired = uploads.Where(upload => upload.Status == ReceiptUploadStatus.Open && upload.ExpiresAt <= now);
         await pages.Where(page => expired.Any(upload => upload.WorkspaceId == page.WorkspaceId && upload.Id == page.UploadId))
             .ExecuteDeleteAsync(cancellationToken);
@@ -43,7 +44,9 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
                 await images.AnyAsync(image => image.WorkspaceId == workspaceId &&
                     (image.Data.OriginalKey == key || image.Data.DerivedKey == key), cancellationToken) ||
                 await nutritionImages.AnyAsync(image => image.WorkspaceId == workspaceId &&
-                    (image.Data.OriginalKey == key || image.Data.DerivedKey == key), cancellationToken)))
+                    (image.Data.OriginalKey == key || image.Data.DerivedKey == key), cancellationToken) ||
+                // Diagnostic artifacts (ADR-36) have their own, shorter retention: only the diagnostics purge removes them.
+                await diagnostics.AnyAsync(row => row.WorkspaceId == workspaceId && row.ObjectKey == key, cancellationToken)))
             {
                 continue;
             }
