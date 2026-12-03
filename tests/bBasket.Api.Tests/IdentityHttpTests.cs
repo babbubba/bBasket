@@ -438,6 +438,17 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
         await db.SaveChangesAsync();
     }
 
+    /// <summary>
+    /// A fresh owner with its own workspace, for tests that change workspace-wide state (Price consent, re-evaluation, projection
+    /// bypass) or assert absolute counts: shared accounts stay untouched, so the outcome never depends on test order.
+    /// </summary>
+    internal async Task<TestAccount> NewOwnerAsync(AccountCapability? capability = null)
+    {
+        var account = TestAccount.Create(withWorkspace: true);
+        await SeedAsync(account, capability);
+        return account;
+    }
+
     async Task IAsyncLifetime.DisposeAsync()
     {
         await DisposeAsync();

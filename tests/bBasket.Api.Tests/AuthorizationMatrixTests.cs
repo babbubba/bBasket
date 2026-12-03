@@ -229,7 +229,8 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
                 (HttpMethod.Post, $"/api/v1/nutrition/captures/{captureId}/submit", new { }),
                 (HttpMethod.Delete, $"/api/v1/nutrition/captures/{captureId}", null),
                 (HttpMethod.Post, "/api/v1/catalog/store-relink",
-                    new { storeId, selections = new[] { new { receiptId, expectedRevisionId = revisionId } } })
+                    new { storeId, selections = new[] { new { receiptId, expectedRevisionId = revisionId } } }),
+                (HttpMethod.Post, "/api/v1/contributions/price-sources/reevaluate", new { receiptIds = new[] { receiptId } })
             };
 
             var failures = new List<string>();
@@ -251,8 +252,12 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
             if (injected.StatusCode != HttpStatusCode.NotFound) failures.Add($"peer PUT page -> {(int)injected.StatusCode}");
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
 
-            // Lists and summaries of the peer never include the owner's identifiers.
+            // Lists and summaries of the peer never include the owner's identifiers, even with the owner's printed merchant key.
+            var printedKey = (await GetJsonAsync(owner, $"/api/v1/receipts/{receiptId}/revisions/{revisionId}")).GetProperty("printedKey").GetString();
+            Assert.NotNull(printedKey);
+            var group = Uri.EscapeDataString(printedKey);
             foreach (var list in new[] { "/api/v1/receipts", "/api/v1/prices/personal", "/api/v1/spending/summary?from=2026-01-01&to=2026-12-31",
+                         "/api/v1/spending/receipts", $"/api/v1/spending/receipts?printedGroup={group}", $"/api/v1/spending/receipts?printedGroup={group}&linked=any",
                          "/api/v1/contributions/price-sources", "/api/v1/contributions/sources", "/api/v1/nutrition/captures" })
             {
                 using var response = await peer.Http.GetAsync(list);

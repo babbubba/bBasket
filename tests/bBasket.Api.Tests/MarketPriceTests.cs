@@ -11,9 +11,10 @@ using Xunit;
 namespace bBasket.Api.Tests;
 
 /// <summary>
-/// T28: private price sources projected into the shared market. Each test resets the general Price opt-in of workspace A
-/// (default off) and checks the global invariants: no active observation without a Published source, no Published source
-/// without a current authorized Price authorization.
+/// T28: private price sources projected into the shared market. Each test grants and revokes the general Price opt-in of its
+/// own owner workspace (<see cref="IdentityDatabase.NewOwnerAsync"/>), so no test depends on another's consent state, and checks
+/// the global invariants: no active observation without a Published source, no Published source without a current authorized
+/// Price authorization.
 /// </summary>
 [Collection(nameof(IdentityDatabase))]
 public sealed class MarketPriceTests(IdentityDatabase factory)
@@ -32,7 +33,8 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     [PostgresFact]
     public async Task Unknown_line_becomes_pending_identity_then_relink_publishes_once_and_another_workspace_reads_the_same_price_without_metadata()
     {
-        using var a = await LoginAsync(factory.AccountA);
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(factory.AccountB);
         using var peer = await LoginAsync(factory.PeerWorkspace);
         var sfx = Suffix();
@@ -89,7 +91,7 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
             Assert.Equal(new[] { "basis", "chainId", "chainName", "comparableAmount", "currency", "date", "formatDrainedQuantity", "formatDrainedUnit",
                     "formatId", "formatNetQuantity", "formatNetUnit", "formatPackCount", "formatPerPieceUnit", "formatQuantityPerPiece",
                     "merchandiseName", "merchandiseProductId", "normalizedPrice",
-                    "normalizedUnit", "productId", "productName", "promotion", "quality", "ruleVersion", "saleQuantity", "saleUnit", "storeCity", "storeId",
+                    "normalizedUnit", "productId", "productName", "promotion", "quality", "ruleVersion", "saleQuantity", "saleUnit", "seriesBasis", "seriesKey", "storeCity", "storeId",
                     "storeAddress", "unitSalePrice" }.Order().ToArray(),
                 item.EnumerateObject().Select(property => property.Name).Order().ToArray());
             Assert.Equal(("2026-11-30", "3.0000", "7.500000", "NetMass", "kg", "Regular", "Normalized", "EUR", "1.000000", "pz", "3.000000"),
@@ -98,7 +100,7 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
                     item.GetProperty("quality").GetString(), item.GetProperty("currency").GetString(), item.GetProperty("saleQuantity").GetString(),
                     item.GetProperty("saleUnit").GetString(), item.GetProperty("unitSalePrice").GetString()));
             Assert.Equal(ids["ProductFormat"], item.GetProperty("formatId").GetGuid());
-            AssertNoPrivateData(market.GetRawText(), first, published.Id, published.ObservationId!.Value);
+            AssertNoPrivateData(owner, market.GetRawText(), first, published.Id, published.ObservationId!.Value);
 
             // The owner sees status and reason of the sources; another workspace never sees them.
             var own = await GetAsync(a, "/api/v1/contributions/price-sources?status=Published");
@@ -128,7 +130,8 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     [PostgresFact]
     public async Task Correction_withdraws_the_old_observation_and_publishes_a_new_one_and_void_withdraws_it()
     {
-        using var a = await LoginAsync(factory.AccountA);
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(factory.AccountB);
         using var peer = await LoginAsync(factory.PeerWorkspace);
         var catalog = await SetupCatalogAsync(b);
@@ -185,7 +188,8 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     [PostgresFact]
     public async Task Opt_in_off_shares_nothing_on_publishes_automatically_revoke_withdraws_and_reauthorization_reuses_the_same_observation()
     {
-        using var a = await LoginAsync(factory.AccountA);
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(factory.AccountB);
         using var peer = await LoginAsync(factory.PeerWorkspace);
         var catalog = await SetupCatalogAsync(b);
@@ -252,7 +256,8 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     [PostgresFact]
     public async Task Personal_price_stays_private_to_its_owner_whether_or_not_it_is_shared_with_the_market()
     {
-        using var a = await LoginAsync(factory.AccountA);
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(factory.AccountB);
         using var peer = await LoginAsync(factory.PeerWorkspace);
         var catalog = await SetupCatalogAsync(b);
@@ -274,7 +279,7 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
             var source = Assert.Single(await SourcesAsync(receipt.Id));
             var market = await MarketAsync(peer, catalog.Product);
             Assert.Equal("7.500000", Assert.Single(Items(market)).GetProperty("normalizedPrice").GetString());
-            AssertNoPrivateData(market.GetRawText(), receipt, source.Id, source.ObservationId!.Value);
+            AssertNoPrivateData(owner, market.GetRawText(), receipt, source.Id, source.ObservationId!.Value);
             Assert.Empty((await GetAsync(peer, personal)).GetProperty("items").EnumerateArray());
             Assert.DoesNotContain(receipt.Id.ToString(), (await GetAsync(peer, "/api/v1/contributions/price-sources")).GetRawText());
             await DecideAsync(a, "Price", true);
@@ -293,7 +298,8 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     [PostgresFact]
     public async Task Catalog_suspension_withdraws_the_price_and_reinstating_the_identity_reactivates_the_same_observation_once()
     {
-        using var a = await LoginAsync(factory.AccountA);
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(factory.AccountB);
         using var peer = await LoginAsync(factory.PeerWorkspace);
         var sfx = Suffix();
@@ -368,7 +374,8 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     [PostgresFact]
     public async Task Publishing_racing_a_revocation_never_leaves_an_active_observation_without_authorization()
     {
-        using var a = await LoginAsync(factory.AccountA);
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(factory.AccountB);
         using var peer = await LoginAsync(factory.PeerWorkspace);
         var catalog = await SetupCatalogAsync(b);
@@ -377,7 +384,7 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
         {
             // Deterministic interleaving: a revocation transaction holds the authorization row (not committed) while A confirms.
             var receipt = await NewReceiptAsync(a, catalog);
-            var workspace = factory.AccountA.WorkspaceId!.Value;
+            var workspace = owner.WorkspaceId!.Value;
             await using var revoker = new NpgsqlConnection(factory.Connection);
             await revoker.OpenAsync();
             await using var transaction = await revoker.BeginTransactionAsync();
@@ -392,7 +399,7 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
             await ExecuteAsync(revoker, transaction, """
                 INSERT INTO personal.contribution_authorizations (id, workspace_id, type, scope_id, version, is_current, is_authorized, decided_by_user_id, decided_at, reason)
                 VALUES (@id, @w, 'Price', NULL, @v, true, false, @u, now(), 'race')
-                """, ("id", Guid.NewGuid()), ("w", workspace), ("v", current + 1), ("u", factory.AccountA.Id));
+                """, ("id", Guid.NewGuid()), ("w", workspace), ("v", current + 1), ("u", owner.Id));
 
             var confirming = ConfirmAsync(a, receipt);
             await WaitForBlockedStatementAsync();
@@ -461,7 +468,8 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     [PostgresFact]
     public async Task Unknown_attribution_and_personal_coupons_give_no_market_value_until_the_discount_is_attributed()
     {
-        using var a = await LoginAsync(factory.AccountA);
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(factory.AccountB);
         using var peer = await LoginAsync(factory.PeerWorkspace);
         var catalog = await SetupCatalogAsync(b);
@@ -480,7 +488,7 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
                 await using var scope = factory.Services.CreateAsyncScope();
                 var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
                 var line = await db.ReceiptLineVersions.IgnoreQueryFilters().SingleAsync(row => row.SnapshotId == receipt.Draft && !row.IsPublished);
-                var workspace = factory.AccountA.WorkspaceId!.Value;
+                var workspace = owner.WorkspaceId!.Value;
                 var fragment = Guid.NewGuid();
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO personal.raw_printed_fragments (id, workspace_id, receipt_id, snapshot_id, is_published, origin, sequence, raw_text, kind)
@@ -519,7 +527,8 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     [PostgresFact]
     public async Task Market_reads_filter_page_and_order_only_comparable_prices()
     {
-        using var a = await LoginAsync(factory.AccountA);
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(factory.AccountB);
         using var peer = await LoginAsync(factory.PeerWorkspace);
         var catalog = await SetupCatalogAsync(b);
@@ -582,6 +591,28 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
             Assert.Equal(JsonValueKind.Null, Assert.Single(Items(await MarketAsync(peer, catalog.Product, "&quality=PackPrice")))
                 .GetProperty("formatNetQuantity").ValueKind);
 
+            // Trend series (same rule as the personal prices): a mass price is one series across formats, a pack price is one series
+            // per format, and a pack price without format belongs to no series.
+            var bigger = (await CreatedAsync(b, $"/api/v1/catalog/products/{catalog.Product}/formats",
+                new { netQuantity = 800m, netUnit = "g", saleUnit = "pz", validFrom = "2026-01-01" })).GetProperty("id").GetGuid();
+            await ConfirmAsync(a, await NewReceiptAsync(a, catalog with { Format = bigger }, amount: "5.60", day: "2026-11-27"));
+            var mass = Items(await MarketAsync(peer, catalog.Product, "&basis=NetMass"));
+            Assert.Equal(3, mass.Length);
+            Assert.Single(mass.Select(row => row.GetProperty("seriesKey").GetString()).Distinct());
+            Assert.All(mass, row => Assert.Equal("NetMass", row.GetProperty("seriesBasis").GetString()));
+            Assert.StartsWith("ps1:", mass[0].GetProperty("seriesKey").GetString());
+            var packs = Items(await MarketAsync(peer, catalog.Product, "&basis=Pack"));
+            Assert.Equal(4, packs.Length);
+            Assert.All(packs, row => Assert.Equal("Pack", row.GetProperty("seriesBasis").GetString()));
+            var byFormat = packs.Where(row => row.GetProperty("formatId").ValueKind != JsonValueKind.Null)
+                .GroupBy(row => row.GetProperty("formatId").GetGuid())
+                .ToDictionary(group => group.Key, group => group.Select(row => row.GetProperty("seriesKey").GetString()).Distinct().ToArray());
+            Assert.Equal(2, byFormat.Count);
+            Assert.All(byFormat.Values, keys => Assert.NotNull(Assert.Single(keys)));
+            Assert.NotEqual(byFormat[catalog.Format][0], byFormat[bigger][0]);
+            Assert.Equal(JsonValueKind.Null, Assert.Single(packs, row => row.GetProperty("formatId").ValueKind == JsonValueKind.Null)
+                .GetProperty("seriesKey").ValueKind);
+
             // Validation and access.
             foreach (var bad in new[] { "", "&limit=0", "&limit=101", "&currency=EURO", "&basis=Nope", "&promo=Nope", "&order=Nope",
                 "&quality=Nope", "&from=2026-12-01&to=2026-11-01", "&cursor=%25" })
@@ -603,9 +634,9 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     private static string[] Dates(JsonElement market) => Items(market).Select(row => row.GetProperty("date").GetString()!).ToArray();
     private static string[] Prices(JsonElement market) => Items(market).Select(row => row.GetProperty("normalizedPrice").GetString()!).ToArray();
 
-    private void AssertNoPrivateData(string text, Receipt receipt, Guid sourceId, Guid observationId)
+    private static void AssertNoPrivateData(IdentityDatabase.TestAccount owner, string text, Receipt receipt, Guid sourceId, Guid observationId)
     {
-        foreach (var secret in new[] { factory.AccountA.WorkspaceId.ToString()!, factory.AccountA.Id.ToString(), factory.AccountA.Email, receipt.Id.ToString(),
+        foreach (var secret in new[] { owner.WorkspaceId.ToString()!, owner.Id.ToString(), owner.Email, receipt.Id.ToString(),
                      receipt.Line.ToString(), sourceId.ToString(), observationId.ToString(), "workspace", "actor", "sourceId", "receiptId", "createdAt", "time" })
             Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase);
     }
@@ -631,8 +662,10 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
         return await db.PriceObservations.AsNoTracking().Where(row => row.ProductId == product).ToListAsync();
     }
 
-    /// <summary>Global invariants of the projection, checked in SQL over the whole database.</summary>
-    private async Task AssertInvariantsAsync()
+    private Task AssertInvariantsAsync() => AssertPriceInvariantsAsync(factory);
+
+    /// <summary>Global invariants of the projection, checked in SQL over the whole database (shared with the diagnostics tests).</summary>
+    internal static async Task AssertPriceInvariantsAsync(IdentityDatabase factory)
     {
         await using var connection = new NpgsqlConnection(factory.Connection);
         await connection.OpenAsync();
