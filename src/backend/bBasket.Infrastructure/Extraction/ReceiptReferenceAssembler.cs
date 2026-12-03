@@ -42,7 +42,63 @@ internal static class ReceiptReferenceAssembler
         string text, PromptToken[] tokens);
     private sealed record PromptToken(string id, string printed, string form);
 
+    /// <summary>Input limit of the AI harness (UTF-8 bytes of the text input): a larger prompt is refused before dispatch.</summary>
+    public const int MaxPromptBytes = 32 * 1024;
+
+    /// <summary>
+    /// The interpreter input for a contract version: receipt-interpret-v6 adds compact spatial references (see
+    /// <see cref="PromptV6"/>); every other version gets the v5 presentation, byte for byte.
+    /// </summary>
+    public static string Prompt(ReceiptEvidence evidence, string contractVersion)
+        => contractVersion == AiContracts.ReceiptV6.Version ? PromptV6(evidence) : Prompt(evidence);
+
+    /// <summary>
+    /// receipt-interpret-v6: the v5 presentation plus, per fragment, "row" = the ID of its visual row (fragments printed side by
+    /// side on one printed line share it; omitted when the position is unknown or the row is ambiguous within the box tolerance
+    /// of <see cref="ReceiptSpatialRules"/>) and, per token, "cell" = the index of the table cell it is printed in (omitted when
+    /// unknown). No coordinates: the model is told which fragments share a row, never asked to do geometry, and the
+    /// deterministic spatial check of <see cref="Assemble"/> stays the only guarantee. IDs and tokens are those of v5.
+    /// </summary>
+    public static string PromptV6(ReceiptEvidence evidence)
+    {
+        var rows = ReceiptSpatialRules.VisualRows(evidence.Fragments.Values);
+        return JsonSerializer.Serialize(evidence.Fragments.Values.Select(fragment => new PromptFragmentV6(
+            fragment.Id, fragment.Role switch { AiLayoutRole.TableHeader => "header", AiLayoutRole.TableRow => "row", _ => null },
+            rows[fragment.Id],
+            fragment.Role != AiLayoutRole.Text && fragment.Cells is { Count: > 0 } cells ? string.Join(CellSeparator, cells) : fragment.Text,
+            evidence.Tokens.Values.Where(token => token.FragmentId == fragment.Id)
+                .Select(token => new PromptTokenV6(token.Id, token.Printed, token.Form, token.CellIndex)).ToArray())));
+    }
+
+    private sealed record PromptFragmentV6(string id, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? role,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? row, string text, PromptTokenV6[] tokens);
+    private sealed record PromptTokenV6(string id, string printed, string form,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? cell);
+
     private static readonly string[] PurchaseKinds = ["Item", "Service", "Deposit", "Return"];
+    // Kinds whose missing amount may be recovered from the single unused amount of their verified visual row.
+    private static readonly string[] RecoverableKinds = ["Item", "Service", "Deposit", "Return", "AppliedPayment", "Tendered", "Change"];
+
+    /// <summary>
+    /// An accepted economic association to check against the geometry: a line (Line = index in the line list), an adjustment,
+    /// a payment (Payment) or the printed total (Kind "Total"). Amount, Quantity, UnitPrice and Rate are the printed tokens used.
+    /// </summary>
+    private sealed class Claim(string kind, string[] refs, EvidenceToken? amount)
+    {
+        public string Kind { get; } = kind;
+        public string[] Refs { get; } = refs;
+        public EvidenceToken? Amount { get; set; } = amount;
+        public EvidenceToken? Quantity { get; init; }
+        public EvidenceToken? UnitPrice { get; init; }
+        public EvidenceToken? Rate { get; init; }
+        public int? Line { get; init; }
+        public AiReceiptWireAdjustment? Adjustment { get; init; }
+        public bool Payment { get; init; }
+        /// <summary>An optional field of the event was dropped by the spatial check: the line is never Verified.</summary>
+        public bool OptionalConflict { get; set; }
+        public ReceiptSpatialRules.Outcome Outcome { get; set; } = new(AiAmountAssociation.Unverified);
+        public bool Economic => !Payment && Kind != "Total";
+    }
 
     public static AiReceiptWireExtraction Assemble(ReceiptEvidence evidence, AiReceiptReferences answer, ReceiptSegmentGeometry geometry)
     {
@@ -57,9 +113,15 @@ internal static class ReceiptReferenceAssembler
         var citedByAnswer = answer.Facts.SelectMany(fact => fact.Refs).Concat(answer.Events.SelectMany(item => item.Refs))
             .Select(Canonical).ToHashSet(StringComparer.Ordinal);
         var facts = new Dictionary<string, (string[] Refs, EvidenceToken? Token)>(StringComparer.Ordinal);
+        var tokensByFragment = evidence.Tokens.Values.ToLookup(token => token.FragmentId, StringComparer.Ordinal);
+        // A total that cites only its label (no printed amount in its rows) is recovered, if at all, once every event is known:
+        // it must never take an amount an event names.
+        (AiReceiptFactRef Fact, string[] Refs, string Reason)? pendingTotal = null;
         foreach (var fact in answer.Facts)
         {
             var refs = Refs(fact.Refs);
+            // The printed total, like an event, may name its amount in the fragment beside its label (ADR-36, D3).
+            if (fact.Kind == "Total") refs = Widen(refs, fact.Token);
             var tokenless = fact.Kind is "Merchant" or "LegalName" or "Address";
             var token = tokenless ? null : Resolve(fact.Token, refs, fact.Kind switch
             {
@@ -72,6 +134,11 @@ internal static class ReceiptReferenceAssembler
             if (reason is null) covered.UnionWith(refs!);
             else
             {
+                if (fact.Kind == "Total" && refs is not null && pendingTotal is null && !PrintsMoney(refs))
+                {
+                    pendingTotal = (fact, refs, reason);
+                    continue;
+                }
                 warnings.Add("DroppedReference");
                 // A currency named on a row that prints no currency token (the total row of a receipt whose euro sign is in the
                 // column header) loses nothing economic: a warning, not a printed value for the user to re-enter.
@@ -85,13 +152,13 @@ internal static class ReceiptReferenceAssembler
         var adjustments = new List<AiReceiptWireAdjustment>();
         var applied = new List<(string[] Refs, string Method, decimal Amount)>();
         (string[] Refs, decimal Amount)? tendered = null, change = null;
-        // Accepted events with the tokens they used: the token-level coverage check below runs once every event is known.
-        var accepted = new List<(string Kind, string[] Refs, EvidenceToken? Amount, EvidenceToken? Quantity, EvidenceToken? UnitPrice)>();
+        // Accepted events with the tokens they used: the spatial check and the token-level coverage check below run once every
+        // event is known.
+        var claims = new List<Claim>();
         var notes = new List<AiReceiptEventRef>();
         // Printed order of every fragment of an accepted fiscal event that is not a purchase row: an annotation never
         // jumps over one of them to reach an earlier article.
         var barriers = new List<int>();
-        foreach (var fact in facts.Where(fact => fact.Key == "Total")) barriers.AddRange(fact.Value.Refs.Select(id => evidence.Fragments[id].Order));
         foreach (var item in answer.Events)
         {
             // Annotation rows are linked to their article once every purchase row is known.
@@ -107,6 +174,13 @@ internal static class ReceiptReferenceAssembler
             var amount = refs is null ? null : CitedAmount(item, refs) ?? Resolve(item.Amount, refs, ["money"]);
             // The optional fields below overwrite the shared failure reason: keep the one of the amount.
             var amountFailure = failure;
+            // An event citing only its description or label (no printed amount in its rows) takes the single unused amount of its
+            // verified visual row (amount column read as a separate box), flagged; never from an uncertain position (ADR-36, D3).
+            if (refs is not null && amount is null && RecoverableKinds.Contains(item.Kind) && RowAmount(refs, total: false, item.Amount) is { } found)
+            {
+                (refs, amount) = (found.Refs, found.Token);
+                warnings.Add(found.Warning);
+            }
             // A purchase row without a usable amount is kept as a line without amount, unless it cites a fragment an accepted
             // line already cites (the same row named twice): that is a duplicate citation, not a second row.
             var repeated = purchase && amount is null && refs is not null && lines.Any(line => line.FragmentIds.Intersect(refs).Any());
@@ -126,6 +200,13 @@ internal static class ReceiptReferenceAssembler
                     var quantity = Optional(item, refs, "Quantity", item.Quantity, Quantities);
                     var unitPrice = Optional(item, refs, "UnitPrice", item.UnitPrice, Quantities);
                     var rate = Optional(item, refs, "VatRate", item.VatRate, ["rate"]);
+                    // spatial-v1 for the optional fields: a quantity, unit price or VAT rate printed on a row of another fact or
+                    // event is dropped (SpatialConflict) and that row leaves this event (its text is not this line's).
+                    var optionalConflict = false;
+                    (quantity, refs, optionalConflict) = ForeignOptional(item, refs, amount, "Quantity", quantity, optionalConflict);
+                    (unitPrice, refs, optionalConflict) = ForeignOptional(item, refs, amount, "UnitPrice", unitPrice, optionalConflict);
+                    (rate, refs, optionalConflict) = ForeignOptional(item, refs, amount, "VatRate", rate, optionalConflict);
+                    text = string.Join('\n', refs.Select(id => evidence.Fragments[id].Text));
                     // A purchase row whose amount is missing or unreadable is kept as a line without amount: never a silent loss.
                     if (amount is null && purchase)
                     {
@@ -141,7 +222,10 @@ internal static class ReceiptReferenceAssembler
                         consistent ? Format(unitPrice!.Value) : null, consistent ? "Printed" : "Unknown",
                         amount is null ? null : Format(amount.Value), rate?.Value is >= 0 and <= 100 ? rate.Value : null,
                         null, geometry.PageIndex, refs));
-                    accepted.Add((item.Kind, refs, amount, quantity, unitPrice));
+                    claims.Add(new Claim(item.Kind, refs, amount)
+                    {
+                        Quantity = quantity, UnitPrice = unitPrice, Rate = rate, Line = lines.Count - 1, OptionalConflict = optionalConflict
+                    });
                     break;
                 case "Discount" when amount!.Value is not < 0m:
                     // A discount reduces the total: an amount that is not negative is a misread or a mislabelled row.
@@ -150,20 +234,24 @@ internal static class ReceiptReferenceAssembler
                     Anomaly(ReceiptAnomalyCodes.DroppedEvent, item.Kind, item.Refs, [item.Amount], "DiscountAmountNotNegative", true);
                     break;
                 case "Discount" or "Rounding":
-                    adjustments.Add(new AiReceiptWireAdjustment(refs, text, null, Format(amount!.Value), item.Kind, "Counted", "Unknown"));
-                    accepted.Add((item.Kind, refs, amount, null, null));
+                    var adjustment = new AiReceiptWireAdjustment(refs, text, null, Format(amount!.Value), item.Kind, "Counted", "Unknown");
+                    adjustments.Add(adjustment);
+                    claims.Add(new Claim(item.Kind, refs, amount) { Adjustment = adjustment });
                     barriers.AddRange(refs.Select(id => evidence.Fragments[id].Order));
                     break;
                 case "AppliedPayment":
                     applied.Add((refs, item.Method ?? "Unknown", amount!.Value!.Value));
+                    claims.Add(new Claim(item.Kind, refs, amount) { Payment = true });
                     barriers.AddRange(refs.Select(id => evidence.Fragments[id].Order));
                     break;
                 case "Tendered" when tendered is null:
                     tendered = (refs, amount!.Value!.Value);
+                    claims.Add(new Claim(item.Kind, refs, amount) { Payment = true });
                     barriers.AddRange(refs.Select(id => evidence.Fragments[id].Order));
                     break;
                 case "Change" when change is null:
                     change = (refs, amount!.Value!.Value);
+                    claims.Add(new Claim(item.Kind, refs, amount) { Payment = true });
                     barriers.AddRange(refs.Select(id => evidence.Fragments[id].Order));
                     break;
                 default:
@@ -174,6 +262,91 @@ internal static class ReceiptReferenceAssembler
                     break;
             }
             if (ok) covered.UnionWith(refs);
+        }
+
+        // The printed total cited by its label only: the single unused amount of the label's verified visual row or, without boxes,
+        // of the next printed row holding nothing but that amount (flagged). Otherwise it stays missing and is reported, never rebuilt.
+        if (pendingTotal is { } pending)
+        {
+            if (!facts.ContainsKey("Total") && RowAmount(pending.Refs, total: true, pending.Fact.Token) is { } recovered)
+            {
+                facts["Total"] = (recovered.Refs, recovered.Token);
+                covered.UnionWith(recovered.Refs);
+                warnings.Add(recovered.Warning);
+            }
+            else
+            {
+                warnings.Add("DroppedReference");
+                Anomaly(ReceiptAnomalyCodes.DroppedField, "Total", pending.Fact.Refs, [pending.Fact.Token], pending.Reason, pending.Fact.Token is not null);
+            }
+        }
+        if (facts.TryGetValue("Total", out var totalRow)) barriers.AddRange(totalRow.Refs.Select(id => evidence.Fragments[id].Order));
+
+        // Spatial check (ADR-36, rule spatial-v1) of every accepted economic association, cited explicitly or recovered: amounts,
+        // payments, the printed total and the optional quantity, unit price and VAT rate. A token printed where it cannot belong to
+        // its rows is a conflict, rejected even when the totals reconcile (reconciling is not being right); an association the
+        // geometry cannot confirm is kept and flagged. The interpreter's prompt plays no part in this check.
+        if (totalRow.Token is { } totalToken) claims.Add(new Claim("Total", totalRow.Refs, totalToken));
+        foreach (var claim in claims.Where(claim => claim.Amount is not null)) claim.Outcome = Check(claim, claim.Amount!);
+        // Crossed order (pairs including a claim that already conflicts): each claim of the pair whose amount is not printed on a
+        // row of its own text (verified only by stacking, or unverified) conflicts too. An amount on its own row is never demoted.
+        var ordered = claims.Where(claim => claim.Economic && claim.Amount is not null).ToArray();
+        for (var first = 0; first < ordered.Length; first++)
+        for (var second = first + 1; second < ordered.Length; second++)
+        {
+            var (a, b) = (ordered[first], ordered[second]);
+            if (!ReceiptSpatialRules.Crossed(Anchor(a), evidence.Fragments[a.Amount!.FragmentId], Anchor(b), evidence.Fragments[b.Amount!.FragmentId]))
+                continue;
+            foreach (var crossed in new[] { a, b }.Where(claim => claim.Outcome.Association != AiAmountAssociation.Conflict && !claim.Outcome.OnOwnRow))
+                crossed.Outcome = new(AiAmountAssociation.Conflict, ReceiptSpatialRules.CrossedAmountOrder);
+        }
+        foreach (var claim in claims)
+        {
+            var association = claim.Amount is null ? AiAmountAssociation.Unverified : claim.Outcome.Association;
+            if (claim.Amount is not null && association == AiAmountAssociation.Unverified)
+                warnings.Add(ReceiptExtractionWarnings.AmountAssociationUnverified);
+            if (association == AiAmountAssociation.Conflict)
+            {
+                // The printed row stays (a line keeps its row with a null amount); the amount is never counted.
+                Anomaly(ReceiptAnomalyCodes.AmountAssociationConflict, claim.Kind, claim.Refs, [claim.Amount!.Id], claim.Outcome.Reason!, false);
+                if (claim.Line is { } index)
+                    lines[index] = lines[index] with
+                    {
+                        LineAmount = null, Quantity = null, QuantitySource = "Unknown", UnitPrice = null, UnitPriceSource = "Unknown"
+                    };
+                else if (claim.Adjustment is { } adjustment) adjustments.Remove(adjustment);
+                else if (claim.Payment)
+                {
+                    applied.RemoveAll(payment => ReferenceEquals(payment.Refs, claim.Refs));
+                    if (tendered is { } cashGiven && ReferenceEquals(cashGiven.Refs, claim.Refs)) tendered = null;
+                    if (change is { } cashBack && ReferenceEquals(cashBack.Refs, claim.Refs)) change = null;
+                }
+                else facts.Remove("Total");
+                claim.Amount = null;
+            }
+            if (claim.Line is not { } line) continue;
+            // Optional fields printed outside the rows of their event are dropped alone (the line and its amount stay).
+            if (lines[line].Quantity is not null && (Conflicting(claim, claim.Quantity) || Conflicting(claim, claim.UnitPrice)))
+            {
+                foreach (var (field, token) in new[] { ("Quantity", claim.Quantity), ("UnitPrice", claim.UnitPrice) })
+                    if (Conflicting(claim, token))
+                        Anomaly(ReceiptAnomalyCodes.DroppedField, $"{claim.Kind}.{field}", claim.Refs, [token!.Id], ReceiptAnomalyReasons.SpatialConflict, false);
+                lines[line] = lines[line] with { Quantity = null, QuantitySource = "Unknown", UnitPrice = null, UnitPriceSource = "Unknown" };
+                claim.OptionalConflict = true;
+            }
+            if (lines[line].VatRate is not null && Conflicting(claim, claim.Rate))
+            {
+                Anomaly(ReceiptAnomalyCodes.DroppedField, $"{claim.Kind}.VatRate", claim.Refs, [claim.Rate!.Id], ReceiptAnomalyReasons.SpatialConflict, false);
+                lines[line] = lines[line] with { VatRate = null };
+                claim.OptionalConflict = true;
+            }
+            // A line that lost a field to the spatial check is not confirmed as a whole: Verified becomes Unverified.
+            if (claim.OptionalConflict && association == AiAmountAssociation.Verified)
+            {
+                association = AiAmountAssociation.Unverified;
+                warnings.Add(ReceiptExtractionWarnings.AmountAssociationUnverified);
+            }
+            lines[line] = lines[line] with { AmountAssociation = association.ToString() };
         }
 
         // Every printed payment amount the answer named settles coverage, counted or not: it is printed and accounted for.
@@ -253,7 +426,8 @@ internal static class ReceiptReferenceAssembler
         // identical rows cited by one event, a second price on the row) is an uncovered amount. Exempt: a printed unit price that,
         // with the event's quantity, reproduces the line amount.
         var flagged = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var (kind, refs, amount, quantity, unitPrice) in accepted)
+        foreach (var (kind, refs, amount, quantity) in claims.Where(claim => claim.Economic)
+                     .Select(claim => (claim.Kind, claim.Refs, claim.Amount, claim.Quantity)))
         {
             foreach (var open in evidence.Tokens.Values.Where(token => token.Form == "money" && token.Value is not null and not 0m &&
                          refs.Contains(token.FragmentId) && !used.Contains(token.Id)))
@@ -269,6 +443,11 @@ internal static class ReceiptReferenceAssembler
         // implausible parent falls back to the closest accepted line before the annotation in print order, unless a payment,
         // adjustment or total sits in between. A row with an amount is not an annotation: that amount was misplaced by the
         // transcription or is a real economic row, and is reported, never attached.
+        // ADR-36 (D5): nor is a row whose visual row prints an amount nothing cites (the price column read as a separate box), or a
+        // table row with digits beyond its description cell: an economic row read as a note is reported, never reclassified.
+        var citedEconomically = answer.Facts.SelectMany(fact => fact.Refs)
+            .Concat(answer.Events.Where(item => item.Kind != "Note").SelectMany(item => item.Refs))
+            .Select(Canonical).ToHashSet(StringComparer.Ordinal);
         var annotations = new Dictionary<int, List<string>>();
         foreach (var note in notes)
         {
@@ -287,6 +466,20 @@ internal static class ReceiptReferenceAssembler
                     is { } printed)
                 {
                     Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Note", [id], [printed.Id], "AmountOnAnnotationRow", false);
+                    covered.Add(id);
+                }
+                else if (AmountBesideNote(evidence.Fragments[id]) is { } beside)
+                {
+                    Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Note", [id, beside.FragmentId], [beside.Id],
+                        ReceiptAnomalyReasons.EconomicRowAsNote, false);
+                    covered.Add(id);
+                }
+                else if (evidence.Fragments[id] is { Role: AiLayoutRole.TableRow, Cells: { Count: > 1 } cells } &&
+                         cells.Skip(1).Any(cell => cell.Any(char.IsAsciiDigit)))
+                {
+                    var numeric = tokensByFragment[id].LastOrDefault(token => token.Form is "money" or "decimal" or "integer" or "rate");
+                    Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Note", [id], [numeric?.Id], ReceiptAnomalyReasons.EconomicRowAsNote, false,
+                        anyForm: true);
                     covered.Add(id);
                 }
                 else attachable.Add(id);
@@ -314,6 +507,28 @@ internal static class ReceiptReferenceAssembler
             lines = lines.Select(line => annotations.TryGetValue(line.Sequence, out var attached)
                 ? line with { AnnotationFragmentIds = attached.Distinct(StringComparer.Ordinal)
                     .OrderBy(id => evidence.Fragments[id].Order).ToArray() } : line).ToList();
+
+        // Disagreements found while reading a row (ADR-36 §3, §7) are never dropped: two tile reads with different amounts, or the
+        // same row read twice, are a TileMergeConflict; a transcriber text disagreeing with its cells (or printing an amount they
+        // lack) an uncovered amount; a non-economic tile read disagreement a warning. The alternative read stays on the fragment.
+        foreach (var fragment in evidence.Fragments.Values)
+        {
+            foreach (var code in (fragment.Conflicts ?? []).Select(conflict => conflict.Code).Distinct(StringComparer.Ordinal))
+            {
+                switch (code)
+                {
+                    case AiEvidenceConflictCodes.TileEconomicDisagreement or AiEvidenceConflictCodes.TileRowDuplicated:
+                        Anomaly(ReceiptAnomalyCodes.TileMergeConflict, "Unknown", [fragment.Id], [], code, true);
+                        break;
+                    case AiEvidenceConflictCodes.TextCellsDisagree or AiEvidenceConflictCodes.AmountOnlyInText:
+                        Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Unknown", [fragment.Id], [], code, true);
+                        break;
+                    case AiEvidenceConflictCodes.TileReadDisagreement:
+                        warnings.Add(ReceiptExtractionWarnings.TileReadDisagreement);
+                        break;
+                }
+            }
+        }
 
         // Coverage: a printed line carrying an amount that no accepted fact or event cites, and that no anomaly already
         // names, is an uncovered amount. A line only repeating an amount already settled (printed total, payment, tender,
@@ -370,8 +585,7 @@ internal static class ReceiptReferenceAssembler
         return new AiReceiptWireExtraction(
             new AiReceiptWireMerchant(merchantName, legalName, vatNumber, address, null, merchantEvidence.Distinct(StringComparer.Ordinal).ToArray()),
             document, new AiReceiptCoverage([geometry.PageIndex], incomplete),
-            evidence.Fragments.Values.Select(fragment => new AiReceiptWireFragment(fragment.Id, geometry.PageIndex, geometry.Id,
-                fragment.Order, fragment.Text, fragment.Bbox, fragment.BoxQuality)).ToArray(),
+            evidence.Fragments.Values.Select(fragment => fragment.ToWireFragment(geometry.PageIndex, geometry.Id)).ToArray(),
             lines, adjustments, payments, warnings.ToArray(), anomalies.ToArray());
 
         // Records printed content that was not accepted. The raw printed text is that of the cited IDs that exist, or, when none
@@ -415,6 +629,37 @@ internal static class ReceiptReferenceAssembler
             return token;
         }
 
+        // spatial-v1 for an optional field (quantity, unit price, VAT rate) printed in a cited fragment other than the amount's: the
+        // token's row is checked against the event's other rows and the rows every other fact or event cites. A conflict (the token
+        // lies on, or beyond, another fact's or event's row) drops the field with SpatialConflict; when another fact or event cites
+        // the token's fragment, that fragment leaves the event and its token is released (that row and its text belong there).
+        // Geometry only: the interpreter's prompt plays no part.
+        (EvidenceToken? Token, string[] Refs, bool Conflict) ForeignOptional(AiReceiptEventRef item, string[] refs, EvidenceToken? amount,
+            string field, EvidenceToken? token, bool conflict)
+        {
+            if (token is null || token.FragmentId == amount?.FragmentId) return (token, refs, conflict);
+            var own = refs.Where(id => id != token.FragmentId).Select(id => evidence.Fragments[id]).ToArray();
+            if (own.Length == 0) return (token, refs, conflict);
+            // Printed in a row that already left the event (dropped for another field): dropped with it.
+            var foreign = !refs.Contains(token.FragmentId);
+            var elsewhere = answer.Facts.SelectMany(fact => fact.Refs)
+                .Concat(answer.Events.Where(other => !ReferenceEquals(other, item)).SelectMany(other => other.Refs))
+                .Select(Canonical).Where(evidence.Fragments.ContainsKey).ToHashSet(StringComparer.Ordinal);
+            var others = elsewhere.Where(id => id == token.FragmentId || !refs.Contains(id)).Select(id => evidence.Fragments[id]).ToArray();
+            if (!foreign && ReceiptSpatialRules.Assess(evidence.Fragments[token.FragmentId], own, others).Association != AiAmountAssociation.Conflict)
+                return (token, refs, conflict);
+            Anomaly(ReceiptAnomalyCodes.DroppedField, $"{item.Kind}.{field}", refs, [token.Id], ReceiptAnomalyReasons.SpatialConflict, false);
+            // The row that leaves the event returns its token to the fact or event citing it; a row that stays keeps its token
+            // accounted for by the anomaly above (never reported twice).
+            if (!foreign && elsewhere.Contains(token.FragmentId))
+            {
+                used.Remove(token.Id);
+                refs = own.Select(fragment => fragment.Id).ToArray();
+            }
+            else if (foreign) used.Remove(token.Id);
+            return (null, refs, true);
+        }
+
         string[]? Refs(IReadOnlyList<string> cited)
         {
             var ids = cited.Select(Canonical).ToArray();
@@ -441,6 +686,87 @@ internal static class ReceiptReferenceAssembler
             if (extra.Length == 0) return refs;
             warnings.Add("WidenedReference");
             return refs.Concat(extra).OrderBy(id => evidence.Fragments[id].Order).ToArray();
+        }
+
+        bool PrintsMoney(string[] refs) => refs.Any(id => tokensByFragment[id].Any(token => token.Form == "money"));
+
+        // Recovery of the amount of an event or of the printed total whose cited rows print no amount (description or label only):
+        // the single unused money token of the uncited fragments on the verified visual row of a cited fragment, when no uncited
+        // fragment that may lie on that row (depending on the box tolerance) prints another one. For the total only, when the
+        // positions are unknown: the next printed fragment, uncited, printing that single amount and at most a currency sign.
+        // Deterministic, never invented, always flagged; the spatial check still runs on the result. When the interpreter named a
+        // printed token of another value (outside the rows it may reach), the row's amount would contradict its reading: nothing is
+        // recovered and the missing amount is reported (a row read with another row's price is flagged, never "corrected").
+        (string[] Refs, EvidenceToken Token, string Warning)? RowAmount(string[] refs, bool total, string? named)
+        {
+            if (PrintsMoney(refs)) return null;
+            bool Free(EvidenceToken token) => token.Form == "money" && token.Value is not null && !used.Contains(token.Id);
+            var cited = refs.Select(id => evidence.Fragments[id]).ToArray();
+            var candidates = evidence.Fragments.Values.Where(fragment => !refs.Contains(fragment.Id) && !citedByAnswer.Contains(fragment.Id))
+                .ToArray();
+            var (verified, possible) = ReceiptSpatialRules.RowNeighbours(cited, candidates);
+            var sure = verified.SelectMany(fragment => tokensByFragment[fragment.Id].Where(Free)).ToArray();
+            var ambiguous = possible.Any(fragment => tokensByFragment[fragment.Id].Any(Free));
+            EvidenceToken? found = null;
+            var warning = ReceiptExtractionWarnings.AmountFromVisualRow;
+            if (sure.Length == 1 && !ambiguous) found = sure[0];
+            else if (total && sure.Length == 0 && !ambiguous)
+            {
+                var nextOrder = cited.Max(fragment => fragment.Order) + 1;
+                var next = candidates.FirstOrDefault(fragment => fragment.Order == nextOrder);
+                if (next is not null && (!cited.Any(ReceiptSpatialRules.HasPosition) || !ReceiptSpatialRules.HasPosition(next)) &&
+                    AmountOnly(next) is { } alone && Free(alone))
+                {
+                    found = alone;
+                    warning = ReceiptExtractionWarnings.TotalFromAdjacentRow;
+                }
+            }
+            if (found is null) return null;
+            if (named is not null && evidence.Tokens.TryGetValue(Canonical(named), out var other) && other.Value != found.Value) return null;
+            if (!used.Add(found.Id)) return null;
+            return (refs.Append(found.FragmentId).OrderBy(id => evidence.Fragments[id].Order).ToArray(), found, warning);
+        }
+
+        // The single money token of a fragment printing nothing else but currency signs and punctuation.
+        EvidenceToken? AmountOnly(EvidenceLine fragment)
+        {
+            var tokens = tokensByFragment[fragment.Id].ToArray();
+            if (tokens.Count(token => token.Form == "money") != 1 || tokens.Any(token => token.Form is not ("money" or "currency"))) return null;
+            var rest = tokens.Aggregate(fragment.Text, (text, token) =>
+            {
+                var at = text.IndexOf(token.Printed, StringComparison.Ordinal);
+                return at < 0 ? text : text.Remove(at, token.Printed.Length);
+            });
+            return rest.Any(char.IsLetterOrDigit) ? null : tokens.Single(token => token.Form == "money");
+        }
+
+        // The spatial outcome of a token for a claim: its own other rows against the rows of the other accepted claims (payments
+        // are not checked against each other: tender, change and repeated payment sections share rows legitimately).
+        ReceiptSpatialRules.Outcome Check(Claim claim, EvidenceToken token)
+        {
+            var own = claim.Refs.Where(id => id != token.FragmentId).Select(id => evidence.Fragments[id]).ToArray();
+            var others = claims.Where(other => !ReferenceEquals(other, claim) && !(claim.Payment && other.Payment))
+                .SelectMany(other => other.Refs).Where(id => id == token.FragmentId || !claim.Refs.Contains(id))
+                .Distinct(StringComparer.Ordinal).Select(id => evidence.Fragments[id]).ToArray();
+            return ReceiptSpatialRules.Assess(evidence.Fragments[token.FragmentId], own, others);
+        }
+
+        bool Conflicting(Claim claim, EvidenceToken? token) => token is not null && Check(claim, token).Association == AiAmountAssociation.Conflict;
+
+        // The first positioned row of a claim other than its amount's, or the amount's row: the row the amount should follow.
+        EvidenceLine Anchor(Claim claim) => claim.Refs.Where(id => id != claim.Amount!.FragmentId).Select(id => evidence.Fragments[id])
+            .Where(ReceiptSpatialRules.HasPosition).OrderBy(fragment => fragment.Order).FirstOrDefault()
+            ?? evidence.Fragments[claim.Amount!.FragmentId];
+
+        // An unused non-zero amount of an uncited fragment that is, or may be (both positions known), on the visual row of a note.
+        EvidenceToken? AmountBesideNote(EvidenceLine note)
+        {
+            if (!ReceiptSpatialRules.HasPosition(note)) return null;
+            return evidence.Fragments.Values
+                .Where(fragment => fragment.Id != note.Id && !citedEconomically.Contains(fragment.Id) && ReceiptSpatialRules.HasPosition(fragment) &&
+                                   ReceiptSpatialRules.SameRow(note, fragment) != false)
+                .SelectMany(fragment => tokensByFragment[fragment.Id])
+                .FirstOrDefault(token => token.Form == "money" && token.Value is not null and not 0m && !used.Contains(token.Id));
         }
 
         // The model sometimes cites the right rows of a line or discount but names the amount token of a later row (observed
