@@ -8,7 +8,7 @@
       Scontrini
     </button>
     @for (receiptId of [id]; track receiptId) {
-      <receipt-detail [receiptId]="receiptId" [initialJobId]="query().get('job')" />
+      <receipt-detail [receiptId]="receiptId" [initialJobId]="query().get('job')" [section]="query().get('sezione')" />
     }
   } @else if (view() === 'capture') {
     <receipt-capture (completed)="open($event)" (closed)="back()" />

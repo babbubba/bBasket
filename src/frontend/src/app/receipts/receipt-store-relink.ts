@@ -1,48 +1,55 @@
-import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { DatePipe, formatDate } from '@angular/common';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, LOCALE_ID, output, signal, untracked, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { IonButton } from '@ionic/angular';
-import { listReceipts, previewStoreRelink, readRetailerProposalPrefill, relinkPublishedReceiptsToStore } from '../api/generated/sdk.gen';
-import type { ReceiptListItem, ReceiptRevisionView, RetailerPrefillView, StoreRelinkPreviewItem, StoreView } from '../api/generated/types.gen';
+import { listSpendingReceipts, previewStoreRelink, readRetailerProposalPrefill, relinkPublishedReceiptsToStore } from '../api/generated/sdk.gen';
+import type { ListSpendingReceiptsData, ReceiptRevisionView, RetailerPrefillView, StoreRelinkPreviewItem, StoreView } from '../api/generated/types.gen';
+import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
 import { RetailerDirectory } from '../shared/retailer-directory';
 import { explainProblem } from '../shared/problems';
+import { relinkPendingReason, storeReason } from '../shared/store-text';
 import { ReceiptClient, RequestFailed } from './receipt-client';
 import { StoreCandidates } from './store-candidates';
 import { StorePicker } from './store-picker';
 import { StoreProposal } from './store-proposal';
-import { storeReason } from './store-text';
 
 type Step = 'idle' | 'choose' | 'preview';
-/** `possibleDuplicate` arriva dall'anteprima: mai fusione automatica, solo un avviso. */
-type PreviewItem = StoreRelinkPreviewItem & { possibleDuplicate?: boolean | null };
+
+/**
+ * Revisione pubblicata con la chiave opaca del gruppo «esercente stampato» (`pmk1:…`). B2-fix la aggiunge a `ReceiptRevisionView`:
+ * finché il client generato non la espone è letta come campo facoltativo. La chiave non viene mai costruita dal client.
+ */
+export type RevisionWithPrinted = ReceiptRevisionView & { printedKey?: string | null };
+/** Filtro `linked=any` di B2-fix: include anche gli scontrini del gruppo già associati a un punto vendita. */
+type SameMerchantQuery = NonNullable<ListSpendingReceiptsData['query']> & { linked?: 'any' | 'unlinked' };
+
+interface Other { receiptId: string; }
+interface SameMerchant { key: string; items: Other[]; truncated: boolean; }
 
 const pageSize = 50;
-const maxPages = 6;
+/** L'anteprima accetta al massimo 50 scontrini: questo più 49 altri. */
 const maxOthers = 49;
-const pendingReasons: Record<string, string> = {
-  ReceiptVoided: 'Lo scontrino è annullato.',
-  WorkingDraftOpen: 'Ha una bozza aperta: confermala o annullala prima.',
-  NoPublishedRevision: 'Non ha una revisione pubblicata.',
-};
-
-function key(text: string | null | undefined): string {
-  return (text ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-}
 
 /**
  * Associazione del punto vendita a scontrini già pubblicati: scelta, anteprima di ciò che cambia (solo il punto vendita),
  * eventuale selezione ESPLICITA di altri scontrini con lo stesso esercente stampato, conferma con nuova revisione non economica.
+ * Un possibile duplicato è solo segnalato: nessuna fusione automatica.
  */
 @Component({
   selector: 'receipt-store-relink',
-  imports: [IonButton, StoreCandidates, StorePicker, StoreProposal],
+  imports: [DatePipe, IonButton, RouterLink, StoreCandidates, StorePicker, StoreProposal],
   providers: [RetailerDirectory],
   templateUrl: './receipt-store-relink.html',
   styleUrls: ['./receipts.css', './store.css'],
 })
 export class ReceiptStoreRelink {
   private readonly client = inject(ReceiptClient);
+  private readonly injector = inject(Injector);
+  private readonly locale = inject(LOCALE_ID);
+  private readonly request = latestRequest();
   protected readonly directory = inject(RetailerDirectory);
   readonly receiptId = input.required<string>();
-  readonly revision = input.required<ReceiptRevisionView>();
+  readonly revision = input.required<RevisionWithPrinted>();
   readonly blockedByDraft = input(false);
   readonly curator = input(false);
   /** Numero di scontrini effettivamente aggiornati (0 se erano già associati). */
@@ -52,17 +59,22 @@ export class ReceiptStoreRelink {
   protected readonly proposing = signal(false);
   protected readonly prefill = signal<RetailerPrefillView | null>(null);
   protected readonly chosen = signal<string | null>(null);
-  protected readonly items = signal<PreviewItem[]>([]);
+  protected readonly items = signal<StoreRelinkPreviewItem[]>([]);
   protected readonly picked = signal<ReadonlySet<string>>(new Set());
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly stale = signal(false);
-  protected readonly pendingReasons = pendingReasons;
-  private others: ReceiptListItem[] | null = null;
+  /** Scontrino che il server ha rifiutato perché di un'altra insegna (422 `store_chain_mismatch`). */
+  protected readonly mismatch = signal<string | null>(null);
+  protected readonly othersTruncated = signal(false);
+  private others: SameMerchant | null = null;
+  private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
+  private readonly stepHeading = viewChild<ElementRef<HTMLElement>>('stepHeading');
 
   protected readonly available = computed(() => this.revision().isCurrent && this.revision().receiptStatus !== 'Voided');
   protected readonly currentStoreId = computed(() => this.revision().header.storeId);
   protected readonly merchant = computed(() => this.revision().header.merchantName);
+  protected readonly printedKey = computed(() => this.revision().printedKey ?? null);
   protected readonly self = computed(() => this.items().find(item => item.receiptId === this.receiptId()) ?? null);
   protected readonly more = computed(() => this.items().filter(item => item.receiptId !== this.receiptId()));
   protected readonly changes = computed(() => (this.self()?.selectable ? 1 : 0) + this.more().filter(item => this.picked().has(item.receiptId) && item.selectable).length);
@@ -70,32 +82,37 @@ export class ReceiptStoreRelink {
   protected readonly reasons = computed(() => (this.prefill()?.resolution.reasons ?? []).map(storeReason));
 
   constructor() {
+    // Nuova revisione (dopo un'associazione, una rettifica o un'altra scheda): l'anteprima e gli altri scontrini non valgono più.
+    const revisionId = computed(() => this.revision().revisionId);
     effect(() => {
-      const ids = [this.currentStoreId(), this.chosen(), ...this.items().map(item => item.currentStoreId)];
-      untracked(() => void this.directory.ensureStores(ids));
+      revisionId();
+      untracked(() => this.reset());
     });
     effect(() => {
-      const ids = this.candidates().map(item => item.storeId);
+      const ids = [this.currentStoreId(), this.chosen(), ...this.items().map(item => item.currentStoreId), ...this.candidates().map(item => item.storeId)];
       untracked(() => void this.directory.ensureStores(ids));
     });
   }
 
+  /** Porta il pannello in vista con il focus; con `open` apre subito la scelta del punto vendita (collegamento diretto). */
+  reveal(open: boolean): void {
+    if (open && this.available() && !this.blockedByDraft() && this.step() === 'idle') void this.open();
+    else this.heading()?.nativeElement.focus();
+  }
+
   protected async open(): Promise<void> {
-    this.step.set('choose');
+    this.go('choose');
     this.error.set('');
     this.proposing.set(false);
-    await this.run(async () => {
-      this.prefill.set((await this.client.read(readRetailerProposalPrefill({ ...this.client.options(), query: { receiptId: this.receiptId() } }))).data);
+    await this.read(async ticket => {
+      const { data } = await this.client.read(readRetailerProposalPrefill({ ...withTicket(this.client.options(), ticket), query: { receiptId: this.receiptId() } }));
+      if (ticket.current()) this.prefill.set(data);
     });
   }
 
   protected close(): void {
-    this.step.set('idle');
-    this.items.set([]);
-    this.picked.set(new Set());
-    this.chosen.set(null);
-    this.error.set('');
-    this.stale.set(false);
+    this.reset();
+    this.focus(this.heading);
   }
 
   protected pickStore(store: StoreView): Promise<void> {
@@ -106,31 +123,41 @@ export class ReceiptStoreRelink {
   protected async preview(storeId: string): Promise<void> {
     this.chosen.set(storeId);
     this.stale.set(false);
-    await this.run(async () => {
-      const others = await this.sameMerchant();
+    this.mismatch.set(null);
+    await this.read(async ticket => {
+      const others = await this.sameMerchant(ticket);
+      if (!ticket.current()) return;
       const previous = this.picked();
-      const { data } = await this.client.read(previewStoreRelink({ ...this.client.options(),
+      const { data } = await this.client.read(previewStoreRelink({ ...withTicket(this.client.options(), ticket),
         query: { storeId, receiptId: [this.receiptId(), ...others.map(item => item.receiptId)] } }));
+      if (!ticket.current()) return;
       this.items.set(data.receipts);
       // Nessuna selezione automatica: restano solo le scelte già fatte dall'utente e ancora selezionabili.
       this.picked.set(new Set(data.receipts.filter(item => item.selectable && previous.has(item.receiptId)).map(item => item.receiptId)));
-      this.step.set('preview');
+      if (this.step() !== 'preview') this.go('preview');
     });
   }
 
   protected refresh(): Promise<void> {
-    return this.preview(this.chosen()!);
+    const storeId = this.chosen();
+    return storeId ? this.preview(storeId) : Promise.resolve();
   }
 
   protected back(): void {
-    this.step.set('choose');
+    this.request.cancel();
     this.items.set([]);
     this.error.set('');
     this.stale.set(false);
+    this.mismatch.set(null);
+    this.go('choose');
   }
 
   protected toggle(id: string, on: boolean): void {
     this.picked.update(current => { const next = new Set(current); if (on) next.add(id); else next.delete(id); return next; });
+  }
+
+  protected toggleProposal(): void {
+    this.proposing.update(value => !value);
   }
 
   protected async confirm(): Promise<void> {
@@ -138,56 +165,104 @@ export class ReceiptStoreRelink {
     const self = this.self();
     if (!storeId || !self?.selectable || this.busy()) return;
     const selections = [self, ...this.more().filter(item => item.selectable && this.picked().has(item.receiptId))]
-      .map(item => ({ receiptId: item.receiptId, expectedRevisionId: item.revisionId }));
+      .flatMap(item => item.revisionId ? [{ receiptId: item.receiptId, expectedRevisionId: item.revisionId }] : []);
+    this.request.cancel();
     this.busy.set(true);
     this.error.set('');
     try {
       // Stessa chiave di idempotenza finché i dati non cambiano: un nuovo invio dopo un errore di rete non duplica le revisioni.
       const { data } = await this.client.mutate(['store-relink', storeId, selections], undefined,
         headers => relinkPublishedReceiptsToStore({ ...this.client.options(), headers, body: { storeId, selections } }));
+      this.reset();
       this.relinked.emit(data.receipts.filter(item => !item.noOp).length);
     } catch (error) {
-      if (error instanceof RequestFailed && (error.status === 412 || error.code === 'stale_revision')) this.stale.set(true);
-      this.error.set(explainProblem(error));
+      this.failed(error);
     } finally {
       this.busy.set(false);
     }
   }
 
-  /** Altri scontrini pubblicati con lo stesso esercente stampato: sono solo OFFERTI nell'anteprima, mai selezionati da soli. */
-  private async sameMerchant(): Promise<ReceiptListItem[]> {
-    if (this.others) return this.others;
-    const wanted = key(this.merchant());
-    const found: ReceiptListItem[] = [];
-    if (wanted) {
-      let cursor: string | undefined;
-      for (let page = 0; page < maxPages && found.length < maxOthers; page++) {
-        const { data } = await this.client.read(listReceipts({ ...this.client.options(), query: { limit: pageSize, cursor } }));
-        found.push(...data.items.filter(item => item.receiptId !== this.receiptId() && !!item.publishedRevisionId
-          && item.status !== 'Voided' && key(item.merchantName) === wanted));
-        if (!data.nextCursor) break;
-        cursor = data.nextCursor;
-      }
-    }
-    this.others = found.slice(0, maxOthers);
-    return this.others;
-  }
-
-  protected stateLabel(item: PreviewItem): string {
+  protected stateLabel(item: StoreRelinkPreviewItem): string {
     if (item.state === 'AlreadyLinked') return 'Già associato a questo punto vendita';
-    if (item.state === 'Pending') return `In attesa: ${pendingReasons[item.pendingReason ?? ''] ?? 'richiede una verifica.'}`;
+    if (item.state === 'Pending') return `In attesa: ${relinkPendingReason(item.pendingReason)}`;
     return 'Da associare';
   }
 
-  private async run(work: () => Promise<void>): Promise<void> {
-    if (this.busy()) return;
+  /** Torna allo stato iniziale e dimentica anteprima e altri scontrini (che dipendono dalla revisione). */
+  private reset(): void {
+    this.request.cancel();
+    this.step.set('idle');
+    this.proposing.set(false);
+    this.items.set([]);
+    this.picked.set(new Set());
+    this.chosen.set(null);
+    this.error.set('');
+    this.stale.set(false);
+    this.mismatch.set(null);
+    this.busy.set(false);
+    this.others = null;
+    this.othersTruncated.set(false);
+  }
+
+  /**
+   * Altri scontrini pubblicati dello stesso gruppo «esercente stampato» (chiave opaca del server, anche se già associati): sono solo
+   * OFFERTI nell'anteprima, mai selezionati da soli. In cache finché la revisione non cambia.
+   */
+  private async sameMerchant(ticket: RequestTicket): Promise<Other[]> {
+    const key = this.printedKey();
+    if (!key) return [];
+    if (this.others?.key === key) return this.others.items;
+    const found: Other[] = [];
+    let cursor: string | undefined;
+    do {
+      const query: SameMerchantQuery = { printedGroup: key, linked: 'any', limit: pageSize, cursor };
+      const { data } = await this.client.read(listSpendingReceipts({ ...withTicket(this.client.options(), ticket), query }));
+      if (!ticket.current()) return [];
+      found.push(...data.items.filter(item => item.receiptId !== this.receiptId() && !found.some(other => other.receiptId === item.receiptId)));
+      cursor = data.nextCursor ?? undefined;
+    } while (cursor && found.length < maxOthers);
+    const truncated = found.length > maxOthers || (found.length === maxOthers && !!cursor);
+    this.others = { key, items: found.slice(0, maxOthers), truncated };
+    this.othersTruncated.set(truncated);
+    return this.others.items;
+  }
+
+  private async read(work: (ticket: RequestTicket) => Promise<void>): Promise<void> {
+    const ticket = this.request.begin();
     this.busy.set(true);
     this.error.set('');
-    try { await work(); }
-    catch (error) {
-      if (error instanceof RequestFailed && (error.status === 412 || error.code === 'stale_revision')) this.stale.set(true);
-      this.error.set(explainProblem(error));
+    try { await work(ticket); }
+    catch (error) { if (ticket.current()) this.failed(error); }
+    finally { if (ticket.current()) this.busy.set(false); }
+  }
+
+  private failed(error: unknown): void {
+    if (error instanceof RequestFailed && error.code === 'store_chain_mismatch') {
+      const receiptId = error.problem.receiptId ?? this.receiptId();
+      this.mismatch.set(receiptId);
+      this.stale.set(true);
+      this.error.set(receiptId === this.receiptId()
+        ? 'Questo scontrino appartiene a un’altra insegna rispetto al punto vendita scelto: scegli un punto vendita della stessa insegna.'
+        : `Lo scontrino ${this.describeReceipt(receiptId)} appartiene a un’altra insegna rispetto al punto vendita scelto: aggiorna l’anteprima, non sarà più selezionabile.`);
+      return;
     }
-    finally { this.busy.set(false); }
+    if (error instanceof RequestFailed && (error.status === 412 || error.code === 'stale_revision')) this.stale.set(true);
+    this.error.set(explainProblem(error));
+  }
+
+  private describeReceipt(receiptId: string): string {
+    const item = this.items().find(row => row.receiptId === receiptId);
+    if (!item) return 'selezionato';
+    const date = item.purchaseDate ? formatDate(item.purchaseDate, 'd MMM y', this.locale) : null;
+    return `«${[item.merchantName || 'esercente non indicato', date].filter(Boolean).join(' del ')}»`;
+  }
+
+  private go(step: Step): void {
+    this.step.set(step);
+    this.focus(this.stepHeading);
+  }
+
+  private focus(target: () => ElementRef<HTMLElement> | undefined): void {
+    afterNextRender({ write: () => target()?.nativeElement.focus() }, { injector: this.injector });
   }
 }

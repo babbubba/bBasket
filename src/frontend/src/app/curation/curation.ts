@@ -1,20 +1,21 @@
 import { DatePipe } from '@angular/common';
-import { Component, effect, inject, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, effect, ElementRef, inject, Injector, signal, untracked, viewChild } from '@angular/core';
 import { ActivatedRoute } from '@angular/router';
 import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
 import {
-  approveProposalBundle, findStoreCandidates, getCommercialProduct, getRetailChain, getStore, getSubmittedProposalBundle, listBrands,
-  listCatalogReviewItems, listRetailChains, listRetailerLegalEntities, listStores, listSubmittedProposalBundles,
-  rejectProposalBundle, reportProposalBundleConflict, resolveCatalogReviewItem, searchCommercialProducts,
+  approveProposalBundle, getCommercialProduct, getRetailChain, getRetailerLegalEntity, getStore, getSubmittedProposalBundle, listBrands,
+  listCatalogReviewItems, listRetailChains, listRetailerLegalEntities, listSubmittedProposalBundles,
+  rejectProposalBundle, reportProposalBundleConflict, resolveCatalogReviewItem, searchCommercialProducts, searchStores,
 } from '../api/generated/sdk.gen';
 import type {
-  CatalogReviewItemView, ReviewBundleSummary, ReviewBundleView, ReviewItemView, ReviewMappingInput,
+  CatalogReviewItemView, RetailChainView, RetailerLegalEntityView, ReviewBundleSummary, ReviewBundleView, ReviewItemView, ReviewMappingInput, StoreView,
 } from '../api/generated/types.gen';
 import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
-import { describeStore } from '../receipts/store-text';
+import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
 import { RetailerDirectory } from '../shared/retailer-directory';
+import { catalogReviewReason, describeStore } from '../shared/store-text';
 import { RetailerAdmin } from './retailer-admin';
 import { explainProblem, itemTypes } from '../shared/problems';
 import { ProductDirectory } from '../shared/product-directory';
@@ -23,23 +24,63 @@ import { BasisLike, NutritionTable } from '../shared/nutrition';
 type Tab = 'proposte' | 'sospesi' | 'insegne';
 interface Reuse { id: string; name: string; version: number | string | null; }
 interface Choice { id: string; name: string; detail?: string; }
-type Ref = { id?: string | null; key?: string | null } | null;
-type Payload = { chain?: Ref; legalEntity?: Ref; name?: string; legalName?: string; vatNumber?: string | null; country?: string | null;
-  storeCode?: string | null; address?: string | null; city?: string | null; postalCode?: string | null };
-const retailerTypes = new Set(['RetailChain', 'RetailerLegalEntity', 'Store']);
-const conflictCodes = new Set(['retailer_match_ambiguous', 'store_address_conflict']);
-const matchText: Record<string, string> = { Code: 'codice negozio', Address: 'indirizzo' };
+interface Ref { id: string | null; key: string | null; }
+interface Payload {
+  chain: Ref | null; legalEntity: Ref | null; name: string | null; legalName: string | null; vatNumber: string | null;
+  country: string | null; storeCode: string | null; address: string | null; city: string | null; postalCode: string | null;
+}
+/** Conflitto di approvazione (409) con la voce indicata dal server e i record esistenti con cui collide. */
+interface Conflict { code: string; key: string | null; }
+interface StoreSearch { chainId: string; q: string; next: string | null; }
 
-const recordReasons: Record<string, string> = {
-  SourceRevoked: 'L’unica fonte autorizzata ha revocato la condivisione.',
-};
+const retailerTypes = new Set(['RetailChain', 'RetailerLegalEntity', 'Store']);
+const conflictCodes = new Set(['retailer_match_ambiguous', 'store_address_conflict', 'retail_chain_alias_match']);
+const storePage = 20;
+
 const fieldLabels: Record<string, string> = {
   name: 'Nome', country: 'Paese', variant: 'Variante', netQuantity: 'Netto', netUnit: 'Unità netta', packCount: 'Pezzi',
   saleUnit: 'Unità di vendita', validFrom: 'Valido dal', validTo: 'Valido fino al', gtin: 'GTIN', rawExample: 'Testo stampato',
   printedCode: 'Codice stampato', aliases: 'Alias', synonyms: 'Sinonimi', legalName: 'Ragione sociale', vatNumber: 'Partita IVA',
-  storeCode: 'Codice negozio', address: 'Indirizzo', city: 'Città', postalCode: 'CAP',
+  storeCode: 'Codice del punto vendita', address: 'Indirizzo', city: 'Città', postalCode: 'CAP',
 };
 const retailerFields = new Set(['name', 'country', 'aliases', 'legalName', 'vatNumber', 'storeCode', 'address', 'city', 'postalCode']);
+
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null;
+}
+
+function ref(value: unknown): Ref | null {
+  const raw = record(value);
+  const id = text(raw['id']);
+  const key = text(raw['key']);
+  return id || key ? { id, key } : null;
+}
+
+/** Contenuto di una voce di insegna, società o punto vendita letto in modo tipizzato dal JSON della proposta. */
+function payloadOf(item: ReviewItemView): Payload {
+  const raw = record(item.fields);
+  return {
+    chain: ref(raw['chain']), legalEntity: ref(raw['legalEntity']), name: text(raw['name']), legalName: text(raw['legalName']),
+    vatNumber: text(raw['vatNumber']), country: text(raw['country']), storeCode: text(raw['storeCode']), address: text(raw['address']),
+    city: text(raw['city']), postalCode: text(raw['postalCode']),
+  };
+}
+
+function chainChoice(row: RetailChainView): Choice {
+  return { id: row.id, name: `${row.canonicalName} (${row.country})`, detail: row.aliases.length ? `Alias: ${row.aliases.join(', ')}` : undefined };
+}
+
+function legalChoice(row: RetailerLegalEntityView): Choice {
+  return { id: row.id, name: `${row.legalName} (${row.country})`, detail: row.vatNumber ? `P. IVA ${row.vatNumber}` : undefined };
+}
+
+function storeChoice(row: StoreView): Choice {
+  return { id: row.id, name: describeStore(row) };
+}
 
 @Component({
   selector: 'basket-curation',
@@ -52,6 +93,8 @@ export class Curation {
   private readonly session = inject(Session);
   private readonly route = inject(ActivatedRoute);
   private readonly client = inject(ReceiptClient);
+  private readonly injector = inject(Injector);
+  private readonly searchRequest = latestRequest();
   protected readonly directory = inject(ProductDirectory);
   protected readonly retailers = inject(RetailerDirectory);
   protected readonly types = itemTypes;
@@ -60,9 +103,13 @@ export class Curation {
   protected readonly bundle = signal<ReviewBundleView | null>(null);
   protected readonly reuse = signal<ReadonlyMap<string, Reuse>>(new Map());
   protected readonly searching = signal<string | null>(null);
-  protected readonly choices = signal<Choice[]>([]);
+  protected readonly searchText = signal('');
+  protected readonly searchBusy = signal(false);
+  protected readonly choices = signal<Choice[] | null>(null);
+  private readonly storeSearch = signal<StoreSearch | null>(null);
+  protected readonly moreStores = signal(false);
   protected readonly suggestions = signal<ReadonlyMap<string, Choice[]>>(new Map());
-  protected readonly conflict = signal<string | null>(null);
+  protected readonly conflict = signal<Conflict | null>(null);
   protected readonly reasonText = signal('');
   protected readonly deciding = signal<'reject' | 'conflict' | null>(null);
   protected readonly records = signal<CatalogReviewItemView[]>([]);
@@ -70,6 +117,10 @@ export class Curation {
   protected readonly busy = signal(false);
   protected readonly feedback = signal('');
   protected readonly notice = signal('');
+  protected readonly recordReason = catalogReviewReason;
+  private readonly bundleHeading = viewChild<ElementRef<HTMLElement>>('bundleHeading');
+  private readonly queueHeading = viewChild<ElementRef<HTMLElement>>('queueHeading');
+  private readonly conflictNotice = viewChild<ElementRef<HTMLElement>>('conflictNotice');
 
   constructor() {
     effect(() => {
@@ -112,23 +163,26 @@ export class Curation {
     this.reuse.set(new Map());
     this.suggestions.set(new Map());
     this.conflict.set(null);
-    this.searching.set(null);
+    this.closeSearch();
     this.deciding.set(null);
     this.reasonText.set('');
     return this.run(async () => {
       const { data } = await this.client.read(getSubmittedProposalBundle({ ...this.client.options(), path: { id } }));
       this.bundle.set(data);
+      this.focus(this.bundleHeading);
       await this.directory.ensure(data.items.map(item => this.nutrition(item)?.productId));
       await this.retailers.ensureChains(data.items.map(item => this.payload(item).chain?.id));
     });
   }
 
   protected closeBundle(): void {
+    this.closeSearch();
     this.bundle.set(null);
+    this.focus(this.queueHeading);
   }
 
   protected fields(item: ReviewItemView): { label: string; value: string }[] {
-    const raw = (item.fields ?? {}) as Record<string, unknown>;
+    const raw = record(item.fields);
     return Object.entries(raw)
       .filter(([key, value]) => key in fieldLabels && !(retailerTypes.has(item.type) && !retailerFields.has(key)) && value !== null && value !== undefined && value !== ''
         && !(Array.isArray(value) && !value.length))
@@ -150,64 +204,122 @@ export class Curation {
 
   protected isRetailer(item: ReviewItemView): boolean { return retailerTypes.has(item.type); }
 
-  protected payload(item: ReviewItemView): Payload { return (item.fields ?? {}) as Payload; }
+  protected payload(item: ReviewItemView): Payload { return payloadOf(item); }
 
   /** Titolo italiano di una voce di insegna, società o punto vendita (la descrizione del server è in inglese). */
   protected retailerTitle(item: ReviewItemView): string {
     const p = this.payload(item);
     switch (item.type) {
       case 'RetailChain': return `${p.name ?? ''}${p.country ? ` (${p.country})` : ''}`;
-      case 'RetailerLegalEntity': return `${p.legalName ?? ''}${p.vatNumber ? ` · P. IVA ${p.vatNumber}` : ''}`;
+      case 'RetailerLegalEntity': return `${p.legalName ?? p.name ?? ''}${p.vatNumber ? ` · P. IVA ${p.vatNumber}` : ''}`;
       default: return describeStore(p);
     }
   }
 
   /** Insegna o società a cui un punto vendita si riferisce: voce della stessa proposta o record del catalogo. */
-  protected refLabel(bundle: ReviewBundleView, ref: Ref | undefined, kind: 'chain' | 'legal'): string {
-    if (!ref) return '';
-    if (ref.key) {
-      const other = bundle.items.find(row => row.key === ref.key);
+  protected refLabel(bundle: ReviewBundleView, value: Ref | null, kind: 'chain' | 'legal'): string {
+    if (!value) return '';
+    if (value.key) {
+      const other = bundle.items.find(row => row.key === value.key);
       return other ? `${this.retailerTitle(other)} (nuova, nella stessa proposta)` : '';
     }
-    if (!ref.id) return '';
-    return kind === 'chain' ? this.retailers.chainName(ref.id) : 'Società già nel catalogo';
+    if (!value.id) return '';
+    return kind === 'chain' ? this.retailers.chainName(value.id) : 'Società già nel catalogo';
+  }
+
+  /** Apre o chiude la ricerca per riuso di una voce, precompilata con il solo nome o indirizzo (testo che la ricerca trova). */
+  protected toggleSearch(item: ReviewItemView): void {
+    if (this.searching() === item.key) { this.closeSearch(); return; }
+    this.closeSearch();
+    this.searching.set(item.key);
+    this.searchText.set(this.seed(item));
+  }
+
+  private closeSearch(): void {
+    this.searchRequest.cancel();
+    this.searching.set(null);
+    this.searchText.set('');
+    this.choices.set(null);
+    this.storeSearch.set(null);
+    this.moreStores.set(false);
+    this.searchBusy.set(false);
+  }
+
+  private seed(item: ReviewItemView): string {
+    const p = this.payload(item);
+    switch (item.type) {
+      case 'RetailChain': return p.name ?? '';
+      case 'RetailerLegalEntity': return p.legalName ?? p.name ?? '';
+      case 'Store': return p.address ?? p.storeCode ?? p.postalCode ?? p.city ?? '';
+      default: return '';
+    }
   }
 
   // Optional reuse of an existing canonical record, found with a catalog search.
-  protected async search(item: ReviewItemView, event: Event): Promise<void> {
-    event.preventDefault();
-    const q = String(new FormData(event.target as HTMLFormElement).get('q') ?? '').trim();
+  protected async search(item: ReviewItemView): Promise<void> {
+    const q = this.searchText().trim();
     if (!q) return;
-    await this.run(async () => {
-      if (retailerTypes.has(item.type)) {
-        this.choices.set(await this.retailerChoices(item, q));
+    const ticket = this.searchRequest.begin();
+    this.searchBusy.set(true);
+    this.feedback.set('');
+    this.storeSearch.set(null);
+    this.moreStores.set(false);
+    try {
+      const options = withTicket(this.client.options(), ticket);
+      let found: Choice[];
+      if (item.type === 'RetailChain') {
+        found = (await this.client.read(listRetailChains({ ...options, query: { q, limit: 10 } }))).data.map(chainChoice);
+      } else if (item.type === 'RetailerLegalEntity') {
+        found = (await this.client.read(listRetailerLegalEntities({ ...options, query: { q, limit: 10 } }))).data.map(legalChoice);
+      } else if (item.type === 'Store') {
+        const chainId = this.chainOf(this.payload(item));
+        if (!chainId) { found = []; }
+        else {
+          this.storeSearch.set({ chainId, q, next: null });
+          found = await this.storePage(ticket, false);
+        }
       } else if (item.type === 'Brand') {
-        const { data } = await this.client.read(listBrands({ ...this.client.options(), query: { q, limit: 10 } }));
-        this.choices.set(data.map(row => ({ id: row.id, name: row.name })));
+        found = (await this.client.read(listBrands({ ...options, query: { q, limit: 10 } }))).data.map(row => ({ id: row.id, name: row.name }));
       } else {
-        const { data } = await this.client.read(searchCommercialProducts({ ...this.client.options(), query: { q, limit: 10 } }));
-        this.choices.set(data.map(row => ({ id: row.id, name: `${row.canonicalName}${row.variant ? ` · ${row.variant}` : ''}` })));
+        found = (await this.client.read(searchCommercialProducts({ ...options, query: { q, limit: 10 } }))).data
+          .map(row => ({ id: row.id, name: `${row.canonicalName}${row.variant ? ` · ${row.variant}` : ''}` }));
       }
-    });
+      if (ticket.current()) this.choices.set(found);
+    } catch (error) {
+      if (ticket.current()) this.feedback.set(explainProblem(error));
+    } finally {
+      if (ticket.current()) this.searchBusy.set(false);
+    }
   }
 
-  /** Record esistenti che possono corrispondere a una voce di insegna, società o punto vendita. */
-  private async retailerChoices(item: ReviewItemView, q: string): Promise<Choice[]> {
-    if (item.type === 'RetailChain') {
-      const { data } = await this.client.read(listRetailChains({ ...this.client.options(), query: { q, limit: 10 } }));
-      return data.map(row => ({ id: row.id, name: `${row.canonicalName} (${row.country})`,
-        detail: row.aliases.length ? `Alias: ${row.aliases.join(', ')}` : undefined }));
+  protected async searchMoreStores(): Promise<void> {
+    const ticket = this.searchRequest.begin();
+    this.searchBusy.set(true);
+    try {
+      const more = await this.storePage(ticket, true);
+      if (ticket.current()) this.choices.update(current => [...(current ?? []), ...more]);
+    } catch (error) {
+      if (ticket.current()) this.feedback.set(explainProblem(error));
+    } finally {
+      if (ticket.current()) this.searchBusy.set(false);
     }
-    if (item.type === 'RetailerLegalEntity') {
-      const { data } = await this.client.read(listRetailerLegalEntities({ ...this.client.options(), query: { q, limit: 10 } }));
-      return data.map(row => ({ id: row.id, name: `${row.legalName} (${row.country})`, detail: row.vatNumber ? `P. IVA ${row.vatNumber}` : undefined }));
-    }
-    const chainId = this.chainOf(this.payload(item));
-    if (!chainId) return [];
-    const { data } = await this.client.read(listStores({ ...this.client.options(), query: { chainId, limit: 100 } }));
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    return data.filter(row => words.every(word => [row.address, row.city, row.postalCode, row.storeCode].filter(Boolean).join(' ').toLowerCase().includes(word)))
-      .slice(0, 20).map(row => ({ id: row.id, name: describeStore(row) }));
+  }
+
+  /** Ricerca del server tra i punti vendita dell'insegna (indirizzo, città, CAP o codice), a pagine. */
+  private async storePage(ticket: RequestTicket, append: boolean): Promise<Choice[]> {
+    const state = this.storeSearch();
+    if (!state || (append && !state.next)) return [];
+    const { data } = await this.client.read(searchStores({ ...withTicket(this.client.options(), ticket),
+      query: { chainId: state.chainId, q: state.q, limit: storePage, cursor: append ? state.next ?? undefined : undefined } }));
+    if (!ticket.current()) return [];
+    this.storeSearch.set({ ...state, next: data.nextCursor });
+    this.moreStores.set(!!data.nextCursor);
+    return data.items.map(storeChoice);
+  }
+
+  /** Un punto vendita di un'insegna nuova (non riusata) non si può cercare: prima va scelta l'insegna esistente. */
+  protected needsChain(item: ReviewItemView): boolean {
+    return item.type === 'Store' && !this.chainOf(this.payload(item));
   }
 
   /** Insegna esistente di un punto vendita: l'id indicato dal proponente o l'insegna scelta per riuso nella stessa proposta. */
@@ -216,32 +328,23 @@ export class Curation {
     return p.chain?.key ? this.reuse().get(p.chain.key)?.id ?? null : null;
   }
 
-  /** Dopo un 409: propone i record esistenti con cui la voce collide (stessa insegna, stessa società, stesso codice o indirizzo). */
-  private async suggest(bundle: ReviewBundleView): Promise<void> {
-    const found = new Map<string, Choice[]>();
-    for (const item of bundle.items.filter(row => retailerTypes.has(row.type) && !this.reuse().has(row.key))) {
-      const p = this.payload(item);
-      try {
-        if (item.type === 'RetailChain') {
-          found.set(item.key, await this.retailerChoices(item, p.name ?? ''));
-        } else if (item.type === 'RetailerLegalEntity') {
-          const { data } = await this.client.read(listRetailerLegalEntities({ ...this.client.options(),
-            query: p.vatNumber ? { vatNumber: p.vatNumber, limit: 10 } : { q: p.legalName ?? '', limit: 10 } }));
-          found.set(item.key, data.map(row => ({ id: row.id, name: `${row.legalName} (${row.country})`, detail: row.vatNumber ? `P. IVA ${row.vatNumber}` : undefined })));
-        } else {
-          const chainId = this.chainOf(p);
-          if (!chainId) continue;
-          const { data } = await this.client.read(findStoreCandidates({ ...this.client.options(), body: {
-            chainId, storeCode: p.storeCode ?? null, address: p.address ?? null, postalCode: p.postalCode ?? null,
-            country: p.country ?? null, vatNumber: null } }));
-          found.set(item.key, data.candidates.map(row => {
-            const why = row.matches.map(match => matchText[match]).filter(Boolean).join(' e ');
-            return { id: row.store.id, name: describeStore(row.store), detail: why ? `Coincide per ${why}` : undefined };
-          }));
-        }
-      } catch { /* i suggerimenti sono facoltativi: la ricerca manuale resta disponibile */ }
-    }
-    this.suggestions.set(found);
+  /** Dopo un 409: mostra i record esistenti indicati dal server (`candidateIds`) per la voce in conflitto (`key`). */
+  private async candidates(bundle: ReviewBundleView, keyed: string | null, ids: readonly string[]): Promise<void> {
+    const item = bundle.items.find(row => row.key === keyed);
+    if (!item || !ids.length) { this.suggestions.set(new Map()); return; }
+    const read = async (id: string): Promise<Choice> => {
+      if (item.type === 'RetailChain') return chainChoice((await this.client.read(getRetailChain({ ...this.client.options(), path: { id } }))).data);
+      if (item.type === 'RetailerLegalEntity') return legalChoice((await this.client.read(getRetailerLegalEntity({ ...this.client.options(), path: { id } }))).data);
+      return storeChoice((await this.client.read(getStore({ ...this.client.options(), path: { id } }))).data);
+    };
+    // Un candidato sospeso o non verificato non è leggibile: resta fuori, il messaggio rimanda a «Record sospesi».
+    const results = await Promise.allSettled(ids.map(read));
+    const found = results.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+    this.suggestions.set(new Map([[item.key, found]]));
+  }
+
+  protected conflictItem(bundle: ReviewBundleView, conflict: Conflict): ReviewItemView | null {
+    return bundle.items.find(row => row.key === conflict.key) ?? null;
   }
 
   protected async useExisting(item: ReviewItemView, choice: Choice): Promise<void> {
@@ -255,8 +358,7 @@ export class Curation {
         version = (await this.client.read(getStore({ ...this.client.options(), path: { id: choice.id } }))).data.version ?? null;
       }
       this.reuse.update(current => new Map(current).set(item.key, { id: choice.id, name: choice.name, version }));
-      this.searching.set(null);
-      this.choices.set([]);
+      this.closeSearch();
     });
   }
 
@@ -281,11 +383,14 @@ export class Curation {
       } catch (error) {
         // Il record esiste già (o è ambiguo): il curatore sceglie quale riusare, senza che il server indovini.
         if (error instanceof RequestFailed && conflictCodes.has(error.code)) {
-          this.conflict.set(error.code);
-          await this.suggest(bundle);
+          const conflict = { code: error.code, key: error.problem.key ?? null };
+          this.conflict.set(conflict);
+          await this.candidates(bundle, conflict.key, error.problem.candidateIds ?? []);
+          this.focus(this.conflictNotice);
         }
         throw error;
       }
+      this.conflict.set(null);
       await this.finish('Proposta approvata: i record sono ora nel catalogo condiviso.');
     });
   }
@@ -307,6 +412,7 @@ export class Curation {
     this.bundle.set(null);
     this.deciding.set(null);
     this.reasonText.set('');
+    this.focus(this.queueHeading);
     await this.loadQueue();
     this.notice.set(message);
   }
@@ -314,10 +420,6 @@ export class Curation {
   protected recordTitle(row: CatalogReviewItemView): string {
     return row.entityType === 'CommercialProduct' ? this.directory.name(row.entityId)
       : `${this.types[row.entityType] ?? row.entityType} ${row.entityId.slice(0, 8)}`;
-  }
-
-  protected recordReason(code: string): string {
-    return recordReasons[code] ?? 'Il record richiede una verifica.';
   }
 
   protected resolve(row: CatalogReviewItemView, resolution: 'Reinstate' | 'Deprecate'): Promise<void> {
@@ -329,6 +431,10 @@ export class Curation {
       this.records.set(data);
       this.notice.set(resolution === 'Reinstate' ? 'Record ripristinato come verificato.' : 'Record reso obsoleto.');
     });
+  }
+
+  private focus(target: () => ElementRef<HTMLElement> | undefined): void {
+    afterNextRender({ write: () => target()?.nativeElement.focus() }, { injector: this.injector });
   }
 
   private async run(work: () => Promise<void>): Promise<void> {

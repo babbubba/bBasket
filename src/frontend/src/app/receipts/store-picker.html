@@ -1,10 +1,35 @@
 <div class="store-search">
-  @if (!chain()) {
+  @if (chain(); as current) {
+    <p><strong>Insegna: {{ current.canonicalName }}</strong>
+      <button class="text-button" type="button" [disabled]="disabled()" (click)="changeChain()">Cambia insegna</button></p>
+    <label class="field">Cerca il punto vendita (indirizzo, città, CAP o codice)
+      <input #storeInput type="search" maxlength="120" [value]="storeText()" (input)="typeStore($any($event.target).value)" autocomplete="off"
+        [disabled]="disabled()">
+    </label>
+    @if (stores(); as found) {
+      @if (!found.length && !storeBusy()) {
+        <p class="muted">{{ storeText().trim() ? 'Nessun punto vendita dell’insegna corrisponde alla ricerca.' : 'Nessun punto vendita verificato per questa insegna. Puoi proporne uno nuovo.' }}</p>
+      }
+      <ul class="store-list" aria-label="Punti vendita dell’insegna">
+        @for (store of found; track store.id) {
+          <li>
+            <span>{{ describe(store) }}</span>
+            <ion-button fill="outline" [disabled]="disabled()" [attr.aria-label]="actionLabel() + ': ' + describe(store)" (click)="picked.emit(store)">{{ actionLabel() }}</ion-button>
+          </li>
+        }
+      </ul>
+      @if (next() && !storeBusy()) {
+        <button class="btn btn-secondary" type="button" [disabled]="disabled()" (click)="searchStores(true)">Carica altri punti vendita</button>
+      }
+    }
+    @if (storeBusy()) { <p role="status" class="muted">Ricerca dei punti vendita…</p> }
+  } @else {
     <form (submit)="$event.preventDefault(); searchChains()">
       <label class="field">Insegna
-        <input maxlength="120" [value]="chainText()" (input)="chainText.set($any($event.target).value)" placeholder="Nome dell’insegna" autocomplete="off">
+        <input #chainInput maxlength="120" [value]="chainText()" (input)="chainText.set($any($event.target).value)" placeholder="Nome dell’insegna" autocomplete="off">
       </label>
-      <ion-button type="submit" fill="outline" [disabled]="disabled() || busy() || chainText().trim().length < 2">Cerca insegna</ion-button>
+      @if (chainText().trim().length < 2) { <p class="muted">Scrivi almeno 2 lettere del nome dell’insegna.</p> }
+      <ion-button type="submit" fill="outline" [disabled]="disabled() || chainText().trim().length < 2">Cerca insegna</ion-button>
     </form>
     @if (chains(); as found) {
       @if (!found.length) { <p class="muted">Nessuna insegna trovata. Puoi proporre un nuovo punto vendita con la sua insegna.</p> }
@@ -12,29 +37,12 @@
         @for (item of found; track item.id) {
           <li>
             <span>{{ item.canonicalName }} <small>{{ item.country }}@if (item.aliases.length) { · anche «{{ item.aliases.join('», «') }}» }</small></span>
-            <button class="text-button" type="button" [disabled]="disabled() || busy()" [attr.aria-label]="'Scegli l’insegna ' + item.canonicalName" (click)="chooseChain(item)">Scegli</button>
+            <button class="text-button" type="button" [disabled]="disabled()" [attr.aria-label]="'Scegli l’insegna ' + item.canonicalName" (click)="chooseChain(item)">Scegli</button>
           </li>
         }
       </ul>
     }
-  } @else {
-    <p><strong>Insegna: {{ chain()!.canonicalName }}</strong>
-      <button class="text-button" type="button" [disabled]="busy()" (click)="changeChain()">Cambia insegna</button></p>
-    <label class="field">Filtra i punti vendita (indirizzo, città, CAP o codice)
-      <input maxlength="120" [value]="storeText()" (input)="storeText.set($any($event.target).value)" autocomplete="off">
-    </label>
-    @if (!busy() && !stores().length) { <p class="muted">Nessun punto vendita verificato per questa insegna. Puoi proporne uno nuovo.</p> }
-    @if (!busy() && stores().length && !shown().length) { <p class="muted">Nessun punto vendita corrisponde al filtro.</p> }
-    @if (truncated()) { <p class="muted">Sono mostrati i primi {{ stores().length }} punti vendita: usa il filtro per restringere.</p> }
-    <ul class="store-list" aria-label="Punti vendita dell’insegna">
-      @for (store of shown(); track store.id) {
-        <li>
-          <span>{{ describe(store) }}</span>
-          <ion-button fill="outline" [disabled]="disabled() || busy()" [attr.aria-label]="actionLabel() + ': ' + describe(store)" (click)="picked.emit(store)">{{ actionLabel() }}</ion-button>
-        </li>
-      }
-    </ul>
+    @if (chainBusy()) { <p role="status" class="muted">Ricerca…</p> }
   }
-  @if (busy()) { <p role="status" class="muted">Ricerca…</p> }
   @if (error()) { <p role="alert">{{ error() }}</p> }
 </div>

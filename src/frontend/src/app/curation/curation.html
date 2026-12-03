@@ -2,7 +2,7 @@
 <div class="toolbar feature-tabs" role="group" aria-label="Sezioni della revisione">
   <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'proposte'" (click)="show('proposte')">Proposte</button>
   <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'sospesi'" (click)="show('sospesi')">Record sospesi</button>
-  <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'insegne'" (click)="show('insegne')">Insegne e negozi</button>
+  <button class="btn btn-tertiary" type="button" [attr.aria-pressed]="tab() === 'insegne'" (click)="show('insegne')">Insegne e punti vendita</button>
 </div>
 @if (feedback()) { <p role="alert" class="feature-feedback">{{ feedback() }}</p> }
 @if (notice()) { <p role="status" class="feature-feedback success">{{ notice() }}</p> }
@@ -10,8 +10,8 @@
 @if (tab() === 'proposte') {
   @if (bundle(); as detail) {
     <section class="card feature-card" aria-labelledby="bundle-title">
-      <button class="btn btn-tertiary" type="button" (click)="closeBundle()">← Coda</button>
-      <h2 id="bundle-title">Proposta inviata il {{ detail.submittedOn | date:'d MMM y' }}</h2>
+      <button class="btn btn-tertiary" type="button" (click)="closeBundle()"><span aria-hidden="true">←</span> Coda</button>
+      <h2 id="bundle-title" #bundleHeading tabindex="-1">Proposta inviata il {{ detail.submittedOn | date:'d MMM y' }}</h2>
       <p class="muted">Vedi solo il contenuto proposto: nessun dato dell’autore, degli scontrini o delle foto.</p>
       <ul class="cat-list">
         @for (item of detail.items; track item.key) {
@@ -44,12 +44,14 @@
               }
             </span>
             @if (reusable(item) && !reuse().has(item.key)) {
-              <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="searching.set(searching() === item.key ? null : item.key)">Riusa esistente</button>
+              <button class="btn btn-tertiary" type="button" [disabled]="busy()" [attr.aria-expanded]="searching() === item.key"
+                [attr.aria-controls]="'reuse-' + item.key" (click)="toggleSearch(item)">Riusa esistente</button>
             }
             @if (suggestions().get(item.key); as found) {
-              @if (found.length && !reuse().has(item.key)) {
+              @if (!reuse().has(item.key)) {
                 <section class="feature-inset" [attr.aria-label]="'Record esistenti per ' + retailerTitle(item)">
                   <h3>Esiste già nel catalogo?</h3>
+                  @if (!found.length) { <p class="muted">I record indicati dal server non sono leggibili (forse sospesi): controllali in «Record sospesi» oppure cerca con «Riusa esistente».</p> }
                   <ul class="cat-sub">
                     @for (choice of found; track choice.id) {
                       <li>{{ choice.name }}@if (choice.detail) { <small>{{ choice.detail }}</small> }
@@ -60,30 +62,51 @@
               }
             }
             @if (searching() === item.key) {
-              <form class="cat-form" (submit)="search(item, $event)">
-                <label>{{ isRetailer(item) ? 'Cerca tra insegne, società o negozi esistenti' : 'Cerca nel catalogo' }}<input class="input" name="q" required [value]="isRetailer(item) ? retailerTitle(item) : ''"></label>
-                <button class="btn btn-primary" type="submit" [disabled]="busy()">Cerca</button>
-              </form>
-              @if (isRetailer(item) && item.type === 'Store' && !choices().length) {
-                <p class="muted">Per cercare un punto vendita serve un’insegna esistente: se l’insegna è nuova, scegli prima di riusarne una.</p>
-              }
-              <ul class="cat-sub">
-                @for (choice of choices(); track choice.id) {
-                  <li>{{ choice.name }}@if (choice.detail) { <small>{{ choice.detail }}</small> }
-                    <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="useExisting(item, choice)">Usa questo</button></li>
+              <div [id]="'reuse-' + item.key">
+                <form class="cat-form" (submit)="$event.preventDefault(); search(item)">
+                  <label>{{ item.type === 'Store' ? 'Cerca il punto vendita (indirizzo, città, CAP o codice)' : item.type === 'RetailChain' ? 'Cerca l’insegna (nome o alias)' : item.type === 'RetailerLegalEntity' ? 'Cerca la società (ragione sociale)' : 'Cerca nel catalogo' }}
+                    <input class="input" type="search" required [value]="searchText()" (input)="searchText.set($any($event.target).value)"></label>
+                  <button class="btn btn-primary" type="submit" [disabled]="searchBusy() || !searchText().trim()">Cerca</button>
+                </form>
+                @if (searchBusy()) { <p role="status" class="muted">Ricerca…</p> }
+                @if (choices(); as found) {
+                  @if (!found.length && !searchBusy()) {
+                    <p class="muted">{{ needsChain(item)
+                      ? 'Per cercare un punto vendita serve un’insegna esistente: se l’insegna è nuova, scegli prima di riusarne una.'
+                      : 'Nessun record trovato.' }}</p>
+                  }
+                  <ul class="cat-sub">
+                    @for (choice of found; track choice.id) {
+                      <li>{{ choice.name }}@if (choice.detail) { <small>{{ choice.detail }}</small> }
+                        <button class="btn btn-tertiary" type="button" [disabled]="busy()" [attr.aria-label]="'Usa ' + choice.name" (click)="useExisting(item, choice)">Usa questo</button></li>
+                    }
+                  </ul>
+                  @if (moreStores() && !searchBusy()) {
+                    <button class="btn btn-secondary" type="button" (click)="searchMoreStores()">Carica altri punti vendita</button>
+                  }
                 }
-              </ul>
+              </div>
             }
           </li>
         }
       </ul>
-      @if (conflict(); as code) {
-        <p class="feature-feedback" role="status">
-          {{ code === 'store_address_conflict'
-            ? 'Esiste già un punto vendita a questo indirizzo, senza codice: potrebbe essere lo stesso negozio.'
-            : 'Nel catalogo esistono già record che potrebbero corrispondere a questa proposta (stessa insegna, società o punto vendita).' }}
-          Scegli quali riusare tra i candidati sopra e approva di nuovo. Per creare comunque un record nuovo, correggi prima quello esistente nella scheda «Insegne e negozi» (per esempio il suo codice).
-        </p>
+      @if (conflict(); as current) {
+        <div class="feature-feedback" role="status" tabindex="-1" #conflictNotice>
+          @if (conflictItem(detail, current); as item) {
+            <p><strong>Voce in conflitto: {{ types[item.type] ?? item.type }} {{ retailerTitle(item) }}</strong></p>
+          }
+          @switch (current.code) {
+            @case ('store_address_conflict') {
+              <p>Esiste già un punto vendita a questo indirizzo, senza codice: potrebbe essere lo stesso punto vendita. Se lo è, scegli «Riusa questo» e approva di nuovo; altrimenti aggiungi prima il codice al punto vendita esistente nella scheda «Insegne e punti vendita».</p>
+            }
+            @case ('retail_chain_alias_match') {
+              <p>Il nome proposto coincide solo con l’alias di un’insegna esistente, che potrebbe essere un’altra insegna dello stesso gruppo. Se è la stessa insegna, scegli «Riusa questo» e approva di nuovo; se è un’insegna diversa, togli l’alias dall’insegna esistente nella scheda «Insegne e punti vendita» oppure rifiuta la proposta.</p>
+            }
+            @default {
+              <p>Nel catalogo esistono già più record che potrebbero corrispondere a questa voce. Scegli quale riusare e approva di nuovo; per creare comunque un record nuovo, correggi prima quello esistente nella scheda «Insegne e punti vendita».</p>
+            }
+          }
+        </div>
       }
       @if (deciding(); as kind) {
         <label class="field">{{ kind === 'reject' ? 'Motivo del rifiuto' : 'Descrizione del conflitto' }}
@@ -103,7 +126,7 @@
     </section>
   } @else {
     <section class="card feature-card" aria-labelledby="queue-title">
-      <h2 id="queue-title">Proposte in attesa</h2>
+      <h2 id="queue-title" #queueHeading tabindex="-1">Proposte in attesa</h2>
       @if (busy() && !queue().length) { <p role="status" class="muted">Caricamento…</p> }
       @if (!busy() && !queue().length && !feedback()) { <p class="muted">Nessuna proposta in attesa.</p> }
       <ul class="cat-list">

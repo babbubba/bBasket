@@ -1,14 +1,15 @@
-import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, input, output, signal, untracked, viewChild } from '@angular/core';
 import { IonButton } from '@ionic/angular';
 import { readRetailerProposalPrefill } from '../api/generated/sdk.gen';
 import type { ReceiptStoreResolution, RetailerPrefillView, StoreView } from '../api/generated/types.gen';
+import { latestRequest, withTicket } from '../shared/latest-request';
 import { RetailerDirectory } from '../shared/retailer-directory';
 import { explainProblem } from '../shared/problems';
+import { storeReason } from '../shared/store-text';
 import { ReceiptClient } from './receipt-client';
 import { StoreCandidates } from './store-candidates';
 import { StorePicker } from './store-picker';
 import { StoreProposal } from './store-proposal';
-import { storeReason } from './store-text';
 
 type Panel = 'search' | 'propose' | null;
 type Tone = 'success' | 'warning' | 'info';
@@ -23,6 +24,7 @@ type Tone = 'success' | 'warning' | 'info';
 })
 export class ReceiptStore {
   private readonly client = inject(ReceiptClient);
+  private readonly request = latestRequest();
   protected readonly directory = inject(RetailerDirectory);
   readonly receiptId = input.required<string>();
   readonly draftId = input.required<string>();
@@ -41,13 +43,15 @@ export class ReceiptStore {
   protected readonly busy = signal(false);
   protected readonly error = signal('');
   protected readonly refreshed = signal(false);
+  private readonly heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   protected readonly current = computed<ReceiptStoreResolution | null>(() => this.prefill()?.resolution ?? this.resolution() ?? null);
   protected readonly candidates = computed(() => this.current()?.candidates ?? []);
   protected readonly printed = computed(() => {
     const printed = this.prefill()?.printed;
     if (!printed) return [];
-    const rows: [string, string | null][] = [['Insegna', printed.name], ['Ragione sociale', printed.legalName], ['Partita IVA', printed.vatNumber],
-      ['Codice negozio', printed.storeCode], ['Indirizzo', printed.address], ['Città', printed.city], ['CAP', printed.postalCode], ['Paese', printed.country]];
+    const rows: [string, string | null][] = [['Insegna', printed.name], ['Ragione sociale', printed.legalName],
+      ['Partita IVA', printed.vatNumber], ['Codice del punto vendita', printed.storeCode], ['Indirizzo', printed.address],
+      ['Città', printed.city], ['CAP', printed.postalCode], ['Paese', printed.country]];
     return rows.filter((row): row is [string, string] => !!row[1]);
   });
   protected readonly status = computed<{ label: string; tone: Tone; text: string }>(() => {
@@ -57,7 +61,7 @@ export class ReceiptStore {
       return { label: 'Riconosciuto', tone: 'info', text: 'Il catalogo riconosce il punto vendita dai dati stampati: usalo per associarlo.' };
     }
     if (this.candidates().length) return { label: 'Da scegliere', tone: 'warning', text: 'Nessuna corrispondenza esatta: scegli tra i candidati oppure cerca o proponi il punto vendita.' };
-    if (resolution?.chainId) return { label: 'Insegna riconosciuta, negozio ignoto', tone: 'warning', text: 'L’insegna è nel catalogo ma il punto vendita no: cercalo o proponilo.' };
+    if (resolution?.chainId) return { label: 'Insegna riconosciuta, punto vendita ignoto', tone: 'warning', text: 'L’insegna è nel catalogo ma il punto vendita no: cercalo o proponilo.' };
     return { label: 'Non riconosciuto', tone: 'warning', text: 'Né insegna né punto vendita sono nel catalogo: puoi proporli dai dati stampati.' };
   });
   protected readonly reasons = computed(() => (this.current()?.reasons ?? []).map(storeReason));
@@ -78,19 +82,29 @@ export class ReceiptStore {
     });
   }
 
-  /** Riletture deterministica del riconoscimento (nessuna chiamata AI): usa i dati della bozza salvata e il catalogo attuale. */
+  /** Porta il pannello in vista e gli dà il focus (collegamento diretto `sezione=punto-vendita`). */
+  reveal(): void {
+    this.heading().nativeElement.focus();
+  }
+
+  /**
+   * Rilettura deterministica del riconoscimento (nessuna chiamata AI): usa i dati della bozza salvata e il catalogo attuale.
+   * Vale solo l'ultima richiesta: una risposta per una versione precedente della bozza viene scartata.
+   */
   protected async load(receiptId = this.receiptId(), draftId = this.draftId(), manual = true): Promise<void> {
-    if (manual && this.busy()) return;
+    const ticket = this.request.begin();
     this.busy.set(true);
     this.error.set('');
     this.refreshed.set(false);
     try {
-      this.prefill.set((await this.client.read(readRetailerProposalPrefill({ ...this.client.options(), query: { receiptId, draftId } }))).data);
+      const { data } = await this.client.read(readRetailerProposalPrefill({ ...withTicket(this.client.options(), ticket), query: { receiptId, draftId } }));
+      if (!ticket.current()) return;
+      this.prefill.set(data);
       this.refreshed.set(manual);
     } catch (error) {
-      this.error.set(`Non riesco a leggere i dati del punto vendita. ${explainProblem(error)}`);
+      if (ticket.current()) this.error.set(`Non riesco a leggere i dati del punto vendita. ${explainProblem(error)}`);
     } finally {
-      this.busy.set(false);
+      if (ticket.current()) this.busy.set(false);
     }
   }
 

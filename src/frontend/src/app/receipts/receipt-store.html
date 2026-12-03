@@ -1,6 +1,6 @@
 <section class="store-block store-embedded" aria-labelledby="store-title">
   <div class="section-head">
-    <h3 id="store-title">Punto vendita</h3>
+    <h3 id="store-title" #heading tabindex="-1">Punto vendita</h3>
     <span class="receipt-tag" [class.attention]="status().tone === 'warning'">{{ status().label }}</span>
   </div>
   <p>{{ status().text }}</p>
@@ -21,7 +21,7 @@
   @if (matched(); as id) {
     <ul class="store-list" aria-label="Punto vendita riconosciuto">
       <li><span><strong>{{ directory.storeLabel(id) }}</strong></span>
-        <ion-button [disabled]="locked()" (click)="useStore.emit(id)">Usa questo</ion-button></li>
+        <ion-button [disabled]="locked()" [attr.aria-label]="'Usa questo: ' + directory.storeLabel(id)" (click)="useStore.emit(id)">Usa questo</ion-button></li>
     </ul>
   }
   @if (!storeId() && candidates().length) {
@@ -30,18 +30,24 @@
   }
 
   <div class="store-actions">
-    <ion-button fill="outline" [disabled]="locked()" [attr.aria-expanded]="panel() === 'search'" (click)="toggle('search')">Cerca punto vendita</ion-button>
-    <ion-button fill="outline" [disabled]="locked() || !prefill()" [attr.aria-expanded]="panel() === 'propose'" (click)="toggle('propose')">Proponi nuovo punto vendita</ion-button>
-    <ion-button fill="clear" [disabled]="busy()" (click)="load()">Ricalcola riconoscimento</ion-button>
+    <button class="btn btn-secondary" type="button" [disabled]="locked()" aria-controls="store-panel-search"
+      [attr.aria-expanded]="panel() === 'search'" (click)="toggle('search')">Cerca punto vendita</button>
+    <button class="btn btn-secondary" type="button" [disabled]="locked() || !prefill()" aria-controls="store-panel-propose"
+      [attr.aria-expanded]="panel() === 'propose'" (click)="toggle('propose')">Proponi nuovo punto vendita</button>
+    <button class="text-button" type="button" [disabled]="busy()" (click)="load()">Ricalcola riconoscimento</button>
   </div>
   @if (busy()) { <p role="status" class="muted">Lettura del riconoscimento…</p> }
   @if (refreshed()) { <p role="status" class="muted">Riconoscimento aggiornato con i dati salvati e il catalogo attuale.</p> }
   @if (error()) { <p role="alert">{{ error() }}</p> }
 
-  @if (panel() === 'search') {
-    <bb-store-picker [chainId]="current()?.chainId ?? null" [hint]="prefill()?.printed?.name ?? ''" [disabled]="locked()" (picked)="pick($event)" />
-  }
-  @if (panel() === 'propose' && prefill(); as data) {
-    <bb-store-proposal [prefill]="data" [curator]="curator()" (closed)="panel.set(null)" (sent)="sent()" />
-  }
+  <div id="store-panel-search">
+    @if (panel() === 'search') {
+      <bb-store-picker [chainId]="current()?.chainId ?? null" [hint]="prefill()?.printed?.name ?? ''" [disabled]="locked()" (picked)="pick($event)" />
+    }
+  </div>
+  <div id="store-panel-propose">
+    @if (panel() === 'propose' && prefill(); as data) {
+      <bb-store-proposal [prefill]="data" [curator]="curator()" (closed)="panel.set(null)" (sent)="sent()" />
+    }
+  </div>
 </section>

@@ -8,6 +8,7 @@ import type {
   ReceiptResolutionReview, ProductSuggestionInput,
 } from '../api/generated/types.gen';
 import { ProductDirectory } from '../shared/product-directory';
+import { storeReasonLabel } from '../shared/store-text';
 import { explain, ReceiptClient } from './receipt-client';
 import { lineExtras, proposalExtras, proposalStatusLabels } from './receipt-extras';
 
@@ -46,15 +47,6 @@ const reasonLabels: Record<string, string> = {
   ClassifierFailed: 'La classificazione automatica non è riuscita.',
   ResolutionBudgetExhausted: 'Limite di analisi raggiunto: riga non analizzata.',
   ResolutionTimeout: 'Tempo di analisi scaduto: riga non analizzata.',
-  ResolutionUnavailable: 'Riconoscimento automatico non disponibile.',
-  UnknownChain: 'L’insegna stampata non è ancora nel catalogo.',
-  AmbiguousChain: 'Più insegne corrispondono al nome dell’esercente.',
-  NoMerchantName: 'Manca il nome dell’esercente.',
-  NoStoreMatch: 'Nessun punto vendita corrisponde ai dati stampati.',
-  StoreConflict: 'Codice e indirizzo stampati indicano punti vendita diversi.',
-  StoreAddressAmbiguous: 'Lo stesso indirizzo corrisponde a più punti vendita.',
-  StoreCodeUnknown: 'Il codice negozio stampato non è nel catalogo per questa insegna.',
-  StoreCandidatesOnly: 'Nessuna corrispondenza esatta: i punti vendita indicati sono solo simili, sceglilo tu.',
 };
 const provenanceLabels: Record<string, string> = {
   VerifiedAlias: 'Alias verificato', Manual: 'Scelto da te', AiProposal: 'Proposta AI, non verificata',
@@ -149,7 +141,8 @@ export class ReceiptResolution {
     });
   }
 
-  protected reason(code: string): string { return reasonLabels[code] ?? 'Richiede una verifica.'; }
+  /** Motivi delle righe; quelli condivisi con il punto vendita (insegna, riconoscimento non disponibile) hanno un'unica fonte. */
+  protected reason(code: string): string { return reasonLabels[code] ?? storeReasonLabel(code) ?? 'Richiede una verifica.'; }
   protected provenance(line: ReceiptLineView): string { return provenanceLabels[line.resolutionSource ?? 'Unknown'] ?? ''; }
   protected ignore(key: string): void { this.ignored.update(current => new Set(current).add(key)); }
 

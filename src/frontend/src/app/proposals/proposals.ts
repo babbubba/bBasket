@@ -16,6 +16,7 @@ import type {
 import { ReceiptClient } from '../receipts/receipt-client';
 import { bundleStatus, explainProblem, itemTypes } from '../shared/problems';
 import { ProductDirectory } from '../shared/product-directory';
+import { describeStore } from '../shared/store-text';
 
 /** Riferimento di una voce a un'altra: `key` dentro la stessa proposta, `id` a un record del catalogo. */
 type Ref = { id?: string | null; key?: string | null } | null | undefined;
@@ -44,7 +45,7 @@ const itemStatus: Record<string, string> = {
 
 const pendingReasons: Record<string, string> = {
   ChainUnknown: 'L’insegna dello scontrino non è nota.',
-  AliasScopeMismatch: 'L’alias non vale per questo negozio, codice o data.',
+  AliasScopeMismatch: 'L’alias non vale per questo punto vendita, codice o data.',
   AmbiguousTarget: 'La riga corrisponde a più prodotti diversi.',
   CanonicalNotVerified: 'Il prodotto del catalogo non è più verificato.',
   WorkingDraftOpen: 'Lo scontrino ha una bozza aperta.',
@@ -189,7 +190,7 @@ export class Proposals {
       case 'NutritionProfile': return 'Valori nutrizionali';
       case 'RetailChain': return `${payload.name ?? ''}${payload.country ? ` (${payload.country})` : ''}`;
       case 'RetailerLegalEntity': return `${payload.legalName ?? payload.name ?? ''}${payload.vatNumber ? ` · P. IVA ${payload.vatNumber}` : ''}`;
-      case 'Store': return [payload.storeCode ? `codice ${payload.storeCode}` : '', payload.address, payload.city].filter(Boolean).join(' · ') || 'Punto vendita';
+      case 'Store': return describeStore(payload);
       default: {
         const name = payload.canonicalName ?? payload.name ?? '';
         return `${name}${payload.variant ? ` · ${payload.variant}` : ''}`;
@@ -288,7 +289,7 @@ export class Proposals {
         break;
       case 'Store':
         rows.push(['Insegna', this.ref(bundle, p.chain, 'chain')], ['Società', this.ref(bundle, p.legalEntity, 'legal')],
-          ['Codice negozio', p.storeCode], ['Indirizzo', p.address], ['Città', p.city], ['CAP', p.postalCode], ['Paese', p.country]);
+          ['Codice del punto vendita', p.storeCode], ['Indirizzo', p.address], ['Città', p.city], ['CAP', p.postalCode], ['Paese', p.country]);
         break;
       default:
         rows.push(['Prodotto', this.ref(bundle, p.product, 'product')]);

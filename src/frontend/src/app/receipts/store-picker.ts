@@ -1,23 +1,31 @@
-import { Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, effect, ElementRef, inject, Injector, input, OnInit, output, signal, untracked, viewChild } from '@angular/core';
 import { IonButton } from '@ionic/angular';
-import { getRetailChain, listRetailChains, listStores } from '../api/generated/sdk.gen';
+import { getRetailChain, listRetailChains, searchStores } from '../api/generated/sdk.gen';
 import type { RetailChainView, StoreView } from '../api/generated/types.gen';
+import { latestRequest, withTicket } from '../shared/latest-request';
 import { explainProblem } from '../shared/problems';
+import { describeStore } from '../shared/store-text';
 import { ReceiptClient } from './receipt-client';
-import { describeStore } from './store-text';
 
-const pageSize = 100;
+const pageSize = 20;
 
-/** Cerca un punto vendita verificato: prima l'insegna (per testo), poi i suoi punti vendita filtrati per testo. */
+/**
+ * Cerca un punto vendita verificato: prima l'insegna (per testo), poi i suoi punti vendita con la ricerca del server
+ * (indirizzo, città, CAP o codice), con attesa durante la digitazione, risposte superate scartate e «Carica altri».
+ */
 @Component({
   selector: 'bb-store-picker',
   imports: [IonButton],
   templateUrl: './store-picker.html',
   styleUrls: ['./receipts.css', './store.css'],
 })
-export class StorePicker {
+export class StorePicker implements OnInit {
   private readonly client = inject(ReceiptClient);
+  private readonly injector = inject(Injector);
+  private readonly chainRequest = latestRequest();
+  private readonly storeRequest = latestRequest();
   readonly chainId = input<string | null>(null);
+  /** Testo iniziale della ricerca dell'insegna (il nome stampato): usato una sola volta, poi il campo è dell'utente. */
   readonly hint = input('');
   readonly disabled = input(false);
   readonly actionLabel = input('Usa questo');
@@ -26,70 +34,111 @@ export class StorePicker {
   protected readonly chain = signal<RetailChainView | null>(null);
   protected readonly chainText = signal('');
   protected readonly chains = signal<RetailChainView[] | null>(null);
-  protected readonly stores = signal<StoreView[]>([]);
+  protected readonly chainBusy = signal(false);
+  protected readonly stores = signal<StoreView[] | null>(null);
   protected readonly storeText = signal('');
-  protected readonly busy = signal(false);
+  protected readonly next = signal<string | null>(null);
+  protected readonly storeBusy = signal(false);
   protected readonly error = signal('');
   protected readonly describe = describeStore;
-  protected readonly truncated = computed(() => this.stores().length >= pageSize);
-  protected readonly shown = computed(() => {
-    const words = this.storeText().toLowerCase().split(/\s+/).filter(Boolean);
-    return this.stores().filter(store => {
-      const haystack = [store.address, store.city, store.postalCode, store.storeCode].filter(Boolean).join(' ').toLowerCase();
-      return words.every(word => haystack.includes(word));
-    });
-  });
+  private readonly chainInput = viewChild<ElementRef<HTMLInputElement>>('chainInput');
+  private readonly storeInput = viewChild<ElementRef<HTMLInputElement>>('storeInput');
 
   constructor() {
+    // Solo l'insegna riconosciuta guida il pannello: il testo digitato non viene mai sovrascritto.
     effect(() => {
       const id = this.chainId();
-      this.chainText.set(this.hint());
-      untracked(() => { if (id) void this.openChain(id); });
+      untracked(() => { if (id) void this.openChain(id); else this.changeChain(false); });
     });
+  }
+
+  ngOnInit(): void {
+    this.chainText.set(this.hint());
   }
 
   protected async searchChains(): Promise<void> {
     const q = this.chainText().trim();
-    if (q.length < 2 || this.busy()) return;
-    await this.run(async () => {
-      this.chains.set((await this.client.read(listRetailChains({ ...this.client.options(), query: { q, limit: 20 } }))).data);
-    });
-  }
-
-  protected async chooseChain(chain: RetailChainView): Promise<void> {
-    this.chain.set(chain);
-    await this.loadStores(chain.id);
-  }
-
-  protected changeChain(): void {
-    this.chain.set(null);
-    this.stores.set([]);
-    this.storeText.set('');
+    if (q.length < 2) return;
+    const ticket = this.chainRequest.begin();
+    this.chainBusy.set(true);
     this.error.set('');
+    try {
+      const { data } = await this.client.read(listRetailChains({ ...withTicket(this.client.options(), ticket), query: { q, limit: 20 } }));
+      if (ticket.current()) this.chains.set(data);
+    } catch (error) {
+      if (ticket.current()) this.error.set(explainProblem(error));
+    } finally {
+      if (ticket.current()) this.chainBusy.set(false);
+    }
+  }
+
+  protected chooseChain(chain: RetailChainView): void {
+    this.chain.set(chain);
+    this.storeText.set('');
+    void this.searchStores(false);
+    this.focus(this.storeInput);
+  }
+
+  /** Torna alla ricerca dell'insegna: annulla le ricerche in corso, il testo dell'insegna resta quello digitato. */
+  protected changeChain(focus = true): void {
+    this.chainRequest.cancel();
+    this.storeRequest.cancel();
+    this.chain.set(null);
+    this.stores.set(null);
+    this.next.set(null);
+    this.storeText.set('');
+    this.chainBusy.set(false);
+    this.storeBusy.set(false);
+    this.error.set('');
+    if (focus) this.focus(this.chainInput);
+  }
+
+  protected typeStore(value: string): void {
+    this.storeText.set(value);
+    this.storeBusy.set(true);
+    this.storeRequest.debounce(() => void this.searchStores(false));
+  }
+
+  protected async searchStores(append: boolean): Promise<void> {
+    const chain = this.chain();
+    const cursor = append ? this.next() : null;
+    if (!chain || (append && !cursor)) return;
+    const ticket = this.storeRequest.begin();
+    this.storeBusy.set(true);
+    this.error.set('');
+    try {
+      const q = this.storeText().trim() || undefined;
+      const { data } = await this.client.read(searchStores({ ...withTicket(this.client.options(), ticket),
+        query: { chainId: chain.id, q, limit: pageSize, cursor: cursor ?? undefined } }));
+      if (!ticket.current()) return;
+      this.stores.update(current => append && current ? [...current, ...data.items] : data.items);
+      this.next.set(data.nextCursor);
+    } catch (error) {
+      if (ticket.current()) this.error.set(explainProblem(error));
+    } finally {
+      if (ticket.current()) this.storeBusy.set(false);
+    }
   }
 
   private async openChain(id: string): Promise<void> {
-    await this.run(async () => {
-      const [chain, stores] = await Promise.all([
-        this.client.read(getRetailChain({ ...this.client.options(), path: { id } })),
-        this.client.read(listStores({ ...this.client.options(), query: { chainId: id, limit: pageSize } })),
-      ]);
-      this.chain.set(chain.data);
-      this.stores.set(stores.data);
-    });
-  }
-
-  private async loadStores(chainId: string): Promise<void> {
-    await this.run(async () => {
-      this.stores.set((await this.client.read(listStores({ ...this.client.options(), query: { chainId, limit: pageSize } }))).data);
-    });
-  }
-
-  private async run(work: () => Promise<void>): Promise<void> {
-    this.busy.set(true);
+    this.storeRequest.cancel();
+    const ticket = this.chainRequest.begin();
+    this.chainBusy.set(true);
     this.error.set('');
-    try { await work(); }
-    catch (error) { this.error.set(explainProblem(error)); }
-    finally { this.busy.set(false); }
+    try {
+      const { data } = await this.client.read(getRetailChain({ ...withTicket(this.client.options(), ticket), path: { id } }));
+      if (!ticket.current()) return;
+      this.chain.set(data);
+      this.storeText.set('');
+      await this.searchStores(false);
+    } catch (error) {
+      if (ticket.current()) this.error.set(explainProblem(error));
+    } finally {
+      if (ticket.current()) this.chainBusy.set(false);
+    }
+  }
+
+  private focus(target: () => ElementRef<HTMLElement> | undefined): void {
+    afterNextRender({ write: () => target()?.nativeElement.focus() }, { injector: this.injector });
   }
 }

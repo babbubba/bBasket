@@ -4,8 +4,23 @@ import { apiRequest } from '../api/client';
 import { getCsrf } from '../api/generated/sdk.gen';
 import { Session } from '../auth/session';
 
+/** Membri aggiuntivi, non sensibili, di una risposta problem: l'elemento della proposta in conflitto, i record candidati, lo scontrino. */
+export interface ProblemExtras {
+  readonly key?: string;
+  readonly candidateIds?: readonly string[];
+  readonly receiptId?: string;
+}
+
 export class RequestFailed extends Error {
-  constructor(readonly status: number, readonly code = '') { super(code); }
+  constructor(readonly status: number, readonly code = '', readonly problem: ProblemExtras = {}) { super(code); }
+}
+
+function problemExtras(error: unknown): ProblemExtras {
+  if (!error || typeof error !== 'object') return {};
+  const body = error as Record<string, unknown>;
+  const text = (value: unknown) => typeof value === 'string' && value ? value : undefined;
+  const ids = Array.isArray(body['candidateIds']) ? body['candidateIds'].filter((id): id is string => typeof id === 'string') : undefined;
+  return { key: text(body['key']), candidateIds: ids, receiptId: text(body['receiptId']) };
 }
 
 const messages: Record<number, string> = {
@@ -34,8 +49,6 @@ export function explain(error: unknown): string {
     case 'unknown_receipt_line': return 'La riga non esiste più. Ricarica lo scontrino.';
     case 'invalid_product_link': return 'Il prodotto o il formato scelto non è verificato.';
     case 'draft_version_mismatch': return 'La bozza è cambiata. Ricarica lo scontrino e riprova.';
-    case 'invalid_receipt_store': return 'Il punto vendita scelto non esiste o non è verificato. Aggiorna l’elenco e riprova.';
-    case 'store_chain_mismatch': return 'Questo punto vendita appartiene a un’altra insegna rispetto a quella dello scontrino. Scegli un punto vendita della stessa insegna.';
     case 'invalid_page_manifest': return 'Le pagine caricate sono cambiate. Controlla l’ordine delle immagini.';
     default: return messages[error.status] ?? 'Operazione non riuscita. Puoi riprovare.';
   }
@@ -121,7 +134,7 @@ export class ReceiptClient {
     }
     if (!response?.ok) {
       const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
-      throw new RequestFailed(status, code);
+      throw new RequestFailed(status, code, problemExtras(error));
     }
   }
 }

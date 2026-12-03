@@ -1,5 +1,5 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, computed, DestroyRef, effect, ElementRef, inject, input, OnInit, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { IonButton, IonIcon, IonProgressBar } from '@ionic/angular';
@@ -25,6 +25,9 @@ interface SimilarSuggestion { description: string; keys: string[]; }
 type Action = 'revision' | 'reprocess' | 'cancel' | 'void';
 type Tab = 'draft' | 'published' | 'history';
 type ReviewSection = 'anomalies' | 'items' | 'data' | 'payments';
+
+/** Valore del parametro `sezione` che apre il pannello del punto vendita (`/?scontrino=<id>&sezione=punto-vendita`). */
+export const storeSection = 'punto-vendita';
 
 const reviewSections: ReadonlyArray<{ id: ReviewSection; label: string }> = [
   { id: 'anomalies', label: 'Anomalie' },
@@ -126,6 +129,12 @@ export class ReceiptDetail implements OnInit {
   private jobId: string | null = null;
   readonly receiptId = input.required<string>();
   readonly initialJobId = input<string | null>(null);
+  /** Sezione da aprire all'arrivo (parametro `sezione` dell'URL): oggi solo {@link storeSection}. */
+  readonly section = input<string | null>(null);
+  private readonly injector = inject(Injector);
+  private readonly storePanel = viewChild(ReceiptStore);
+  private readonly relinkPanel = viewChild(ReceiptStoreRelink);
+  private sectionHandled = false;
   protected readonly document = signal<Versioned<ReceiptStatusResponse> | null>(null);
   protected readonly draft = signal<Versioned<ReceiptDraftView> | null>(null);
   protected readonly review = signal<ReceiptReviewResponse | null>(null);
@@ -255,6 +264,19 @@ export class ReceiptDetail implements OnInit {
     this.destroy.onDestroy(() => {
       window.clearTimeout(this.timer);
       this.desktopMedia.removeEventListener('change', resizeReview);
+    });
+
+    // Il collegamento diretto si applica una volta per valore del parametro, appena lo scontrino è caricato.
+    effect(() => {
+      const wanted = this.section() === storeSection;
+      const ready = !!this.document() && !this.busy();
+      untracked(() => {
+        if (!wanted) this.sectionHandled = false;
+        else if (ready && !this.sectionHandled) {
+          this.sectionHandled = true;
+          this.openStoreSection();
+        }
+      });
     });
 
     effect(() => {
@@ -584,7 +606,10 @@ export class ReceiptDetail implements OnInit {
     return this.changeProduct({ lineIdentityId, productId: null, formatId: null });
   }
 
-  /** Associa un punto vendita verificato alla bozza: solo l'intestazione cambia, con la versione (ETag) letta; 412 e 422 hanno messaggi propri. */
+  /**
+   * Associa un punto vendita verificato alla bozza: solo l'intestazione cambia, con la versione (ETag) letta. I messaggi dei
+   * codici del punto vendita (422 `invalid_receipt_store`, `store_chain_mismatch`) vengono dall'unica fonte `shared/problems`.
+   */
   protected async useStore(storeId: string): Promise<void> {
     const draft = this.draft();
     if (!draft || this.resolutionLocked()) return;
@@ -595,10 +620,10 @@ export class ReceiptDetail implements OnInit {
         headers => editReceiptDraft({ ...this.client.options(), headers, path, body: { header, lines: null } }));
       await this.loadDraft(draft.data.draftId);
       this.notice.set('Punto vendita associato alla bozza. Gli importi non cambiano.');
-    });
+    }, explainProblem);
   }
 
-  /** Dopo l'associazione di un punto vendita a scontrini già pubblicati: si rilegge la revisione corrente. */
+  /** Dopo l'associazione di un punto vendita a scontrini già pubblicati: si rilegge la revisione corrente e si torna al pannello. */
   protected async storeRelinked(count: number): Promise<void> {
     await this.run(async () => {
       await this.load('published');
@@ -606,6 +631,24 @@ export class ReceiptDetail implements OnInit {
         ? `Punto vendita associato a ${count} scontrini con una nuova revisione ciascuno. Importi e totali non cambiano.`
         : 'Punto vendita associato con una nuova revisione. Importi e totali non cambiano.');
     });
+    afterNextRender({ write: () => this.relinkPanel()?.reveal(false) }, { injector: this.injector });
+  }
+
+  /**
+   * Collegamento diretto `?scontrino=<id>&sezione=punto-vendita`: con una bozza apre la scheda «Dati scontrino» sul pannello
+   * del punto vendita, altrimenti apre la scelta del punto vendita della revisione pubblicata corrente. In entrambi i casi il
+   * pannello riceve il focus.
+   */
+  private openStoreSection(): void {
+    const draft = this.draft()?.data;
+    if (draft && draft.status !== 'Processing' && this.header()) {
+      this.tab.set('draft');
+      this.selectReviewSection('data');
+      afterNextRender({ write: () => this.storePanel()?.reveal() }, { injector: this.injector });
+    } else if (this.publication()?.isCurrent) {
+      this.tab.set('published');
+      afterNextRender({ write: () => this.relinkPanel()?.reveal(true) }, { injector: this.injector });
+    }
   }
 
   protected async proposeLine(event: ProposeEvent): Promise<ProposeOutcome> {
@@ -826,7 +869,7 @@ export class ReceiptDetail implements OnInit {
     }
   }
 
-  private async run(work: () => Promise<void>): Promise<void> {
+  private async run(work: () => Promise<void>, describe: (error: unknown) => string = explain): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
     this.feedback.set('');
@@ -835,7 +878,7 @@ export class ReceiptDetail implements OnInit {
     try { await work(); }
     catch (error) {
       if (error instanceof RequestFailed && error.status === 412) this.needsReload.set(true);
-      this.feedback.set(explain(error));
+      this.feedback.set(describe(error));
     } finally { this.busy.set(false); }
   }
 }

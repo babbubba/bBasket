@@ -1,7 +1,7 @@
 import { Component, input, output } from '@angular/core';
 import { IonButton } from '@ionic/angular';
 import type { ReceiptStoreCandidate } from '../api/generated/types.gen';
-import { describeStore, evidenceChips, storeMatches } from './store-text';
+import { describeStore, evidenceChips, storeMatches } from '../shared/store-text';
 
 /** Candidati del riconoscimento con le prove (CAP, città, civico, codice, P. IVA): suggerimenti, mai un'assegnazione automatica. */
 @Component({
