@@ -114,3 +114,58 @@ Toccano aree di EVR2 o market, non i miei file. ReceiptExtraction e ReceiptPubli
 - Opzionale: golden nativo attraverso il refiner. Estendere il record della fixture NativeLayoutGolden con una `Provenance` opzionale e un'immagine sintetica renderizzata con SkiaSharp (box Refined), registrando il golden con BBASKET_REGEN_GOLDEN=1.
 - Non rifare: le sonde, la ricalibrazione e il diff golden sono già verificati.
 - Checklist: diff reviewed (sì), tests recorded (sì), secrets excluded (la credenziale DB era solo nell'env di processo, nessuna stringa nel diff; P.IVA valida rimossa), handoff persisted (sì), coordinator notified (via SubagentHandback). TASKBOARD/LATEST non toccati.
+
+## Round 2 (seconda review economica, APPROVE WITH CHANGES)
+
+- Base: `fix/ev-review-core` fast-forward a c82ea5b (merge EVR1+EVR2, `AiHarness.MaxPromptBytes`). Diff NON committato.
+- Input: `docs/handoffs/20261204-EV-rereview-economic.md` e le sonde `ZzReviewProbes`/`ZzReviewTileProbes` dello scratchpad.
+  - Le sonde sono state copiate solo temporaneamente per l'esecuzione e poi rimosse; non sono nel diff.
+  - Sul codice c82ea5b: 12 sonde fallite su 16.
+- Test permanenti scritti prima delle correzioni:
+  - nuovo file `tests/bBasket.Api.Tests/Extraction/ReceiptAmountIntegrityRound2Tests.cs`;
+  - 3 test aggiunti in `ReceiptTileMergeIntegrityTests.cs`.
+  - Esecuzione red: exit 1, 10 falliti / 16 superati / 26. I superati sono i positivi che proteggono dai falsi positivi più i test di round 1.
+
+| Finding | Stato | Correzione / prova |
+|---|---|---|
+| MJ1 own-row tramite box secondario | FIXED | `ReceiptSpatialRules.Assess`: la scorciatoia OnOwnRow vale solo se l'ancora (la prima riga propria posizionata, cioè la descrizione) è sulla riga del token, altrimenti si applica il ramo stacked. Nella sonda il testo estraneo sulla riga dà Unverified e l'anomalia `UncitedTextOnAmountRow`. Test: `An_amount_reached_through_a_secondary_box...`; positivo: box PROMO sulla riga della propria descrizione → Verified |
+| MJ2 riga aggiunta da Widen | FIXED | Nuovo flag `Claim.WidenedAmount`. Vale per un importo preso da una riga aggiunta da `Widen` solo per ordine di stampa (non NominalSameRow con le righe citate), con testo proprio (`HasOwnText`) e che non fornisce anche quantità e prezzo unitario coerenti: la riga resta al massimo Unverified. Test: `A_widened_row_with_its_own_description...`; positivo: riga di dettaglio "2 x 0,60 1,20" che fornisce qty+prezzo unitario → Verified |
+| mn2 suffisso IVA | FIXED | Con `own.Count == 0` il controllo di occupazione vale sempre. Una riga di un altro claim sulla riga del token → Conflict AmountOnForeignRow. Un testo non citato → Unverified, fuori dalla propria riga, con anomalia `UncitedTextOnAmountRow`. Una riga intera citata da sola con la riga libera resta Verified. Test: `A_price_box_with_a_vat_letter_on_another_claims_row...`, `...beside_an_uncited_description...`, positivo `A_full_row_cited_alone...` |
+| mn3 Note sulla riga di un importo impilato | FIXED | `StackedAmountBeside`: una Note sicuramente sulla riga di un importo accettato non OnOwnRow dà l'anomalia `UncoveredAmount/EconomicRowAsNote` (D5) e non viene allegata. Test: `A_description_read_as_a_note_on_the_row_of_a_stacked_amount...`; positivo: Note su una riga propria sotto l'articolo → annotazione |
+| mn4 sottoinsiemi Info | FIXED (semplice) | Ricerca esaustiva limitata a `MaxInformationalSubset` = 12 importi (al massimo 4096 sottoinsiemi; oltre, tutti segnalati, fail-closed). Si segnalano i membri di ogni sottoinsieme di almeno 2 importi a somma zero e di ogni sottoinsieme non vuoto pari allo scarto non nullo totale − (righe + rettifiche). Sostituisce le regole coppia/somma/singolo. Test: tre omaggi più punti (0,50 / 1,00 / 1,50- segnalati, 12,00 no); sottoinsieme 1,00+0,70 = scarto |
+| mn5 ResolveGroups | FIXED | Confronto per multiinsieme di parole: stesse parole in ordine diverso → nessun conflitto. Regola Fuller: un lato le cui parole contengono strettamente quelle dell'altro sopravvive senza conflitto (FusedFuller), come per le coppie. Test: box lettera IVA in più → Verified, nessun conflitto; ordine diverso → Verified; parola diversa → ancora TileReadDisagreement |
+| mn6 testo senza posizione | FIXED | `NearInPrint` in `Check`: uno stranger senza box conta solo se è stampato tra il token e una riga propria, o se nessuna riga posizionata lo separa dal token nell'ordine di stampa. Test: intestazione senza box → stacked Verified; testo senza box tra descrizione e importo → ancora non Verified |
+| mn1 | NON CHIUSO (rischio accettato, ADR-36) | La regola di MJ2 non lo chiude: nella sonda R1 il claim cita esplicitamente entrambe le righe articolo, senza Widen. Neanche MJ1: l'ancora è sopra e il ramo stacked verifica, perché la seconda descrizione è una riga propria. È strutturalmente identico a un articolo con riga di dettaglio citata ("2 x 0,60" accanto all'importo, sonda R6, che deve restare Verified): distinguerli richiede il contenuto del testo. Applicare la regola MJ2 a tutte le righe proprie non-ancora con testo declasserebbe tutti i dettagli citati che non forniscono qty+prezzo unitario (es. "0,350 kg x 12,00 EUR/kg 4,20" quando il modello non nomina quei token, multi_line_item, NAT) e i box secondari con testo. Il comportamento attuale è fissato dal test `Accepted_risk_a_claim_citing_two_complete_article_rows...` |
+| mn7 | nessuna modifica | come richiesto (sonde R7/R8 ancora rosse per scelta: il ledger intercetta `PaymentMismatch`) |
+
+Sonde del revisore dopo le correzioni: 13 su 16 superate. Restano rosse solo R1 (mn1, rischio accettato) e R7/R8 (mn7).
+
+Modifiche di round 2:
+- `ReceiptSpatialRules.cs`: `Assess`, con ancora e occupazione per own vuoto; doc aggiornata.
+- `ReceiptReferenceAssembler.cs`:
+  - `WidenedAmount` e `widenedApart`;
+  - `NearInPrint`, `StackedAmountBeside`;
+  - sottoinsiemi Info e `MaxInformationalSubset`.
+- `ReceiptExtractionTiles.cs`: `ResolveGroups` con multiinsieme di parole e Fuller, `Contains`.
+- Nessun tipo condiviso modificato.
+- Golden: nessuna modifica (`NativeLayoutGolden` verde senza rigenerazione); `prompt.txt` byte-identico.
+
+Casi nativi (invariati):
+- CRACKER (riga singola full-text) Verified;
+- FORMAGGIO e SALUME (multiriga Estimated) Unverified;
+- righe singole degli altri golden Verified;
+- calibrazione: multiriga Refined Verified, Estimated Unverified, prezzo separato con rumore del 10% Verified.
+
+| Comando | Exit | Esito |
+|---|---|---|
+| Round-2 red (`ReceiptAmountIntegrityRound2` + `ReceiptTileMergeIntegrity`) su c82ea5b | 1 | 10 falliti / 16 superati / 26 |
+| Suite Extraction/PriceGating/PricePublication/ReceiptAnomaly/ReceiptSpatial/ReceiptReferenceAssembler (dopo) | 0 | 373 / 30 ignorati / 403 |
+| `--filter AmountMatrix` | 0 | 165 / 1 ignorato / 166, nessun problema silenzioso |
+| `--filter NativeLayoutGolden` | 0 | 7 / 0 / 7 |
+| Progetto intero senza DB | 0 | 835 superati / 153 ignorati / 988 |
+| Progetto intero con DB (BBASKET_TEST_POSTGRES solo nel processo, basket_test_r1) | 0 | 987 superati / 0 falliti / 1 ignorato / 988 |
+
+Rischi round 2:
+- **Effetti di MJ1:** un claim che cita prima una riga sopra la descrizione (es. etichetta promozionale stampata sopra) non è più OnOwnRow ma stacked. Resta Verified se nulla di estraneo è nel mezzo; però può essere declassato da un incrocio e il testo non citato sulla sua riga dà anomalia invece di warning.
+- **Effetti di mn4:** con più importi Info la ricerca per sottoinsiemi può segnalare coincidenze (punti fedeltà che per caso eguagliano lo scarto): sono falsi positivi verso la revisione, mai verso il mercato.
+- **Ownership:** rilasciata.

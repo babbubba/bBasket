@@ -20,6 +20,8 @@ internal static class ReceiptReferenceAssembler
     private static readonly string[] Quantities = ["integer", "decimal", "money"];
 
     private const string CellSeparator = " | ";
+    /// <summary>Informational amounts searched exhaustively for subsets explaining the reconciliation (2^12 subsets at most).</summary>
+    private const int MaxInformationalSubset = 12;
 
     // The canonical evidence (records, tokenizer and builder) lives in ReceiptEvidence.cs (ADR-36): Prepare delegates to it.
     // provenance is the segment-level provenance (transcriber contract, provider): kept on the evidence and its lines, unused by
@@ -95,6 +97,8 @@ internal static class ReceiptReferenceAssembler
         public bool OptionalConflict { get; set; }
         /// <summary>A row this event cites is cited by another purchase or adjustment event too: never Verified.</summary>
         public bool Shared { get; set; }
+        /// <summary>The amount comes from a row added by widening (print order only) that has its own text and supplies only the amount: never Verified.</summary>
+        public bool WidenedAmount { get; init; }
         public ReceiptSpatialRules.Outcome Outcome { get; set; } = new(AiAmountAssociation.Unverified);
         public bool Economic => !Payment && Kind != "Total";
     }
@@ -165,7 +169,12 @@ internal static class ReceiptReferenceAssembler
         {
             // Annotation rows are linked to their article once every purchase row is known.
             if (item.Kind == "Note") { notes.Add(item); continue; }
-            var refs = item.Kind == "Info" ? Refs(item.Refs) : Widen(Refs(item.Refs), item.Amount, item.Quantity, item.UnitPrice, item.VatRate);
+            var original = Refs(item.Refs);
+            var refs = item.Kind == "Info" ? original : Widen(original, item.Amount, item.Quantity, item.UnitPrice, item.VatRate);
+            // Rows the widening added by print order only (not on the visual row of a cited row): see WidenedAmount (MJ2).
+            var widenedApart = refs is null || original is null ? []
+                : refs.Except(original, StringComparer.Ordinal).Where(id => !original.Any(cited =>
+                    ReceiptSpatialRules.NominalSameRow(evidence.Fragments[cited], evidence.Fragments[id]))).ToHashSet(StringComparer.Ordinal);
             // An informational amount line (subtotal, VAT breakdown, points) is acknowledged by reference only.
             if (item.Kind == "Info")
             {
@@ -233,9 +242,15 @@ internal static class ReceiptReferenceAssembler
                         consistent ? Format(unitPrice!.Value) : null, consistent ? "Printed" : "Unknown",
                         amount is null ? null : Format(amount.Value), rate?.Value is >= 0 and <= 100 ? rate.Value : null,
                         null, geometry.PageIndex, refs));
+                    // MJ2: an amount taken from a row the widening added by print order, a row with a text of its own that supplies
+                    // only the amount (not the quantity and unit price of a detail row), may be the next article's: never Verified.
+                    var widenedAmount = amount is not null && widenedApart.Contains(amount.FragmentId) &&
+                        HasOwnText(evidence.Fragments[amount.FragmentId]) &&
+                        !(consistent && quantity!.FragmentId == amount.FragmentId && unitPrice!.FragmentId == amount.FragmentId);
                     claims.Add(new Claim(item.Kind, refs, amount)
                     {
-                        Quantity = quantity, UnitPrice = unitPrice, Rate = rate, Line = lines.Count - 1, OptionalConflict = optionalConflict
+                        Quantity = quantity, UnitPrice = unitPrice, Rate = rate, Line = lines.Count - 1, OptionalConflict = optionalConflict,
+                        WidenedAmount = widenedAmount
                     });
                     break;
                 case "Discount" when amount!.Value is not < 0m:
@@ -376,7 +391,7 @@ internal static class ReceiptReferenceAssembler
             // A line that lost a field to the spatial check is not confirmed as a whole: Verified becomes Unverified. So is a line
             // whose row is cited by another event, a line whose rows were read with a contested amount (tile merge, transcriber
             // text) and every line when the total was only guessed from the adjacent row.
-            if ((claim.OptionalConflict || claim.Shared || totalGuessed || claim.Refs.Any(EconomicReadConflict)) &&
+            if ((claim.OptionalConflict || claim.Shared || claim.WidenedAmount || totalGuessed || claim.Refs.Any(EconomicReadConflict)) &&
                 association == AiAmountAssociation.Verified)
             {
                 association = AiAmountAssociation.Unverified;
@@ -517,6 +532,14 @@ internal static class ReceiptReferenceAssembler
                         anyForm: true);
                     covered.Add(id);
                 }
+                else if (StackedAmountBeside(evidence.Fragments[id]) is { } stacked)
+                {
+                    // Round 2 (mn3, D5): a note surely on the visual row of an accepted amount that is not printed beside its own
+                    // event's text (stacked) may be that amount's description: reported, never attached.
+                    Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Note", [id, stacked.FragmentId], [stacked.Id],
+                        ReceiptAnomalyReasons.EconomicRowAsNote, false);
+                    covered.Add(id);
+                }
                 else attachable.Add(id);
             }
             if (attachable.Count == 0) continue;
@@ -604,16 +627,23 @@ internal static class ReceiptReferenceAssembler
                 .FirstOrDefault(token => !settled.Contains(token.Value!.Value) && token.Value != subtotal);
             if (economic is not null) informational.Add((refs, economic));
         }
-        // The amounts that would explain the reconciliation are economic candidates: amounts cancelling out (invisible to it), or an
-        // amount (or all of them) equal to the gap between the declared total and the lines and adjustments (the missing row).
-        var informationalSum = informational.Sum(item => item.Token.Value!.Value);
-        var cancelling = informational.Count > 1 && informationalSum == 0m;
+        // The amounts that would explain the reconciliation are economic candidates (round 2, mn4: any subset, not only pairs):
+        // a subset of two or more cancelling out (invisible to it), or a non-empty subset equal to the gap between the declared total
+        // and the lines and adjustments (the missing rows). Bounded: beyond MaxInformationalSubset amounts every one is reported.
         var gap = totalOrder is not null && totalFact.Token?.Value is { } declared
             ? declared - SubtotalBefore(int.MaxValue) : (decimal?)null;
-        foreach (var (refs, token) in informational)
-            if (cancelling || informational.Any(other => other.Token != token && other.Token.Value == -token.Value) ||
-                (gap is { } missing and not 0m && (token.Value == missing || informationalSum == missing)))
-                Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Info", refs, [token.Id], ReceiptAnomalyReasons.EconomicRowAsInfo, false);
+        var economicInfo = new HashSet<int>();
+        if (informational.Count > MaxInformationalSubset) economicInfo.UnionWith(Enumerable.Range(0, informational.Count));
+        else
+            for (var mask = 1; mask < 1 << informational.Count; mask++)
+            {
+                var members = Enumerable.Range(0, informational.Count).Where(index => (mask & (1 << index)) != 0).ToArray();
+                var sum = members.Sum(index => informational[index].Token.Value!.Value);
+                if ((members.Length > 1 && sum == 0m) || (gap is { } missing and not 0m && sum == missing)) economicInfo.UnionWith(members);
+            }
+        foreach (var index in economicInfo.Order())
+            Anomaly(ReceiptAnomalyCodes.UncoveredAmount, "Info", informational[index].Refs, [informational[index].Token.Id],
+                ReceiptAnomalyReasons.EconomicRowAsInfo, false);
 
         // Accepted amounts and whether each is printed beside its own text (for the uncited text on its row, below).
         var acceptedAmounts = claims.Where(claim => claim.Economic && claim.Amount is not null)
@@ -846,10 +876,21 @@ internal static class ReceiptReferenceAssembler
                 .SelectMany(other => other.Refs).Where(id => id == token.FragmentId || !claim.Refs.Contains(id))
                 .Distinct(StringComparer.Ordinal).Select(id => evidence.Fragments[id]).ToArray();
             var cited = claims.SelectMany(other => other.Refs).ToHashSet(StringComparer.Ordinal);
+            var line = evidence.Fragments[token.FragmentId];
             var strangers = evidence.Fragments.Values.Where(fragment => !cited.Contains(fragment.Id) && fragment.Id != token.FragmentId &&
-                fragment.Text.Any(char.IsLetterOrDigit)).ToArray();
-            return ReceiptSpatialRules.Assess(evidence.Fragments[token.FragmentId], own, others, strangers,
-                AmountOnly(evidence.Fragments[token.FragmentId]) is not null || !HasOwnText(evidence.Fragments[token.FragmentId]));
+                fragment.Text.Any(char.IsLetterOrDigit) && (ReceiptSpatialRules.HasPosition(fragment) || NearInPrint(fragment, line, own))).ToArray();
+            return ReceiptSpatialRules.Assess(line, own, others, strangers, AmountOnly(line) is not null || !HasOwnText(line));
+        }
+
+        // A text without a position can only be placed by print order (round 2, mn6): it matters when it is printed between the
+        // token and one of the claim's own rows, or next to the token with no positioned row in between. A header far above,
+        // separated from the amount by positioned rows, is not on its row.
+        bool NearInPrint(EvidenceLine stranger, EvidenceLine line, IEnumerable<EvidenceLine> own)
+        {
+            if (own.Any(mine => Math.Min(mine.Order, line.Order) < stranger.Order && stranger.Order < Math.Max(mine.Order, line.Order)))
+                return true;
+            var (low, high) = (Math.Min(stranger.Order, line.Order), Math.Max(stranger.Order, line.Order));
+            return !evidence.Fragments.Values.Any(fragment => fragment.Order > low && fragment.Order < high && ReceiptSpatialRules.HasPosition(fragment));
         }
 
         // A printed line has text of its own when something other than its numbers, dates and currency signs is a letter.
@@ -881,6 +922,13 @@ internal static class ReceiptReferenceAssembler
         EvidenceLine Anchor(Claim claim) => claim.Refs.Where(id => id != claim.Amount!.FragmentId).Select(id => evidence.Fragments[id])
             .Where(ReceiptSpatialRules.HasPosition).OrderBy(fragment => fragment.Order).FirstOrDefault()
             ?? evidence.Fragments[claim.Amount!.FragmentId];
+
+        // The accepted amount, not printed beside its own event's text, whose row a positioned note surely shares.
+        EvidenceToken? StackedAmountBeside(EvidenceLine note)
+            => !ReceiptSpatialRules.HasPosition(note) ? null
+                : claims.Where(claim => claim.Economic && claim.Amount is not null && !claim.Outcome.OnOwnRow &&
+                        !claim.Refs.Contains(note.Id) && ReceiptSpatialRules.SameRow(note, evidence.Fragments[claim.Amount.FragmentId]) == true)
+                    .Select(claim => claim.Amount).FirstOrDefault();
 
         // An unused non-zero amount of an uncited fragment that is, or may be (both positions known), on the visual row of a note.
         EvidenceToken? AmountBesideNote(EvidenceLine note)

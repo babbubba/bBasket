@@ -96,15 +96,17 @@ internal static class ReceiptSpatialRules
     /// content that no accepted claim cites (uncited descriptions, header or footer text, rows read as notes or information).
     /// <paramref name="amountOnly"/>: the token's line prints nothing but amounts and currency signs (no text of its own).
     /// <list type="bullet">
-    /// <item>SameRow: the token shares a visual row with an own line: Verified, on its own row.</item>
+    /// <item>SameRow: the token shares a visual row with the claim's anchor (its first positioned own line, in the order given):
+    /// Verified, on its own row. Sharing a row with another own line only is not enough (stacked rules apply).</item>
     /// <item>Foreign: the token is on another claim's row and on none of its own: Conflict. Beyond: another claim's row lies
     /// between the token and every own row: Conflict.</item>
     /// <item>Stacked (an article printed on two rows, the amount on the last): Verified only when an own line is surely above the
     /// token (reading order) with no other printed line, cited or not, surely off the rows in between, and no other printed line
     /// can share the token's row. Anything uncertain is Unverified.</item>
-    /// <item>A claim citing only the token's line: on its own row when that line carries its own text (Verified with a position,
-    /// Unverified without boxes: RECEIPT-EVIDENCE-PLAN §5); an amount-only line is never Verified (nothing ties the amount to the
-    /// claim), and a Conflict when another claim's line or an uncited text is surely on its row.</item>
+    /// <item>A claim citing only the token's line: a Conflict when another claim's line is surely on its row; Unverified when an
+    /// uncited text is surely on it; otherwise on its own row when that line carries its own text (Verified with a position,
+    /// Unverified without boxes: RECEIPT-EVIDENCE-PLAN §5). An amount-only line is never Verified (nothing ties the amount to
+    /// the claim), and a Conflict when an uncited text is surely on its row too.</item>
     /// </list>
     /// An amount on its own row is never demoted by a crossing.
     /// </summary>
@@ -117,14 +119,23 @@ internal static class ReceiptSpatialRules
         if (own.Count == 0)
         {
             if (!HasPosition(token)) return new(AiAmountAssociation.Unverified, OnOwnRow: !amountOnly);
-            if (!amountOnly) return new(tokenCitedElsewhere ? AiAmountAssociation.Unverified : AiAmountAssociation.Verified, OnOwnRow: true);
-            var occupied = Any(foreignLines.Concat(strangers).Select(line => SameRow(line, token)));
-            return tokenCitedElsewhere || occupied == true
-                ? new(AiAmountAssociation.Conflict, AmountOnForeignRow) : new(AiAmountAssociation.Unverified);
+            // Row occupancy holds whatever the token's line prints (round 2, mn2: a VAT class letter beside the amount is no
+            // description): another claim's line surely on the row is a Conflict, an uncited text surely on it leaves the amount
+            // Unverified and off its own row (the uncited row is then reported).
+            var claimed = Any(foreignLines.Select(line => SameRow(line, token)));
+            var occupied = Any(strangers.Select(line => SameRow(line, token)));
+            if (claimed == true || (amountOnly && (tokenCitedElsewhere || occupied == true)))
+                return new(AiAmountAssociation.Conflict, AmountOnForeignRow);
+            if (amountOnly || occupied == true) return new(AiAmountAssociation.Unverified);
+            return new(tokenCitedElsewhere ? AiAmountAssociation.Unverified : AiAmountAssociation.Verified, OnOwnRow: true);
         }
         if (!HasPosition(token) || !own.Any(HasPosition)) return new(AiAmountAssociation.Unverified);
+        // On its own row only when the claim's anchor (its first positioned own line in print order, the description) shares the
+        // token's row (round 2, MJ1): an own secondary box (a promotion label, a VAT box) printed on another article's row does
+        // not make that row the claim's. Otherwise the stacked rules below apply.
+        var anchor = own.First(HasPosition);
+        if (SameRow(anchor, token) == true) return new(AiAmountAssociation.Verified, OnOwnRow: true);
         var ownRow = Any(own.Select(line => SameRow(line, token)));
-        if (ownRow == true) return new(AiAmountAssociation.Verified, OnOwnRow: true);
         var foreignRow = Any(others.Select(line => SameRow(line, token)));
         var beyond = Any(foreignLines.Select(line => All(own.Select(mine => Between(line, mine, token)))));
         if (ownRow == false && foreignRow == true) return new(AiAmountAssociation.Conflict, AmountOnForeignRow);

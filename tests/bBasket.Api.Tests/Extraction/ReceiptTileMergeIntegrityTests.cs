@@ -93,6 +93,50 @@ public sealed class ReceiptTileMergeIntegrityTests
         Assert.DoesNotContain(AiEvidenceConflictCodes.TileEconomicDisagreement, Codes(merged));
     }
 
+    // ---- round 2 (mn5): grouped reads compared by word multiset and by the fuller rule, as pairs are ---------------------------
+
+    private static string AssociationOfAlfa(AiReceiptLayout merged)
+    {
+        var evidence = ReceiptReferenceAssembler.Prepare(merged)!;
+        var description = evidence.Fragments.Values.First(fragment => fragment.Text.Contains("ALFA", StringComparison.Ordinal));
+        var money = evidence.Tokens.Values.First(token => token.Form == "money" && token.Value == 2.50m);
+        var refs = new[] { description.Id, money.FragmentId }.Distinct().ToArray();
+        var wire = ReceiptReferenceAssembler.Assemble(evidence,
+            new AiReceiptReferences([], [new AiReceiptEventRef("Item", refs, money.Id, null, null, null, null)]),
+            new ReceiptSegmentGeometry(0, 0, 1080, 0, 1920, 1));
+        return Assert.Single(wire.Lines).AmountAssociation!;
+    }
+
+    [Fact]
+    public void A_split_read_with_an_extra_vat_letter_box_is_the_fuller_read_without_conflict()
+    {
+        var merged = Merge([At("ARTICOLO ALFA 2,50", 960, Upper, width: .8m)],
+            [At("ARTICOLO ALFA", 962, Lower, .1m, .4m), At("2,50", 962, Lower, .7m, .1m), At("A", 962, Lower, .85m, .03m)]);
+        Assert.Empty(Codes(merged));
+        Assert.False(merged.Incomplete);
+        Assert.Single(merged.Lines.SelectMany(line => ReceiptEvidence.Read(line.Text)), token => token.Form == "money");
+        Assert.Equal("Verified", AssociationOfAlfa(merged));
+    }
+
+    [Fact]
+    public void A_split_read_whose_boxes_are_in_another_order_is_the_same_read()
+    {
+        var merged = Merge([At("ARTICOLO ALFA 2,50 A", 960, Upper, width: .8m)],
+            [At("ARTICOLO ALFA", 962, Lower, .1m, .4m), At("A", 962, Lower, .6m, .03m), At("2,50", 962, Lower, .7m, .1m)]);
+        Assert.Empty(Codes(merged));
+        Assert.False(merged.Incomplete);
+        Assert.Equal("Verified", AssociationOfAlfa(merged));
+    }
+
+    [Fact]
+    public void A_split_read_with_a_different_word_is_still_a_read_disagreement()
+    {
+        var merged = Merge([At("ARTICOLO ALFA 2,50", 960, Upper, width: .8m)],
+            [At("ARTICOLO ALFO", 962, Lower, .1m, .4m), At("2,50", 962, Lower, .7m, .1m)]);
+        Assert.Contains(AiEvidenceConflictCodes.TileReadDisagreement, Codes(merged));
+        Assert.DoesNotContain(AiEvidenceConflictCodes.TileEconomicDisagreement, Codes(merged));
+    }
+
     [Fact]
     public void Misaligned_tiles_reading_every_row_keep_each_row_once_without_conflicts()
     {

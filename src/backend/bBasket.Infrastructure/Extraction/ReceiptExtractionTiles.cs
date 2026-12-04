@@ -306,11 +306,21 @@ internal static partial class ReceiptTranscription
     /// <summary>
     /// Several reads of one physical row on at least one side: one side survives whole (the one the cut kept when each side
     /// was kept uniformly and oppositely, else the side seen farther from its tile edge, the upper on a tie) and its first read
-    /// carries the other side's joined text as a conflict unless the joined texts are equal. Economic only when the multisets
-    /// of printed money amounts differ. True when the layout must be incomplete.
+    /// carries the other side's joined text as a conflict unless the two sides read the same words (as a multiset: boxes of one
+    /// row may come in another order). As for a pair (round 2, mn5), a side whose words strictly contain the other's is the fuller
+    /// read and survives without conflict. Economic only when the multisets of printed money amounts differ. True when the
+    /// layout must be incomplete.
     /// </summary>
     private static bool ResolveGroups(Entry[] upper, Entry[] lower)
     {
+        var (wordsUpper, wordsLower) = (Words(Joined(upper)), Words(Joined(lower)));
+        var fuller = Contains(wordsUpper, wordsLower) ? upper : Contains(wordsLower, wordsUpper) ? lower : null;
+        if (fuller is not null && wordsUpper.Length != wordsLower.Length)
+        {
+            foreach (var entry in upper.Concat(lower)) entry.Keep = fuller.Contains(entry);
+            foreach (var entry in fuller) entry.Outcome = AiMergeOutcome.FusedFuller;
+            return false;
+        }
         bool? Kept(Entry[] group) => group.All(entry => entry.Keep) ? true : group.All(entry => !entry.Keep) ? false : null;
         var (keptUpper, keptLower) = (Kept(upper), Kept(lower));
         var decidedByCut = keptUpper is { } ku && keptLower is { } kl && ku != kl;
@@ -319,7 +329,7 @@ internal static partial class ReceiptTranscription
         foreach (var entry in survivors) entry.Keep = true;
         foreach (var entry in losers) entry.Keep = false;
         var (kept, lost) = (Joined(survivors), Joined(losers));
-        if (Normalize(kept) == Normalize(lost))
+        if (wordsUpper.Order(StringComparer.Ordinal).SequenceEqual(wordsLower.Order(StringComparer.Ordinal), StringComparer.Ordinal))
         {
             foreach (var entry in survivors) entry.Outcome = AiMergeOutcome.CutKept;
             return false;
@@ -330,6 +340,19 @@ internal static partial class ReceiptTranscription
         first.Conflicts.Add(new AiEvidenceConflict(
             economic ? AiEvidenceConflictCodes.TileEconomicDisagreement : AiEvidenceConflictCodes.TileReadDisagreement, lost));
         return economic || !decidedByCut;
+    }
+
+    /// <summary>The multiset <paramref name="whole"/> contains every word of the non-empty multiset <paramref name="part"/>.</summary>
+    private static bool Contains(string[] whole, string[] part)
+    {
+        if (part.Length == 0) return false;
+        var left = whole.GroupBy(word => word, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
+        foreach (var word in part)
+        {
+            if (!left.TryGetValue(word, out var count) || count == 0) return false;
+            left[word] = count - 1;
+        }
+        return true;
     }
 
     private static string Joined(IEnumerable<Entry> group)
