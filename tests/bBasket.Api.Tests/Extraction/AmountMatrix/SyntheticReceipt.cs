@@ -109,6 +109,9 @@ internal static class SyntheticReceipt
         {
             // Default fonts only: the matrix must run on a Linux CI host without installed typefaces.
             using var typeface = SKFontManager.Default.MatchFamily("Consolas") ?? SKFontManager.Default.MatchFamily("Arial") ?? SKTypeface.Default;
+            // The Linux native assets of SkiaSharp have no font manager (NoDependencies): the default typeface has no glyphs and
+            // DrawText leaves the page blank, so the refiner would find no ink. Draw a solid block per character instead.
+            var blocks = typeface.GlyphCount == 0;
             using var paint = new SKPaint { Color = SKColors.Black, IsAntialias = true };
             for (var index = 0; index < Rows.Length; index++)
             {
@@ -124,12 +127,29 @@ internal static class SyntheticReceipt
                     if (text.Length == 0) continue;
                     var (x0, x1) = columns[column];
                     var rightAligned = row.Kind != RowKind.Text && column == row.Cells.Length - 1;
-                    canvas.DrawText(text, rightAligned ? x1 : x0, baseline, rightAligned ? SKTextAlign.Right : SKTextAlign.Left, font, paint);
+                    if (blocks) DrawBlocks(canvas, text, rightAligned ? x1 : x0, baseline, font.Size, rightAligned, paint);
+                    else canvas.DrawText(text, rightAligned ? x1 : x0, baseline, rightAligned ? SKTextAlign.Right : SKTextAlign.Left, font, paint);
                 }
             }
         }
         using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
         return encoded.ToArray();
+    }
+
+    /// <summary>
+    /// Font-free ink with the footprint of a monospaced line: one block per visible character (advance 0.6 em, cap height 0.66 em
+    /// above the baseline), spaces left blank. Used only where no typeface can draw glyphs.
+    /// </summary>
+    private static void DrawBlocks(SKCanvas canvas, string text, float x, float baseline, float size, bool rightAligned, SKPaint paint)
+    {
+        var advance = size * 0.6f;
+        var start = rightAligned ? x - advance * text.Length : x;
+        for (var index = 0; index < text.Length; index++)
+        {
+            if (char.IsWhiteSpace(text[index])) continue;
+            var left = start + advance * index + advance * 0.1f;
+            canvas.DrawRect(SKRect.Create(left, baseline - size * 0.66f, advance * 0.8f, size * 0.66f), paint);
+        }
     }
 
     /// <summary>
