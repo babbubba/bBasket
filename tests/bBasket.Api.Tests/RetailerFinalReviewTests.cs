@@ -179,6 +179,85 @@ public sealed partial class RetailerProposalTests
         await AssertAllAsync(HttpStatusCode.UnprocessableEntity, "unknown_retail_chain");
     }
 
+    // ---- B5 (X4.09 D7): parked records are named by the server whatever their state, for curators only -----------------
+
+    [PostgresFact]
+    public async Task Review_items_carry_a_server_label_of_the_suspended_record_for_curators_only()
+    {
+        var owner = await Fixture.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
+        using var b = await LoginAsync(Fixture.AccountB);
+        var sfx = Suffix();
+        var brand = await CreatedIdAsync(b, "/api/v1/catalog/brands", new { name = $"Marca Sospesa {sfx}" });
+        var product = await CreatedIdAsync(b, "/api/v1/catalog/products", new { canonicalName = $"Passata Sospesa {sfx}", brandId = brand, variant = "Classica" });
+        var chain = await CreatedIdAsync(b, "/api/v1/catalog/retail-chains", new { canonicalName = $"Catena Sospesa {sfx}", country = "IT" });
+        var legal = await CreatedIdAsync(b, "/api/v1/catalog/legal-entities", new { legalName = $"Societa Sospesa {sfx}", country = "IT", vatNumber = Digits(11) });
+        var store = await CreatedIdAsync(b, "/api/v1/catalog/stores",
+            new { chainId = chain, storeCode = "SS" + sfx[..4], address = $"Via Sospesa {sfx[..4]} 7", postalCode = "00100", city = "Roma" });
+        var expected = new Dictionary<Guid, string>
+        {
+            [product] = $"Passata Sospesa {sfx} · Classica · Marca Sospesa {sfx}",
+            [chain] = $"Catena Sospesa {sfx} (IT)",
+            [legal] = $"Societa Sospesa {sfx} (IT)",
+        };
+
+        // Suspended records parked for review, dated first in the queue (it lists the oldest open items, at most 100).
+        var items = new Dictionary<Guid, Guid>();
+        await using (var scope = Fixture.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            // The code is stored normalized: the label shows it as stored.
+            var code = await db.Stores.AsNoTracking().Where(row => row.Id == store).Select(row => row.VerifiedStoreCode).SingleAsync();
+            expected[store] = $"Catena Sospesa {sfx} · Via Sospesa {sfx[..4]} 7, 00100 Roma · ({code})";
+            await db.Database.ExecuteSqlAsync($"""
+                UPDATE catalog.commercial_products SET status = 'Conflicting' WHERE id = {product};
+                UPDATE catalog.retail_chains SET status = 'Conflicting' WHERE id = {chain};
+                UPDATE catalog.retailer_legal_entities SET status = 'Conflicting' WHERE id = {legal};
+                UPDATE catalog.stores SET status = 'Conflicting', is_verified = FALSE WHERE id = {store};
+                """);
+            var created = new DateTimeOffset(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+            foreach (var (type, id) in new[] { (ProposalTargetType.CommercialProduct, product), (ProposalTargetType.Store, store),
+                         (ProposalTargetType.RetailerLegalEntity, legal), (ProposalTargetType.RetailChain, chain) })
+            {
+                var item = new CatalogReviewItem
+                {
+                    Id = Guid.NewGuid(), EntityType = type, EntityId = id, Reason = "SourceRevoked", Status = ReviewItemStatus.Open, CreatedAt = created
+                };
+                db.CatalogReviewItems.Add(item);
+                items[id] = item.Id;
+            }
+            await db.SaveChangesAsync();
+        }
+        // The public reads do not return a suspended record: only the review list can name it.
+        using (var read = await a.Http.GetAsync($"/api/v1/catalog/stores/{store}")) Assert.Equal(HttpStatusCode.NotFound, read.StatusCode);
+
+        var listed = (await GetAsync(b, "/api/v1/catalog/review/items?limit=100")).EnumerateArray()
+            .Where(row => expected.ContainsKey(row.GetProperty("entityId").GetGuid())).ToArray();
+        Assert.Equal(4, listed.Length);
+        foreach (var row in listed)
+        {
+            var id = row.GetProperty("entityId").GetGuid();
+            Assert.Equal((expected[id], "Conflicting"), (row.GetProperty("recordLabel").GetString(), row.GetProperty("currentRecordStatus").GetString()));
+        }
+
+        // Not reachable by a non-curator.
+        using (var denied = await a.Http.GetAsync("/api/v1/catalog/review/items"))
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            Assert.DoesNotContain(sfx, await denied.Content.ReadAsStringAsync());
+        }
+
+        // The resolution answers with the label too (the record is now Deprecated); the items leave the open queue.
+        foreach (var (id, item) in items)
+        {
+            using var resolved = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/items/{item}/resolve", new { resolution = "Deprecate" },
+                Guid.NewGuid().ToString("N"));
+            Assert.True(resolved.StatusCode == HttpStatusCode.OK, await resolved.Content.ReadAsStringAsync());
+            var view = await BodyAsync(resolved);
+            Assert.Equal((expected[id], "Deprecated"), (view.GetProperty("recordLabel").GetString(), view.GetProperty("currentRecordStatus").GetString()));
+        }
+    }
+
     // ---- R8-L3: the legal entity of a proposed store operates in the store's country ------------------------------------
 
     [PostgresFact]
