@@ -69,6 +69,8 @@ public sealed class ApiSmokeTests : IClassFixture<ApiFactory>
         var reprocessResponses = reprocess.GetProperty("responses");
         Assert.True(reprocessResponses.TryGetProperty("202", out _));
         Assert.False(reprocessResponses.TryGetProperty("200", out _));
+        // EV05 diagnostics are API-only for operators and deliberately outside the contract and the generated client (D7).
+        Assert.DoesNotContain(paths.EnumerateObject(), path => path.Name.Contains("/diagnostics", StringComparison.Ordinal));
     }
 
     [Fact]

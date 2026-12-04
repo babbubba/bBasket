@@ -11,13 +11,15 @@ namespace bBasket.Api.Receipts;
 /// holds AiConfigurationAdmin AND belongs to the workspace that owns the receipt (the queries are workspace-scoped, so another
 /// workspace's job is simply not found). The feature is disabled by deploy configuration by default: then and after expiry the
 /// answer is 404. Every read is audited (actor, job, artifact) before any content leaves; the audit never holds content.
+/// The routes are deliberately kept out of api-v1.json and the generated client (D7, runbook operations.md).
 /// </summary>
 internal static class ExtractionDiagnosticsEndpoints
 {
     public static void MapExtractionDiagnostics(this RouteGroupBuilder api)
     {
         var group = api.MapGroup("/receipts/{receiptId:guid}/jobs/{jobId:guid}/diagnostics")
-            .RequireAuthorization(BasketPolicies.AiConfigurationAdmin, BasketPolicies.Workspace).WithTags("Extraction diagnostics");
+            .RequireAuthorization(BasketPolicies.AiConfigurationAdmin, BasketPolicies.Workspace).WithTags("Extraction diagnostics")
+            .ExcludeFromDescription();
         group.MapGet("", ListAsync).WithName("ListExtractionDiagnostics").Produces<DiagnosticArtifactView[]>().ProducesProblem(404)
             .WithSummary("List the stored diagnostic artifacts of an extraction job (admin and workspace member; audited).");
         group.MapGet("/{artifactId:guid}", ReadAsync).WithName("ReadExtractionDiagnostic").ProducesProblem(404)

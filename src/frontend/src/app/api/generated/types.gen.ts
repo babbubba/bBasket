@@ -371,19 +371,6 @@ export type DayRow = {
     knownCostUsd: number | string;
 };
 
-export type DiagnosticArtifactView = {
-    id: string;
-    stage: string;
-    attempt: number | string;
-    pageIndex: number | string;
-    segmentIndex: number | string;
-    tileIndex: null | number | string;
-    bytes: number | string;
-    sha256: string;
-    createdAt: string;
-    expiresAt: string;
-};
-
 export type DuplicateDecisionInput = {
     decision: null | string;
     candidateReceiptId: string;
@@ -3815,54 +3802,6 @@ export type GetApiV1AdminAiUsageOpenrouterKeyResponses = {
 };
 
 export type GetApiV1AdminAiUsageOpenrouterKeyResponse = GetApiV1AdminAiUsageOpenrouterKeyResponses[keyof GetApiV1AdminAiUsageOpenrouterKeyResponses];
-
-export type ListExtractionDiagnosticsData = {
-    body?: never;
-    path: {
-        receiptId: string;
-        jobId: string;
-    };
-    query?: never;
-    url: '/api/v1/receipts/{receiptId}/jobs/{jobId}/diagnostics';
-};
-
-export type ListExtractionDiagnosticsErrors = {
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-};
-
-export type ListExtractionDiagnosticsError = ListExtractionDiagnosticsErrors[keyof ListExtractionDiagnosticsErrors];
-
-export type ListExtractionDiagnosticsResponses = {
-    /**
-     * OK
-     */
-    200: Array<DiagnosticArtifactView>;
-};
-
-export type ListExtractionDiagnosticsResponse = ListExtractionDiagnosticsResponses[keyof ListExtractionDiagnosticsResponses];
-
-export type ReadExtractionDiagnosticData = {
-    body?: never;
-    path: {
-        receiptId: string;
-        jobId: string;
-        artifactId: string;
-    };
-    query?: never;
-    url: '/api/v1/receipts/{receiptId}/jobs/{jobId}/diagnostics/{artifactId}';
-};
-
-export type ReadExtractionDiagnosticErrors = {
-    /**
-     * Not Found
-     */
-    404: ProblemDetails;
-};
-
-export type ReadExtractionDiagnosticError = ReadExtractionDiagnosticErrors[keyof ReadExtractionDiagnosticErrors];
 
 export type ListRetailChainsData = {
     body?: never;

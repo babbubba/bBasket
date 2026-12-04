@@ -3710,110 +3710,6 @@
         }
       }
     },
-    "/api/v1/receipts/{receiptId}/jobs/{jobId}/diagnostics": {
-      "get": {
-        "tags": [
-          "Extraction diagnostics"
-        ],
-        "summary": "List the stored diagnostic artifacts of an extraction job (admin and workspace member; audited).",
-        "operationId": "ListExtractionDiagnostics",
-        "parameters": [
-          {
-            "name": "receiptId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "jobId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/DiagnosticArtifactView"
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/receipts/{receiptId}/jobs/{jobId}/diagnostics/{artifactId}": {
-      "get": {
-        "tags": [
-          "Extraction diagnostics"
-        ],
-        "summary": "Read one diagnostic artifact (JSON, private content; audited).",
-        "operationId": "ReadExtractionDiagnostic",
-        "parameters": [
-          {
-            "name": "receiptId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "jobId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "artifactId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "404": {
-            "description": "Not Found",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/catalog/retail-chains": {
       "get": {
         "tags": [
@@ -10690,82 +10586,6 @@
               "string"
             ],
             "format": "double"
-          }
-        }
-      },
-      "DiagnosticArtifactView": {
-        "required": [
-          "id",
-          "stage",
-          "attempt",
-          "pageIndex",
-          "segmentIndex",
-          "tileIndex",
-          "bytes",
-          "sha256",
-          "createdAt",
-          "expiresAt"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "stage": {
-            "type": "string"
-          },
-          "attempt": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "pageIndex": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "segmentIndex": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "tileIndex": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "null",
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "bytes": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int64"
-          },
-          "sha256": {
-            "type": "string"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
           }
         }
       },
@@ -19255,9 +19075,6 @@
     },
     {
       "name": "AI usage"
-    },
-    {
-      "name": "Extraction diagnostics"
     },
     {
       "name": "Retailers"
