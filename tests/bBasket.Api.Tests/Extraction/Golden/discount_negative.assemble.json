@@ -271,5 +271,6 @@
       ],
       "Reason": "TokenOutsideCitedFragments"
     }
-  ]
+  ],
+  "SpatialRule": "spatial-v2"
 }

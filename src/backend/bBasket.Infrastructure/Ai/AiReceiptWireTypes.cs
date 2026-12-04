@@ -20,6 +20,8 @@ internal sealed record AiReceiptWireAdjustment(IReadOnlyList<string> FragmentIds
     string? Amount, string Kind, string Inclusion, string PromotionKind);
 internal sealed record AiReceiptWirePayment(IReadOnlyList<string> FragmentIds, string Method, string? Amount,
     string? Tendered, string? Change, string RawText);
+/// <summary>SpatialRule: version of the spatial association rule that assessed the lines (ADR-36); null = not assessed.</summary>
 internal sealed record AiReceiptWireExtraction(AiReceiptWireMerchant Merchant, AiReceiptWireDocument Document, AiReceiptCoverage Coverage,
     IReadOnlyList<AiReceiptWireFragment> Fragments, IReadOnlyList<AiReceiptWireLine> Lines, IReadOnlyList<AiReceiptWireAdjustment> Adjustments,
-    IReadOnlyList<AiReceiptWirePayment> Payments, IReadOnlyList<string> Warnings, IReadOnlyList<ReceiptAnomaly>? Anomalies = null);
+    IReadOnlyList<AiReceiptWirePayment> Payments, IReadOnlyList<string> Warnings, IReadOnlyList<ReceiptAnomaly>? Anomalies = null,
+    string? SpatialRule = null);

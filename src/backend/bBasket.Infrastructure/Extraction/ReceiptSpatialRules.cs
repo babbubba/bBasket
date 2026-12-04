@@ -3,25 +3,27 @@ using bBasket.Infrastructure.Ai;
 namespace bBasket.Infrastructure.Extraction;
 
 /// <summary>
-/// Versioned geometric rule spatial-v1 (ADR-36, RECEIPT-EVIDENCE-PLAN §4-§5): whether a printed token (amount, quantity, unit
-/// price, VAT rate, total, payment) can belong to the rows an accepted event or fact cites. Only boxes in segment coordinates,
-/// box quality and print order are used: no merchant, layout or wording rule.
+/// Versioned geometric rule (ADR-36, RECEIPT-EVIDENCE-PLAN §4-§5): whether a printed token (amount, quantity, unit price, VAT
+/// rate, total, payment) can belong to the rows an accepted event or fact cites. Only boxes in segment coordinates, box quality,
+/// print order and whether a printed line carries text are used: no merchant, layout or wording rule.
 /// <para>
-/// Each box may lie anywhere within a vertical tolerance of its nominal position, proportional to its height and to how it was
-/// obtained (Refined 0.10, Detected 0.25, Estimated 0.50 of the box height; an unknown quality counts as Estimated). Every
-/// relation is three-valued: true when it holds for every position within tolerance, false when it fails for every position,
-/// null otherwise (including a missing box). An association is Verified only when it is compatible with the rows for every
-/// position, Conflict only when it is incompatible for every position, Unverified otherwise: Estimated boxes never yield a false
-/// Verified nor a false Conflict. Security never depends on the interpreter's prompt: this check runs on every association,
-/// cited explicitly or recovered.
+/// spatial-v2 (EVR1, reversible constants of plan §13): the vertical offset between two boxes is uncertain by the tolerance of the
+/// less precise of the two (Refined 0.10, Detected 0.15 of its height: realistic detection noise of about 10 % keeps a printed row
+/// demonstrably one row, and the same uncertainty is not counted twice). Estimated boxes (a share of a multi-line region) and an
+/// unknown quality stay the conservative case: 0.50 of the height on each side, both added. Every relation is three-valued: true
+/// when it holds for every position within tolerance, false when it fails for every position, null otherwise (including a missing
+/// box). An association is Verified only when it is compatible with the rows for every position, Conflict only when it is
+/// incompatible for every position, Unverified otherwise: Estimated boxes never yield a false Verified nor a false Conflict.
+/// Every evidence line counts, cited or not. Security never depends on the interpreter's prompt: this check runs on every
+/// association, cited explicitly or recovered.
 /// </para>
 /// </summary>
 internal static class ReceiptSpatialRules
 {
-    public const string Version = "spatial-v1";
+    public const string Version = "spatial-v2";
 
     public const decimal RefinedTolerance = 0.10m;
-    public const decimal DetectedTolerance = 0.25m;
+    public const decimal DetectedTolerance = 0.15m;
     public const decimal EstimatedTolerance = 0.50m;
 
     /// <summary>AmountAssociationConflict: the token is printed on the visual row of another accepted event and not on its own.</summary>
@@ -34,7 +36,8 @@ internal static class ReceiptSpatialRules
     /// <summary>OnOwnRow: verified because the token shares a row with the claim's own text (not by stacking).</summary>
     public readonly record struct Outcome(AiAmountAssociation Association, string? Reason = null, bool OnOwnRow = false);
 
-    private readonly record struct Band(decimal Top, decimal Bottom, decimal Slack)
+    /// <summary>Conservative: an Estimated (or unknown-quality) box, whose uncertainty is added to the other box's.</summary>
+    private readonly record struct Band(decimal Top, decimal Bottom, decimal Slack, bool Conservative)
     {
         public decimal Height => Bottom - Top;
         public decimal Center => (Top + Bottom) / 2;
@@ -51,13 +54,16 @@ internal static class ReceiptSpatialRules
             : EstimatedTolerance;
 
     private static Band? BandOf(EvidenceLine line)
-        => line.Bbox is { Height: > 0 } box ? new Band(box.Y, box.Y + box.Height, Tolerance(line.BoxQuality) * box.Height) : null;
+        => line.Bbox is { Height: > 0 } box
+            ? new Band(box.Y, box.Y + box.Height, Tolerance(line.BoxQuality) * box.Height, Tolerance(line.BoxQuality) == EstimatedTolerance)
+            : null;
 
     public static bool HasPosition(EvidenceLine line) => BandOf(line) is not null;
 
     /// <summary>
-    /// Same visual row: vertical overlap of at least half the smaller height (the nominal rule of the assembler), for every
-    /// position within tolerance (true), for none (false), or depending on the position (null). The same line is its own row.
+    /// Same visual row: vertical overlap of at least half the smaller height (the nominal rule, see <see cref="NominalSameRow"/>),
+    /// for every position within tolerance (true), for none (false), or depending on the position (null). The pair's uncertainty
+    /// is the larger of the two tolerances, or their sum when one box is Estimated. The same line is its own row.
     /// </summary>
     public static bool? SameRow(EvidenceLine a, EvidenceLine b)
     {
@@ -65,7 +71,7 @@ internal static class ReceiptSpatialRules
         if (BandOf(a) is not { } x || BandOf(b) is not { } y) return null;
         var overlap = Math.Min(x.Bottom, y.Bottom) - Math.Max(x.Top, y.Top);
         var half = Math.Min(x.Height, y.Height) / 2;
-        var slack = x.Slack + y.Slack;
+        var slack = x.Conservative || y.Conservative ? x.Slack + y.Slack : Math.Max(x.Slack, y.Slack);
         if (overlap - slack >= half) return true;
         if (overlap + slack < half) return false;
         return null;
@@ -86,25 +92,51 @@ internal static class ReceiptSpatialRules
     /// <summary>
     /// The association of a token printed in <paramref name="token"/> with an event or fact. <paramref name="own"/> are the other
     /// lines the claim cites (never the token's line); <paramref name="others"/> the lines cited by the other accepted claims
-    /// (the token's line included when another claim cites it too). SameRow: the token shares a visual row with an own line.
-    /// Stacked: no own row, but no foreign row on the token's row and none between it and the own rows (an article printed on two
-    /// rows, the amount on the last). Foreign: the token is on another claim's row and on none of its own. Beyond: another claim's
-    /// row lies between the token and every own row. A claim citing only the token's line is on its own row: Verified when that
-    /// line has a position, Unverified without boxes (RECEIPT-EVIDENCE-PLAN §5: no box, no verification; the pairing is then only
-    /// the transcriber's reading). It is never demoted by a crossing either way.
+    /// (the token's line included when another claim cites it too); <paramref name="strangers"/> every other printed line with
+    /// content that no accepted claim cites (uncited descriptions, header or footer text, rows read as notes or information).
+    /// <paramref name="amountOnly"/>: the token's line prints nothing but amounts and currency signs (no text of its own).
+    /// <list type="bullet">
+    /// <item>SameRow: the token shares a visual row with an own line: Verified, on its own row.</item>
+    /// <item>Foreign: the token is on another claim's row and on none of its own: Conflict. Beyond: another claim's row lies
+    /// between the token and every own row: Conflict.</item>
+    /// <item>Stacked (an article printed on two rows, the amount on the last): Verified only when an own line is surely above the
+    /// token (reading order) with no other printed line, cited or not, surely off the rows in between, and no other printed line
+    /// can share the token's row. Anything uncertain is Unverified.</item>
+    /// <item>A claim citing only the token's line: on its own row when that line carries its own text (Verified with a position,
+    /// Unverified without boxes: RECEIPT-EVIDENCE-PLAN §5); an amount-only line is never Verified (nothing ties the amount to the
+    /// claim), and a Conflict when another claim's line or an uncited text is surely on its row.</item>
+    /// </list>
+    /// An amount on its own row is never demoted by a crossing.
     /// </summary>
-    public static Outcome Assess(EvidenceLine token, IReadOnlyCollection<EvidenceLine> own, IReadOnlyCollection<EvidenceLine> others)
+    public static Outcome Assess(EvidenceLine token, IReadOnlyCollection<EvidenceLine> own, IReadOnlyCollection<EvidenceLine> others,
+        IReadOnlyCollection<EvidenceLine>? strangers = null, bool amountOnly = false)
     {
-        if (own.Count == 0) return new(HasPosition(token) ? AiAmountAssociation.Verified : AiAmountAssociation.Unverified, OnOwnRow: true);
+        strangers ??= [];
+        var foreignLines = others.Where(line => !string.Equals(line.Id, token.Id, StringComparison.Ordinal)).ToArray();
+        var tokenCitedElsewhere = foreignLines.Length < others.Count;
+        if (own.Count == 0)
+        {
+            if (!HasPosition(token)) return new(AiAmountAssociation.Unverified, OnOwnRow: !amountOnly);
+            if (!amountOnly) return new(tokenCitedElsewhere ? AiAmountAssociation.Unverified : AiAmountAssociation.Verified, OnOwnRow: true);
+            var occupied = Any(foreignLines.Concat(strangers).Select(line => SameRow(line, token)));
+            return tokenCitedElsewhere || occupied == true
+                ? new(AiAmountAssociation.Conflict, AmountOnForeignRow) : new(AiAmountAssociation.Unverified);
+        }
         if (!HasPosition(token) || !own.Any(HasPosition)) return new(AiAmountAssociation.Unverified);
         var ownRow = Any(own.Select(line => SameRow(line, token)));
         if (ownRow == true) return new(AiAmountAssociation.Verified, OnOwnRow: true);
         var foreignRow = Any(others.Select(line => SameRow(line, token)));
-        var beyond = Any(others.Where(line => !string.Equals(line.Id, token.Id, StringComparison.Ordinal))
-            .Select(line => All(own.Select(mine => Between(line, mine, token)))));
+        var beyond = Any(foreignLines.Select(line => All(own.Select(mine => Between(line, mine, token)))));
         if (ownRow == false && foreignRow == true) return new(AiAmountAssociation.Conflict, AmountOnForeignRow);
         if (ownRow == false && beyond == true) return new(AiAmountAssociation.Conflict, AmountBeyondForeignRow);
-        return foreignRow == false && beyond == false ? new(AiAmountAssociation.Verified) : new(AiAmountAssociation.Unverified);
+        if (foreignRow != false || beyond != false) return new(AiAmountAssociation.Unverified);
+        // Stacked: every other printed line (cited or not) surely off the token's row, and an own line surely above the token with
+        // every other printed line surely outside the rows between them.
+        var foreignOrStranger = foreignLines.Concat(strangers).ToArray();
+        if (Any(strangers.Select(line => SameRow(line, token))) != false) return new(AiAmountAssociation.Unverified);
+        var stacked = own.Any(mine => Above(mine, token) == true &&
+            foreignOrStranger.All(line => Between(line, mine, token) == false));
+        return stacked ? new(AiAmountAssociation.Verified) : new(AiAmountAssociation.Unverified);
     }
 
     /// <summary>
@@ -178,6 +210,8 @@ internal static class ReceiptSpatialRules
         var y = BandOf(b)!.Value;
         return Math.Min(x.Bottom, y.Bottom) - Math.Max(x.Top, y.Top) >= Math.Min(x.Height, y.Height) / 2;
     }
+
+    public static bool NominalSameRow(EvidenceLine a, EvidenceLine b) => HasPosition(a) && HasPosition(b) && Nominal(a, b);
 
     private static bool? And(bool? a, bool? b) => a == false || b == false ? false : a == true && b == true ? true : null;
 

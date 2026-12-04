@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using System.Security.Cryptography;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
@@ -186,9 +185,12 @@ internal static partial class ReceiptTranscription
     /// other (a price omitted at the top edge of the lower tile), give one row without conflict. Two discordant reads of the same
     /// physical row always give exactly one row, whichever side of the cut their boxes fall on: the one the cut kept, or, when the
     /// cut kept both or neither, the one seen farther from its own tile edge (the upper on a tie); the other read travels as a
-    /// conflict (TileReadDisagreement, TileEconomicDisagreement when the money tokens differ, TileRowDuplicated when both were
-    /// kept) and the layout is incomplete whenever the conflict is economic or the cut could not decide. A read in an overlap that
-    /// no read of the other tile overlaps is kept even on the wrong side of the cut, and the layout is incomplete.
+    /// conflict (TileReadDisagreement, TileEconomicDisagreement when the printed money amounts differ as a multiset, read by the
+    /// evidence tokenizer with their signs, TileRowDuplicated when both were kept) and the layout is incomplete whenever the
+    /// conflict is economic or the cut could not decide. A row read as one box by a tile and as several boxes by the other is
+    /// compared as one row (joined left to right): a structural difference alone is never economic. A read in an overlap that no
+    /// read of the other tile can stand for (none at the same place or with the same text) is kept even on the wrong side of the
+    /// cut, and the layout is incomplete.
     /// A row without a box that may lie in an overlap is kept and the layout is marked incomplete.
     /// </summary>
     public static AiReceiptLayout Merge(IReadOnlyList<TileLayout> tiles, int segmentHeight)
@@ -230,6 +232,17 @@ internal static partial class ReceiptTranscription
             foreach (var (a, b) in pairs)
             {
                 if (used.Contains(a) || used.Contains(b)) continue;
+                // One physical row read whole by one tile and split into several boxes by the other (a table row against its
+                // label and amount boxes): the reads of each side at the same place are compared as one row, so a difference
+                // of structure alone is never an economic disagreement (EVR1 addendum A).
+                var groupA = upper.Where(x => x == a || (!used.Contains(x) && x != a && SamePlace(x, b) && !lower.Any(y => y != b && !used.Contains(y) && Closer(x, y, b)))).ToArray();
+                var groupB = lower.Where(y => y == b || (!used.Contains(y) && y != b && SamePlace(a, y) && !upper.Any(x => x != a && !used.Contains(x) && Closer(y, x, a)))).ToArray();
+                if (groupA.Length > 1 || groupB.Length > 1)
+                {
+                    foreach (var entry in groupA.Concat(groupB)) used.Add(entry);
+                    incomplete |= ResolveGroups(groupA, groupB);
+                    continue;
+                }
                 used.Add(a);
                 used.Add(b);
                 var sameRole = a.Line.Role == b.Line.Role;
@@ -257,11 +270,14 @@ internal static partial class ReceiptTranscription
                 incomplete |= ResolveDiscordant(a, b);
             }
 
-            // A read the cut drops that nothing of the other tile overlaps is the only evidence of its row: kept, flagged.
+            // A read the cut drops that no read of the other tile can stand for (none at the same place, none with the same
+            // text among those its box overlaps) is the only evidence of its row: kept, flagged. Misaligned tiles shift a row
+            // onto its neighbour's box without making it the same row (m7).
             foreach (var (side, others) in new[] { (upper, lower), (lower, upper) })
                 foreach (var entry in side)
                     if (!entry.Keep && !used.Contains(entry) &&
-                        !others.Any(other => Math.Abs(other.Center!.Value - entry.Center!.Value) < (other.Height + entry.Height) / 2))
+                        !others.Any(other => Math.Abs(other.Center!.Value - entry.Center!.Value) < (other.Height + entry.Height) / 2 &&
+                            (SamePlace(entry, other) || SameText(entry, other))))
                     {
                         entry.Keep = true;
                         incomplete = true;
@@ -274,7 +290,7 @@ internal static partial class ReceiptTranscription
     /// <summary>Two discordant reads of one physical row: exactly one survives and carries the other as a conflict. True when the layout must be incomplete.</summary>
     private static bool ResolveDiscordant(Entry a, Entry b)
     {
-        var economic = !MoneyTokens(a.Line.Text).SequenceEqual(MoneyTokens(b.Line.Text));
+        var economic = !Money(a.Line.Text).SequenceEqual(Money(b.Line.Text));
         var decidedByCut = a.Keep != b.Keep;
         var survivor = decidedByCut ? (a.Keep ? a : b) : b.Depth > a.Depth ? b : a;
         var other = survivor == a ? b : a;
@@ -287,13 +303,45 @@ internal static partial class ReceiptTranscription
         return economic || !decidedByCut;
     }
 
-    private static string[] MoneyTokens(string text)
-        => [.. text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
-            .Select(word => word.Trim('*', '€', '-', '−', '+'))
-            .Where(word => MoneyToken().IsMatch(word)).Select(word => word.Replace(',', '.')).Order(StringComparer.Ordinal)];
+    /// <summary>
+    /// Several reads of one physical row on at least one side: one side survives whole (the one the cut kept when each side
+    /// was kept uniformly and oppositely, else the side seen farther from its tile edge, the upper on a tie) and its first read
+    /// carries the other side's joined text as a conflict unless the joined texts are equal. Economic only when the multisets
+    /// of printed money amounts differ. True when the layout must be incomplete.
+    /// </summary>
+    private static bool ResolveGroups(Entry[] upper, Entry[] lower)
+    {
+        bool? Kept(Entry[] group) => group.All(entry => entry.Keep) ? true : group.All(entry => !entry.Keep) ? false : null;
+        var (keptUpper, keptLower) = (Kept(upper), Kept(lower));
+        var decidedByCut = keptUpper is { } ku && keptLower is { } kl && ku != kl;
+        var upperWins = decidedByCut ? keptUpper == true : upper.Max(entry => entry.Depth) >= lower.Max(entry => entry.Depth);
+        var (survivors, losers) = upperWins ? (upper, lower) : (lower, upper);
+        foreach (var entry in survivors) entry.Keep = true;
+        foreach (var entry in losers) entry.Keep = false;
+        var (kept, lost) = (Joined(survivors), Joined(losers));
+        if (Normalize(kept) == Normalize(lost))
+        {
+            foreach (var entry in survivors) entry.Outcome = AiMergeOutcome.CutKept;
+            return false;
+        }
+        var economic = !Money(kept).SequenceEqual(Money(lost));
+        var first = survivors.OrderBy(entry => entry.Line.Bbox?.X ?? 0).First();
+        first.Outcome = AiMergeOutcome.ConflictKept;
+        first.Conflicts.Add(new AiEvidenceConflict(
+            economic ? AiEvidenceConflictCodes.TileEconomicDisagreement : AiEvidenceConflictCodes.TileReadDisagreement, lost));
+        return economic || !decidedByCut;
+    }
 
-    [GeneratedRegex(@"^\d+[.,]\d{2}$")]
-    private static partial Regex MoneyToken();
+    private static string Joined(IEnumerable<Entry> group)
+        => string.Join(' ', group.OrderBy(entry => entry.Line.Bbox?.X ?? 0).Select(entry => entry.Line.Text));
+
+    /// <summary>True when <paramref name="entry"/> is closer to <paramref name="rival"/> than to <paramref name="partner"/>.</summary>
+    private static bool Closer(Entry entry, Entry rival, Entry partner)
+        => SamePlace(entry, rival) && Math.Abs(entry.Center!.Value - rival.Center!.Value) < Math.Abs(entry.Center!.Value - partner.Center!.Value);
+
+    /// <summary>The printed money amounts of a text, signs included, by the evidence tokenizer (m1): a sorted multiset.</summary>
+    private static decimal[] Money(string text)
+        => [.. ReceiptEvidence.Read(text).Where(token => token.Form == "money").Select(token => token.Value!.Value).Order()];
 
     private static AiLayoutLine Finish(Entry entry) => entry.Line with
     {

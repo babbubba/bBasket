@@ -111,9 +111,15 @@ public sealed record AiReceiptAdjustment(IReadOnlyList<string> FragmentIds, stri
     string? Amount, string Kind, string Inclusion, string PromotionKind, IReadOnlyList<AiEvidence> Evidence);
 public sealed record AiReceiptPayment(IReadOnlyList<string> FragmentIds, string Method, string? Amount,
     string? Tendered, string? Change, string RawText, IReadOnlyList<AiEvidence> Evidence);
+/// <summary>
+/// SpatialRule (ADR-36, additive): version of the spatial association rule that assessed this segment (ReceiptSpatialRules.Version),
+/// recorded once per segment checkpoint; null = not assessed (checkpoints written before EV), omitted from the JSON when null.
+/// When it is set, every line was assessed: a line without an association is never trusted.
+/// </summary>
 public sealed record AiReceiptExtraction(AiReceiptMerchant Merchant, AiReceiptDocument Document, AiReceiptCoverage Coverage,
     IReadOnlyList<AiReceiptFragment> Fragments, IReadOnlyList<AiReceiptLine> Lines, IReadOnlyList<AiReceiptAdjustment> Adjustments,
-    IReadOnlyList<AiReceiptPayment> Payments, IReadOnlyList<string> Warnings, IReadOnlyList<ReceiptAnomaly>? Anomalies = null);
+    IReadOnlyList<AiReceiptPayment> Payments, IReadOnlyList<string> Warnings, IReadOnlyList<ReceiptAnomaly>? Anomalies = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SpatialRule = null);
 
 /// <summary>
 /// Printed economic content that deterministic validation could not accept. It carries the printed text the model pointed at
@@ -164,6 +170,21 @@ public static class ReceiptAnomalyReasons
     public const string TextCellsDisagree = AiEvidenceConflictCodes.TextCellsDisagree;
     /// <summary>UncoveredAmount: the transcriber's text of a row prints an amount that its cells do not.</summary>
     public const string AmountOnlyInText = AiEvidenceConflictCodes.AmountOnlyInText;
+    /// <summary>
+    /// AmountAssociationConflict (amounts kept, line at most Unverified): the same printed row is cited by two purchase or
+    /// adjustment events; which one it belongs to is for the owner to say.
+    /// </summary>
+    public const string RowCitedByTwoEvents = "RowCitedByTwoEvents";
+    /// <summary>
+    /// UncitedRow: printed text nothing cites lies on the visual row of an accepted amount that is not printed beside its own
+    /// text (stacked or amount-only): the amount may belong to that uncited row.
+    /// </summary>
+    public const string UncitedTextOnAmountRow = "UncitedTextOnAmountRow";
+    /// <summary>
+    /// UncoveredAmount: a row cited as informational (Info) before the printed total prints an amount that is neither a
+    /// settled amount (total, payment) nor the running subtotal of the rows above it: an economic row read as information.
+    /// </summary>
+    public const string EconomicRowAsInfo = "EconomicRowAsInfo";
 }
 
 /// <summary>Warnings of the canonical-evidence checks and recoveries (ADR-36). Constants, never model text.</summary>
@@ -177,6 +198,10 @@ public static class ReceiptExtractionWarnings
     public const string TotalFromAdjacentRow = "TotalFromAdjacentRow";
     /// <summary>Two tile reads of the same printed row disagreed; one was kept and the other recorded as a conflict.</summary>
     public const string TileReadDisagreement = AiEvidenceConflictCodes.TileReadDisagreement;
+    /// <summary>The transcriber's text of a row disagrees with its cells in words only (no amount differs): the cells are canonical.</summary>
+    public const string TextCellsDisagree = AiEvidenceConflictCodes.TextCellsDisagree;
+    /// <summary>Uncited printed text lies on the visual row of an amount printed beside its own text (or may lie there).</summary>
+    public const string UncitedTextOnAmountRow = ReceiptAnomalyReasons.UncitedTextOnAmountRow;
 }
 
 /// <summary>

@@ -476,10 +476,11 @@ public sealed class ReceiptSpatialAssociationTests(ITestOutputHelper output)
     // ---- rule constants and visual rows -------------------------------------------------------------------------------------------
 
     [Fact]
-    public void Spatial_v1_tolerances_follow_the_box_quality()
+    public void Spatial_v2_tolerances_follow_the_box_quality()
     {
-        Assert.Equal("spatial-v1", ReceiptSpatialRules.Version);
-        Assert.Equal((.10m, .25m, .50m, .50m), (ReceiptSpatialRules.Tolerance("Refined"), ReceiptSpatialRules.Tolerance("Detected"),
+        // EVR1: spatial-v2 recalibrates Detected from 0.25 to 0.15 (see ReceiptSpatialCalibrationTests).
+        Assert.Equal("spatial-v2", ReceiptSpatialRules.Version);
+        Assert.Equal((.10m, .15m, .50m, .50m), (ReceiptSpatialRules.Tolerance("Refined"), ReceiptSpatialRules.Tolerance("Detected"),
             ReceiptSpatialRules.Tolerance("Estimated"), ReceiptSpatialRules.Tolerance(null)));
         // The same offset (0.3 of the height) is surely one row for refined boxes and uncertain for estimated ones.
         EvidenceLine Box(string id, decimal top, string quality) => new(id, 1, id, new AiBoundingBox(0, top, 1, .02m), quality);

@@ -245,6 +245,9 @@
   ],
   "Adjustments": [],
   "Payments": [],
-  "Warnings": [],
-  "Anomalies": []
+  "Warnings": [
+    "UncitedTextOnAmountRow"
+  ],
+  "Anomalies": [],
+  "SpatialRule": "spatial-v2"
 }

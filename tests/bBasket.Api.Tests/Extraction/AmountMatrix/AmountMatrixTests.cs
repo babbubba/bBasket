@@ -6,7 +6,7 @@ using Xunit.Abstractions;
 namespace bBasket.Api.Tests.Extraction.AmountMatrix;
 
 /// <summary>
-/// EV06b: amount matrix. Every scenario x oracle mode (16 scenarios + 3 custom cases, 2 modes each) runs the real extraction code
+/// EV06b: amount matrix. Every scenario x oracle mode (16 scenarios + the custom cases, 2 modes each) runs the real extraction code
 /// offline on a synthetic receipt (see <see cref="AmountMatrixPipeline"/>). The active tests assert the TARGET behaviour of
 /// <see cref="Expectations"/> where the current code already meets it; the gaps still open are skipped theories naming the work
 /// package that closes them. Run with <c>dotnet test --filter AmountMatrix</c>; the human-readable matrix goes to the test output
@@ -86,7 +86,31 @@ public sealed class AmountMatrixTests(ITestOutputHelper output)
     {
         Assert.Equal(TranscriberAnswers.All.Length * OracleModes.All.Length, Expectations.All.Count);
         Assert.Equal(Expectations.All.Count, Expectations.All.Select(item => item.Id).Distinct().Count());
-        Assert.Equal(16, TranscriberAnswers.All.Count(scenario => scenario.Name is not ("ROT" or "DNOTE" or "NULLAMT")));
+        Assert.Equal(16, TranscriberAnswers.All.Count(scenario => !TranscriberAnswers.Custom.Contains(scenario.Name)));
+        Assert.All(TranscriberAnswers.Custom, name => Assert.Single(TranscriberAnswers.All, scenario => scenario.Name == name));
+    }
+
+    /// <summary>EVR1 invariant: every Verified amount is printed on its own printed row, in every scenario and oracle mode.</summary>
+    [Theory]
+    [MemberData(nameof(Every))]
+    public async Task Every_verified_amount_is_on_its_own_printed_row(string scenario, string mode)
+    {
+        var run = await Run(scenario, mode);
+        Assert.True((run.ForeignVerified ?? []).Count == 0, $"{run.Id}:\n  {string.Join("\n  ", run.ForeignVerified ?? [])}");
+    }
+
+    /// <summary>EVR1 (economic review H5D): the overlap row read differently by the two tiles is never Verified.</summary>
+    [Theory]
+    [InlineData("H5D", "both")]
+    [InlineData("H5D", "desc")]
+    [InlineData("H5D0", "both")]
+    [InlineData("H5D0", "desc")]
+    public async Task The_row_the_tiles_disagree_on_is_never_verified(string scenario, string mode)
+    {
+        var run = await Run(scenario, mode);
+        var tonno = Assert.Single(run.Rows, row => row.Subject.StartsWith("TONNO", StringComparison.Ordinal));
+        Assert.NotEqual("Verified", tonno.Association);
+        Assert.Contains(tonno.Outcome, new[] { RowOutcome.Assembled, RowOutcome.Flagged });
     }
 
     [Fact]

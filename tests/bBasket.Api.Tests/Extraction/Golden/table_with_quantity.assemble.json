@@ -237,7 +237,9 @@
       "RawText": "CARTA DI CREDITO 8,20"
     }
   ],
-  "Warnings": [],
+  "Warnings": [
+    "UncitedTextOnAmountRow"
+  ],
   "Anomalies": [
     {
       "Code": "UncoveredAmount",
@@ -251,5 +253,6 @@
       ],
       "Reason": "UnusedAmountInCitedRows"
     }
-  ]
+  ],
+  "SpatialRule": "spatial-v2"
 }

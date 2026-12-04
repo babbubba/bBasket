@@ -278,5 +278,6 @@
     }
   ],
   "Warnings": [],
-  "Anomalies": []
+  "Anomalies": [],
+  "SpatialRule": "spatial-v2"
 }

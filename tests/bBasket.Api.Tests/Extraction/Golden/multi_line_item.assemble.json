@@ -188,5 +188,6 @@
     "AmountAssociationUnverified",
     "MissingFact:Date"
   ],
-  "Anomalies": []
+  "Anomalies": [],
+  "SpatialRule": "spatial-v2"
 }
