@@ -4,7 +4,7 @@
 
 **Non verificato:** screen reader reale, telefono fisico/PWA install, righe promozionali reali, scontrini reali (accettazione solo sintetica). Stack di prova `bbasket-x4acc` fermo con volumi e cartella privata `%LOCALAPPDATA%\bBasket\x4acc-20261204` conservati (rimuovere quando non servono).
 
-**Prossimi passi:** release `v0.1.0-beta.2` (prerelease da `main` = `dev`), aggiornamento ambiente personale con `Update-BBasket.ps1` (backup + rollback automatico). OR11 (issue #2 punto 3, `feature/or11-data-policy`) è di un'altra sessione, non integrato.
+**Release `v0.1.0-beta.2` (2026-12-04):** prerelease da `main` = `dev` `c8cd245` (CI verde), workflow Release PASS, immagini GHCR `bbasket-{api,web}:0.1.0-beta.2`, bundle + SHA-256 allegati. **Ambiente personale `bbasket-personal` aggiornato** a 0.1.0-beta.2 con `Update-BBasket.ps1` (bundle dal tag in `%LOCALAPPDATA%\bBasket\releases\0.1.0-beta.2`): exit 0, 23 migrazioni (ultima `X4PrintedHandleStoreSearch`), login/ready/`/prezzi`/`/prezzi/fonti` 200, controlli RUNBOOK a 0; backup pre-aggiornamento `backups-bbasket-personal\bbasket-personal-20261204-083817-v0.1.0-beta.1`. Prossimo: collaudo utente X4 su scontrini reali. OR11 (issue #2 punto 3, `feature/or11-data-policy`) è di un'altra sessione, non integrato.
 
 ---
 
