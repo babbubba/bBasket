@@ -218,6 +218,30 @@ public sealed class AiUsageLedgerTests(UsageDatabase db) : IClassFixture<UsageDa
     }
 
     [PostgresFact]
+    public async Task A_call_cancelled_after_it_left_records_the_policy_it_was_sent_with_and_a_call_never_sent_records_none()
+    {
+        var sent = Guid.NewGuid();
+        var notSent = Guid.NewGuid();
+        using var cancel = new CancellationTokenSource();
+        AiProviderConnection? connection = new("https://openrouter.ai/api/v1", "key-not-real", 1, 1, AiDataMode.Permissive);
+        var harness = db.Harness(new OpenRouterProvider(new HttpClient(new SentThenCut(cancel)), () => connection));
+
+        // The request reached the transport (the provider may hold it), then the caller gave up: no result, no usage, but the
+        // ledger still knows which policy the request carried.
+        var cut = await harness.RunAsync(AiContracts.Receipt, PinFor(AiProviderKind.OpenRouter), sent, Text, cancel.Token);
+        Assert.Equal(AiFailureCode.Cancelled, cut.Failure?.Code);
+        var row = Assert.Single(await db.RowsAsync(sent));
+        Assert.Equal((AiProviderOutcome.Unknown, AiCostStatus.Unknown, "Cancelled", "permissive"),
+            (row.ProviderOutcome, row.CostStatus, row.ErrorCode, row.DataPolicy));
+
+        // Not configured: refused before any request is built, so no policy was applied to anything.
+        connection = null;
+        Assert.Equal(AiFailureCode.Unavailable, (await harness.RunAsync(AiContracts.Receipt, PinFor(AiProviderKind.OpenRouter), notSent, Text,
+            default)).Failure?.Code);
+        Assert.Null(Assert.Single(await db.RowsAsync(notSent)).DataPolicy);
+    }
+
+    [PostgresFact]
     public async Task Stale_pending_rows_become_unknown_after_fifteen_minutes()
     {
         var operation = Guid.NewGuid();
@@ -276,6 +300,17 @@ public sealed class AiUsageLedgerTests(UsageDatabase db) : IClassFixture<UsageDa
             await using var scope = recorderAdmin.CreateAsyncScope();
             await AiUsageBudgetStore.SaveAsync(scope.ServiceProvider.GetRequiredService<BasketDbContext>(), 0.01m, 80, false, 1,
                 DateTimeOffset.UtcNow, default);
+        }
+    }
+
+    /// <summary>Transport that receives the request, then the caller cancels while it is still held.</summary>
+    private sealed class SentThenCut(CancellationTokenSource caller) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            await caller.CancelAsync();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+            throw new InvalidOperationException("The request is never answered.");
         }
     }
 
@@ -533,6 +568,27 @@ public sealed class AiUsageReportingTests(IdentityDatabase factory)
             using var response = await admin.GetAsync("/api/v1/admin/ai/usage/" + bad);
             Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         }
+    }
+
+    [PostgresFact]
+    public async Task Calls_expose_the_data_policy_each_openrouter_call_was_sent_with()
+    {
+        var at = Utc(2037, 2, 2, 9);
+        var permissive = Row(at, cost: 0.01m);
+        permissive.DataPolicy = "permissive";
+        var protectedCall = Row(at.AddMinutes(1), cost: 0.01m);
+        protectedCall.DataPolicy = "protected";
+        var local = Row(at.AddMinutes(2), AiProviderKind.Sparky, status: AiCostStatus.NotApplicable);
+        await SeedAsync(permissive, protectedCall, local);
+        using var admin = await AdminAsync();
+
+        var calls = await GetAsync(admin, "/api/v1/admin/ai/usage/calls?from=2037-02-02&to=2037-02-03");
+        var policies = calls.GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("id").GetGuid(), item => item.GetProperty("dataPolicy"));
+        Assert.Equal(3, policies.Count);
+        Assert.Equal("permissive", policies[permissive.Id].GetString());
+        Assert.Equal("protected", policies[protectedCall.Id].GetString());
+        Assert.Equal(JsonValueKind.Null, policies[local.Id].ValueKind);
     }
 
     [PostgresFact]
