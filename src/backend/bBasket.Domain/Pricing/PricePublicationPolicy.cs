@@ -107,7 +107,6 @@ public enum PriceQuality { Normalized, PackPrice }
 public static class PricePublicationPolicy
 {
     public const string PolicyVersion = "eligibility-v2";
-    public const string AmountAssociationUnverified = "AmountAssociationUnverified";
     /// <summary>Stored as the source/observation rule version: normalization rule plus eligibility policy.</summary>
     public const string RuleVersion = PriceNormalizer.RuleVersion + "+" + PolicyVersion;
     public const decimal MarketNumericExclusiveLimit = 100_000_000_000_000m;
@@ -126,7 +125,7 @@ public static class PricePublicationPolicy
         if (!facts.StoreVerified) return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.IdentitySuspended);
         if (facts.FormatId is not null && !facts.FormatVerified) return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.IdentitySuspended);
 
-        if (!AmountTrusted(facts.AmountAssociation)) return new(PriceSourceOutcome.PendingReview, AmountAssociationUnverified);
+        if (!AmountTrusted(facts.AmountAssociation)) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.AmountAssociationUnverified);
         if (facts.Currency is not { Length: 3 } currency || !currency.All(char.IsAsciiLetter))
             return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.CurrencyUnknown);
         if (!facts.QuantityKnown || facts.Quantity is not > 0m) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.QuantityUncertain);

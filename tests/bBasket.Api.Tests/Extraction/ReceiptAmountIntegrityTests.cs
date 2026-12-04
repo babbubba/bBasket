@@ -404,7 +404,7 @@ public sealed class ReceiptAmountIntegrityTests
         var published = Eligibility(checkpoint, checkpoint.Lines[0]);
         Assert.Equal(PriceSourceOutcome.Published, published.Outcome);
         var held = Eligibility(checkpoint, checkpoint.Lines[1]);
-        Assert.Equal((PriceSourceOutcome.PendingReview, PricePublicationPolicy.AmountAssociationUnverified), (held.Outcome, held.Reason));
+        Assert.Equal((PriceSourceOutcome.PendingReview, PriceSourceReasons.AmountAssociationUnverified), (held.Outcome, held.Reason));
 
         // A checkpoint written before EV (no rule recorded, no association) keeps the history's eligibility (D4).
         var legacy = checkpoint with { SpatialRule = null, Lines = [checkpoint.Lines[0] with { AmountAssociation = null }] };

@@ -19,6 +19,8 @@ public static class PriceSourceReasons
     public const string QuantityUncertain = "QuantityUncertain";
     public const string SaleUnitUnknown = "SaleUnitUnknown";
     public const string PriceUnknown = "PriceUnknown";
+    /// <summary>eligibility-v2 (ADR-36): the line amount's association with its printed row is Unverified or in Conflict.</summary>
+    public const string AmountAssociationUnverified = "AmountAssociationUnverified";
     public const string PersonalDiscountNotSeparable = "PersonalDiscountNotSeparable";
     public const string AttributionUnknown = "AttributionUnknown";
     public const string FormatUnitUnknown = "FormatUnitUnknown";
@@ -31,8 +33,8 @@ public static class PriceSourceReasons
     [
         Evaluating, MarketDerivationPending, ReceiptVoided, ReceiptRevisionSuperseded, ReceiptDiscrepancy, NotAProductLine,
         VerifiedIdentityRequired, IdentitySuspended, CurrencyUnknown, QuantityUncertain, SaleUnitUnknown, PriceUnknown,
-        PersonalDiscountNotSeparable, AttributionUnknown, FormatUnitUnknown, PriceOutsidePrecision, NormalizationUnknown,
-        PriceOptInRequired, Eligible
+        AmountAssociationUnverified, PersonalDiscountNotSeparable, AttributionUnknown, FormatUnitUnknown, PriceOutsidePrecision,
+        NormalizationUnknown, PriceOptInRequired, Eligible
     ];
 }
 
@@ -87,6 +89,8 @@ public static class PriceSourceAdvice
             [PriceSourceReasons.QuantityUncertain] = _ => [CorrectQuantity],
             [PriceSourceReasons.SaleUnitUnknown] = _ => [CorrectQuantity],
             [PriceSourceReasons.PriceUnknown] = _ => [CorrectPrice],
+            // The owner opens the receipt and edits or confirms the line amount (attestation); retyping the same value is not enough.
+            [PriceSourceReasons.AmountAssociationUnverified] = _ => [ReviewReceipt],
             [PriceSourceReasons.PersonalDiscountNotSeparable] = _ => NoAction,
             [PriceSourceReasons.AttributionUnknown] = _ => [ReviewReceipt],
             [PriceSourceReasons.FormatUnitUnknown] = _ => [WaitForCuratorReview],

@@ -1,3 +1,4 @@
+using System.Reflection;
 using bBasket.Domain.Pricing;
 using Xunit;
 
@@ -208,6 +209,34 @@ public sealed class PricePublicationPolicyTests
     [Fact]
     public void An_unknown_association_value_is_never_trusted()
         => Assert.Equal(("PendingReview", "AmountAssociationUnverified"), Pair(Eligible(f => f with { AmountAssociation = (LineAmountAssociation)99 })));
+
+    [Fact]
+    public void Every_reason_the_policy_returns_is_a_listed_source_reason_with_an_advice_rule()
+    {
+        // One change per branch of Decide (and of the discount attribution): the reasons reached must be exactly the listed ones
+        // the policy owns, so a reason declared or returned elsewhere fails here instead of reaching the owner without advice.
+        var changes = new Func<PriceSourceFacts, PriceSourceFacts>[]
+        {
+            f => f, f => f with { ReceiptActive = false }, f => f with { RevisionCurrent = false }, f => f with { Reconciled = false },
+            f => f with { LineKind = PriceLineKind.Return }, f => f with { ProductId = null }, f => f with { ProductVerified = false },
+            f => f with { AmountAssociation = LineAmountAssociation.Unverified }, f => f with { Currency = null },
+            f => f with { QuantityKnown = false }, f => f with { SaleUnit = "scatola" }, f => f with { NetAmount = null },
+            f => f with { LineDiscounts = [new LineDiscountFact(null, DiscountOrigin.Personal)] },
+            f => f with { LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.Unknown)] },
+            f => f with { Format = new FormatFact(400m, "xyz", null, null, null, null) },
+            f => f with { Format = new FormatFact(1000m, "g", null, null, 6, 400m) },
+            f => f with { Quantity = 0.000001m, NetAmount = 999_999_999m }, f => f with { Authorized = false }
+        };
+        var reasons = changes.Select(change => PricePublicationPolicy.Decide(Eligible(change)).Reason).Distinct().Order().ToArray();
+
+        Assert.All(reasons, reason => Assert.True(PriceSourceAdvice.Rules.ContainsKey(reason), reason));
+        // Evaluating and MarketDerivationPending are written by the projection and the T28 migration, never by the policy.
+        Assert.Equal(PriceSourceReasons.All.Except([PriceSourceReasons.Evaluating, PriceSourceReasons.MarketDerivationPending]).Order(), reasons);
+        // The policy declares only its versions: a new reason constant belongs in PriceSourceReasons (and in PriceSourceAdvice.Rules).
+        var constants = typeof(PricePublicationPolicy).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            .Where(field => field is { IsLiteral: true, FieldType.Name: nameof(String) }).Select(field => field.Name).Order().ToArray();
+        Assert.Equal([nameof(PricePublicationPolicy.PolicyVersion), nameof(PricePublicationPolicy.RuleVersion)], constants);
+    }
 
     [Theory]
     [InlineData("g", PriceUnit.Gram)]

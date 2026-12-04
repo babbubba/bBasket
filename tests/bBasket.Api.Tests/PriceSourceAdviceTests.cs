@@ -52,6 +52,9 @@ public sealed class PriceSourceAdviceTests
         Assert.Equal(["Reevaluate"], PriceSourceAdvice.For(PriceSourceReasons.IdentitySuspended, Facts(verified: true)));
         Assert.Equal(["Reevaluate"], PriceSourceAdvice.For(PriceSourceReasons.Evaluating, Facts()));
         Assert.Equal(["CorrectQuantity"], PriceSourceAdvice.For(PriceSourceReasons.QuantityUncertain, Facts(verified: true, sharing: true)));
+        // EV (ADR-36): an unverified amount sends the owner to the receipt to edit or confirm the line amount, whatever the facts.
+        Assert.Equal(["ReviewReceipt"], PriceSourceAdvice.For(PriceSourceReasons.AmountAssociationUnverified, Facts()));
+        Assert.Equal(["ReviewReceipt"], PriceSourceAdvice.For(PriceSourceReasons.AmountAssociationUnverified, Facts(verified: true, sharing: true)));
         Assert.Equal(["None"], PriceSourceAdvice.For("SomethingNew", Facts()));
         Assert.Equal(["None"], PriceSourceAdvice.For(null, Facts()));
     }

@@ -85,6 +85,7 @@ export const sourceReasonLabels: Record<string, string> = {
   QuantityUncertain: 'La quantità acquistata non è documentata o non è certa.',
   SaleUnitUnknown: 'L’unità di vendita non è riconosciuta.',
   PriceUnknown: 'L’importo netto della riga non è noto.',
+  AmountAssociationUnverified: 'Importo da verificare: apri lo scontrino e conferma o correggi l’importo della riga.',
   AttributionUnknown: 'Non è chiaro se lo sconto è incluso nel prezzo della riga.',
   PersonalDiscountNotSeparable: 'Sconto personale non separabile: il prezzo non rappresenta lo scaffale.',
   FormatUnitUnknown: 'L’unità del formato di catalogo non è riconosciuta.',
