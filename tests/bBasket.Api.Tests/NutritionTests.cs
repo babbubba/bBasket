@@ -300,6 +300,8 @@ public sealed class NutritionTests(IdentityDatabase factory)
         var item = Assert.Single(review.GetProperty("items").EnumerateArray());
         Assert.Equal("NutritionProfile", item.GetProperty("type").GetString());
         Assert.Equal(3, item.GetProperty("fields").GetProperty("profile").GetProperty("bases").GetArrayLength());
+        // Italian one-liner without the type word (the client shows «Valori nutrizionali» before it).
+        Assert.Equal("per 100 g (12 valori), porzione 30 g (2 valori), porzione 1 biscotto (1 valore)", item.GetProperty("description").GetString());
         AssertPrivate(review.GetRawText(), id);
         using var ordinary = await a.Http.GetAsync($"/api/v1/catalog/review/proposal-bundles/{bundle}");
         Assert.Equal(HttpStatusCode.Forbidden, ordinary.StatusCode);

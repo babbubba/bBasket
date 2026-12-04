@@ -208,7 +208,7 @@ public sealed partial class RetailerProposalTests
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             // The code is stored normalized: the label shows it as stored.
             var code = await db.Stores.AsNoTracking().Where(row => row.Id == store).Select(row => row.VerifiedStoreCode).SingleAsync();
-            expected[store] = $"Catena Sospesa {sfx} · Via Sospesa {sfx[..4]} 7, 00100 Roma · ({code})";
+            expected[store] = $"Catena Sospesa {sfx} · Via Sospesa {sfx[..4]} 7, 00100 Roma (codice {code})";
             await db.Database.ExecuteSqlAsync($"""
                 UPDATE catalog.commercial_products SET status = 'Conflicting' WHERE id = {product};
                 UPDATE catalog.retail_chains SET status = 'Conflicting' WHERE id = {chain};
@@ -279,8 +279,15 @@ public sealed partial class RetailerProposalTests
             new { key = "store", type = "Store", chainKey = "chain", legalEntityKey = "legal", address = $"Via Paese {sfx[..3]} 1", city = "Roma" }
         ]);
         var review = await GetAsync(b, $"/api/v1/catalog/review/proposal-bundles/{mixed.Id}");
-        var storeItem = Assert.Single(review.GetProperty("items").EnumerateArray(), row => row.GetProperty("key").GetString() == "store");
-        Assert.Contains($"operated by Societe Proposta {sfx} (FR), VAT {proposedVat}", storeItem.GetProperty("description").GetString());
+        // Italian descriptions, the store in the client's format (address, CAP city, code), naming its operator.
+        var described = review.GetProperty("items").EnumerateArray()
+            .ToDictionary(row => row.GetProperty("key").GetString()!, row => row.GetProperty("description").GetString());
+        Assert.Equal(new Dictionary<string, string?>
+        {
+            ["chain"] = $"Catena Paese {sfx} (IT)",
+            ["legal"] = $"Societe Proposta {sfx} (FR) · P. IVA {proposedVat}",
+            ["store"] = $"Via Paese {sfx[..3]} 1, Roma · gestito da Societe Proposta {sfx} (FR) · P. IVA {proposedVat}"
+        }, described);
         using (var refused = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/proposal-bundles/{mixed.Id}/approve", new { expectedVersion = mixed.Version }))
         {
             Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
@@ -295,7 +302,7 @@ public sealed partial class RetailerProposalTests
             new { key = "store", type = "Store", chainKey = "chain", legalEntityId = foreign, address = $"Via Estera {sfx[..3]} 2", city = "Roma" }
         ]);
         var existingReview = await GetAsync(b, $"/api/v1/catalog/review/proposal-bundles/{existing.Id}");
-        Assert.Contains($"operated by Societe Estera {sfx} (FR)",
+        Assert.Contains($"gestito da Societe Estera {sfx} (FR) · P. IVA ",
             Assert.Single(existingReview.GetProperty("items").EnumerateArray(), row => row.GetProperty("key").GetString() == "store").GetProperty("description").GetString());
         using (var refused = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/proposal-bundles/{existing.Id}/approve", new { expectedVersion = existing.Version }))
         {

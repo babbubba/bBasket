@@ -123,7 +123,13 @@ public sealed class CatalogProposalTests(IdentityDatabase factory)
         var allowed = new[] { "key", "type", "description", "dependsOn", "fields", "targetCanonicalId", "expectedGlobalVersion" };
         foreach (var item in review.GetProperty("items").EnumerateArray())
             Assert.All(item.EnumerateObject(), property => Assert.Contains(property.Name, allowed));
-        Assert.Contains(review.GetProperty("items").EnumerateArray(), item => item.GetProperty("description").GetString()!.Contains($"Marca {suffix}"));
+        // Italian descriptions without the type word: the client shows the type label («Marca», «Prodotto»…) before them.
+        var descriptions = review.GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("key").GetString()!, item => item.GetProperty("description").GetString());
+        Assert.Equal(new Dictionary<string, string?>
+        {
+            ["b"] = $"Marca {suffix} (IT)", ["p"] = $"Pelati {suffix}", ["f"] = "netto 400 g, unità di vendita pz", ["a"] = $"«PEL MARCA {suffix} 400G»"
+        }, descriptions);
         using var aReview = await a.Http.GetAsync($"/api/v1/catalog/review/proposal-bundles/{bundle}");
         Assert.Equal(HttpStatusCode.Forbidden, aReview.StatusCode);
 
