@@ -41,3 +41,11 @@ Test DB-backed: non toccati, non eseguiti (Docker spento). Nessuna chiamata live
 
 ## Ripresa
 Coordinatore: decidere/rigenerare il golden two_tile_tall.layout.json, poi commit. Checklist: diff reviewed, tests recorded, secrets excluded (dati sintetici), handoff persisted.
+
+## Addendum: matrice importi, scenario H5D/both "Duplicated" (worktree portato a 8e818ec, fast-forward)
+Esito: NON e' un difetto del merge; nessun file modificato.
+- Evidenza (dump temporaneo dei layout, poi rimosso): per H5D il merge produce una sola riga TONNO (letta con "1O%", tile 1, `ConflictKept`, 1 conflitto `TileReadDisagreement`, layout non incompleto perche' il refiner riporta i box e il taglio decide) e una sola riga CIOCCOLATO FONDENTE (`Single`). Nessuna riga duplicata nel layout.
+- Origine: `OracleInterpreter.Answer` (tests/.../AmountMatrix/OracleInterpreter.cs, ~righe 87-101). Per TONNO il token IVA "10%" non esiste nel suo frammento ("1O%"): `FindToken` lo cerca nel frammento piu' vicino e trova quello di CIOCCOLATO; in modalita' "both" l'evento TONNO cita anche il frammento CIOCCOLATO. L'assembler accetta l'evento con un campo opzionale (IVA) preso da un'altra riga, senza segnalarlo, e `RawText` della riga TONNO contiene cosi' anche il testo di CIOCCOLATO. Il classificatore (`AmountMatrixPipeline.Classify`, riga ~165, `StartsWith` sulle parti di `RawText`) conta quindi 2 eventi "accettati" per CIOCCOLATO.
+- Quindi la causa e' il controllo spaziale mancante nell'assembler: `SpatialConflict` (DroppedField, campo opzionale stampato fuori dalla riga del suo evento, piano §5) non e' ancora implementato (`grep` in src: solo la costante in AiTypes.cs). E' lavoro WP-B (EV02). Non e' una riga persa ne' un doppio conteggio economico (importi corretti, ledger Reconciled), ma una citazione di frammento estranea non marcata.
+- `pending:` di H5D/both in Expectations.cs NON rimosso (non passa).
+- Golden nativo: invariato e verde (la matrice AmountMatrix: 29 passati, 2 ignorati).
