@@ -10,3 +10,10 @@ condition = "AND"
 paths = ['''(^|/)docs/adr/DECISIONS\.md$''']
 regexTarget = "match"
 regexes = ['''auth mechanism, budgets/limits/retention''']
+
+[[rules.allowlists]]
+description = "MSBuild warning switches quoted in handoff commands (-p:NoWarn / -p:WarningsNotAsErrors with NuGet codes)."
+condition = "AND"
+paths = ['''(^|/)docs/handoffs/[^/]+\.md$''']
+regexTarget = "match"
+regexes = ['''-p:(NoWarn|WarningsNotAsErrors)=NU\d{4}''']
