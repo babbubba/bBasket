@@ -36,10 +36,10 @@
 
     @if (stats(); as stats) {
       <dl class="trend-stats">
-        <div><dt>Ultimo</dt><dd>{{ price(stats.last.amount, series.currency) }}<small>{{ day(stats.last.date) }}</small></dd></div>
-        <div><dt>Minimo</dt><dd>{{ price(stats.min.amount, series.currency) }}<small>{{ day(stats.min.date) }}</small></dd></div>
-        <div><dt>Massimo</dt><dd>{{ price(stats.max.amount, series.currency) }}<small>{{ day(stats.max.date) }}</small></dd></div>
-        <div><dt>Media</dt><dd>{{ price(stats.average, series.currency) }}<small>media semplice</small></dd></div>
+        <div><dt>Ultimo</dt><dd>{{ normalizedPrice(stats.last.amount, series.currency) }}<small>{{ day(stats.last.date) }}</small></dd></div>
+        <div><dt>Minimo</dt><dd>{{ normalizedPrice(stats.min.amount, series.currency) }}<small>{{ day(stats.min.date) }}</small></dd></div>
+        <div><dt>Massimo</dt><dd>{{ normalizedPrice(stats.max.amount, series.currency) }}<small>{{ day(stats.max.date) }}</small></dd></div>
+        <div><dt>Media</dt><dd>{{ normalizedPrice(stats.average, series.currency) }}<small>media semplice</small></dd></div>
         <div><dt>Osservazioni</dt><dd>{{ stats.count }}</dd></div>
         <div>
           <dt>Variazione</dt>
@@ -112,7 +112,7 @@
               @for (point of points(); track $index) {
                 <tr>
                   <td class="tabular">{{ day(point.date) }}</td>
-                  <td class="num">{{ price(point.amount, series.currency) }}</td>
+                  <td class="num">{{ normalizedPrice(point.amount, series.currency) }}</td>
                   <td>{{ kindLabels[point.kind] }}</td>
                   <td>{{ point.place || '—' }}</td>
                   @if (scope() === 'personal') {

@@ -15,7 +15,7 @@ import { EmptyState } from '../shared/ui/empty-state';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { day } from '../shared/dates';
-import { basisUnit, decimal, historicFormat, price } from './price-display';
+import { basisUnit, decimal, historicFormat, normalizedPrice, saleUnitLabel } from './price-display';
 import { marketSeries } from './price-series';
 import { PriceTrend } from './price-trend';
 import { bases, basisLabels, promotionLabels, sourceReasonLabel } from './price-text';
@@ -114,7 +114,8 @@ export class Market {
   protected readonly periodErrorId = 'market-period-error';
   protected readonly sources = signal<PriceSourcesSummaryView | null>(null);
   protected readonly sourcesFailed = signal(false);
-  protected readonly price = price;
+  protected readonly normalizedPrice = normalizedPrice;
+  protected readonly saleUnit = saleUnitLabel;
   protected readonly decimal = decimal;
   protected readonly day = day;
   protected readonly basisUnit = basisUnit;

@@ -43,6 +43,21 @@ const kinds = [ ['Product', 'Prodotto'], ['Service', 'Servizio'], ['Deposit', 'D
   ['Return', 'Reso'], ['Unknown', 'Da classificare'] ];
 const editableStatuses = new Set(['Draft', 'NeedsReview', 'Failed']);
 /**
+ * Motivi di revisione scritti dal sistema (revisioni non economiche): il campo `reason` contiene altrimenti il testo scritto
+ * dall'utente alla conferma, mostrato così com'è.
+ */
+const systemRevisionReasons: Readonly<Record<string, string>> = {
+  'store-relink': 'Punto vendita associato o cambiato: importi e righe invariati.',
+  'catalog-relink': 'Prodotti del catalogo collegati alle righe: importi invariati.',
+};
+
+/** Testo del motivo di una revisione: mai un codice grezzo (un codice di sistema non ancora noto ha un testo generico). */
+function revisionReason(reason: string | null | undefined): string {
+  const text = reason?.trim();
+  if (!text) return '';
+  return systemRevisionReasons[text] ?? (/^[a-z]+(?:-[a-z]+)+$/.test(text) ? 'Revisione automatica senza modifiche agli importi.' : text);
+}
+/**
  * Testi propri della bozza: `store_chain_mismatch` qui nasce dal punto vendita scelto o dal nome dell'esercente cambiato mentre
  * un punto vendita è associato (il testo comune resta neutro, il codice esce anche da alias e proposte).
  */
@@ -171,6 +186,7 @@ export class ReceiptDetail implements OnInit {
   protected readonly reviewSections = reviewSections;
   protected readonly issueFields = issueFields;
   protected readonly paymentKinds = paymentKinds;
+  protected readonly revisionReason = revisionReason;
   protected readonly icons = { closeOutline, imageOutline };
   protected readonly attested = signal(false);
   protected readonly discrepancyReason = signal('');

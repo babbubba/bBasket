@@ -17,6 +17,7 @@ import {
   LinkAction, SourceAction, sourceAction, sourceReasonLabel, sourceStatusLabels, sourceStatusTones,
 } from './price-text';
 import { applyQuery, flagParam, idParam, oneOf, sameQuery } from './query-filters';
+import { noun, plural } from '../shared/plural';
 
 interface ActionRow { code: string; action: SourceAction }
 
@@ -67,6 +68,7 @@ export class PriceSources {
   protected readonly statusLabels = sourceStatusLabels;
   protected readonly statusTones = sourceStatusTones;
   protected readonly reasonLabel = sourceReasonLabel;
+  protected readonly plural = plural;
   protected readonly receiptLink = receiptLink;
   protected readonly day = day;
   protected readonly statuses = statuses;
@@ -136,9 +138,10 @@ export class PriceSources {
       const body: PriceSourcesReevaluateInput = { receiptIds: receiptId ? [receiptId] : null };
       const { data } = await this.client.mutate(['reevaluate', receiptId ?? 'all'], undefined,
         headers => reevaluatePriceSources({ ...this.client.options(), headers, body }));
+      const checked = `${noun(data.evaluated, 'Controllata', 'Controllate')} ${plural(data.evaluated, 'fonte', 'fonti')}`;
       this.notice.set(Number(data.changed) > 0
-        ? `Controllate ${data.evaluated} fonti: ${data.changed} aggiornate.`
-        : `Controllate ${data.evaluated} fonti: nessuna è cambiata.`);
+        ? `${checked}: ${data.changed} ${noun(data.changed, 'aggiornata', 'aggiornate')}.`
+        : `${checked}: nessuna è cambiata.`);
     } catch (error) {
       this.feedback.set(explainProblem(error));
       return;

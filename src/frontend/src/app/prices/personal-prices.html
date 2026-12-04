@@ -162,14 +162,14 @@
     <p class="result-meta">Netto della riga non noto</p>
   }
   @if (row.saleQuantity) {
-    <p class="result-meta tabular">Quantità: {{ decimal(row.saleQuantity) }} {{ row.saleUnit }} · {{ origins[row.quantityOrigin] ?? row.quantityOrigin }}</p>
+    <p class="result-meta tabular">Quantità: {{ decimal(row.saleQuantity) }} {{ saleUnit(row.saleUnit, row.saleQuantity) }} · {{ origins[row.quantityOrigin] ?? row.quantityOrigin }}</p>
   } @else {
     <p class="result-meta">Quantità non documentata</p>
   }
   @if (row.recordedUnitPrice) { <p class="result-meta tabular">Prezzo unitario registrato: {{ price(row.recordedUnitPrice, row.currency) }}</p> }
   @if (showUnitPrices(row)) {
     @for (unit of row.prices; track unit.basis) {
-      <p class="result-meta tabular">{{ price(unit.amount, row.currency) }} / {{ basisUnit(unit.basis) }}</p>
+      <p class="result-meta tabular">{{ normalizedPrice(unit.amount, row.currency) }} / {{ basisUnit(unit.basis) }}</p>
     }
   } @else if (row.comparableReason) {
     <p class="result-meta">{{ reasonLabel(row) }}</p>

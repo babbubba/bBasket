@@ -2,6 +2,7 @@ import { inject, Injectable, signal } from '@angular/core';
 import { getCommercialProduct } from '../api/generated/sdk.gen';
 import type { CommercialProductDetailView, ProductFormatView } from '../api/generated/types.gen';
 import { ApiClient } from './api-client';
+import { plural } from './plural';
 
 /** Lazy, per-component cache of shared product details, so lists can show names instead of identifiers. */
 @Injectable()
@@ -39,7 +40,7 @@ export class ProductDirectory {
     const format = this.detail(productId)?.formats.find((row: ProductFormatView) => row.id === formatId);
     if (!format) return '';
     const parts = [format.netQuantity !== null ? `${format.netQuantity} ${format.netUnit ?? ''}`.trim() : '',
-      format.packCount !== null ? `${format.packCount} pezzi` : ''].filter(Boolean);
+      format.packCount !== null ? plural(format.packCount, 'pezzo', 'pezzi') : ''].filter(Boolean);
     return parts.join(' · ') || 'Formato';
   }
 }

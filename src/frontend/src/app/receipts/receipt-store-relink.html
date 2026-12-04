@@ -5,7 +5,7 @@
       <span class="receipt-tag" [class.attention]="!currentStoreId()">{{ currentStoreId() ? 'Associato' : 'Non associato' }}</span>
     </div>
     @if (currentStoreId(); as id) { <p>{{ directory.storeLabel(id) }}</p> }
-    @else { <p class="muted">Lo scontrino non è associato a un punto vendita verificato@if (merchant()) { (esercente stampato: {{ merchant() }}) }.</p> }
+    @else { <p class="muted">Lo scontrino non è associato a un punto vendita verificato@if (merchant()) { (esercente stampato: {{ merchant() }})}.</p> }
 
     @if (step() === 'idle') {
       @if (blockedByDraft()) {
@@ -49,7 +49,7 @@
             <span>
               <strong>Questo scontrino</strong>
               <small>Punto vendita attuale: {{ item.currentStoreId ? directory.storeLabel(item.currentStoreId) : 'nessuno' }}
-                <span aria-hidden="true">→</span> cambia solo il punto vendita, con una nuova revisione ({{ item.productLines }} righe invariate).</small>
+                <span aria-hidden="true">→</span> cambia solo il punto vendita, con una nuova revisione ({{ plural(item.productLines, 'riga invariata', 'righe invariate') }}).</small>
               @if (item.chainChanges) { <small class="chain-change">Cambia anche l’insegna associata.</small> }
               @if (item.possibleDuplicate) {
                 <small class="chain-change">Attenzione: con il nuovo punto vendita potrebbe essere un doppione di
@@ -77,7 +77,7 @@
                   (change)="toggle(item.receiptId, pick.checked)">
                 <span>
                   @if (otherChain) { <strong class="mismatch-tag">Altra insegna</strong> }
-                  {{ item.merchantName || 'Esercente non indicato' }} · {{ item.purchaseDate ? day(item.purchaseDate) : 'data non indicata' }} · {{ item.productLines }} righe
+                  {{ item.merchantName || 'Esercente non indicato' }} · {{ item.purchaseDate ? day(item.purchaseDate) : 'data non indicata' }} · {{ plural(item.productLines, 'riga', 'righe') }}
                   <small>{{ item.currentStoreId ? directory.storeLabel(item.currentStoreId) : 'Nessun punto vendita' }} · {{ stateLabel(item) }}</small>
                   @if (item.chainChanges) { <small class="chain-change">Cambia anche l’insegna associata.</small> }
                   @if (item.possibleDuplicate) { <small class="chain-change">Possibile doppione di un altro scontrino dopo l’associazione: nessuna fusione automatica.</small> }

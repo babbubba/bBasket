@@ -139,21 +139,33 @@ export class Curation {
   }
 
   protected async loadQueue(): Promise<void> {
-    await this.run(async () => {
-      this.queue.set((await this.client.read(listSubmittedProposalBundles({ ...this.client.options(), query: { limit: 50 } }))).data);
-    });
+    await this.run(() => this.fetchQueue());
     // Collegamento diretto da «Le mie proposte»: ?bundle=<id> apre la proposta in attesa indicata.
     const wanted = this.route.snapshot.queryParamMap.get('bundle');
     if (wanted && !this.bundle() && this.queue().some(row => row.id === wanted)) await this.openBundle(wanted);
   }
 
   protected loadRecords(): Promise<void> {
-    return this.run(async () => {
-      const { data } = await this.client.read(listCatalogReviewItems({ ...this.client.options(),
-        query: { includeResolved: this.showResolved(), limit: 50 } }));
-      this.records.set(data);
-      await this.directory.ensure(data.filter(row => row.entityType === 'CommercialProduct').map(row => row.entityId));
-    });
+    return this.run(() => this.fetchRecords());
+  }
+
+  /** Coda delle proposte, senza la guardia di {@link run}: la usano anche le decisioni, che sono già dentro `run`. */
+  private async fetchQueue(): Promise<void> {
+    this.queue.set((await this.client.read(listSubmittedProposalBundles({ ...this.client.options(), query: { limit: 50 } }))).data);
+  }
+
+  /** Record sospesi con i nomi leggibili (prodotto, insegna, punto vendita, società); come {@link fetchQueue}, senza guardia. */
+  private async fetchRecords(): Promise<void> {
+    const { data } = await this.client.read(listCatalogReviewItems({ ...this.client.options(),
+      query: { includeResolved: this.showResolved(), limit: 50 } }));
+    this.records.set(data);
+    const ids = (type: string) => data.filter(row => row.entityType === type).map(row => row.entityId);
+    await Promise.all([
+      this.directory.ensure(ids('CommercialProduct')),
+      this.retailers.ensureChains(ids('RetailChain')),
+      this.retailers.ensureStores(ids('Store')),
+      this.retailers.ensureLegalEntities(ids('RetailerLegalEntity')),
+    ]);
   }
 
   protected toggleResolved(): void {
@@ -261,7 +273,8 @@ export class Curation {
   protected async search(item: ReviewItemView): Promise<void> {
     const q = this.searchText().trim();
     // Testo non cercabile fra i punti vendita: il suggerimento è già accanto al campo, la ricerca precedente resta com'è.
-    if (!q || this.storeTooShort(item)) return;
+    // «Cerca» resta attivo per la tastiera (`aria-disabled`) durante una ricerca: la guardia evita una seconda richiesta.
+    if (!q || this.searchBusy() || this.storeTooShort(item)) return;
     const ticket = this.searchRequest.begin();
     this.searchBusy.set(true);
     this.feedback.set('');
@@ -423,28 +436,42 @@ export class Curation {
     });
   }
 
+  /**
+   * Dopo una decisione (già dentro `run`, quindi con `busy` acceso): la coda si rilegge direttamente, non con {@link loadQueue}
+   * che uscirebbe subito. Una rilettura fallita non nasconde l'esito della decisione, che è già salvata.
+   */
   private async finish(message: string): Promise<void> {
     this.bundle.set(null);
     this.deciding.set(null);
     this.reasonText.set('');
     this.focus(this.queueHeading);
-    await this.loadQueue();
     this.notice.set(message);
+    try { await this.fetchQueue(); }
+    catch (error) { this.feedback.set(`Elenco delle proposte non aggiornato: ${explainProblem(error)}`); }
   }
 
+  /** Nome leggibile del record sospeso; l'identificativo resta solo come dato secondario nel modello. */
   protected recordTitle(row: CatalogReviewItemView): string {
-    return row.entityType === 'CommercialProduct' ? this.directory.name(row.entityId)
-      : `${this.types[row.entityType] ?? row.entityType} ${row.entityId.slice(0, 8)}`;
+    switch (row.entityType) {
+      case 'CommercialProduct': return this.directory.name(row.entityId);
+      case 'RetailChain': return this.retailers.chainName(row.entityId);
+      case 'Store': return this.retailers.storeLabel(row.entityId);
+      case 'RetailerLegalEntity': return this.retailers.legalName(row.entityId);
+      default: return this.types[row.entityType] ?? 'Record del catalogo';
+    }
+  }
+
+  protected recordId(row: CatalogReviewItemView): string {
+    return row.entityId.slice(0, 8);
   }
 
   protected resolve(row: CatalogReviewItemView, resolution: 'Reinstate' | 'Deprecate'): Promise<void> {
     return this.run(async () => {
       await this.client.mutate(['resolve', row.id, resolution], undefined,
         headers => resolveCatalogReviewItem({ ...this.client.options(), headers, path: { id: row.id }, body: { resolution } }));
-      const { data } = await this.client.read(listCatalogReviewItems({ ...this.client.options(),
-        query: { includeResolved: this.showResolved(), limit: 50 } }));
-      this.records.set(data);
       this.notice.set(resolution === 'Reinstate' ? 'Record ripristinato come verificato.' : 'Record reso obsoleto.');
+      try { await this.fetchRecords(); }
+      catch (error) { this.feedback.set(`Elenco dei record non aggiornato: ${explainProblem(error)}`); }
     });
   }
 

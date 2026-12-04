@@ -63,11 +63,11 @@
           <div class="card"><dt>Pagamenti registrati</dt><dd>{{ total.appliedPayments === null ? 'Assenti' : price(total.appliedPayments, currency()) }}</dd></div>
         </dl>
         @if (+total.discrepancyCount > 0) {
-          <p class="price-notice warning">Eccezioni di quadratura su {{ total.discrepancyCount }} scontrini.
+          <p class="price-notice warning">Eccezioni di quadratura su {{ plural(total.discrepancyCount, 'scontrino', 'scontrini') }}.
             Differenza tra calcolato e dichiarato: <strong class="tabular">{{ price(total.difference, currency()) }}</strong>.</p>
         }
-        <p class="price-notice tabular">Copertura pagamenti: {{ total.coveredPaymentCount }} completi ·
-          {{ total.partialPaymentCount }} parziali o discordanti · {{ total.missingPaymentCount }} senza pagamenti registrati.</p>
+        <p class="price-notice tabular">Copertura pagamenti: {{ total.coveredPaymentCount }} {{ noun(total.coveredPaymentCount, 'completo', 'completi') }} ·
+          {{ total.partialPaymentCount }} {{ noun(total.partialPaymentCount, 'parziale o discordante', 'parziali o discordanti') }} · {{ total.missingPaymentCount }} senza pagamenti registrati.</p>
       </section>
       @if (storeReceipts(); as filters) {
         <section class="card spending-breakdown" aria-labelledby="store-receipts">
@@ -92,7 +92,7 @@
               @if (group.identity !== 'Verified') {
                 <p class="muted group-note">
                   Raggruppati dal testo stampato sugli scontrini: non sono punti vendita verificati e un nome simile non è una prova di identità.
-                  {{ group.totals.receiptCount }} scontrini in totale.
+                  {{ plural(group.totals.receiptCount, 'scontrino', 'scontrini') }} in totale.
                 </p>
               }
               <ul class="price-list">
@@ -107,7 +107,7 @@
                       {{ info.title }}
                       @if (info.kind === 'printed') { <bb-status-badge label="Non verificato" /> }
                       @if (info.detail) { <small class="muted"> · {{ info.detail }}</small> }
-                      <small class="muted tabular"> · {{ row.totals.receiptCount }} scontrini</small>
+                      <small class="muted tabular"> · {{ plural(row.totals.receiptCount, 'scontrino', 'scontrini') }}</small>
                     </span>
                     <span class="tabular">{{ price(row.totals.declaredDue, currency()) }}</span>
                     <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="open" [attr.aria-controls]="panel"

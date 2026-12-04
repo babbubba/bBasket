@@ -101,10 +101,10 @@
           @if (!own.total) {
             <p>Non risultano tuoi acquisti confermati che possano alimentare il mercato.</p>
           } @else if (!own.waiting) {
-            <p>Tutte le tue {{ own.total }} fonti di prezzo sono condivise: il prodotto scelto non è tra i tuoi acquisti pubblicabili.</p>
+            <p>{{ own.total === 1 ? 'La tua unica fonte di prezzo è condivisa' : 'Tutte le tue ' + own.total + ' fonti di prezzo sono condivise' }}: il prodotto scelto non è tra i tuoi acquisti pubblicabili.</p>
           } @else {
-            <p>{{ own.waiting }} delle tue {{ own.total }} fonti di prezzo non sono ancora condivise@if (own.main) { . Motivo più frequente: {{ own.main }} }
-              @if (!own.sharing) { La condivisione dei prezzi è disattivata. }</p>
+            <p>{{ own.waiting }} {{ own.waiting === 1 ? 'fonte' : 'fonti' }} di prezzo su {{ own.total }} non {{ own.waiting === 1 ? 'è ancora condivisa' : 'sono ancora condivise' }}.@if (own.main) { Motivo più frequente: {{ own.main }}}
+              @if (!own.sharing) { La condivisione dei prezzi è disattivata.}</p>
           }
           <a class="btn btn-secondary" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
         } @else if (sourcesFailed()) {
@@ -172,10 +172,10 @@
 </ng-template>
 
 <ng-template #values let-row>
-  <strong class="result-amount">{{ price(row.normalizedPrice, row.currency) }} / {{ basisUnit(row.basis) }}</strong>
+  <strong class="result-amount">{{ normalizedPrice(row.normalizedPrice, row.currency) }} / {{ basisUnit(row.basis) }}</strong>
   @if (row.basis !== 'Pack') {
-    <p class="result-meta tabular">{{ price(row.unitSalePrice, row.currency) }} per {{ row.saleUnit === 'pz' ? 'unità di vendita' : row.saleUnit }}</p>
+    <p class="result-meta tabular">{{ normalizedPrice(row.unitSalePrice, row.currency) }} per {{ saleUnit(row.saleUnit) || 'unità di vendita' }}</p>
   }
-  <p class="result-meta tabular">Quantità in acquisto: {{ decimal(row.saleQuantity) }} {{ row.saleUnit }}</p>
+  <p class="result-meta tabular">Quantità in acquisto: {{ decimal(row.saleQuantity) }} {{ saleUnit(row.saleUnit, row.saleQuantity) }}</p>
   @if (row.quality === 'PackPrice') { <bb-status-badge label="Solo prezzo a confezione" /> }
 </ng-template>

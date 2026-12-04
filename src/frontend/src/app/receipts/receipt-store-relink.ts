@@ -5,6 +5,7 @@ import { listSpendingReceipts, previewStoreRelink, readRetailerProposalPrefill, 
 import type { ReceiptRevisionView, SpendingReceiptsView, RetailerPrefillView, StoreRelinkPreviewItem, StoreView } from '../api/generated/types.gen';
 import { ApiClient, RequestFailed } from '../shared/api-client';
 import { day } from '../shared/dates';
+import { plural } from '../shared/plural';
 import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
 import { explainProblem, type ProblemContext } from '../shared/problems';
 import { RetailerDirectory } from '../shared/retailer-directory';
@@ -77,6 +78,7 @@ export class ReceiptStoreRelink {
   protected readonly candidates = computed(() => this.prefill()?.resolution.candidates ?? []);
   protected readonly reasons = computed(() => (this.prefill()?.resolution.reasons ?? []).map(storeReason));
   protected readonly day = day;
+  protected readonly plural = plural;
 
   constructor() {
     // Nuova revisione (dopo un'associazione, una rettifica o un'altra scheda): l'anteprima e gli altri scontrini non valgono più.
@@ -113,7 +115,7 @@ export class ReceiptStoreRelink {
   }
 
   protected pickStore(store: StoreView): Promise<void> {
-    this.directory.remember(store);
+    void this.directory.remember(store);
     return this.preview(store.id);
   }
 

@@ -15,7 +15,7 @@ import { describeChainStore } from '../shared/store-text';
 import { EmptyState } from '../shared/ui/empty-state';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { day } from '../shared/dates';
-import { basisUnit, decimal, historicFormat, price } from './price-display';
+import { basisUnit, decimal, historicFormat, normalizedPrice, price, saleUnitLabel } from './price-display';
 import { personalSeries } from './price-series';
 import { PriceTrend } from './price-trend';
 import {
@@ -153,6 +153,8 @@ export class PersonalPrices {
   protected readonly series = computed(() => personalSeries(this.rows()));
   protected readonly decimal = decimal;
   protected readonly price = price;
+  protected readonly normalizedPrice = normalizedPrice;
+  protected readonly saleUnit = saleUnitLabel;
   protected readonly day = day;
   protected readonly basisUnit = basisUnit;
   protected readonly bases = bases;

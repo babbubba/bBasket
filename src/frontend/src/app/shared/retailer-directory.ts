@@ -1,6 +1,6 @@
 import { inject, Injectable, signal } from '@angular/core';
-import { getRetailChain, getStore } from '../api/generated/sdk.gen';
-import type { RetailChainView, StoreView } from '../api/generated/types.gen';
+import { getRetailChain, getRetailerLegalEntity, getStore } from '../api/generated/sdk.gen';
+import type { RetailChainView, RetailerLegalEntityView, StoreView } from '../api/generated/types.gen';
 import { ApiClient } from './api-client';
 import { describeChainStore } from './store-text';
 
@@ -15,6 +15,7 @@ export class RetailerDirectory {
   private readonly pending = new Set<string>();
   readonly chains = signal<ReadonlyMap<string, RetailChainView>>(new Map());
   readonly stores = signal<ReadonlyMap<string, StoreView>>(new Map());
+  readonly legalEntities = signal<ReadonlyMap<string, RetailerLegalEntityView>>(new Map());
   private readonly failed = signal<ReadonlySet<string>>(new Set());
 
   async ensureStores(ids: Iterable<string | null | undefined>): Promise<void> {
@@ -28,9 +29,19 @@ export class RetailerDirectory {
     if (loaded.length) this.chains.update(current => new Map([...current, ...loaded.map(chain => [chain.id, chain] as const)]));
   }
 
-  remember(store: StoreView): void {
+  async ensureLegalEntities(ids: Iterable<string | null | undefined>): Promise<void> {
+    const loaded = await this.load(this.fresh(ids, this.legalEntities()), id => getRetailerLegalEntity({ ...this.client.options(), path: { id } }));
+    if (loaded.length) this.legalEntities.update(current => new Map([...current, ...loaded.map(legal => [legal.id, legal] as const)]));
+  }
+
+  /**
+   * Punto vendita già letto altrove (per esempio scelto nel selettore): entra in cache e la sua insegna viene caricata, così
+   * {@link storeLabel} passa da «Caricamento…» al nome (o a «Insegna non disponibile» se la lettura fallisce).
+   */
+  async remember(store: StoreView): Promise<void> {
     this.stores.update(current => new Map(current).set(store.id, store));
     this.forget([store.id]);
+    await this.ensureChains([store.chainId]);
   }
 
   chainName(id: string | null | undefined): string {
@@ -38,6 +49,13 @@ export class RetailerDirectory {
     const chain = this.chains().get(id);
     if (chain) return chain.canonicalName;
     return this.failed().has(id) ? 'Insegna non disponibile' : 'Caricamento…';
+  }
+
+  legalName(id: string | null | undefined): string {
+    if (!id) return '';
+    const legal = this.legalEntities().get(id);
+    if (legal) return legal.vatNumber ? `${legal.legalName} · P. IVA ${legal.vatNumber}` : legal.legalName;
+    return this.failed().has(id) ? 'Società non disponibile' : 'Caricamento…';
   }
 
   /** «Insegna · indirizzo, città (codice)» oppure un segnaposto finché il record non è stato letto. */

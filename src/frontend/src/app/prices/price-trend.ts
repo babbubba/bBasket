@@ -1,7 +1,8 @@
 import { Component, computed, effect, ElementRef, input, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { day } from '../shared/dates';
-import { decimal, percent, price, signedPrice } from './price-display';
+import { plural } from '../shared/plural';
+import { decimal, normalizedPrice, percent, signedPrice } from './price-display';
 import { PointKind, statsOf, TrendSeries } from './price-series';
 
 const height = 240;
@@ -45,7 +46,8 @@ export class PriceTrend {
   protected readonly height = height;
   protected readonly kindLabels = kindLabels;
   protected readonly day = day;
-  protected readonly price = price;
+  /** I punti del grafico sono prezzi normalizzati: due decimali in visualizzazione. */
+  protected readonly normalizedPrice = normalizedPrice;
   protected readonly signedPrice = signedPrice;
   protected readonly percent = percent;
 
@@ -90,7 +92,7 @@ export class PriceTrend {
       return {
         cx, cy, kind: point.kind,
         diamond: `M${cx} ${cy - 6}L${cx + 6} ${cy}L${cx} ${cy + 6}L${cx - 6} ${cy}Z`,
-        title: `${day(point.date)} · ${price(point.amount, currency)} · ${kindLabels[point.kind]}`,
+        title: `${day(point.date)} · ${normalizedPrice(point.amount, currency)} · ${kindLabels[point.kind]}`,
       };
     });
     const yTicks = [0, 1, 2, 3].map(index => {
@@ -112,8 +114,8 @@ export class PriceTrend {
     const series = this.current();
     const stats = this.stats();
     if (!series || !stats) return '';
-    return `Andamento di ${series.label}, in ${series.currency} per ${series.unit}: ${stats.count} osservazioni dal ${day(stats.first.date)} al ${day(stats.last.date)}, `
-      + `ultimo ${price(stats.last.amount, series.currency)}, minimo ${price(stats.min.amount, series.currency)}, massimo ${price(stats.max.amount, series.currency)}.`;
+    return `Andamento di ${series.label}, in ${series.currency} per ${series.unit}: ${plural(stats.count, 'osservazione', 'osservazioni')} dal ${day(stats.first.date)} al ${day(stats.last.date)}, `
+      + `ultimo ${normalizedPrice(stats.last.amount, series.currency)}, minimo ${normalizedPrice(stats.min.amount, series.currency)}, massimo ${normalizedPrice(stats.max.amount, series.currency)}.`;
   });
 
   constructor() {

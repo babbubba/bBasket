@@ -16,6 +16,7 @@ import type {
 import { ApiClient } from '../shared/api-client';
 import { bundleStatus, explainProblem, itemTypes } from '../shared/problems';
 import { ProductDirectory } from '../shared/product-directory';
+import { plural } from '../shared/plural';
 import { describeStore } from '../shared/store-text';
 
 /** Riferimento di una voce a un'altra: `key` dentro la stessa proposta, `id` a un record del catalogo. */
@@ -75,6 +76,7 @@ export class Proposals {
   protected readonly directory = inject(ProductDirectory);
   protected readonly status = bundleStatus;
   protected readonly types = itemTypes;
+  protected readonly plural = plural;
   protected readonly curator = computed(() => !!this.session.principal()?.capabilities.includes('CatalogCurator'));
   protected readonly bundles = signal<ProposalBundleView[]>([]);
   protected readonly open = signal<string | null>(null);
@@ -182,7 +184,7 @@ export class Proposals {
     switch (item.type) {
       case 'ProductFormat': {
         const parts = [Proposals.amount(payload.netQuantity, payload.netUnit),
-          payload.packCount != null ? `${payload.packCount} pezzi` : ''].filter(Boolean);
+          payload.packCount != null ? plural(payload.packCount, 'pezzo', 'pezzi') : ''].filter(Boolean);
         return parts.join(' · ') || 'Formato';
       }
       case 'ProductIdentifier': return payload.gtin ?? '';

@@ -15,6 +15,7 @@ import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
+import { noun, plural } from '../shared/plural';
 import { price } from './price-display';
 import {
   applyQuery, currencyParam, currencyQuery, dayParam, defaultCurrency, formValue, idParam, invertedPeriod, invertedPeriodMessage,
@@ -95,6 +96,8 @@ export class Spending {
     return store?.storeId ? { ...this.base(), storeId: store.storeId } : null;
   });
   protected readonly price = price;
+  protected readonly plural = plural;
+  protected readonly noun = noun;
   protected readonly day = day;
   protected readonly describeStore = describeStore;
   protected readonly periodErrorId = 'spending-period-error';

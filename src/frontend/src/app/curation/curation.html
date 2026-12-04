@@ -67,7 +67,8 @@
                   <label>{{ item.type === 'Store' ? 'Cerca il punto vendita (indirizzo, città, CAP o codice)' : item.type === 'RetailChain' ? 'Cerca l’insegna (nome o alias)' : item.type === 'RetailerLegalEntity' ? 'Cerca la società (ragione sociale)' : 'Cerca nel catalogo' }}
                     <input #reuseSearch class="input" type="search" required [value]="searchText()" (input)="searchText.set(reuseSearch.value)"
                       [attr.aria-describedby]="item.type === 'Store' ? 'reuse-hint-' + item.key : null"></label>
-                  <button class="btn btn-primary" type="submit" [disabled]="searchBusy() || !searchText().trim()">Cerca</button>
+                  <button class="btn btn-primary" type="submit" [attr.aria-disabled]="searchBusy() || !searchText().trim() || null">
+                    {{ searchBusy() ? 'Ricerca…' : 'Cerca' }}</button>
                 </form>
                 @if (item.type === 'Store') {
                   <p class="live-note" role="status" [id]="'reuse-hint-' + item.key">@if (storeTooShort(item)) { {{ storeSearchHint }} }</p>
@@ -161,7 +162,7 @@
       @for (row of records(); track row.id) {
         <li>
           <span><strong>{{ recordTitle(row) }}</strong>
-            <small>{{ types[row.entityType] ?? row.entityType }} · {{ recordReason(row.reason) }} · {{ row.createdOn | date:'d MMM y' }}</small></span>
+            <small>{{ types[row.entityType] ?? 'Record' }} · {{ recordReason(row.reason) }} · {{ row.createdOn | date:'d MMM y' }} · ID {{ recordId(row) }}</small></span>
           @if (row.status === 'Open') {
             <span class="toolbar">
               <button class="btn btn-primary" type="button" [disabled]="busy()" (click)="resolve(row, 'Reinstate')">Ripristina</button>

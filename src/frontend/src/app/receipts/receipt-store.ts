@@ -113,7 +113,7 @@ export class ReceiptStore {
   }
 
   protected pick(store: StoreView): void {
-    this.directory.remember(store);
+    void this.directory.remember(store);
     this.useStore.emit(store.id);
   }
 
