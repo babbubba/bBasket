@@ -8,24 +8,29 @@ import type {
   ListMarketPricesData, MarketPricesView, MarketPriceView, PriceSeriesBasis, PriceSourcesSummaryView,
 } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
+import { describeStore } from '../shared/store-text';
 import { EmptyState } from '../shared/ui/empty-state';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
-import { basisUnit, day, decimal, historicFormat, price } from './price-display';
+import { day } from '../shared/dates';
+import { basisUnit, decimal, historicFormat, price } from './price-display';
 import { marketSeries } from './price-series';
 import { PriceTrend } from './price-trend';
 import { bases, basisLabels, promotionLabels, sourceReasonLabel } from './price-text';
 import { ProductChoice, ProductSearch } from './product-search';
 import {
-  applyQuery, currencyParam, dayParam, formValue, idParam, invertedPeriod, invertedPeriodMessage, oneOf, sameQuery, textParam,
+  applyQuery, currencyParam, currencyQuery, dayParam, defaultCurrency, formValue, idParam, invertedPeriod, invertedPeriodMessage,
+  oneOf, sameQuery, textParam,
 } from './query-filters';
 import { RetailerFilter } from './retailer-filter';
 
 type MarketFilters = NonNullable<ListMarketPricesData['query']>;
 
 const promotions = ['Regular', 'GeneralPromotion', 'Any'] as const;
+/** Condizione senza parametro nell'indirizzo: il prezzo ordinario, come la prima voce del form. */
+const defaultPromotion = 'Regular';
 const qualities = ['Normalized', 'PackPrice'] as const;
 
 /** Filtri applicati, letti dall'indirizzo (`?ambito=mercato&prodotto=…`): unica fonte di verità di risultati e form. */
@@ -51,7 +56,8 @@ function readQuery(params: ParamMap): MarketQuery {
   return {
     product: id ? { kind, id, label: textParam(params, 'nome') ?? '' } : null,
     from: dayParam(params, 'dal'), to: dayParam(params, 'al'), chainId, storeId: chainId ? idParam(params, 'negozio') : undefined,
-    currency: currencyParam(params) ?? 'EUR', basis: oneOf(params, 'base', bases), promo: oneOf(params, 'promo', promotions) ?? 'Regular',
+    currency: currencyParam(params) ?? defaultCurrency, basis: oneOf(params, 'base', bases),
+    promo: oneOf(params, 'promo', promotions) ?? defaultPromotion,
     quality: oneOf(params, 'qualita', qualities), formatId: idParam(params, 'formato'),
     order: params.get('ordine') === 'prezzo' ? 'price' : 'date',
   };
@@ -77,12 +83,12 @@ const comparisonReasons: Record<string, string> = {
 @Component({
   selector: 'bb-market-prices',
   imports: [NgTemplateOutlet, RouterLink, EmptyState, StatusBadge, PriceTrend, ProductSearch, RetailerFilter],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './market.html',
   styleUrl: './prices.css',
 })
 export class Market {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -100,6 +106,9 @@ export class Market {
   protected readonly results = signal<MarketPricesView | null>(null);
   protected readonly busy = signal(false);
   protected readonly feedback = signal('');
+  /** Errore di validazione del periodo: legato ai campi data, non è un errore del server e non offre «Riprova». */
+  protected readonly periodError = signal('');
+  protected readonly periodErrorId = 'market-period-error';
   protected readonly sources = signal<PriceSourcesSummaryView | null>(null);
   protected readonly sourcesFailed = signal(false);
   protected readonly price = price;
@@ -161,15 +170,18 @@ export class Market {
     const from = formValue(form, 'from');
     const to = formValue(form, 'to');
     if (invertedPeriod(from ?? undefined, to ?? undefined)) {
-      this.feedback.set(invertedPeriodMessage);
+      this.periodError.set(invertedPeriodMessage);
       return;
     }
-    // Una nuova ricerca riparte dall'ordine per data e da tutti i formati, come la prima interrogazione.
+    this.periodError.set('');
+    const promo = formValue(form, 'promo');
+    // Una nuova ricerca riparte dall'ordine per data e da tutti i formati, come la prima interrogazione. I valori di default
+    // non si scrivono: l'indirizzo cambia solo per un filtro reale.
     await this.navigate({
       prodotto: product.id, tipo: product.kind === 'family' ? 'famiglia' : null, nome: product.label || null,
       dal: from, al: to, insegna: this.chain() || null, negozio: (this.chain() && this.store()) || null,
-      valuta: formValue(form, 'currency')?.toUpperCase() ?? null, base: formValue(form, 'basis'),
-      promo: formValue(form, 'promo'), qualita: formValue(form, 'quality'), formato: null, ordine: null,
+      valuta: currencyQuery(formValue(form, 'currency')), base: formValue(form, 'basis'),
+      promo: promo === defaultPromotion ? null : promo, qualita: formValue(form, 'quality'), formato: null, ordine: null,
     });
   }
 
@@ -202,31 +214,33 @@ export class Market {
     return promotionLabels[row.promotion];
   }
 
+  /** Il nome dell'insegna è già il titolo della rilevazione: qui solo il punto vendita. */
+  protected place(row: MarketPriceView): string {
+    return describeStore({ address: row.storeAddress, city: row.storeCity });
+  }
+
   protected format(row: MarketPriceView): string {
     return historicFormat(row.formatNetQuantity, row.formatNetUnit, row.formatDrainedQuantity,
       row.formatDrainedUnit, row.formatPackCount, row.formatQuantityPerPiece, row.formatPerPieceUnit);
   }
 
   private navigate(params: Record<string, string | null>): Promise<void> {
-    return applyQuery(this.router, this.route, params, () => this.retry());
+    return applyQuery(this.router, this.route, params, readQuery, () => this.retry());
   }
 
   /** Nuovi filtri: annulla le richieste in volo e riparte con quelli più recenti; i risultati precedenti non restano visibili. */
   private reload(query: MarketQuery, owner: string | null | undefined): void {
     this.results.set(null);
     this.feedback.set('');
+    this.periodError.set('');
     this.sourceRequests.cancel();
     this.sources.set(null);
     this.sourcesFailed.set(false);
-    if (!owner || !query.product) {
+    if (!owner || !query.product || invertedPeriod(query.from, query.to)) {
       this.requests.cancel();
       this.busy.set(false);
-      return;
-    }
-    if (invertedPeriod(query.from, query.to)) {
-      this.requests.cancel();
-      this.busy.set(false);
-      this.feedback.set(invertedPeriodMessage);
+      // Periodo invertito arrivato dall'indirizzo: è un errore dei campi data, il server non viene interrogato.
+      if (owner && query.product) this.periodError.set(invertedPeriodMessage);
       return;
     }
     void this.fetch(query, query.product);

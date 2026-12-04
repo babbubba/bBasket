@@ -5,7 +5,7 @@ import {
 } from '../api/generated/sdk.gen';
 import type { RetailChainView, RetailerLegalEntityView, StoreEditInput, StoreView } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { explainProblem } from '../shared/problems';
 import { describeStore, retailerFieldRules } from '../shared/store-text';
@@ -26,7 +26,7 @@ function stale(error: unknown): boolean {
  */
 @Component({
   selector: 'bb-retailer-admin',
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './retailer-admin.html',
   styleUrls: ['../catalog/catalog-ui.css'],
   styles: [`
@@ -39,7 +39,7 @@ function stale(error: unknown): boolean {
 })
 export class RetailerAdmin {
   private readonly session = inject(Session);
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly injector = inject(Injector);
   private readonly chainRequest = latestRequest();
   private readonly storeRequest = latestRequest();

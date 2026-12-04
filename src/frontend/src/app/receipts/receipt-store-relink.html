@@ -70,11 +70,14 @@
         @if (othersTruncated()) { <p class="muted">Sono mostrati i primi {{ more().length }}: gli altri potrai associarli in un secondo momento.</p> }
         <ul class="store-list" aria-label="Altri scontrini selezionabili">
           @for (item of more(); track item.receiptId) {
-            <li [class.mismatch]="mismatch() === item.receiptId">
+            @let otherChain = mismatch() === item.receiptId;
+            <li [class.mismatch]="otherChain">
               <label class="checkbox-field">
-                <input type="checkbox" [disabled]="!item.selectable || busy()" [checked]="picked().has(item.receiptId)"
-                  (change)="toggle(item.receiptId, $any($event.target).checked)">
-                <span>{{ item.merchantName || 'Esercente non indicato' }} · {{ item.purchaseDate ? (item.purchaseDate | date:'d MMM y') : 'data non indicata' }} · {{ item.productLines }} righe
+                <input #pick type="checkbox" [disabled]="!item.selectable || busy()" [checked]="picked().has(item.receiptId)"
+                  (change)="toggle(item.receiptId, pick.checked)">
+                <span>
+                  @if (otherChain) { <strong class="mismatch-tag">Altra insegna</strong> }
+                  {{ item.merchantName || 'Esercente non indicato' }} · {{ item.purchaseDate ? day(item.purchaseDate) : 'data non indicata' }} · {{ item.productLines }} righe
                   <small>{{ item.currentStoreId ? directory.storeLabel(item.currentStoreId) : 'Nessun punto vendita' }} · {{ stateLabel(item) }}</small>
                   @if (item.chainChanges) { <small class="chain-change">Cambia anche l’insegna associata.</small> }
                   @if (item.possibleDuplicate) { <small class="chain-change">Possibile doppione di un altro scontrino dopo l’associazione: nessuna fusione automatica.</small> }

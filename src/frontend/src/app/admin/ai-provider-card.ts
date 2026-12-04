@@ -5,7 +5,7 @@ import {
   postApiV1AdminAiProvidersByProviderSettingsTest, putApiV1AdminAiProvidersByProviderSettings,
 } from '../api/generated/sdk.gen';
 import type { ApiKeyActionDto, ConnectionTestDto, ProviderSettingsDto, SaveProviderSettings } from '../api/generated/types.gen';
-import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
 import { dateTime, toNumber } from './ai-format';
 
 const SOURCE: Record<string, string> = { database: 'database (impostato da amministratore)', deployment: 'configurazione del deploy', default: 'valore predefinito' };
@@ -55,12 +55,12 @@ function hostOf(value: string | null | undefined): string {
 @Component({
   selector: 'basket-ai-provider-card',
   imports: [RouterLink],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './ai-provider-card.html',
   styleUrls: ['../catalog/catalog-ui.css', './ai-provider-card.css'],
 })
 export class AiProviderCard {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private etag = '';
 
   readonly provider = input.required<string>();

@@ -25,8 +25,12 @@
         </p>
       }
     }
-    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''"></label>
-    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''"></label>
+    @let periodInvalid = !!periodError();
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    @if (periodInvalid) { <p class="field-error full-row" role="alert" [id]="periodErrorId">{{ periodError() }}</p> }
     <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" />
     <label class="field">Valuta
       <input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" [value]="query.currency">
@@ -163,9 +167,7 @@
 
 <ng-template #observation let-row>
   <div class="result-title"><strong>{{ row.chainName }}</strong></div>
-  @if (row.storeAddress || row.storeCity) {
-    <p class="result-meta">{{ row.storeAddress }}@if (row.storeAddress && row.storeCity) { · }{{ row.storeCity }}</p>
-  }
+  <p class="result-meta">{{ place(row) }}</p>
   <p class="result-meta tabular">{{ day(row.date) }} · {{ promotionLabel(row) }}</p>
 </ng-template>
 

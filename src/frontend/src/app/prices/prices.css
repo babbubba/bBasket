@@ -147,6 +147,7 @@
 .scope-intro { margin: 0 0 var(--space-4); max-inline-size: 70ch; color: var(--color-text-secondary); line-height: 1.5; }
 .filter-chip { margin: calc(-1 * var(--space-2)) 0 var(--space-4); }
 .price-filters .full-row { grid-column: 1 / -1; margin: 0; }
+.field-error { font-size: var(--fs-meta); font-weight: 600; }
 .empty-explained h3 { margin: var(--space-4) 0 var(--space-1); font-size: var(--fs-body); }
 .empty-explained p { margin: var(--space-1) 0; line-height: 1.45; }
 .empty-explained .btn { margin-block-start: var(--space-2); }

@@ -1,14 +1,14 @@
-import { DatePipe, formatDate } from '@angular/common';
-import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, LOCALE_ID, output, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, output, signal, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { IonButton } from '@ionic/angular';
 import { listSpendingReceipts, previewStoreRelink, readRetailerProposalPrefill, relinkPublishedReceiptsToStore } from '../api/generated/sdk.gen';
 import type { ReceiptRevisionView, SpendingReceiptsView, RetailerPrefillView, StoreRelinkPreviewItem, StoreView } from '../api/generated/types.gen';
+import { ApiClient, RequestFailed } from '../shared/api-client';
+import { day } from '../shared/dates';
 import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
-import { RetailerDirectory } from '../shared/retailer-directory';
 import { explainProblem } from '../shared/problems';
+import { RetailerDirectory } from '../shared/retailer-directory';
 import { relinkPendingReason, storeReason } from '../shared/store-text';
-import { ReceiptClient, RequestFailed } from './receipt-client';
 import { StoreCandidates } from './store-candidates';
 import { StorePicker } from './store-picker';
 import { StoreProposal } from './store-proposal';
@@ -29,15 +29,14 @@ const maxOthers = 49;
  */
 @Component({
   selector: 'receipt-store-relink',
-  imports: [DatePipe, IonButton, RouterLink, StoreCandidates, StorePicker, StoreProposal],
+  imports: [IonButton, RouterLink, StoreCandidates, StorePicker, StoreProposal],
   providers: [RetailerDirectory],
   templateUrl: './receipt-store-relink.html',
   styleUrls: ['./receipts.css', './store.css'],
 })
 export class ReceiptStoreRelink {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly injector = inject(Injector);
-  private readonly locale = inject(LOCALE_ID);
   private readonly request = latestRequest();
   protected readonly directory = inject(RetailerDirectory);
   readonly receiptId = input.required<string>();
@@ -75,6 +74,7 @@ export class ReceiptStoreRelink {
   protected readonly changes = computed(() => (this.self()?.selectable ? 1 : 0) + this.more().filter(item => this.picked().has(item.receiptId) && item.selectable).length);
   protected readonly candidates = computed(() => this.prefill()?.resolution.candidates ?? []);
   protected readonly reasons = computed(() => (this.prefill()?.resolution.reasons ?? []).map(storeReason));
+  protected readonly day = day;
 
   constructor() {
     // Nuova revisione (dopo un'associazione, una rettifica o un'altra scheda): l'anteprima e gli altri scontrini non valgono più.
@@ -262,7 +262,7 @@ export class ReceiptStoreRelink {
   private describeReceipt(receiptId: string): string {
     const item = this.items().find(row => row.receiptId === receiptId);
     if (!item) return 'selezionato';
-    const date = item.purchaseDate ? formatDate(item.purchaseDate, 'd MMM y', this.locale) : null;
+    const date = item.purchaseDate ? day(item.purchaseDate) : null;
     return `«${[item.merchantName || 'esercente non indicato', date].filter(Boolean).join(' del ')}»`;
   }
 

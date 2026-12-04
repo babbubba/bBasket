@@ -1,7 +1,20 @@
-import { RequestFailed } from '../receipts/receipt-client';
+import { RequestFailed } from './api-client';
 
-/** Messaggi italiani per codice problem del server: unica fonte per l'app (i componenti aggiungono solo il contesto). */
+/**
+ * Unico catalogo dei messaggi italiani per codice problem e per stato HTTP. Le pagine non hanno tabelle proprie: per un testo
+ * più preciso nel loro contesto passano a {@link explainProblem} un {@link ProblemContext} con override espliciti.
+ */
 const byCode: Record<string, string> = {
+  // Scontrini, bozze e immagini.
+  invalid_receipt_decimal: 'Controlla quantità e importi. Il totale ammette due cifre decimali.',
+  invalid_receipt_header: 'Controlla l’intestazione: la valuta va indicata con 3 lettere (per esempio EUR) e il fuso orario deve essere valido.',
+  confirmation_requires_review: 'La bozza richiede una verifica prima della conferma.',
+  extraction_required: 'Serve un’estrazione dalle immagini per ricalcolare i suggerimenti.',
+  recompute_in_progress: 'Un ricalcolo dei suggerimenti è già in corso. Attendi il termine.',
+  invalid_page_manifest: 'Le pagine caricate sono cambiate. Controlla l’ordine delle immagini.',
+  // Catalogo.
+  invalid_gtin: 'Il GTIN non è valido: controlla le cifre e la cifra di controllo.',
+  category_cycle: 'Lo spostamento creerebbe un ciclo nella tassonomia.',
   authorization_required: 'Per inviare questa proposta serve la tua autorizzazione. Concedila in Impostazioni › Condivisione contributi.',
   authorization_revoked: 'L’autorizzazione del proprietario è stata revocata: la proposta non può essere approvata.',
   authorization_decision_required: 'Indica se autorizzare o revocare.',
@@ -46,7 +59,7 @@ const byCode: Record<string, string> = {
   invalid_product_link: 'Il prodotto o il formato scelto non è verificato.',
   invalid_resolution: 'Scelta non valida.',
   record_state_changed: 'Il record è cambiato nel frattempo. Ricarica e riprova.',
-  unknown_receipt_line: 'La riga non esiste più.',
+  unknown_receipt_line: 'La riga non esiste più. Ricarica lo scontrino.',
   forbidden: 'Non hai i permessi per questa operazione.',
   basis_required: 'Aggiungi almeno una colonna (per 100 g, per 100 ml o per porzione).',
   values_required: 'Inserisci almeno un valore nutrizionale in ogni colonna.',
@@ -94,7 +107,7 @@ const byCode: Record<string, string> = {
   invalid_cursor: 'La pagina richiesta non è più valida: ricarica l’elenco.',
   invalid_price_cursor: 'La pagina richiesta non è più valida: ricarica l’elenco dei prezzi.',
   invalid_store_filter: 'Combinazione di filtri sul punto vendita non valida.',
-  invalid_printed_group: 'Il gruppo del negozio stampato non è più valido: ricarica il riepilogo delle spese.',
+  invalid_printed_group: 'Il gruppo del punto vendita stampato non è più valido: ricarica il riepilogo delle spese.',
   invalid_receipt_selection: 'Selezione di scontrini non valida: da 1 a 100 scontrini.',
   invalid_body: 'Richiesta non valida: riprova.',
   payload_too_large: 'Selezione troppo grande: riprova con al massimo 100 scontrini.',
@@ -127,9 +140,20 @@ const byStatus: Record<number, string> = {
   503: 'Servizio temporaneamente non disponibile. Puoi riprovare.',
 };
 
-export function explainProblem(error: unknown): string {
-  if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
-  return byCode[error.code] ?? byStatus[error.status] ?? 'Operazione non riuscita. Puoi riprovare.';
+const fallback = 'Operazione non riuscita. Puoi riprovare.';
+
+/**
+ * Override di un contesto (pagina o operazione). Ordine: codice del contesto, codice comune, stato del contesto, stato comune.
+ * Uno stato del contesto non copre quindi un codice noto: serve solo quando il server non dà un codice riconosciuto.
+ */
+export interface ProblemContext {
+  readonly codes?: Readonly<Record<string, string>>;
+  readonly statuses?: Readonly<Record<number, string>>;
+}
+
+export function explainProblem(error: unknown, context: ProblemContext = {}): string {
+  if (!(error instanceof RequestFailed)) return fallback;
+  return context.codes?.[error.code] ?? byCode[error.code] ?? context.statuses?.[error.status] ?? byStatus[error.status] ?? fallback;
 }
 
 export const bundleStatus: Record<string, string> = {

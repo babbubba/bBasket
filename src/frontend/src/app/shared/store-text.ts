@@ -55,12 +55,19 @@ export function storeMatches(matches: readonly string[]): string {
   return matches.map(item => matchLabels[item]).filter(Boolean).join(' e ');
 }
 
-/** Riga leggibile di un punto vendita: indirizzo, CAP, città e codice. Mai inventa un dato assente. */
-export function describeStore(store: { address?: string | null; city?: string | null; postalCode?: string | null; storeCode?: string | null }): string {
+export interface StoreParts { address?: string | null; city?: string | null; postalCode?: string | null; storeCode?: string | null }
+
+/** Unico formato di un punto vendita: indirizzo, CAP, città e codice. Mai inventa un dato assente. */
+export function describeStore(store: StoreParts): string {
   const place = [store.postalCode, store.city].filter(Boolean).join(' ');
   const parts = [store.address, place].filter(Boolean);
   const text = parts.join(', ') || 'Indirizzo non indicato';
   return store.storeCode ? `${text} (codice ${store.storeCode})` : text;
+}
+
+/** Punto vendita verificato preceduto dalla sua insegna, quando nota: «Insegna · indirizzo, CAP città (codice …)». */
+export function describeChainStore(chain: string | null | undefined, store: StoreParts): string {
+  return chain ? `${chain} · ${describeStore(store)}` : describeStore(store);
 }
 
 /** Vincoli dei campi che dipendono dal paese: CAP e partita IVA numerici solo dove lo sono davvero (Italia). */

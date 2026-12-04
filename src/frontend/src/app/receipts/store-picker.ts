@@ -5,7 +5,7 @@ import type { RetailChainView, StoreView } from '../api/generated/types.gen';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { explainProblem } from '../shared/problems';
 import { describeStore } from '../shared/store-text';
-import { ReceiptClient } from './receipt-client';
+import { ApiClient } from '../shared/api-client';
 
 const pageSize = 20;
 
@@ -20,7 +20,7 @@ const pageSize = 20;
   styleUrls: ['./receipts.css', './store.css'],
 })
 export class StorePicker implements OnInit {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly injector = inject(Injector);
   private readonly chainRequest = latestRequest();
   private readonly storeRequest = latestRequest();
@@ -82,13 +82,12 @@ export class StorePicker implements OnInit {
   /** Torna alla ricerca dell'insegna: annulla le ricerche in corso, il testo dell'insegna resta quello digitato. */
   protected changeChain(focus = true): void {
     this.chainRequest.cancel();
-    this.storeRequest.cancel();
+    this.cancelStores();
     this.chain.set(null);
     this.stores.set(null);
     this.next.set(null);
     this.storeText.set('');
     this.chainBusy.set(false);
-    this.storeBusy.set(false);
     this.error.set('');
     if (focus) this.focus(this.chainInput);
   }
@@ -120,8 +119,17 @@ export class StorePicker implements OnInit {
     }
   }
 
-  private async openChain(id: string): Promise<void> {
+  /**
+   * Annulla la ricerca dei punti vendita in volo o in attesa e rilascia il suo indicatore: la richiesta annullata non è più
+   * corrente e non lo spegnerebbe da sola.
+   */
+  private cancelStores(): void {
     this.storeRequest.cancel();
+    this.storeBusy.set(false);
+  }
+
+  private async openChain(id: string): Promise<void> {
+    this.cancelStores();
     const ticket = this.chainRequest.begin();
     this.chainBusy.set(true);
     this.error.set('');

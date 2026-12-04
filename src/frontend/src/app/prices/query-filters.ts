@@ -30,6 +30,15 @@ export function currencyParam(params: ParamMap, name = 'valuta'): string | undef
   return value && currencyCode.test(value) ? value.toUpperCase() : undefined;
 }
 
+/** Valuta usata quando l'indirizzo non ne indica una. */
+export const defaultCurrency = 'EUR';
+
+/** Valuta da scrivere nell'indirizzo: quella di default non si scrive, così l'indirizzo cambia solo per un filtro reale. */
+export function currencyQuery(value: string | null | undefined): string | null {
+  const code = value?.trim().toUpperCase();
+  return code && code !== defaultCurrency ? code : null;
+}
+
 export function oneOf<T extends string>(params: ParamMap, name: string, allowed: readonly T[]): T | undefined {
   const value = params.get(name);
   return allowed.find(item => item === value);
@@ -53,16 +62,16 @@ export function formValue(form: FormData, name: string): string | null {
 }
 
 /**
- * Applica i filtri all'indirizzo (merge con gli altri parametri, `null` rimuove). Se l'indirizzo non cambia, il router non
- * naviga: in quel caso si chiama `reload` così il pulsante «Mostra» ricarica comunque i dati.
+ * Applica i filtri all'indirizzo (merge con gli altri parametri, `null` rimuove). La pagina ricarica da sé quando cambiano i
+ * filtri INTERPRETATI (`read`); se restano uguali (stesso indirizzo, oppure solo parametri ignorati o equivalenti) nessun
+ * cambiamento la farebbe ripartire, quindi si chiama `reload`: così «Mostra» ricarica sempre i dati.
  */
-export async function applyQuery(router: Router, route: ActivatedRoute, params: Params, reload: () => void): Promise<void> {
+export async function applyQuery<T extends object>(router: Router, route: ActivatedRoute, params: Params,
+  read: (params: ParamMap) => T, reload: () => void): Promise<void> {
   const target = router.createUrlTree([], { relativeTo: route, queryParams: params, queryParamsHandling: 'merge' });
-  if (router.serializeUrl(target) === router.url) {
-    reload();
-    return;
-  }
-  await router.navigateByUrl(target);
+  const unchanged = sameQuery(read(target.queryParamMap), read(route.snapshot.queryParamMap));
+  if (router.serializeUrl(target) !== router.url && !(await router.navigateByUrl(target))) return;
+  if (unchanged) reload();
 }
 
 /** Confronto strutturale di due filtri letti dall'indirizzo, per non ricaricare quando cambia solo un altro parametro. */

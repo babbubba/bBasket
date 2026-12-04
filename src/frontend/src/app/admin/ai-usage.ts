@@ -4,7 +4,7 @@ import {
   getApiV1AdminAiUsageCalls, getApiV1AdminAiUsageSummary, getApiV1AdminAiUsageTimeseries,
   putApiV1AdminAiUsageBudget,
 } from '../api/generated/sdk.gen';
-import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
 import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { AiAdminTabs } from './ai-admin-tabs';
@@ -46,12 +46,12 @@ function explainUsage(error: unknown): string {
 @Component({
   selector: 'basket-ai-usage',
   imports: [EmptyState, PageHeader, AiAdminTabs],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './ai-usage.html',
   styleUrls: ['../catalog/catalog-ui.css', './ai-usage.css'],
 })
 export class AiUsage {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private seq = 0;
   private budgetEtag = '';
 

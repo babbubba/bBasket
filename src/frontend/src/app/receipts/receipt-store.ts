@@ -6,7 +6,7 @@ import { latestRequest, withTicket } from '../shared/latest-request';
 import { RetailerDirectory } from '../shared/retailer-directory';
 import { explainProblem } from '../shared/problems';
 import { storeReason } from '../shared/store-text';
-import { ReceiptClient } from './receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { StoreCandidates } from './store-candidates';
 import { StorePicker } from './store-picker';
 import { StoreProposal } from './store-proposal';
@@ -23,7 +23,7 @@ type Tone = 'success' | 'warning' | 'info';
   styleUrls: ['./receipts.css', './store.css'],
 })
 export class ReceiptStore {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly request = latestRequest();
   protected readonly directory = inject(RetailerDirectory);
   readonly receiptId = input.required<string>();

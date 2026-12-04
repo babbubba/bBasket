@@ -1,12 +1,12 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { getCommercialProduct } from '../api/generated/sdk.gen';
 import type { CommercialProductDetailView, ProductFormatView } from '../api/generated/types.gen';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from './api-client';
 
 /** Lazy, per-component cache of shared product details, so lists can show names instead of identifiers. */
 @Injectable()
 export class ProductDirectory {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly pending = new Set<string>();
   readonly products = signal<ReadonlyMap<string, CommercialProductDetailView | null>>(new Map());
 

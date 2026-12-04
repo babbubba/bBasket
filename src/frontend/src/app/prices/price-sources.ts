@@ -5,15 +5,16 @@ import { distinctUntilChanged, map } from 'rxjs';
 import { listPriceSources, reevaluatePriceSources } from '../api/generated/sdk.gen';
 import type { PriceSourcesReevaluateInput, PriceSourcesSummaryView, PriceSourceView } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
 import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
-import { day } from './price-display';
+import { day } from '../shared/dates';
+import { receiptLink } from '../shared/receipt-link';
 import {
-  LinkAction, receiptLink, SourceAction, sourceAction, sourceReasonLabel, sourceStatusLabels, sourceStatusTones,
+  LinkAction, SourceAction, sourceAction, sourceReasonLabel, sourceStatusLabels, sourceStatusTones,
 } from './price-text';
 import { applyQuery, flagParam, idParam, oneOf, sameQuery } from './query-filters';
 
@@ -42,12 +43,12 @@ function readQuery(params: ParamMap): SourcesQuery {
  */
 @Component({
   imports: [RouterLink, EmptyState, PageHeader, StatusBadge],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './price-sources.html',
   styleUrl: './prices.css',
 })
 export class PriceSources {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -149,7 +150,7 @@ export class PriceSources {
   }
 
   private navigate(params: Record<string, string | null>): Promise<void> {
-    return applyQuery(this.router, this.route, params, () => this.retry());
+    return applyQuery(this.router, this.route, params, readQuery, () => this.retry());
   }
 
   private reload(query: SourcesQuery, owner: string | null | undefined): void {

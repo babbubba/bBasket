@@ -1,6 +1,7 @@
 import type {
   PersonalPriceIdentity, PersonalPriceMatch, PersonalPriceNotComparable, PricePromotion, PriceSeriesBasis,
 } from '../api/generated/types.gen';
+import { receiptLink } from '../shared/receipt-link';
 
 /** Testi italiani dei codici restituiti dalle API dei prezzi: nessuna logica, solo etichette. */
 
@@ -107,11 +108,6 @@ export function sourceReasonLabel(reason: string | null | undefined, status?: st
 /** Azione corretta suggerita dal server: l'interfaccia la traduce in un link o in un pulsante, il server non la esegue mai. */
 export interface LinkAction { kind: 'link'; label: string; fragment?: string; route: string[]; query?: Record<string, string> }
 export type SourceAction = LinkAction | { kind: 'reevaluate'; label: string } | { kind: 'info'; label: string };
-
-/** Collegamento allo scontrino; `store` apre direttamente il pannello del punto vendita. */
-export function receiptLink(receiptId: string, store = false): Record<string, string> {
-  return store ? { scontrino: receiptId, sezione: 'punto-vendita' } : { scontrino: receiptId };
-}
 
 const receiptActions: Record<string, string> = {
   ProposeOrLinkProduct: 'Collega o proponi il prodotto nello scontrino',

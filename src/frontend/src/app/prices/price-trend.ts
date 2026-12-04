@@ -1,6 +1,7 @@
 import { Component, computed, effect, ElementRef, input, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { day, decimal, percent, price, signedPrice } from './price-display';
+import { day } from '../shared/dates';
+import { decimal, percent, price, signedPrice } from './price-display';
 import { PointKind, statsOf, TrendSeries } from './price-series';
 
 const height = 240;

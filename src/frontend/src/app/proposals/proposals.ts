@@ -13,7 +13,7 @@ import type {
   BrandView, ContributionView, ProposalBundleView, ProposalItemInput, ProposalItemView, RelinkPreviewView,
   RelinkResultView, RetailChainView,
 } from '../api/generated/types.gen';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { bundleStatus, explainProblem, itemTypes } from '../shared/problems';
 import { ProductDirectory } from '../shared/product-directory';
 import { describeStore } from '../shared/store-text';
@@ -64,14 +64,14 @@ const num = (form: FormData, key: string): number | null => {
 @Component({
   selector: 'basket-proposals',
   imports: [DatePipe, PageHeader, StatusBadge, RouterLink],
-  providers: [ReceiptClient, ProductDirectory],
+  providers: [ApiClient, ProductDirectory],
   templateUrl: './proposals.html',
   styleUrls: ['../catalog/catalog-ui.css', './proposals.css'],
 })
 export class Proposals {
   private readonly session = inject(Session);
   private readonly route = inject(ActivatedRoute);
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   protected readonly directory = inject(ProductDirectory);
   protected readonly status = bundleStatus;
   protected readonly types = itemTypes;

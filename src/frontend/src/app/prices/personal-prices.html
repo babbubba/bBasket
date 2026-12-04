@@ -6,12 +6,16 @@
   </p>
 
   @let query = applied();
+  @let periodInvalid = !!periodError();
   <form class="card price-filters" aria-label="Filtri dei miei prezzi" (submit)="search($event)">
     <label class="field search-field">Prodotto o testo stampato
-      <input name="q" type="search" maxlength="120" placeholder="Es. coca cola zero" [value]="query.q ?? ''">
+      <input name="q" type="search" maxlength="120" placeholder="Es. coca cola zero" [value]="searchText() ?? ''">
     </label>
-    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''"></label>
-    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''"></label>
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    @if (periodInvalid) { <p class="field-error full-row" role="alert" [id]="periodErrorId">{{ periodError() }}</p> }
     <label class="field">Valuta
       <input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" [value]="query.currency">
     </label>

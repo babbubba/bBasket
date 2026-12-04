@@ -12,7 +12,7 @@ import {
 import type {
   CatalogReviewItemView, RetailChainView, RetailerLegalEntityView, ReviewBundleSummary, ReviewBundleView, ReviewItemView, ReviewMappingInput, StoreView,
 } from '../api/generated/types.gen';
-import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
 import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
 import { RetailerDirectory } from '../shared/retailer-directory';
 import { catalogReviewReason, describeStore } from '../shared/store-text';
@@ -85,14 +85,14 @@ function storeChoice(row: StoreView): Choice {
 @Component({
   selector: 'basket-curation',
   imports: [DatePipe, PageHeader, StatusBadge, NutritionTable, RetailerAdmin],
-  providers: [ReceiptClient, ProductDirectory, RetailerDirectory],
+  providers: [ApiClient, ProductDirectory, RetailerDirectory],
   templateUrl: './curation.html',
   styleUrls: ['../catalog/catalog-ui.css'],
 })
 export class Curation {
   private readonly session = inject(Session);
   private readonly route = inject(ActivatedRoute);
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly injector = inject(Injector);
   private readonly searchRequest = latestRequest();
   protected readonly directory = inject(ProductDirectory);

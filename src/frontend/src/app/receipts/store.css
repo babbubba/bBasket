@@ -35,5 +35,6 @@
 .chain-change { color: var(--color-warning); font-weight: 600; }
 .chain-change a { color: inherit; }
 .store-list > li.mismatch { padding-inline: var(--space-3); border-radius: var(--radius-sm); background: var(--color-warning-bg); }
+.mismatch-tag { display: block; color: var(--color-warning); }
 .store-block h3[tabindex="-1"], .store-block h4[tabindex="-1"] { scroll-margin-block-start: var(--space-6); }
 .store-block h4 { margin-block: var(--space-4) var(--space-2); }

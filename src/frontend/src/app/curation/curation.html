@@ -65,7 +65,7 @@
               <div [id]="'reuse-' + item.key">
                 <form class="cat-form" (submit)="$event.preventDefault(); search(item)">
                   <label>{{ item.type === 'Store' ? 'Cerca il punto vendita (indirizzo, città, CAP o codice)' : item.type === 'RetailChain' ? 'Cerca l’insegna (nome o alias)' : item.type === 'RetailerLegalEntity' ? 'Cerca la società (ragione sociale)' : 'Cerca nel catalogo' }}
-                    <input class="input" type="search" required [value]="searchText()" (input)="searchText.set($any($event.target).value)"></label>
+                    <input #reuseSearch class="input" type="search" required [value]="searchText()" (input)="searchText.set(reuseSearch.value)"></label>
                   <button class="btn btn-primary" type="submit" [disabled]="searchBusy() || !searchText().trim()">Cerca</button>
                 </form>
                 @if (searchBusy()) { <p role="status" class="muted">Ricerca…</p> }
@@ -110,7 +110,7 @@
       }
       @if (deciding(); as kind) {
         <label class="field">{{ kind === 'reject' ? 'Motivo del rifiuto' : 'Descrizione del conflitto' }}
-          <textarea maxlength="400" [value]="reasonText()" (input)="reasonText.set($any($event.target).value)"></textarea>
+          <textarea #reasonInput maxlength="400" [value]="reasonText()" (input)="reasonText.set(reasonInput.value)"></textarea>
         </label>
         <div class="toolbar">
           <button class="btn btn-primary" type="button" [disabled]="busy() || !reasonText().trim()" (click)="decide(kind)">{{ kind === 'reject' ? 'Conferma rifiuto' : 'Segnala conflitto' }}</button>

@@ -8,12 +8,14 @@ import type {
   ListPersonalPricesData, PersonalFormatView, PersonalPriceIdentity, PersonalPriceView, PriceSeriesBasis,
 } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { explainProblem } from '../shared/problems';
+import { describeChainStore } from '../shared/store-text';
 import { EmptyState } from '../shared/ui/empty-state';
 import { StatusBadge } from '../shared/ui/status-badge';
-import { basisUnit, day, decimal, historicFormat, price } from './price-display';
+import { day } from '../shared/dates';
+import { basisUnit, decimal, historicFormat, price } from './price-display';
 import { personalSeries } from './price-series';
 import { PriceTrend } from './price-trend';
 import {
@@ -22,7 +24,8 @@ import {
 } from './price-text';
 import { ProductChoice, ProductSearch } from './product-search';
 import {
-  applyQuery, currencyParam, dayParam, formValue, idParam, invertedPeriod, invertedPeriodMessage, oneOf, sameQuery, textParam,
+  applyQuery, currencyParam, currencyQuery, dayParam, defaultCurrency, formValue, idParam, invertedPeriod, invertedPeriodMessage,
+  oneOf, sameQuery, textParam,
 } from './query-filters';
 import { RetailerFilter } from './retailer-filter';
 
@@ -32,9 +35,11 @@ type PromotionFilter = keyof typeof personalPromotionFilters;
 const identities = Object.keys(identityLabels) as PersonalPriceIdentity[];
 const promotionFilters = Object.keys(personalPromotionFilters) as PromotionFilter[];
 
-/** Filtri applicati, letti dall'indirizzo: sono l'unica fonte di verità di elenco, etichette e campi del form. */
+/**
+ * Filtri applicati, letti dall'indirizzo: sono l'unica fonte di verità di elenco, etichette e campi del form. L'indirizzo porta
+ * solo id, enum, date, valuta e il nome di catalogo del prodotto: il testo libero cercato no, perché può essere testo stampato.
+ */
 interface PersonalQuery {
-  q?: string;
   from?: string;
   to?: string;
   currency: string;
@@ -53,32 +58,32 @@ function readQuery(params: ParamMap): PersonalQuery {
   const chainId = idParam(params, 'insegna');
   const productId = idParam(params, 'prodotto');
   return {
-    q: textParam(params, 'q', 120), from: dayParam(params, 'dal'), to: dayParam(params, 'al'),
-    currency: currencyParam(params) ?? 'EUR', identity: oneOf(params, 'identita', identities),
+    from: dayParam(params, 'dal'), to: dayParam(params, 'al'),
+    currency: currencyParam(params) ?? defaultCurrency, identity: oneOf(params, 'identita', identities),
     promo: oneOf(params, 'promo', promotionFilters), basis: oneOf(params, 'base', bases),
     chainId, storeId: chainId ? idParam(params, 'negozio') : undefined,
     productId, productName: productId ? textParam(params, 'nome') : undefined, formatId: idParam(params, 'formato'),
   };
 }
 
-function toFilters(query: PersonalQuery): Filters {
+function toFilters(query: PersonalQuery, text: string | undefined): Filters {
   return {
-    q: query.q, from: query.from, to: query.to, currency: query.currency, identity: query.identity, promo: query.promo,
+    q: text, from: query.from, to: query.to, currency: query.currency, identity: query.identity, promo: query.promo,
     basis: query.basis, chainId: query.chainId, storeId: query.storeId, productId: query.productId, formatId: query.formatId,
     limit: 25,
   };
 }
 
-/** «I miei prezzi»: gli acquisti confermati del proprietario, consultabili senza consenso, negozio verificato o prodotto di catalogo. */
+/** «I miei prezzi»: gli acquisti confermati del proprietario, consultabili senza consenso, punto vendita verificato o prodotto di catalogo. */
 @Component({
   selector: 'bb-personal-prices',
   imports: [NgTemplateOutlet, RouterLink, EmptyState, StatusBadge, PriceTrend, ProductSearch, RetailerFilter],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './personal-prices.html',
   styleUrl: './prices.css',
 })
 export class PersonalPrices {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
@@ -86,11 +91,22 @@ export class PersonalPrices {
   protected readonly principal = this.session.principal;
   protected readonly applied = toSignal(this.route.queryParamMap.pipe(map(readQuery), distinctUntilChanged(sameQuery)),
     { requireSync: true });
+  /**
+   * Testo cercato applicato: stato della pagina, mai nell'indirizzo (resta anche con Indietro/Avanti finché non lo cambi).
+   * Lo legge solo il caricamento, quindi cambiarlo insieme all'indirizzo produce una sola richiesta.
+   */
+  private readonly text = signal<string | undefined>(undefined);
+  /** Filtri dell'elenco mostrato: «Carica altri» prosegue esattamente quelli, anche se nel frattempo è cambiato qualcosa. */
+  private listed: Filters | null = null;
+  protected readonly searchText = this.text.asReadonly();
   protected readonly rows = signal<PersonalPriceView[]>([]);
   protected readonly next = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly loaded = signal(false);
   protected readonly feedback = signal('');
+  /** Errore di validazione del periodo: legato ai campi data, non è un errore del server e non offre «Riprova». */
+  protected readonly periodError = signal('');
+  protected readonly periodErrorId = 'personal-period-error';
   /** Insegna e punto vendita nel form: partono dai filtri applicati e tornano a essi a ogni navigazione. */
   protected readonly chain = linkedSignal(() => this.applied().chainId ?? '');
   protected readonly store = linkedSignal(() => this.applied().storeId ?? '');
@@ -141,14 +157,16 @@ export class PersonalPrices {
     const from = formValue(form, 'from');
     const to = formValue(form, 'to');
     if (invertedPeriod(from ?? undefined, to ?? undefined)) {
-      this.feedback.set(invertedPeriodMessage);
+      this.periodError.set(invertedPeriodMessage);
       return;
     }
+    this.periodError.set('');
     const pending = this.pendingProduct();
     const applied = this.applied();
     const product = pending?.id ?? applied.productId ?? null;
+    this.text.set(formValue(form, 'q')?.slice(0, 120) ?? undefined);
     await this.navigate({
-      q: formValue(form, 'q'), dal: from, al: to, valuta: formValue(form, 'currency')?.toUpperCase() ?? null,
+      dal: from, al: to, valuta: currencyQuery(formValue(form, 'currency')),
       identita: formValue(form, 'identity'), promo: formValue(form, 'promo'), base: formValue(form, 'basis'),
       insegna: this.chain() || null, negozio: (this.chain() && this.store()) || null,
       prodotto: product, nome: pending?.label ?? (applied.productId ? this.appliedProduct() : null),
@@ -172,8 +190,9 @@ export class PersonalPrices {
   protected async more(): Promise<void> {
     const cursor = this.next();
     // Il pulsante è disattivato durante un caricamento: il cursore in mano sarebbe di una pagina che sta per essere sostituita.
-    if (!cursor || this.busy()) return;
-    await this.fetch(this.applied(), cursor);
+    const filters = this.listed;
+    if (!cursor || !filters || this.busy()) return;
+    await this.fetch(filters, cursor);
   }
 
   protected retry(): void {
@@ -181,36 +200,35 @@ export class PersonalPrices {
   }
 
   private navigate(params: Record<string, string | null>): Promise<void> {
-    return applyQuery(this.router, this.route, params, () => this.retry());
+    return applyQuery(this.router, this.route, params, readQuery, () => this.retry());
   }
 
-  /** Nuovi filtri: annulla la richiesta in volo e riparte da capo con quelli più recenti. */
+  /** Nuovi filtri: annulla la richiesta in volo e riparte da capo con quelli più recenti (testo cercato compreso). */
   private reload(query: PersonalQuery, owner: string | null | undefined): void {
     this.rows.set([]);
     this.next.set(null);
     this.loaded.set(false);
     this.feedback.set('');
-    if (!owner) {
+    this.periodError.set('');
+    this.listed = null;
+    if (!owner || invertedPeriod(query.from, query.to)) {
       this.requests.cancel();
       this.busy.set(false);
+      // Periodo invertito arrivato dall'indirizzo: è un errore dei campi data, il server non viene interrogato.
+      if (owner) this.periodError.set(invertedPeriodMessage);
       return;
     }
-    if (invertedPeriod(query.from, query.to)) {
-      this.requests.cancel();
-      this.busy.set(false);
-      this.feedback.set(invertedPeriodMessage);
-      return;
-    }
-    void this.fetch(query);
+    this.listed = toFilters(query, this.text());
+    void this.fetch(this.listed);
   }
 
-  private async fetch(query: PersonalQuery, cursor?: string): Promise<void> {
+  private async fetch(filters: Filters, cursor?: string): Promise<void> {
     const ticket = this.requests.begin();
     this.busy.set(true);
     this.feedback.set('');
     try {
       const { data } = await this.client.read(listPersonalPrices({
-        ...withTicket(this.client.options(), ticket), query: { ...toFilters(query), cursor },
+        ...withTicket(this.client.options(), ticket), query: { ...filters, cursor },
       }));
       if (!ticket.current()) return;
       this.rows.update(current => cursor ? [...current, ...data.items] : data.items);
@@ -250,8 +268,9 @@ export class PersonalPrices {
   }
 
   protected location(row: PersonalPriceView): string {
-    const verified = [row.chain, row.storeAddress, row.storeCity].filter(Boolean).join(' · ');
-    if (verified) return verified;
+    if (row.chain || row.storeAddress || row.storeCity) {
+      return describeChainStore(row.chain, { address: row.storeAddress, city: row.storeCity });
+    }
     return row.printedMerchant ? `${row.printedMerchant} (non verificato)` : 'Punto vendita ignoto';
   }
 

@@ -1,6 +1,6 @@
 import { Component, inject, input, output, signal } from '@angular/core';
 import { listMerchandiseProducts, searchCommercialProducts } from '../api/generated/sdk.gen';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { basisUnit } from './price-display';
@@ -62,7 +62,7 @@ const catalogStatuses: Record<string, string> = {
   `,
 })
 export class ProductSearch {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly requests = latestRequest();
   readonly allowFamily = input(false);
   readonly label = input('Cerca un prodotto verificato');

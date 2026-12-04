@@ -19,7 +19,7 @@
     @if (hasPromotions()) {
       <label class="trend-check">
         <input #promotionsOff type="checkbox" [checked]="withoutPromotions()" (change)="withoutPromotions.set(promotionsOff.checked)">
-        Escludi dal grafico e dalle statistiche i prezzi in promozione o con sconto personale
+        Escludi dal grafico e dalle statistiche i prezzi in promozione o con sconto personale (le promozioni non note restano incluse)
       </label>
     }
 

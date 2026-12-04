@@ -1,9 +1,13 @@
 @if (sessionActive()) {
   <bb-page-header heading="La mia spesa" description="Importi dichiarati e pagamenti degli scontrini confermati e attivi." />
   @let query = applied();
+  @let periodInvalid = !!periodError();
   <form class="card price-filters" aria-label="Filtri della spesa" (submit)="load($event)">
-    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''"></label>
-    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''"></label>
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    @if (periodInvalid) { <p class="field-error full-row" role="alert" [id]="periodErrorId">{{ periodError() }}</p> }
     <label class="field">Valuta
       <select #currencyChoice [value]="currency()" (change)="changeCurrency(currencyChoice.value)">
         @for (code of availableCurrencies(); track code) { <option [value]="code" [selected]="code === currency()">{{ code }}</option> }
@@ -17,20 +21,20 @@
         }
       </select>
     </label>
-    @if (chain(); as selectedChain) {
-      @if (selectedChain.chainId) {
-        <label class="field">Punto vendita
-          <select #storeChoice [value]="chosenStore()" (change)="changeStore(storeChoice.value)">
-            <option value="">Tutti i punti vendita</option>
-            @for (row of selectedChain.stores; track row.storeId) {
-              <option [value]="row.storeId" [selected]="row.storeId === chosenStore()">{{ storeLabel(row) }}</option>
-            }
-          </select>
-        </label>
-      }
+    @if (chain()?.chainId && storeChoices().length) {
+      <label class="field">Punto vendita
+        <select #storeChoice [value]="chosenStore()" (change)="changeStore(storeChoice.value)">
+          <option value="">Tutti i punti vendita</option>
+          @for (row of storeChoices(); track row.storeId) {
+            <option [value]="row.storeId" [selected]="row.storeId === chosenStore()">{{ describeStore(row) }}</option>
+          }
+        </select>
+      </label>
     }
     <button class="btn btn-primary" type="submit">Aggiorna periodo</button>
   </form>
+
+  @if (notice()) { <p class="price-notice" role="status">{{ notice() }}</p> }
 
   @if (busy()) {
     <bb-empty-state kind="loading" heading="Caricamento spesa…" />
@@ -43,7 +47,7 @@
     @if (totals(); as total) {
       <section aria-labelledby="spending-total">
         <div class="price-section-head">
-          <h2 id="spending-total">Riepilogo in {{ currency() }}</h2>
+          <h2 id="spending-total" #summaryHeading tabindex="-1">Riepilogo in {{ currency() }}</h2>
           <p class="muted results-period">
             @if (query.from) {
               Dal {{ day(query.from) }}@if (query.to) { al {{ day(query.to) }} }
@@ -73,8 +77,10 @@
       } @else if (!store()) {
         <section class="card spending-breakdown" aria-labelledby="spending-by-store">
           <h2 id="spending-by-store">Spesa per insegna e punto vendita</h2>
-          @for (group of spendingGroups(); track group.chainId) {
+          @for (group of spendingGroups(); track group.chainId; let groupIndex = $index) {
             @let chainKey = 'c:' + (group.chainId ?? 'unverified');
+            @let chainPanel = 'spending-group-' + groupIndex;
+            @let chainOpen = openGroup()?.key === chainKey;
             <section class="spending-group" [attr.aria-label]="chainName(group)">
               <div class="price-section-head">
                 <h3>
@@ -90,9 +96,12 @@
                 </p>
               }
               <ul class="price-list">
-                @for (row of group.stores; track rowKey(row)) {
+                @for (row of group.stores; track rowKey(row); let rowIndex = $index) {
                   @let info = storeRow(row);
                   @let key = 's:' + rowKey(row);
+                  @let panel = chainPanel + '-' + rowIndex;
+                  @let open = openGroup()?.key === key;
+                  @let action = open ? 'Nascondi scontrini' : 'Mostra scontrini';
                   <li>
                     <span class="group-label">
                       {{ info.title }}
@@ -101,24 +110,28 @@
                       <small class="muted tabular"> · {{ row.totals.receiptCount }} scontrini</small>
                     </span>
                     <span class="tabular">{{ price(row.totals.declaredDue, currency()) }}</span>
-                    <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="openGroup()?.key === key"
-                      [attr.aria-label]="'Scontrini di ' + info.title" (click)="toggleGroup(key, rowFilters(row))">
-                      {{ openGroup()?.key === key ? 'Nascondi scontrini' : 'Mostra scontrini' }}
+                    <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="open" [attr.aria-controls]="panel"
+                      [attr.aria-label]="action + ' di ' + info.title" (click)="toggleGroup(key, rowFilters(row))">
+                      {{ action }}
                     </button>
-                    @if (openGroup(); as opened) {
-                      @if (opened.key === key) { <div class="group-panel"><bb-spending-receipts [filters]="opened.filters" /></div> }
-                    }
+                    <div class="group-panel" [id]="panel" [hidden]="!open">
+                      @if (openGroup(); as opened) {
+                        @if (opened.key === key) { <bb-spending-receipts [filters]="opened.filters" (staleGroup)="groupExpired()" /> }
+                      }
+                    </div>
                   </li>
                 }
               </ul>
               @if (group.stores.length > 1 || group.identity === 'Verified') {
-                <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="openGroup()?.key === chainKey"
+                <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="chainOpen" [attr.aria-controls]="chainPanel"
                   (click)="toggleGroup(chainKey, groupFilters(group))">
-                  {{ openGroup()?.key === chainKey ? 'Nascondi gli scontrini del gruppo' : 'Tutti gli scontrini del gruppo' }}
+                  {{ chainOpen ? 'Nascondi gli scontrini del gruppo' : 'Tutti gli scontrini del gruppo' }}
                 </button>
-                @if (openGroup(); as opened) {
-                  @if (opened.key === chainKey) { <div class="group-panel"><bb-spending-receipts [filters]="opened.filters" /></div> }
-                }
+                <div class="group-panel" [id]="chainPanel" [hidden]="!chainOpen">
+                  @if (openGroup(); as opened) {
+                    @if (opened.key === chainKey) { <bb-spending-receipts [filters]="opened.filters" (staleGroup)="groupExpired()" /> }
+                  }
+                </div>
               }
             </section>
           }

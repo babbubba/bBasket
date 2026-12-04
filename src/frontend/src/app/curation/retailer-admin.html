@@ -16,7 +16,7 @@
       }
     </ul>
     <form class="cat-form" (submit)="$event.preventDefault(); addAlias()">
-      <label>Nuovo alias<input class="input" maxlength="200" [value]="alias()" (input)="alias.set($any($event.target).value)"></label>
+      <label>Nuovo alias<input #aliasInput class="input" maxlength="200" [value]="alias()" (input)="alias.set(aliasInput.value)"></label>
       <button class="btn btn-primary" type="submit" [disabled]="busy() || !alias().trim()">Aggiungi alias</button>
     </form>
 
@@ -46,7 +46,7 @@
               @else { <span class="muted">Nessuna società collegata.</span> }
             </p>
             <label>Cerca un’altra società ({{ edit.store.data.country }})
-              <input class="input" type="search" maxlength="240" [value]="legalQuery()" (input)="legalQuery.set($any($event.target).value)"
+              <input #legalInput class="input" type="search" maxlength="240" [value]="legalQuery()" (input)="legalQuery.set(legalInput.value)"
                 (keydown.enter)="$event.preventDefault(); searchLegal()"></label>
             <div class="toolbar">
               <button class="btn btn-secondary" type="button" [disabled]="legalBusy() || !legalQuery().trim()" (click)="searchLegal()">Cerca società</button>
@@ -74,7 +74,7 @@
       </section>
     }
     <label class="field">Cerca tra i punti vendita (indirizzo, città, CAP o codice)
-      <input class="input" type="search" maxlength="120" [value]="storeFilter()" (input)="filterStores($any($event.target).value)">
+      <input #storeFilterInput class="input" type="search" maxlength="120" [value]="storeFilter()" (input)="filterStores(storeFilterInput.value)">
     </label>
     @if (storesBusy()) { <p role="status" class="muted">Ricerca dei punti vendita…</p> }
     @if (stores(); as found) {
@@ -96,7 +96,7 @@
   <section class="card feature-card" aria-labelledby="chains-title">
     <h2 id="chains-title" #chainsHeading tabindex="-1">Insegne</h2>
     <form class="cat-form" (submit)="$event.preventDefault(); search()">
-      <label>Cerca insegna<input class="input" type="search" maxlength="120" [value]="query()" (input)="query.set($any($event.target).value)" placeholder="Nome o alias"></label>
+      <label>Cerca insegna<input #chainQueryInput class="input" type="search" maxlength="120" [value]="query()" (input)="query.set(chainQueryInput.value)" placeholder="Nome o alias"></label>
       <button class="btn btn-primary" type="submit" [disabled]="chainsBusy()">Cerca</button>
     </form>
     @if (chainsBusy()) { <p role="status" class="muted">Caricamento…</p> }

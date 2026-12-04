@@ -11,6 +11,7 @@ export interface ProblemExtras {
   readonly receiptId?: string;
 }
 
+/** Risposta non riuscita del server: stato HTTP, codice problem (vuoto se il server non ne dà uno) e membri aggiuntivi. */
 export class RequestFailed extends Error {
   constructor(readonly status: number, readonly code = '', readonly problem: ProblemExtras = {}) { super(code); }
 }
@@ -23,39 +24,13 @@ function problemExtras(error: unknown): ProblemExtras {
   return { key: text(body['key']), candidateIds: ids, receiptId: text(body['receiptId']) };
 }
 
-const messages: Record<number, string> = {
-  0: 'Connessione interrotta. Puoi riprovare.',
-  401: 'Sessione scaduta. Accedi di nuovo.',
-  403: 'Non hai i permessi per questa operazione.',
-  404: 'Questo elemento non è disponibile.',
-  409: 'Operazione in conflitto con lo stato corrente. Controlla lo scontrino e riprova.',
-  412: 'La versione è cambiata. Ricarica lo scontrino prima di modificare la bozza.',
-  413: 'L’immagine o il gruppo di immagini supera il limite di caricamento.',
-  415: 'Formato immagine non supportato. Scegli JPEG, PNG o WebP.',
-  422: 'Controlla i dati inseriti e le anomalie prima di riprovare.',
-  503: 'Servizio temporaneamente non disponibile. Puoi riprovare.',
-};
-
-export function explain(error: unknown): string {
-  if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
-  switch (error.code) {
-    case 'invalid_receipt_decimal': return 'Controlla quantità e importi. Il totale ammette due cifre decimali.';
-    case 'invalid_receipt_header': return 'Controlla l’intestazione: la valuta va indicata con 3 lettere (per esempio EUR) e il fuso orario deve essere valido.';
-    case 'confirmation_requires_review': return 'La bozza richiede una verifica prima della conferma.';
-    case 'idempotency_in_progress': return 'Operazione ancora in corso. Attendi un momento e riprova.';
-    case 'draft_not_editable': return 'La bozza non è più modificabile.';
-    case 'extraction_required': return 'Serve un’estrazione dalle immagini per ricalcolare i suggerimenti.';
-    case 'recompute_in_progress': return 'Un ricalcolo dei suggerimenti è già in corso. Attendi il termine.';
-    case 'unknown_receipt_line': return 'La riga non esiste più. Ricarica lo scontrino.';
-    case 'invalid_product_link': return 'Il prodotto o il formato scelto non è verificato.';
-    case 'draft_version_mismatch': return 'La bozza è cambiata. Ricarica lo scontrino e riprova.';
-    case 'invalid_page_manifest': return 'Le pagine caricate sono cambiate. Controlla l’ordine delle immagini.';
-    default: return messages[error.status] ?? 'Operazione non riuscita. Puoi riprovare.';
-  }
-}
-
+/**
+ * Client HTTP condiviso dalle pagine: annulla le richieste alla distruzione del componente che lo fornisce, trasforma ogni
+ * risposta non riuscita in {@link RequestFailed}, gestisce la sessione scaduta (401) e, per le scritture, token CSRF,
+ * `If-Match` (ETag) e `Idempotency-Key` stabile finché l'operazione non riesce o viene rifiutata.
+ */
 @Injectable()
-export class ReceiptClient {
+export class ApiClient {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly controller = new AbortController();

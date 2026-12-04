@@ -28,16 +28,6 @@ export function percent(value: number): string {
   return `${value > 0 ? '+' : value < 0 ? '−' : ''}${text} %`;
 }
 
-/** Unico formato delle date: `AAAA-MM-GG` (anche con orario) come `GG/MM/AAAA`, senza passare dal fuso orario. */
-export function day(value: string | null | undefined): string {
-  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value ?? '');
-  return match ? `${match[3]}/${match[2]}/${match[1]}` : value ?? '';
-}
-
-export function storeLabel(store: { address: string | null; city: string | null; storeCode: string | null }): string {
-  return [store.address, store.city].filter(Boolean).join(', ') || store.storeCode || 'Punto vendita';
-}
-
 const units: Record<string, string> = {
   NetMass: 'kg netto', DrainedMass: 'kg sgocciolato', Volume: 'l', Item: 'pezzo', Pack: 'confezione',
 };

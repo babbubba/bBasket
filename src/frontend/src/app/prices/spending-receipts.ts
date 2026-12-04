@@ -1,13 +1,15 @@
-import { Component, effect, inject, input, signal, untracked } from '@angular/core';
+import { Component, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { listSpendingReceipts } from '../api/generated/sdk.gen';
 import type { ListSpendingReceiptsData, SpendingReceiptView } from '../api/generated/types.gen';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
+import { describeChainStore } from '../shared/store-text';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
-import { day, price } from './price-display';
-import { receiptLink } from './price-text';
+import { day } from '../shared/dates';
+import { price } from './price-display';
+import { receiptLink } from '../shared/receipt-link';
 
 type Filters = NonNullable<ListSpendingReceiptsData['query']>;
 
@@ -33,7 +35,7 @@ type Filters = NonNullable<ListSpendingReceiptsData['query']>;
             <p class="sr-meta">
               @if (row.reconciliationStatus === 'Discrepancy') { <bb-status-badge tone="warning" label="Quadratura da verificare" /> }
               @if (row.identity === 'Verified') {
-                {{ [row.chainName, row.storeAddress, row.storeCity].filter(present).join(' · ') }}
+                {{ place(row) }}
               } @else if (row.printedMerchant) {
                 <bb-status-badge label="Non verificato" /> Stampato: {{ row.printedMerchant }}@if (row.printedAddress) { · {{ row.printedAddress }} }
               } @else {
@@ -74,10 +76,15 @@ type Filters = NonNullable<ListSpendingReceiptsData['query']>;
   `,
 })
 export class SpendingReceipts {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly requests = latestRequest();
   /** Gli stessi from/to/currency del riepilogo, più un solo selettore di gruppo. */
   readonly filters = input.required<Filters>();
+  /**
+   * Il server non accetta più la chiave del gruppo stampato (422 `invalid_printed_group`): «Riprova» rimanderebbe la stessa
+   * chiave, quindi il genitore ricarica il riepilogo (con chiavi nuove) e chiude il gruppo.
+   */
+  readonly staleGroup = output<void>();
   protected readonly rows = signal<SpendingReceiptView[]>([]);
   protected readonly next = signal<string | null>(null);
   protected readonly busy = signal(false);
@@ -86,7 +93,9 @@ export class SpendingReceipts {
   protected readonly price = price;
   protected readonly day = day;
   protected readonly receiptLink = receiptLink;
-  protected readonly present = (value: string | null): value is string => !!value;
+  protected place(row: SpendingReceiptView): string {
+    return describeChainStore(row.chainName, { address: row.storeAddress, city: row.storeCity });
+  }
 
   constructor() {
     effect(() => {
@@ -127,7 +136,9 @@ export class SpendingReceipts {
       this.next.set(data.nextCursor);
       this.loaded.set(true);
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainProblem(error));
+      if (!ticket.current()) return;
+      if (error instanceof RequestFailed && error.code === 'invalid_printed_group' && filters.printedGroup) this.staleGroup.emit();
+      else this.feedback.set(explainProblem(error));
     } finally {
       if (ticket.current()) this.busy.set(false);
     }

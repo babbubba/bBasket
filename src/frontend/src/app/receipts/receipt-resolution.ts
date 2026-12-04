@@ -9,7 +9,8 @@ import type {
 } from '../api/generated/types.gen';
 import { ProductDirectory } from '../shared/product-directory';
 import { storeReasonLabel } from '../shared/store-text';
-import { explain, ReceiptClient } from './receipt-client';
+import { ApiClient } from '../shared/api-client';
+import { explain } from './receipt-problems';
 import { lineExtras, proposalExtras, proposalStatusLabels } from './receipt-extras';
 
 export interface AcceptEvent { lineIdentityId: string; productId: string; formatId: string | null; }
@@ -61,7 +62,7 @@ const provenanceLabels: Record<string, string> = {
   styleUrl: './receipts.css',
 })
 export class ReceiptResolution {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   protected readonly directory = inject(ProductDirectory);
   readonly resolution = input.required<ReceiptResolutionReview | null | undefined>();
   readonly lines = input.required<ReceiptLineView[]>();

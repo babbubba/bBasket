@@ -1,4 +1,4 @@
-import { Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, signal, untracked, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, ParamMap, Router } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
@@ -7,15 +7,18 @@ import type {
   ListSpendingReceiptsData, SpendingChainView, SpendingCurrencyView, SpendingStoreView,
 } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
+import { day } from '../shared/dates';
 import { explainProblem } from '../shared/problems';
+import { describeStore } from '../shared/store-text';
 import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
 import { latestRequest, withTicket } from '../shared/latest-request';
-import { day, price, storeLabel } from './price-display';
+import { price } from './price-display';
 import {
-  applyQuery, currencyParam, dayParam, formValue, idParam, invertedPeriod, invertedPeriodMessage, sameQuery,
+  applyQuery, currencyParam, currencyQuery, dayParam, defaultCurrency, formValue, idParam, invertedPeriod, invertedPeriodMessage,
+  sameQuery,
 } from './query-filters';
 import { SpendingReceipts } from './spending-receipts';
 
@@ -33,24 +36,33 @@ interface SpendingQuery {
 function readQuery(params: ParamMap): SpendingQuery {
   const chain = idParam(params, 'insegna') ?? '';
   return {
-    from: dayParam(params, 'dal'), to: dayParam(params, 'al'), currency: currencyParam(params) ?? 'EUR',
+    from: dayParam(params, 'dal'), to: dayParam(params, 'al'), currency: currencyParam(params) ?? defaultCurrency,
     chain, store: chain ? idParam(params, 'negozio') ?? '' : '',
   };
 }
 
+/** Solo i punti vendita verificati si possono scegliere nel filtro: i gruppi stampati restano nel dettaglio per insegna. */
+function verifiedStores(chain: SpendingChainView | undefined): SpendingStoreView[] {
+  return chain?.stores.filter(row => row.identity === 'Verified' && !!row.storeId) ?? [];
+}
+
 @Component({
   imports: [EmptyState, PageHeader, StatusBadge, SpendingReceipts],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './spending.html',
   styleUrl: './prices.css',
 })
 export class Spending {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
+  private readonly injector = inject(Injector);
   private readonly requests = latestRequest();
   private readonly rows = signal<SpendingCurrencyView[]>([]);
+  private readonly summaryHeading = viewChild<ElementRef<HTMLElement>>('summaryHeading');
+  /** Dopo un gruppo scaduto il riepilogo si ricarica e il focus torna al suo titolo (il gruppo aperto non esiste più). */
+  private focusSummary = false;
   protected readonly applied = toSignal(this.route.queryParamMap.pipe(map(readQuery), distinctUntilChanged(sameQuery)),
     { requireSync: true });
   /** Il riepilogo dipende solo dal periodo: valuta, insegna e punto vendita si scelgono sui dati già caricati. */
@@ -59,12 +71,16 @@ export class Spending {
   protected readonly busy = signal(false);
   protected readonly loaded = signal(false);
   protected readonly feedback = signal('');
+  /** Errore di validazione del periodo: legato ai campi data, non è un errore del server e non offre «Riprova». */
+  protected readonly periodError = signal('');
+  protected readonly notice = signal('');
   protected readonly sessionActive = computed(() => !!this.session.principal()?.workspaceId);
-  protected readonly availableCurrencies = computed(() => [...new Set(['EUR', this.currency(), ...this.rows().map(row => row.currency)])].sort());
+  protected readonly availableCurrencies = computed(() => [...new Set([defaultCurrency, this.currency(), ...this.rows().map(row => row.currency)])].sort());
   protected readonly current = computed(() => this.rows().find(row => row.currency === this.currency()));
   /** Insegna e punto vendita dell'indirizzo, solo se esistono nei dati del periodo e della valuta. */
   protected readonly chain = computed(() => this.current()?.chains.find(row => (row.chainId ?? 'unknown') === this.applied().chain));
-  protected readonly store = computed(() => this.chain()?.stores.find(row => row.storeId === this.applied().store));
+  protected readonly storeChoices = computed(() => verifiedStores(this.chain()));
+  protected readonly store = computed(() => this.storeChoices().find(row => row.storeId === this.applied().store));
   protected readonly chosenChain = computed(() => this.chain() ? this.applied().chain : '');
   protected readonly chosenStore = computed(() => this.store() ? this.applied().store : '');
   protected readonly totals = computed(() => this.store()?.totals ?? this.chain()?.totals ?? this.current()?.totals);
@@ -80,7 +96,8 @@ export class Spending {
   });
   protected readonly price = price;
   protected readonly day = day;
-  protected readonly storeLabel = storeLabel;
+  protected readonly describeStore = describeStore;
+  protected readonly periodErrorId = 'spending-period-error';
 
   constructor() {
     effect(() => {
@@ -91,7 +108,10 @@ export class Spending {
     // Un elenco di scontrini aperto appartiene ai filtri con cui è stato aperto: cambiando filtri si chiude.
     effect(() => {
       this.applied();
-      untracked(() => this.openGroup.set(null));
+      untracked(() => {
+        this.openGroup.set(null);
+        this.notice.set('');
+      });
     });
   }
 
@@ -102,14 +122,15 @@ export class Spending {
     const from = formValue(form, 'from');
     const to = formValue(form, 'to');
     if (invertedPeriod(from ?? undefined, to ?? undefined)) {
-      this.feedback.set(invertedPeriodMessage);
+      this.periodError.set(invertedPeriodMessage);
       return;
     }
+    this.periodError.set('');
     await this.navigate({ dal: from, al: to });
   }
 
   protected async changeCurrency(value: string): Promise<void> {
-    await this.navigate({ valuta: value || null, insegna: null, negozio: null });
+    await this.navigate({ valuta: currencyQuery(value), insegna: null, negozio: null });
   }
 
   protected async changeChain(value: string): Promise<void> {
@@ -124,6 +145,17 @@ export class Spending {
     this.reload(this.period(), this.session.principal()?.workspaceId);
   }
 
+  /**
+   * Il server non accetta più la chiave del gruppo stampato aperto (422 `invalid_printed_group`, per esempio dopo nuove
+   * revisioni): riprovare con la stessa chiave non servirebbe. Si chiude il gruppo e si rilegge il riepilogo, con chiavi nuove.
+   */
+  protected groupExpired(): void {
+    this.openGroup.set(null);
+    this.notice.set('Il gruppo non era più valido: il riepilogo è stato aggiornato. Apri di nuovo gli scontrini del gruppo.');
+    this.focusSummary = true;
+    this.retry();
+  }
+
   private base(): SpendingReceiptFilters {
     const { from, to } = this.period();
     return { from, to, currency: this.currency() };
@@ -135,7 +167,7 @@ export class Spending {
   }
 
   protected storeRow(row: SpendingStoreView): { title: string; detail: string; kind: 'verified' | 'printed' | 'unknown' } {
-    if (row.identity === 'Verified') return { title: storeLabel(row), detail: '', kind: 'verified' };
+    if (row.identity === 'Verified') return { title: describeStore(row), detail: '', kind: 'verified' };
     if (row.identity === 'PrintedUnverified') {
       return { title: row.printedName ?? 'Nome non stampato', detail: row.printedAddress ?? 'Indirizzo non stampato', kind: 'printed' };
     }
@@ -143,6 +175,7 @@ export class Spending {
   }
 
   protected toggleGroup(key: string, filters: SpendingReceiptFilters): void {
+    this.notice.set('');
     this.openGroup.update(current => current?.key === key ? null : { key, filters: { ...this.base(), ...filters } });
   }
 
@@ -158,7 +191,7 @@ export class Spending {
 
   /**
    * Chiave della riga coerente con il filtro di drill-down: un gruppo stampato può avere anche `storeId` (punto vendita non più
-   * verificato), quindi si usa l'id del negozio solo per i gruppi verificati e la chiave opaca `printedKey` per quelli stampati.
+   * verificato), quindi si usa l'id del punto vendita solo per i gruppi verificati e la chiave opaca `printedKey` per quelli stampati.
    */
   protected rowKey(row: SpendingStoreView): string {
     if (row.identity === 'Verified' && row.storeId) return 'v:' + row.storeId;
@@ -167,25 +200,20 @@ export class Spending {
   }
 
   private navigate(params: Record<string, string | null>): Promise<void> {
-    return applyQuery(this.router, this.route, params, () => this.retry());
+    return applyQuery(this.router, this.route, params, readQuery, () => this.retry());
   }
 
   /** Nuovo periodo: annulla il caricamento in volo e riparte con il periodo più recente. */
   private reload(period: { from?: string; to?: string }, owner: string | null | undefined): void {
     this.feedback.set('');
-    if (!owner) {
+    this.periodError.set('');
+    if (!owner || invertedPeriod(period.from, period.to)) {
       this.requests.cancel();
       this.rows.set([]);
       this.loaded.set(false);
       this.busy.set(false);
-      return;
-    }
-    if (invertedPeriod(period.from, period.to)) {
-      this.requests.cancel();
-      this.rows.set([]);
-      this.loaded.set(false);
-      this.busy.set(false);
-      this.feedback.set(invertedPeriodMessage);
+      // Periodo invertito arrivato dall'indirizzo: è un errore dei campi data, il server non viene interrogato.
+      if (owner) this.periodError.set(invertedPeriodMessage);
       return;
     }
     void this.fetch(period);
@@ -206,9 +234,19 @@ export class Spending {
       if (!ticket.current()) return;
       this.rows.set([]);
       this.loaded.set(false);
+      this.notice.set('');
       this.feedback.set(explainProblem(error));
     } finally {
-      if (ticket.current()) this.busy.set(false);
+      if (ticket.current()) {
+        this.busy.set(false);
+        this.restoreFocus();
+      }
     }
+  }
+
+  private restoreFocus(): void {
+    if (!this.focusSummary) return;
+    this.focusSummary = false;
+    afterNextRender({ write: () => this.summaryHeading()?.nativeElement.focus() }, { injector: this.injector });
   }
 }

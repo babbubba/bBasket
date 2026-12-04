@@ -2,10 +2,10 @@ import { Component, effect, inject, model, signal, untracked } from '@angular/co
 import { listRetailChains, listStores } from '../api/generated/sdk.gen';
 import type { RetailChainView, StoreView } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
 import { latestRequest, withTicket } from '../shared/latest-request';
-import { storeLabel } from './price-display';
+import { describeStore } from '../shared/store-text';
 
 /**
  * Filtro insegna e punto vendita verificati del catalogo: due campi che si inseriscono nella griglia dei filtri della pagina.
@@ -24,7 +24,7 @@ import { storeLabel } from './price-display';
       <label class="field">Punto vendita
         <select #store [value]="storeId()" (change)="storeId.set(store.value)">
           <option value="">Tutti i punti vendita dell’insegna</option>
-          @for (row of stores(); track row.id) { <option [value]="row.id" [selected]="row.id === storeId()">{{ storeLabel(row) }}</option> }
+          @for (row of stores(); track row.id) { <option [value]="row.id" [selected]="row.id === storeId()">{{ describeStore(row) }}</option> }
         </select>
       </label>
     }
@@ -38,7 +38,7 @@ import { storeLabel } from './price-display';
   `,
 })
 export class RetailerFilter {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly chainRequests = latestRequest();
   private readonly storeRequests = latestRequest();
@@ -47,7 +47,7 @@ export class RetailerFilter {
   protected readonly chains = signal<RetailChainView[]>([]);
   protected readonly stores = signal<StoreView[]>([]);
   protected readonly feedback = signal('');
-  protected readonly storeLabel = storeLabel;
+  protected readonly describeStore = describeStore;
 
   constructor() {
     effect(() => {

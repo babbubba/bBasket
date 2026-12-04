@@ -11,10 +11,12 @@ import type { DuplicateDecisionInput, ExtractionView, ReceiptAnomaly, ReceiptCon
   ReceiptHistoryResponse, ReceiptJobView, ReceiptLineInput, ReceiptLineView, ReceiptReviewResponse, ReceiptRevisionView,
   ReceiptStatusResponse } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { explain, ReceiptClient, RequestFailed } from './receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
+import { storeSection } from '../shared/receipt-link';
 import { LineEvidence, ReceiptEvidence } from './receipt-evidence';
 import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, reviewExtras } from './receipt-extras';
+import { explain } from './receipt-problems';
 import { AcceptEvent, ProposeEvent, ProposeOutcome, ReceiptResolution } from './receipt-resolution';
 import { ReceiptStore } from './receipt-store';
 import { ReceiptStoreRelink } from './receipt-store-relink';
@@ -26,8 +28,6 @@ type Action = 'revision' | 'reprocess' | 'cancel' | 'void';
 type Tab = 'draft' | 'published' | 'history';
 type ReviewSection = 'anomalies' | 'items' | 'data' | 'payments';
 
-/** Valore del parametro `sezione` che apre il pannello del punto vendita (`/?scontrino=<id>&sezione=punto-vendita`). */
-export const storeSection = 'punto-vendita';
 
 const reviewSections: ReadonlyArray<{ id: ReviewSection; label: string }> = [
   { id: 'anomalies', label: 'Anomalie' },
@@ -114,12 +114,12 @@ function decimal(value: string | null): string | null {
 @Component({
   selector: 'receipt-detail',
   imports: [DatePipe, FormsModule, IonButton, IonIcon, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, ReceiptStore, ReceiptStoreRelink, RouterLink],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './receipt-detail.html',
   styleUrls: ['./receipts.css', './receipt-detail.css'],
 })
 export class ReceiptDetail implements OnInit {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly destroy = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -266,16 +266,14 @@ export class ReceiptDetail implements OnInit {
       this.desktopMedia.removeEventListener('change', resizeReview);
     });
 
-    // Il collegamento diretto si applica una volta per valore del parametro, appena lo scontrino è caricato.
+    // Il collegamento diretto si applica una volta per valore del parametro, appena lo scontrino è caricato. Vale come gestito
+    // solo se un pannello si è davvero aperto: dopo un caricamento parziale (bozza o revisione non lette) si riprova al successivo.
     effect(() => {
       const wanted = this.section() === storeSection;
       const ready = !!this.document() && !this.busy();
       untracked(() => {
         if (!wanted) this.sectionHandled = false;
-        else if (ready && !this.sectionHandled) {
-          this.sectionHandled = true;
-          this.openStoreSection();
-        }
+        else if (ready && !this.sectionHandled) this.sectionHandled = this.openStoreSection();
       });
     });
 
@@ -637,18 +635,22 @@ export class ReceiptDetail implements OnInit {
   /**
    * Collegamento diretto `?scontrino=<id>&sezione=punto-vendita`: con una bozza apre la scheda «Dati scontrino» sul pannello
    * del punto vendita, altrimenti apre la scelta del punto vendita della revisione pubblicata corrente. In entrambi i casi il
-   * pannello riceve il focus.
+   * pannello riceve il focus. Restituisce `false` se nessuno dei due pannelli è disponibile (dati non ancora o non letti).
    */
-  private openStoreSection(): void {
+  private openStoreSection(): boolean {
     const draft = this.draft()?.data;
     if (draft && draft.status !== 'Processing' && this.header()) {
       this.tab.set('draft');
       this.selectReviewSection('data');
       afterNextRender({ write: () => this.storePanel()?.reveal() }, { injector: this.injector });
-    } else if (this.publication()?.isCurrent) {
+      return true;
+    }
+    if (this.publication()?.isCurrent) {
       this.tab.set('published');
       afterNextRender({ write: () => this.relinkPanel()?.reveal(true) }, { injector: this.injector });
+      return true;
     }
+    return false;
   }
 
   protected async proposeLine(event: ProposeEvent): Promise<ProposeOutcome> {

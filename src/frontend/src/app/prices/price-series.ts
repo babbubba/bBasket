@@ -1,4 +1,5 @@
 import type { MarketPriceView, PersonalPriceView, PricePromotion, PriceSeriesBasis } from '../api/generated/types.gen';
+import { describeChainStore } from '../shared/store-text';
 import { basisUnit } from './price-display';
 
 export type PointKind = 'regular' | 'promo' | 'personal' | 'unknown';
@@ -112,7 +113,9 @@ export function personalSeries(rows: readonly PersonalPriceView[]): TrendSeries[
   const map = new Map<string, Building>();
   for (const row of rows) {
     if (row.kind === 'Return') continue;
-    const place = [row.chain, row.storeCity].filter(Boolean).join(' · ') || row.printedMerchant || 'Punto vendita non verificato';
+    const verified = !!(row.chain || row.storeAddress || row.storeCity);
+    const place = verified ? describeChainStore(row.chain, { address: row.storeAddress, city: row.storeCity })
+      : row.printedMerchant || 'Punto vendita non verificato';
     for (const price of row.prices) {
       const amount = positive(price.amount);
       if (!price.seriesKey || amount === null) continue;
@@ -136,7 +139,7 @@ export function marketSeries(rows: readonly MarketPriceView[]): TrendSeries[] {
     add(map, row.seriesKey, row.seriesBasis, row.currency, row.merchandiseName ?? row.productName, {
       // Il mercato non espone un id di osservazione: identità composta dai campi pubblici dell'osservazione.
       id: [row.date, row.storeId, row.formatId ?? '', row.saleQuantity, row.unitSalePrice, row.normalizedPrice].join('|'),
-      date: row.date, amount, place: [row.chainName, row.storeCity].filter(Boolean).join(' · '),
+      date: row.date, amount, place: describeChainStore(row.chainName, { address: row.storeAddress, city: row.storeCity }),
       kind: marketPointKind(row.promotion),
     });
   }

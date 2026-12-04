@@ -1,8 +1,8 @@
 import { inject, Injectable, signal } from '@angular/core';
 import { getRetailChain, getStore } from '../api/generated/sdk.gen';
 import type { RetailChainView, StoreView } from '../api/generated/types.gen';
-import { ReceiptClient } from '../receipts/receipt-client';
-import { describeStore } from './store-text';
+import { ApiClient } from './api-client';
+import { describeChainStore } from './store-text';
 
 /**
  * Cache per componente di insegne e punti vendita globali, così gli elenchi mostrano nomi e non identificatori.
@@ -11,7 +11,7 @@ import { describeStore } from './store-text';
  */
 @Injectable()
 export class RetailerDirectory {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly pending = new Set<string>();
   readonly chains = signal<ReadonlyMap<string, RetailChainView>>(new Map());
   readonly stores = signal<ReadonlyMap<string, StoreView>>(new Map());
@@ -44,7 +44,7 @@ export class RetailerDirectory {
   storeLabel(id: string | null | undefined): string {
     if (!id) return '';
     const store = this.stores().get(id);
-    if (store) return `${this.chainName(store.chainId)} · ${describeStore(store)}`;
+    if (store) return describeChainStore(this.chainName(store.chainId), store);
     return this.failed().has(id) ? 'Punto vendita non disponibile' : 'Caricamento…';
   }
 

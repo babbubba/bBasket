@@ -3,14 +3,20 @@ import { RouterLink } from '@angular/router';
 import { IonButton } from '@ionic/angular';
 import { createProposalBundle, submitProposalBundle } from '../api/generated/sdk.gen';
 import type { ProposalItemInput, RetailerPrefillView } from '../api/generated/types.gen';
-import { explainProblem } from '../shared/problems';
+import { ApiClient } from '../shared/api-client';
+import { explainProblem, type ProblemContext } from '../shared/problems';
 import { retailerFieldRules } from '../shared/store-text';
-import { ReceiptClient, RequestFailed } from './receipt-client';
 
 export interface ProposalSent { bundleId: string; submitted: boolean; }
 interface Created { id: string; version: number | string; }
 
 const authorizationMessage = 'Per creare e inviare proposte serve l’autorizzazione al contributo «Catalogo». Concedila in Impostazioni › Condivisione contributi, poi riprova.';
+/** Qui un 403 significa sempre «manca l'autorizzazione al contributo», qualunque sia il codice. */
+const proposalContext: ProblemContext = {
+  codes: { authorization_required: authorizationMessage, forbidden: authorizationMessage },
+  statuses: { 403: authorizationMessage },
+};
+const explainProposal = (error: unknown) => explainProblem(error, proposalContext);
 
 /**
  * Proposta di un nuovo punto vendita (e, se mancano, della sua insegna e della società), precompilata con ciò che è stampato
@@ -24,7 +30,7 @@ const authorizationMessage = 'Per creare e inviare proposte serve l’autorizzaz
   styleUrls: ['./receipts.css', './store.css'],
 })
 export class StoreProposal {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly injector = inject(Injector);
   readonly prefill = input.required<RetailerPrefillView>();
   readonly curator = input(false);
@@ -62,6 +68,8 @@ export class StoreProposal {
         this.filledFor = data.receiptId;
         this.fill(data);
         if (!sameReceipt) {
+          // Nuovo scontrino: i campi appena precompilati non sono stati toccati, la rilettura successiva può aggiornarli.
+          this.touched.set(false);
           this.result.set(null);
           this.unsent.set(null);
           this.error.set('');
@@ -122,7 +130,7 @@ export class StoreProposal {
       if (submit) await this.submit({ id: data.id, version: data.version });
       else this.done({ bundleId: data.id, submitted: false });
     } catch (error) {
-      this.error.set(error instanceof RequestFailed && error.status === 403 ? authorizationMessage : explainProblem(error));
+      this.error.set(explainProposal(error));
     } finally {
       this.busy.set(false);
     }
@@ -147,8 +155,7 @@ export class StoreProposal {
     } catch (error) {
       this.unsent.set(created);
       this.result.set({ bundleId: created.id, submitted: false });
-      const reason = error instanceof RequestFailed && error.status === 403 ? authorizationMessage : explainProblem(error);
-      this.error.set(`La proposta è stata salvata in bozza ma non è stata inviata. ${reason}`);
+      this.error.set(`La proposta è stata salvata in bozza ma non è stata inviata. ${explainProposal(error)}`);
       this.focusOutcome();
     }
   }
