@@ -128,7 +128,7 @@ public sealed class CatalogProposalTests(IdentityDatabase factory)
             .ToDictionary(item => item.GetProperty("key").GetString()!, item => item.GetProperty("description").GetString());
         Assert.Equal(new Dictionary<string, string?>
         {
-            ["b"] = $"Marca {suffix} (IT)", ["p"] = $"Pelati {suffix}", ["f"] = "netto 400 g, unità di vendita pz", ["a"] = $"«PEL MARCA {suffix} 400G»"
+            ["b"] = $"Marca {suffix} (IT)", ["p"] = $"Pelati {suffix}", ["f"] = "netto 400 g, sgocciolato 240,5 g, unità di vendita pz", ["a"] = $"«PEL MARCA {suffix} 400G»"
         }, descriptions);
         using var aReview = await a.Http.GetAsync($"/api/v1/catalog/review/proposal-bundles/{bundle}");
         Assert.Equal(HttpStatusCode.Forbidden, aReview.StatusCode);
@@ -626,7 +626,7 @@ public sealed class CatalogProposalTests(IdentityDatabase factory)
             ? new { key = "b", type = "Brand", name = $"Marca {suffix}", country = "IT", evidence = new { kind = "Receipt", id = receipt } }
             : new { key = "b", type = "Brand", name = $"Marca {suffix}", country = "IT", evidence = (object?)null },
         new { key = "p", type = "CommercialProduct", name = $"Pelati {suffix}", brandKey = "b", merchandiseProductId = Pelati, evidence = (object?)null },
-        new { key = "f", type = "ProductFormat", productKey = "p", netQuantity = 400m, netUnit = "g", saleUnit = "pz" },
+        new { key = "f", type = "ProductFormat", productKey = "p", netQuantity = 400m, netUnit = "g", drainedQuantity = 240.50m, drainedUnit = "g", saleUnit = "pz" },
         new { key = "a", type = "GlobalReceiptAlias", chainId = chain, rawExample = $"PEL MARCA {suffix} 400G", productKey = "p", formatKey = "f" }
     ];
 

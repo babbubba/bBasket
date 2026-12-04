@@ -1,3 +1,4 @@
+using System.Globalization;
 using bBasket.Domain.Nutrition;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -63,7 +64,7 @@ internal static class NutritionApproval
                 NutritionBasisKind.Per100g => "per 100 g",
                 NutritionBasisKind.Per100ml => "per 100 ml",
                 NutritionBasisKind.Per100gDrained => "per 100 g sgocciolati",
-                _ => "porzione" + (basis.BaseQuantity is { } quantity ? $" {quantity:0.######} {basis.BaseUnit}" : basis.Label is null ? "" : $" {basis.Label}")
+                _ => "porzione" + (basis.BaseQuantity is { } quantity ? $" {ProposalReview.Quantity(quantity)} {basis.BaseUnit}" : basis.Label is null ? "" : $" {basis.Label}")
             } +
-            (basis.Values.Length == 1 ? " (1 valore)" : $" ({basis.Values.Length} valori)")));
+            (basis.Values.Length == 1 ? " (1 valore)" : $" ({basis.Values.Length.ToString(CultureInfo.InvariantCulture)} valori)")));
 }

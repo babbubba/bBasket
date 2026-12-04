@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using bBasket.Api.Market;
 using bBasket.Api.Security;
@@ -516,6 +517,12 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             new ApprovedMappingView(item.LocalKey, item.TargetType.ToString(), item.ApprovedCanonicalId!.Value,
                 item.ApprovedCanonicalVersion!.Value, item.ApprovedAsReuse)).ToArray());
 
+    /// <summary>Italian decimal comma, no grouping, no trailing zeros. Fixed format, never the thread culture (and no ICU needed).</summary>
+    private static readonly NumberFormatInfo ItalianNumbers = new() { NumberDecimalSeparator = "," };
+
+    /// <summary>A quantity in the curator texts: «0,5», «400», «1,25».</summary>
+    internal static string Quantity(decimal value) => value.ToString("0.######", ItalianNumbers);
+
     private static string Label(LegalEntityPayload legal) => Label([$"{legal.LegalName} ({legal.Country})", legal.VatNumber is { } vat ? $"P. IVA {vat}" : null]);
 
     /// <summary>
@@ -543,10 +550,10 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         ProductPayload product => Label([product.CanonicalName, product.Variant]),
         FormatPayload format => Label(
         [
-            format.NetQuantity is { } net ? $"netto {net:0.######} {format.NetUnit}" : null,
-            format.DrainedQuantity is { } drained ? $"sgocciolato {drained:0.######} {format.DrainedUnit}" : null,
-            format.PackCount is { } count ? $"{count} pezzi" : null,
-            format.QuantityPerPiece is { } piece ? $"{piece:0.######} a pezzo" : null,
+            format.NetQuantity is { } net ? $"netto {Quantity(net)} {format.NetUnit}" : null,
+            format.DrainedQuantity is { } drained ? $"sgocciolato {Quantity(drained)} {format.DrainedUnit}" : null,
+            format.PackCount is { } count ? $"{count.ToString(CultureInfo.InvariantCulture)} pezzi" : null,
+            format.QuantityPerPiece is { } piece ? $"{Quantity(piece)} a pezzo" : null,
             $"unità di vendita {format.SaleUnit}"
         ], ", "),
         IdentifierPayload identifier => identifier.Gtin,
