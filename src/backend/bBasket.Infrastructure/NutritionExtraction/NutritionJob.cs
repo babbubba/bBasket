@@ -20,7 +20,9 @@ public enum NutritionJobError
     DeadlineExpired,
     ImageUnavailable,
     StageFailed,
-    RecoveryMissing
+    RecoveryMissing,
+    /// <summary>The provider has no endpoint compliant with the data policy for the pinned model: retrying cannot help.</summary>
+    NoCompliantEndpoint
 }
 
 /// <summary>

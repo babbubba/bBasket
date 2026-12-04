@@ -29,7 +29,8 @@ public sealed record AiModelPricing(decimal? PromptPerMillion, decimal? Completi
 
 public sealed record AiModelEntry(string Model, AiProviderKind Provider, string? Name, IReadOnlyList<AiSpecialist> Specialists,
     bool VisionVerified, bool StructuredOutput, IReadOnlyList<string> InputModalities, IReadOnlyList<string> OutputModalities,
-    int? ContextLength, int? MaxCompletionTokens, AiModelPricing? Pricing, IReadOnlyList<AiSpecialistCompatibility> Compatibility);
+    int? ContextLength, int? MaxCompletionTokens, AiModelPricing? Pricing, IReadOnlyList<AiSpecialistCompatibility> Compatibility,
+    AiDataPolicy? DataPolicy = null);
 
 /// <summary>Reason is a sanitized code (never an HTTP detail or secret). CatalogFetchedAt/Stale apply to catalog-based providers.</summary>
 public sealed record AiProviderStatus(AiProviderKind Kind, bool Enabled, bool Configured, bool Available, string? Reason,
@@ -288,6 +289,7 @@ public sealed class AiConfigurationStore
     {
         var snapshot = await CatalogAsync(cancellationToken);
         var now = clock.GetUtcNow();
+        var zdr = await ZdrAsync(cancellationToken);
         return snapshot.Models.Select(model =>
         {
             var compatibility = Enum.GetValues<AiSpecialist>()
@@ -296,8 +298,19 @@ public sealed class AiConfigurationStore
                 compatibility.Where(row => row.Status != AiCompatibilityStatus.Incompatible).Select(row => row.Specialist).ToArray(),
                 false, model.Supports("structured_outputs"), model.InputModalities, model.OutputModalities, model.ContextLength,
                 model.MaxCompletionTokens, new AiModelPricing(PerMillion(model.Pricing.Prompt), PerMillion(model.Pricing.Completion),
-                    PerMillion(model.Pricing.InputCacheRead), model.Pricing.Image, model.Pricing.Request), compatibility);
+                    PerMillion(model.Pricing.InputCacheRead), model.Pricing.Image, model.Pricing.Request), compatibility,
+                OpenRouterDataPolicy.Evaluate(model, zdr));
         });
+    }
+
+    /// <summary>Advisory ZDR list for the listing: bounded wait, any failure or timeout = unknown, never an error of the listing.</summary>
+    private async Task<IReadOnlyList<OpenRouterZdrEndpoint>?> ZdrAsync(CancellationToken cancellationToken)
+    {
+        if (providers.OpenRouterCatalog is not { } catalog) return null;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try { return await catalog.GetZdrEndpointsAsync(timeout.Token); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return null; }
     }
 
     private static decimal? PerMillion(decimal? perToken) => perToken is { } value ? value * 1_000_000m : null;

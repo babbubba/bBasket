@@ -43,7 +43,12 @@ public sealed class ProcessingJob : IWorkspaceOwned
 public enum ProcessingJobKind { Extraction, Resolution }
 public enum ProcessingJobStatus { Queued, Running, RetryScheduled, Succeeded, Failed, Cancelled }
 public enum ProcessingCheckpoint { Queued, Started, Completed }
-public enum ProcessingError { TargetChanged, AuthorizationRevoked, Transient, StageFailed, BudgetExceeded, DeadlineExpired, RecoveryMissing }
+public enum ProcessingError
+{
+    TargetChanged, AuthorizationRevoked, Transient, StageFailed, BudgetExceeded, DeadlineExpired, RecoveryMissing,
+    /// <summary>No segment could be read because the provider has no endpoint compliant with the data policy for the model.</summary>
+    NoCompliantEndpoint
+}
 public enum ProcessingOutcome { Succeeded, TransientFailure, Failed }
 
 public sealed record ProcessingExecution(
@@ -59,8 +64,9 @@ public sealed record ProcessingExecution(
     int CallBudget = 8,
     ProcessingJobKind Kind = ProcessingJobKind.Extraction);
 
+/// <param name="Error">Specific cause of a <see cref="ProcessingOutcome.Failed"/> outcome; null = the generic StageFailed.</param>
 public readonly record struct ProcessingResult(ProcessingOutcome Outcome, TimeSpan? RetryAfter = null,
-    ReceiptExtractionOutput? Extraction = null, ReceiptResolutionReview? Resolution = null);
+    ReceiptExtractionOutput? Extraction = null, ReceiptResolutionReview? Resolution = null, ProcessingError? Error = null);
 
 public interface IReceiptProcessingStage
 {

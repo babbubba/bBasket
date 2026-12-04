@@ -11,7 +11,7 @@ internal sealed record OpenRouterPricing(decimal? Prompt, decimal? Completion, d
 
 internal sealed record OpenRouterModel(string Id, string Name, IReadOnlyList<string> InputModalities,
     IReadOnlyList<string> OutputModalities, IReadOnlyList<string> SupportedParameters, int? ContextLength,
-    int? MaxCompletionTokens, OpenRouterPricing Pricing, DateTimeOffset? ExpirationDate)
+    int? MaxCompletionTokens, OpenRouterPricing Pricing, DateTimeOffset? ExpirationDate, string? CanonicalSlug = null)
 {
     public bool Supports(string parameter) => SupportedParameters.Contains(parameter, StringComparer.Ordinal);
 }
@@ -19,6 +19,40 @@ internal sealed record OpenRouterModel(string Id, string Name, IReadOnlyList<str
 /// <summary>Stale = the last refresh failed and this is the previous answer; FetchedAt is when it was actually fetched.</summary>
 internal sealed record OpenRouterCatalogSnapshot(IReadOnlyList<OpenRouterModel> Models, DateTimeOffset FetchedAt, bool Stale,
     string? ErrorCode);
+
+/// <summary>One endpoint of <c>GET /endpoints/zdr</c>: ModelId is the model permaslug; Free = zero prompt and completion price.</summary>
+internal sealed record OpenRouterZdrEndpoint(string ModelId, bool Free, IReadOnlyList<string> SupportedParameters);
+
+/// <summary>
+/// Whether a model can be served under the fixed data policy of ADR-33 (zdr, data_collection deny, require_parameters).
+/// Advisory only: Unknown when the ZDR list is not available, never a reason to refuse a selection.
+/// </summary>
+public enum AiDataPolicyStatus { Unknown, Compliant, NoCompliantEndpoint }
+
+public sealed record AiDataPolicy(AiDataPolicyStatus Status, string? Reason);
+
+internal static class OpenRouterDataPolicy
+{
+    public static AiDataPolicy Evaluate(OpenRouterModel model, IReadOnlyList<OpenRouterZdrEndpoint>? zdr)
+    {
+        if (zdr is null) return new(AiDataPolicyStatus.Unknown, "zdr_list_unavailable");
+        var variant = model.Id.IndexOf(':', StringComparison.Ordinal);
+        var baseId = variant > 0 ? model.Id[..variant] : model.Id;
+        var free = variant > 0 && string.Equals(model.Id[(variant + 1)..], "free", StringComparison.OrdinalIgnoreCase);
+        // A ":free" variant is served only by the zero-priced endpoints of the model; the other variants route over the paid ones.
+        var endpoints = zdr.Where(endpoint => (string.Equals(endpoint.ModelId, baseId, StringComparison.OrdinalIgnoreCase) ||
+                model.CanonicalSlug is { } slug && string.Equals(endpoint.ModelId, slug, StringComparison.OrdinalIgnoreCase)) &&
+            endpoint.Free == free).ToArray();
+        if (endpoints.Length == 0) return new(AiDataPolicyStatus.NoCompliantEndpoint, free ? "no_zdr_endpoint_free_variant" : "no_zdr_endpoint");
+        // require_parameters: the endpoint must accept what the adapter sends (response_format, json_schema, temperature).
+        var required = new List<string> { "response_format" };
+        if (model.Supports("structured_outputs")) required.Add("structured_outputs");
+        if (model.Supports("temperature")) required.Add("temperature");
+        return endpoints.Any(endpoint => required.All(parameter => endpoint.SupportedParameters.Contains(parameter, StringComparer.Ordinal)))
+            ? new(AiDataPolicyStatus.Compliant, null)
+            : new(AiDataPolicyStatus.NoCompliantEndpoint, "zdr_endpoint_parameters_unsupported");
+    }
+}
 
 internal sealed record OpenRouterRefreshResult(OpenRouterCatalogSnapshot? Snapshot, bool Throttled, TimeSpan RetryAfter);
 
@@ -72,6 +106,8 @@ internal sealed partial class OpenRouterCatalog
     private DateTimeOffset? lastAttempt;
     private string? lastError;
     private long generation;
+    private readonly SemaphoreSlim zdrGate = new(1, 1);
+    private (IReadOnlyList<OpenRouterZdrEndpoint>? Endpoints, DateTimeOffset At)? zdrCache;
 
     public OpenRouterCatalog(HttpClient http, string apiKey, TimeProvider clock)
         : this(http, () => new AiProviderConnection(OpenRouterProvider.BaseUrl, apiKey, 0), clock)
@@ -95,6 +131,64 @@ internal sealed partial class OpenRouterCatalog
         cache = null;
         lastAttempt = null;
         lastError = null;
+        zdrCache = null;
+    }
+
+    /// <summary>
+    /// The public list of zero-data-retention endpoints, cached like the model list (a failed fetch is cached as unknown for the
+    /// minimum refresh interval). Only read for the admin listing, never per invocation; null = not known.
+    /// </summary>
+    public async Task<IReadOnlyList<OpenRouterZdrEndpoint>?> GetZdrEndpointsAsync(CancellationToken cancellationToken)
+    {
+        if (zdrCache is { } fresh && clock.GetUtcNow() - fresh.At < (fresh.Endpoints is null ? MinRefreshInterval : Ttl)) return fresh.Endpoints;
+        await zdrGate.WaitAsync(cancellationToken);
+        try
+        {
+            var now = clock.GetUtcNow();
+            if (zdrCache is { } again && now - again.At < (again.Endpoints is null ? MinRefreshInterval : Ttl)) return again.Endpoints;
+            var started = Interlocked.Read(ref generation);
+            IReadOnlyList<OpenRouterZdrEndpoint>? endpoints = null;
+            try
+            {
+                if (connection() is { } current)
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Get, current.BaseUrl + "/endpoints/zdr");
+                    request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.ApiKey!);
+                    request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+                    using var response = await http.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
+                    if (response.IsSuccessStatusCode) endpoints = ParseZdr(await response.Content.ReadAsByteArrayAsync(cancellationToken));
+                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw; }
+            catch (Exception) { endpoints = null; /* advisory data: any failure is "unknown" */ }
+            if (Interlocked.Read(ref generation) == started) zdrCache = (endpoints, clock.GetUtcNow());
+            return endpoints;
+        }
+        finally { zdrGate.Release(); }
+    }
+
+    /// <summary>Parses <c>{"data":[{"model_id","pricing":{"prompt","completion"},"supported_parameters"}]}</c>; null when the shape is not that.</summary>
+    internal static IReadOnlyList<OpenRouterZdrEndpoint>? ParseZdr(byte[] body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("data", out var data) ||
+                data.ValueKind != JsonValueKind.Array) return null;
+            var endpoints = new List<OpenRouterZdrEndpoint>();
+            var items = 0;
+            foreach (var item in data.EnumerateArray())
+            {
+                items++;
+                if (item.ValueKind != JsonValueKind.Object || Text(item, "model_id") is not { } modelId) continue;
+                var pricing = item.TryGetProperty("pricing", out var p) ? p : default;
+                endpoints.Add(new OpenRouterZdrEndpoint(modelId, Price(pricing, "prompt") == 0 && Price(pricing, "completion") == 0,
+                    Strings(item, "supported_parameters")));
+            }
+            // Items without a model id mean an unexpected shape, not "no endpoint": report unknown rather than a false warning.
+            return items > 0 && endpoints.Count == 0 ? null : endpoints;
+        }
+        catch (JsonException) { return null; }
     }
 
     /// <summary>The last known state without any network call (null before the first fetch).</summary>
@@ -207,7 +301,7 @@ internal sealed partial class OpenRouterCatalog
                 Strings(architecture, "output_modalities"), Strings(item, "supported_parameters"), Integer(item, "context_length"),
                 Integer(topProvider, "max_completion_tokens"),
                 new OpenRouterPricing(Price(pricing, "prompt"), Price(pricing, "completion"), Price(pricing, "image"),
-                    Price(pricing, "request"), Price(pricing, "input_cache_read")), Expiry(item));
+                    Price(pricing, "request"), Price(pricing, "input_cache_read")), Expiry(item), Text(item, "canonical_slug"));
             if (IsActivatable(model)) models.Add(model);
         }
         return models;

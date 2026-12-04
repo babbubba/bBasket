@@ -10351,6 +10351,24 @@
           }
         }
       },
+      "DataPolicyDto": {
+        "required": [
+          "status",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "DayRow": {
         "required": [
           "day",
@@ -11153,7 +11171,8 @@
           "contextLength",
           "maxCompletionTokens",
           "pricing",
-          "compatibility"
+          "compatibility",
+          "dataPolicy"
         ],
         "type": "object",
         "properties": {
@@ -11226,6 +11245,16 @@
             "items": {
               "$ref": "#/components/schemas/CompatibilityDto"
             }
+          },
+          "dataPolicy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DataPolicyDto"
+              }
+            ]
           }
         }
       },

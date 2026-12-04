@@ -107,6 +107,9 @@
               Selezionato: {{ info.name ?? info.model }} ·
               <span class="badge" [class]="statusClass(info, selection.specialist)">{{ statusLabel(info, selection.specialist) }}</span>
             </p>
+            @if (policyWarning(info); as warning) {
+              <p class="feature-feedback spec-wide" role="note">{{ warning }}</p>
+            }
           }
 
           @if (pickerFor() === selection.specialist) {
@@ -150,6 +153,7 @@
                         @if (isFree(item)) { <span class="badge badge-success">Gratuito</span> }
                         @if (hasVision(item)) { <span class="badge badge-info">Visione</span> }
                         @if (item.structuredOutput) { <span class="badge">JSON strutturato</span> }
+                        @if (policyWarning(item)) { <span class="badge badge-warning">Nessun endpoint ZDR</span> }
                       </span>
                       <span class="picker-meta muted">
                         Input {{ price(item.pricing?.promptPerMillion) }} · Output {{ price(item.pricing?.completionPerMillion) }}
@@ -157,6 +161,8 @@
                       </span>
                       @if (blocked) {
                         <span class="picker-reason muted">{{ compat(item, selection.specialist)?.reason ?? 'Non adatto a questo specialista.' }}</span>
+                      } @else if (policyWarning(item); as warning) {
+                        <span class="picker-reason muted">{{ warning }}</span>
                       }
                     </button>
                   </li>

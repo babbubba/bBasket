@@ -110,16 +110,19 @@ internal static partial class AiConfigurationEndpoints
     private sealed record PricingDto(decimal? PromptPerMillion, decimal? CompletionPerMillion, decimal? InputCacheReadPerMillion,
         decimal? ImageUsd, decimal? RequestUsd);
     private sealed record CompatibilityDto(string Specialist, string Status, string? Reason);
+    /// <summary>OpenRouter only (null for local providers): Unknown | Compliant | NoCompliantEndpoint, advisory, never blocking.</summary>
+    private sealed record DataPolicyDto(string Status, string? Reason);
     private sealed record ModelDto(string Model, string Provider, string? Name, string[] Specialists, bool VisionVerified,
         bool StructuredOutput, string[] InputModalities, string[] OutputModalities, int? ContextLength, int? MaxCompletionTokens,
-        PricingDto? Pricing, CompatibilityDto[] Compatibility)
+        PricingDto? Pricing, CompatibilityDto[] Compatibility, DataPolicyDto? DataPolicy)
     {
         public static ModelDto From(AiModelEntry entry) => new(entry.Model, entry.Provider.ToString(), entry.Name,
             entry.Specialists.Select(specialist => specialist.ToString()).ToArray(), entry.VisionVerified, entry.StructuredOutput,
             entry.InputModalities.ToArray(), entry.OutputModalities.ToArray(), entry.ContextLength, entry.MaxCompletionTokens,
             entry.Pricing is { } price ? new PricingDto(price.PromptPerMillion, price.CompletionPerMillion,
                 price.InputCacheReadPerMillion, price.ImageUsd, price.RequestUsd) : null,
-            entry.Compatibility.Select(row => new CompatibilityDto(row.Specialist.ToString(), row.Status.ToString(), row.Reason)).ToArray());
+            entry.Compatibility.Select(row => new CompatibilityDto(row.Specialist.ToString(), row.Status.ToString(), row.Reason)).ToArray(),
+            entry.DataPolicy is { } policy ? new DataPolicyDto(policy.Status.ToString(), policy.Reason) : null);
     }
     private sealed record ProviderDto(string Kind, bool Enabled, bool Configured, bool Available, string? Reason,
         DateTimeOffset? CatalogFetchedAt, bool Stale)

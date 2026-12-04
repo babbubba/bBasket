@@ -24,7 +24,9 @@ public sealed record AiUsageMetadata(string? ActualModel = null, string? Upstrea
 public enum AiFailureCode
 {
     InvalidInput, Unavailable, Timeout, Cancelled, ContextLimit, InvalidSchema, MalformedOutput,
-    UnsupportedCapability, RateLimited, BudgetExceeded, Truncated, ProviderFailure, InvalidOutputReference
+    UnsupportedCapability, RateLimited, BudgetExceeded, Truncated, ProviderFailure, InvalidOutputReference,
+    /// <summary>The provider has no endpoint for the model that satisfies the fixed data policy (ZDR, no data collection, required parameters).</summary>
+    NoCompliantEndpoint
 }
 
 public sealed record AiFailure(AiFailureCode Code, bool Transient = false, TimeSpan? RetryAfter = null, string? Detail = null);

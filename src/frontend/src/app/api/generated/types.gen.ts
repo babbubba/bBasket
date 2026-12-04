@@ -351,6 +351,11 @@ export type CsrfResponse = {
     requestToken: string;
 };
 
+export type DataPolicyDto = {
+    status: string;
+    reason: null | string;
+};
+
 export type DayRow = {
     day: string;
     calls: number | string;
@@ -513,6 +518,7 @@ export type ModelDto = {
     maxCompletionTokens: null | number | string;
     pricing: null | PricingDto;
     compatibility: Array<CompatibilityDto>;
+    dataPolicy: null | DataPolicyDto;
 };
 
 export type ModelRow = {

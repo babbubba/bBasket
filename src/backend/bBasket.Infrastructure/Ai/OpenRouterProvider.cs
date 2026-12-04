@@ -4,21 +4,26 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace bBasket.Infrastructure.Ai;
 
 /// <summary>
 /// OpenRouter chat-completions adapter (ADR-33). A typed HTTP client instead of the OpenAI SDK because the metering fields
 /// (usage.cost, generation id, upstream provider) are only in the raw body. One POST per call, never retried here: a retry
-/// would be a second billed generation. Request and response bodies and the API key are never logged.
+/// would be a second billed generation. Request and response bodies and the API key are never logged; of a refused call only
+/// status, OpenRouter code, provider and the sanitized error message are (issue #2).
 /// </summary>
-internal sealed class OpenRouterProvider : IAiProvider
+internal sealed partial class OpenRouterProvider : IAiProvider
 {
     internal const string BaseUrl = AiProviderUrl.OpenRouterDefault;
 
     private readonly HttpClient http;
     private readonly Func<AiProviderConnection?> connection;
     private readonly Func<string, bool> supportsTemperature;
+    private readonly ILogger logger;
 
     /// <param name="supportsTemperature">True only when the catalog declares the temperature parameter for the model; unknown omits it.</param>
     public OpenRouterProvider(HttpClient http, string apiKey, Func<string, bool>? supportsTemperature = null)
@@ -27,11 +32,14 @@ internal sealed class OpenRouterProvider : IAiProvider
     }
 
     /// <param name="connection">Resolved at every call from the current settings (ADR-34); null = not configured.</param>
-    internal OpenRouterProvider(HttpClient http, Func<AiProviderConnection?> connection, Func<string, bool>? supportsTemperature = null)
+    /// <param name="logger">Receives the sanitized reason of a refused call (issue #2); the message never enters the result.</param>
+    internal OpenRouterProvider(HttpClient http, Func<AiProviderConnection?> connection, Func<string, bool>? supportsTemperature = null,
+        ILogger? logger = null)
     {
         this.http = http;
         this.connection = connection;
         this.supportsTemperature = supportsTemperature ?? (_ => false);
+        this.logger = logger ?? NullLogger.Instance;
     }
 
     public async Task<AiProviderResult> InvokeAsync(AiRequest request, CancellationToken cancellationToken)
@@ -52,7 +60,16 @@ internal sealed class OpenRouterProvider : IAiProvider
             message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             using var response = await http.SendAsync(message, HttpCompletionOption.ResponseContentRead, cancellationToken);
             var body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-            return Parse(request.Pin.ServerModelId, (int)response.StatusCode, response.Headers.RetryAfter, body);
+            var result = Parse(request.Pin.ServerModelId, (int)response.StatusCode, response.Headers.RetryAfter, body);
+            var upstream = result.Failure is null ? default : ReadError(body);
+            if (result.Failure is { } failure && (upstream.Message is not null || upstream.Code is not null))
+            {
+                // Status, OpenRouter code, provider and sanitized message only: never prompt, images, raw upstream body or key.
+                logger.LogWarning("OpenRouter refused {Specialist} call {CorrelationId} for model {Model}: {Failure}. {Reason}",
+                    request.Pin.Specialist, request.CorrelationId, request.Pin.ServerModelId, failure.Code,
+                    Describe((int)response.StatusCode, upstream, includeMessage: true));
+            }
+            return result;
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -140,7 +157,8 @@ internal sealed class OpenRouterProvider : IAiProvider
 
             if (status is < 200 or >= 300)
             {
-                return AiProviderResult.Failed(MapStatus(status, retryAfter), inputTokens, outputTokens, usage);
+                var upstream = objectRoot ? ReadError(root) : default;
+                return AiProviderResult.Failed(MapError(status, retryAfter, upstream), inputTokens, outputTokens, usage);
             }
             if (!objectRoot) return AiProviderResult.Failed(new AiFailure(AiFailureCode.MalformedOutput), null, null, usage);
 
@@ -149,10 +167,10 @@ internal sealed class OpenRouterProvider : IAiProvider
                 choices.GetArrayLength() > 0;
             if (!hasChoices)
             {
-                var errorStatus = root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object &&
-                    error.TryGetProperty("code", out var code) && code.TryGetInt32(out var number) ? number : 502;
-                return AiProviderResult.Failed(errorStatus is >= 400 and < 600 ? MapStatus(errorStatus, retryAfter)
-                    : new AiFailure(AiFailureCode.MalformedOutput), inputTokens, outputTokens, usage);
+                var upstream = ReadError(root);
+                var errorStatus = upstream.Code ?? 502;
+                return AiProviderResult.Failed(errorStatus is >= 400 and < 600 ? MapError(errorStatus, retryAfter, upstream, status)
+                    : new AiFailure(AiFailureCode.MalformedOutput, Detail: Describe(status, upstream)), inputTokens, outputTokens, usage);
             }
 
             // Canonical model mapping: OpenRouter reports the model id without the variant tag (":free", ":nitro", ...) that
@@ -188,6 +206,79 @@ internal sealed class OpenRouterProvider : IAiProvider
         var variant = requested.IndexOf(':', StringComparison.Ordinal);
         return variant > 0 && string.Equals(actual, requested[..variant], StringComparison.OrdinalIgnoreCase);
     }
+
+    /// <summary>
+    /// The error object of an OpenRouter answer: <c>error.code</c>, <c>error.message</c> and, from the metadata, only the provider
+    /// name. <c>error.metadata.raw</c> is never read: it is the upstream body and may echo the request.
+    /// </summary>
+    internal readonly record struct UpstreamError(int? Code, string? Message, string? ProviderName);
+
+    private static UpstreamError ReadError(byte[] body)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(body);
+            return ReadError(document.RootElement);
+        }
+        catch (JsonException) { return default; }
+    }
+
+    private static UpstreamError ReadError(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("error", out var error) || error.ValueKind != JsonValueKind.Object)
+            return default;
+        int? code = error.TryGetProperty("code", out var c) && c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out var number)
+            ? number : null;
+        var provider = error.TryGetProperty("metadata", out var metadata) ? ReadString(metadata, "provider_name") : null;
+        return new UpstreamError(code, ReadString(error, "message"), provider);
+    }
+
+    /// <summary>
+    /// OpenRouter answers 404 "No endpoints found ..." (data policy, required parameters) or "No allowed providers ..." when the
+    /// fixed policy (ZDR, data_collection deny, require_parameters, no fallback) leaves no endpoint for the model, e.g. a ":free"
+    /// variant served only by an endpoint that retains data. A plain unknown model is a different 404 and stays Unavailable.
+    /// </summary>
+    internal static bool IsNoCompliantEndpoint(int status, UpstreamError upstream)
+        => (status == 404 || upstream.Code == 404) && upstream.Message is { } message && NoEndpointPattern().IsMatch(message);
+
+    /// <param name="httpStatus">The HTTP status of the answer when it differs from the error code (an error carried by a 200).</param>
+    private static AiFailure MapError(int status, RetryConditionHeaderValue? retryAfter, UpstreamError upstream, int? httpStatus = null)
+    {
+        var detail = Describe(httpStatus ?? status, upstream);
+        if (IsNoCompliantEndpoint(status, upstream)) return new AiFailure(AiFailureCode.NoCompliantEndpoint, Detail: detail);
+        return MapStatus(status, retryAfter) with { Detail = detail };
+    }
+
+    /// <summary>
+    /// Reason of a failed call: HTTP status, OpenRouter code and provider; with <paramref name="includeMessage"/> (log only) also the
+    /// error message, sanitized (one line, control characters removed, anything shaped like an API key redacted, at most 200
+    /// characters). The message never enters <see cref="AiFailure.Detail"/>. Never prompt, images, raw upstream body or key.
+    /// </summary>
+    internal static string Describe(int status, UpstreamError upstream, bool includeMessage = false)
+    {
+        var text = new StringBuilder("openrouter http=").Append(status.ToString(CultureInfo.InvariantCulture));
+        if (upstream.Code is { } code) text.Append(" code=").Append(code.ToString(CultureInfo.InvariantCulture));
+        if (Sanitize(upstream.ProviderName, 64) is { } provider) text.Append(" provider=").Append(provider);
+        if (includeMessage && Sanitize(upstream.Message, 200) is { } message) text.Append(" message=\"").Append(message).Append('"');
+        return text.ToString();
+    }
+
+    internal static string? Sanitize(string? value, int max)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return null;
+        var flat = Whitespace().Replace(new string(value.Select(ch => char.IsControl(ch) ? ' ' : ch).ToArray()), " ").Trim();
+        flat = KeyPattern().Replace(flat, "[redacted]").Replace('"', '\'');
+        return flat.Length <= max ? flat : flat[..max] + "…";
+    }
+
+    [GeneratedRegex(@"\bno (endpoints|allowed providers)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex NoEndpointPattern();
+
+    [GeneratedRegex(@"\bsk-[A-Za-z0-9_\-]{8,}", RegexOptions.CultureInvariant)]
+    private static partial Regex KeyPattern();
+
+    [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]
+    private static partial Regex Whitespace();
 
     private static AiFailure MapStatus(int status, RetryConditionHeaderValue? retryAfter) => status switch
     {
