@@ -4,10 +4,11 @@ import { getRetailChain, listRetailChains, searchStores } from '../api/generated
 import type { RetailChainView, StoreView } from '../api/generated/types.gen';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { explainProblem } from '../shared/problems';
-import { describeStore, storeSearchHint, storeSearchText } from '../shared/store-text';
+import { describeStore, storeSearchContext, storeSearchHint, storeSearchText } from '../shared/store-text';
 import { ApiClient } from '../shared/api-client';
 
 const pageSize = 20;
+let pickerCount = 0;
 
 /**
  * Cerca un punto vendita verificato: prima l'insegna (per testo), poi i suoi punti vendita con la ricerca del server
@@ -43,6 +44,8 @@ export class StorePicker implements OnInit {
   protected readonly describe = describeStore;
   protected readonly storeTooShort = computed(() => storeSearchText(this.storeText()) === undefined);
   protected readonly storeSearchHint = storeSearchHint;
+  /** Id del suggerimento sotto il campo: unico per istanza, il selettore può comparire più volte nella stessa pagina. */
+  protected readonly storeHintId = `store-hint-${++pickerCount}`;
   private readonly chainInput = viewChild<ElementRef<HTMLInputElement>>('chainInput');
   private readonly storeInput = viewChild<ElementRef<HTMLInputElement>>('storeInput');
 
@@ -107,22 +110,34 @@ export class StorePicker implements OnInit {
     this.storeRequest.debounce(() => void this.searchStores(false));
   }
 
-  protected async searchStores(append: boolean): Promise<void> {
+  /**
+   * «Carica altri punti vendita»: il pulsante resta in pagina (`aria-disabled` durante un caricamento) e tiene il focus; quando le
+   * pagine finiscono sparisce e il focus torna al campo di ricerca, solo se questa richiesta è ancora quella attuale.
+   */
+  protected async moreStores(): Promise<void> {
+    if (this.storeBusy() || this.disabled()) return;
+    if (await this.searchStores(true) && !this.next()) this.focus(this.storeInput);
+  }
+
+  /** `true` se la risposta è stata applicata (richiesta ancora attuale e riuscita). */
+  protected async searchStores(append: boolean): Promise<boolean> {
     const chain = this.chain();
     const cursor = append ? this.next() : null;
     const q = storeSearchText(this.storeText());
-    if (!chain || (append && !cursor) || q === undefined) return;
+    if (!chain || (append && !cursor) || q === undefined) return false;
     const ticket = this.storeRequest.begin();
     this.storeBusy.set(true);
     this.error.set('');
     try {
       const { data } = await this.client.search(ticket.signal, headers => searchStores({ ...withTicket(this.client.options(), ticket),
         headers, body: { chainId: chain.id, q, limit: pageSize, cursor } }));
-      if (!ticket.current()) return;
+      if (!ticket.current()) return false;
       this.stores.update(current => append && current ? [...current, ...data.items] : data.items);
       this.next.set(data.nextCursor);
+      return true;
     } catch (error) {
-      if (ticket.current()) this.error.set(explainProblem(error));
+      if (ticket.current()) this.error.set(explainProblem(error, storeSearchContext));
+      return false;
     } finally {
       if (ticket.current()) this.storeBusy.set(false);
     }

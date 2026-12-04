@@ -8,7 +8,7 @@ import { Session } from '../auth/session';
 import { ApiClient, RequestFailed } from '../shared/api-client';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { explainProblem } from '../shared/problems';
-import { describeStore, retailerFieldRules, storeSearchHint, storeSearchText } from '../shared/store-text';
+import { describeStore, retailerFieldRules, storeSearchContext, storeSearchHint, storeSearchText } from '../shared/store-text';
 
 interface Versioned<T> { data: T; etag: string; }
 /** Punto vendita in modifica: la società scelta (anche nessuna) e, dopo un 412, la versione attuale riletta dal server. */
@@ -68,6 +68,7 @@ export class RetailerAdmin {
   private readonly chainHeading = viewChild<ElementRef<HTMLElement>>('chainHeading');
   private readonly editHeading = viewChild<ElementRef<HTMLElement>>('editHeading');
   private readonly staleNotice = viewChild<ElementRef<HTMLElement>>('staleNotice');
+  private readonly storeFilterInput = viewChild<ElementRef<HTMLInputElement>>('storeFilterInput');
 
   constructor() {
     effect(() => {
@@ -127,22 +128,34 @@ export class RetailerAdmin {
     this.storeRequest.debounce(() => void this.searchStores(false));
   }
 
-  protected async searchStores(append: boolean): Promise<void> {
+  /**
+   * «Carica altri punti vendita»: il pulsante resta in pagina (`aria-disabled` durante un caricamento) e tiene il focus; quando le
+   * pagine finiscono sparisce e il focus torna al campo di ricerca, solo se questa richiesta è ancora quella attuale.
+   */
+  protected async moreStores(): Promise<void> {
+    if (this.storesBusy()) return;
+    if (await this.searchStores(true) && !this.storesNext()) this.focus(this.storeFilterInput);
+  }
+
+  /** `true` se la risposta è stata applicata (richiesta ancora attuale e riuscita). */
+  private async searchStores(append: boolean): Promise<boolean> {
     const chain = this.chain();
     const cursor = append ? this.storesNext() : null;
     const q = storeSearchText(this.storeFilter());
-    if (!chain || (append && !cursor) || q === undefined) return;
+    if (!chain || (append && !cursor) || q === undefined) return false;
     const ticket = this.storeRequest.begin();
     this.storesBusy.set(true);
     this.feedback.set('');
     try {
       const { data } = await this.client.search(ticket.signal, headers => searchStores({ ...withTicket(this.client.options(), ticket),
         headers, body: { chainId: chain.data.id, q, limit: pageSize, cursor } }));
-      if (!ticket.current()) return;
+      if (!ticket.current()) return false;
       this.stores.update(current => append && current ? [...current, ...data.items] : data.items);
       this.storesNext.set(data.nextCursor);
+      return true;
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainProblem(error));
+      if (ticket.current()) this.feedback.set(explainProblem(error, storeSearchContext));
+      return false;
     } finally {
       if (ticket.current()) this.storesBusy.set(false);
     }

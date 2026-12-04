@@ -74,9 +74,10 @@
       </section>
     }
     <label class="field">Cerca tra i punti vendita (indirizzo, città, CAP o codice)
-      <input #storeFilterInput class="input" type="search" maxlength="120" [value]="storeFilter()" (input)="filterStores(storeFilterInput.value)">
+      <input #storeFilterInput class="input" type="search" maxlength="120" [value]="storeFilter()" (input)="filterStores(storeFilterInput.value)"
+        aria-describedby="retailer-store-hint">
     </label>
-    @if (storeTooShort()) { <p class="muted">{{ storeSearchHint }}</p> }
+    <p class="live-note" role="status" id="retailer-store-hint">@if (storeTooShort()) { {{ storeSearchHint }} }</p>
     @if (storesBusy()) { <p role="status" class="muted">Ricerca dei punti vendita…</p> }
     @if (stores(); as found) {
       @if (!found.length && !storesBusy()) {
@@ -88,8 +89,9 @@
             <button class="btn btn-secondary" type="button" [disabled]="busy()" [attr.aria-label]="'Modifica ' + describe(store)" (click)="editStore(store.id)">Modifica</button></li>
         }
       </ul>
-      @if (storesNext() && !storesBusy()) {
-        <button class="btn btn-secondary" type="button" (click)="searchStores(true)">Carica altri punti vendita</button>
+      @if (storesNext()) {
+        <button class="btn btn-secondary" type="button" [attr.aria-disabled]="storesBusy() || null" (click)="moreStores()">
+          {{ storesBusy() ? 'Caricamento…' : 'Carica altri punti vendita' }}</button>
       }
     }
   </section>

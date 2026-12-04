@@ -119,6 +119,9 @@ h2 { font-size: var(--fs-h2); line-height: 1.3; font-weight: 650; }
 .tabular { font-variant-numeric: tabular-nums; }
 /* Testo solo per tecnologie assistive (didascalie di tabelle, legende). */
 .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Regione live sempre presente (suggerimento di un campo, esito di un caricamento): vuota non occupa spazio ma resta annunciabile. */
+.live-note { margin-block: var(--space-2); color: var(--color-text-secondary); }
+.live-note:empty { margin: 0; }
 /* Link testuale con area di tocco piena; `.inline` dentro una frase. */
 .text-link { display: inline-flex; align-items: center; min-height: var(--control-height); color: var(--color-action); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .text-link.inline { display: inline; min-height: 0; }

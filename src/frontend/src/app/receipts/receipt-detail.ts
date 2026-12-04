@@ -42,6 +42,13 @@ const issueFields: Record<string, string> = {
 const kinds = [ ['Product', 'Prodotto'], ['Service', 'Servizio'], ['Deposit', 'Deposito'],
   ['Return', 'Reso'], ['Unknown', 'Da classificare'] ];
 const editableStatuses = new Set(['Draft', 'NeedsReview', 'Failed']);
+/**
+ * Testi propri della bozza: `store_chain_mismatch` qui nasce dal punto vendita scelto o dal nome dell'esercente cambiato mentre
+ * un punto vendita è associato (il testo comune resta neutro, il codice esce anche da alias e proposte).
+ */
+const draftCodes: Readonly<Record<string, string>> = {
+  store_chain_mismatch: 'Il punto vendita appartiene a un’altra insegna rispetto a quella dello scontrino. Se hai cambiato il nome dell’esercente, togli prima il punto vendita o scegline uno della nuova insegna.',
+};
 const terminalJobs = new Set(['Succeeded', 'Failed', 'Cancelled']);
 const labels: Record<string, string> = {
   MissingDate: 'Inserisci la data dello scontrino.', MissingCurrency: 'Inserisci la valuta.',
@@ -539,7 +546,7 @@ export class ReceiptDetail implements OnInit {
       // Ricarica bozza, quadratura, anomalie ed estrazione: tutto lo stato mostrato viene dal server.
       await this.loadDraft(draft.data.draftId);
       this.notice.set(this.afterSave(draft.data, edits));
-    });
+    }, error => explain(error, draftCodes));
   }
 
   /** Righe di cui l'utente ha cambiato la descrizione in questo salvataggio (sorgenti di una possibile propagazione). */
@@ -607,7 +614,8 @@ export class ReceiptDetail implements OnInit {
 
   /**
    * Associa un punto vendita verificato alla bozza: solo l'intestazione cambia, con la versione (ETag) letta. I messaggi dei
-   * codici del punto vendita (422 `invalid_receipt_store`, `store_chain_mismatch`) vengono dall'unica fonte `shared/problems`.
+   * codici del punto vendita vengono da `shared/problems` (422 `invalid_receipt_store`), salvo `store_chain_mismatch` che sulla
+   * bozza ha il testo proprio di {@link draftCodes}.
    */
   protected async useStore(storeId: string): Promise<void> {
     const draft = this.draft();
@@ -619,7 +627,7 @@ export class ReceiptDetail implements OnInit {
         headers => editReceiptDraft({ ...this.client.options(), headers, path, body: { header, lines: null } }));
       await this.loadDraft(draft.data.draftId);
       this.notice.set('Punto vendita associato alla bozza. Gli importi non cambiano.');
-    }, explainProblem);
+    }, error => explainProblem(error, { codes: draftCodes }));
   }
 
   /** Dopo l'associazione di un punto vendita a scontrini già pubblicati: si rilegge la revisione corrente e si torna al pannello. */

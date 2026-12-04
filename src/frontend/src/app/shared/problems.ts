@@ -91,7 +91,7 @@ const byCode: Record<string, string> = {
   validity_before_current: 'La data di validità è precedente alla versione già approvata.',
   nutrition_not_found: 'Tabella non disponibile.',
   invalid_receipt_store: 'Il punto vendita scelto non esiste o non è utilizzabile: il punto vendita e la sua insegna devono essere verificati. Aggiorna l’elenco e riprova.',
-  store_chain_mismatch: 'Il punto vendita appartiene a un’altra insegna rispetto a quella dello scontrino. Se hai cambiato il nome dell’esercente, togli prima il punto vendita o scegline uno della nuova insegna.',
+  store_chain_mismatch: 'Il punto vendita appartiene a un’altra insegna.',
   retailer_match_ambiguous: 'Nel catalogo esistono già record che potrebbero corrispondere: scegli quale riusare.',
   retail_chain_alias_match: 'Il nome proposto coincide solo con l’alias di un’insegna esistente: scegli esplicitamente se riusarla.',
   store_address_conflict: 'Esiste già un punto vendita allo stesso indirizzo senza codice: scegli se riusarlo.',

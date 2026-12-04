@@ -2,7 +2,8 @@ import { explainProblem, type ProblemContext } from '../shared/problems';
 
 /**
  * Contesto degli scontrini per gli stati senza un codice riconosciuto: il messaggio nomina lo scontrino, la bozza o le immagini
- * (i caricamenti sono l'unica fonte di 413 e 415 qui). Tutti i codici vengono dal catalogo comune di `shared/problems`.
+ * (i caricamenti sono l'unica fonte di 413 e 415 qui). Tutti i codici vengono dal catalogo comune di `shared/problems`, salvo
+ * i testi propri di un'azione passati in `codes`.
  */
 const receiptContext: ProblemContext = {
   statuses: {
@@ -14,6 +15,6 @@ const receiptContext: ProblemContext = {
   },
 };
 
-export function explain(error: unknown): string {
-  return explainProblem(error, receiptContext);
+export function explain(error: unknown, codes?: ProblemContext['codes']): string {
+  return explainProblem(error, codes ? { ...receiptContext, codes } : receiptContext);
 }

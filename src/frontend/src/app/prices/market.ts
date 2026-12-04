@@ -209,7 +209,8 @@ export class Market {
   }
 
   protected reason(reason: PriceNotComparable | null): string {
-    return reason ? comparisonReasons[reason] : 'Le osservazioni disponibili hanno condizioni di confronto diverse.';
+    // La mappa è esaustiva sull'enum generato; il fallback copre un valore aggiunto dal server prima della rigenerazione del client.
+    return (reason && comparisonReasons[reason]) ?? 'Le osservazioni disponibili hanno condizioni di confronto diverse.';
   }
 
   /** Il contesto di ng-template non è tipizzato: il metodo riporta l'enum del contratto. */
@@ -225,6 +226,11 @@ export class Market {
   protected format(row: MarketPriceView): string {
     return historicFormat(row.formatNetQuantity, row.formatNetUnit, row.formatDrainedQuantity,
       row.formatDrainedUnit, row.formatPackCount, row.formatQuantityPerPiece, row.formatPerPieceUnit);
+  }
+
+  /** «Rimuovi» sul filtro insegna o punto vendita applicato: tolto subito dai risultati, come il filtro formato. */
+  protected async clearRetailer(chain: boolean): Promise<void> {
+    await this.navigate(chain ? { insegna: null, negozio: null } : { negozio: null });
   }
 
   private navigate(params: Record<string, string | null>): Promise<void> {

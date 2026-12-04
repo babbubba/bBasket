@@ -40,7 +40,7 @@
         @for (code of bases; track code) { <option [value]="code" [selected]="code === query.basis">{{ basisLabels[code] }}</option> }
       </select>
     </label>
-    <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" />
+    <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" (chainRemoved)="clearRetailer(true)" (storeRemoved)="clearRetailer(false)" />
     <bb-product-search label="Prodotto verificato (facoltativo)" (chosen)="chooseProduct($event)" />
     <button class="btn btn-primary" type="submit">Mostra acquisti</button>
   </form>
@@ -62,17 +62,23 @@
     }
   }
 
-  @if (busy() && !rows().length) {
+  @if (loaded() && !rows().length && next()) {
+    <!-- Il server esamina gli acquisti a blocchi: una pagina vuota con cursore non vuol dire che non ce ne siano altri. Lo stato
+         resta in pagina anche durante il caricamento e dopo un errore, così il pulsante non perde il focus. -->
+    <bb-empty-state class="results-state" heading="Nessun acquisto trovato finora"
+      description="Nessun acquisto con questi filtri nella parte di storico esaminata. Puoi continuare la ricerca negli acquisti più vecchi o cambiare i filtri.">
+      <div stateActions>
+        @if (feedback()) { <p class="field-error" role="alert">{{ feedback() }}</p> }
+        <button class="btn btn-secondary" type="button" [attr.aria-disabled]="busy() || null" (click)="more()">
+          {{ busy() ? 'Caricamento…' : 'Continua la ricerca' }}
+        </button>
+      </div>
+    </bb-empty-state>
+  } @else if (busy() && !rows().length) {
     <bb-empty-state class="results-state" kind="loading" heading="Caricamento acquisti…" />
   } @else if (feedback()) {
     <bb-empty-state class="results-state" kind="error" heading="Aggiornamento degli acquisti non riuscito" [description]="feedback()">
       <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button>
-    </bb-empty-state>
-  } @else if (loaded() && !rows().length && next()) {
-    <!-- Il server esamina gli acquisti a blocchi: una pagina vuota con cursore non vuol dire che non ce ne siano altri. -->
-    <bb-empty-state class="results-state" heading="Nessun acquisto trovato finora"
-      description="Nessun acquisto con questi filtri nella parte di storico esaminata. Puoi continuare la ricerca negli acquisti più vecchi o cambiare i filtri.">
-      <button stateActions class="btn btn-secondary" type="button" [disabled]="busy()" (click)="more()">Continua la ricerca</button>
     </bb-empty-state>
   } @else if (loaded() && !rows().length) {
     <bb-empty-state heading="Nessun acquisto trovato"
@@ -113,15 +119,15 @@
         }
       </ul>
       @if (next()) {
-        @if (emptyRound() && !busy()) {
-          <p class="muted results-more" role="status">Nessun altro acquisto nella parte di storico esaminata: puoi continuare negli acquisti più vecchi.</p>
-        }
-        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="more()">
+        <button class="btn btn-secondary results-more" type="button" [attr.aria-disabled]="busy() || null" (click)="more()">
           {{ busy() ? 'Caricamento…' : 'Carica altri acquisti' }}
         </button>
       }
     </section>
   }
+  <!-- Sempre presente: annuncia l'esito di «Carica altri» e delle pagine vuote seguite in automatico; riceve il focus quando il
+       pulsante che l'ha chiesto sparisce. -->
+  <p #roundStatusNote class="live-note" role="status" tabindex="-1">@if (roundStatus()) { {{ roundStatus() }} }</p>
 }
 
 <ng-template #article let-row>

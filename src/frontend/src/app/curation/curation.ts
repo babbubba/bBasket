@@ -15,7 +15,7 @@ import type {
 import { ApiClient, RequestFailed } from '../shared/api-client';
 import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
 import { RetailerDirectory } from '../shared/retailer-directory';
-import { catalogReviewReason, describeStore, storeSearchHint, storeSearchText } from '../shared/store-text';
+import { catalogReviewReason, describeStore, storeSearchContext, storeSearchHint, storeSearchText } from '../shared/store-text';
 import { RetailerAdmin } from './retailer-admin';
 import { explainProblem, itemTypes } from '../shared/problems';
 import { ProductDirectory } from '../shared/product-directory';
@@ -121,6 +121,8 @@ export class Curation {
   private readonly bundleHeading = viewChild<ElementRef<HTMLElement>>('bundleHeading');
   private readonly queueHeading = viewChild<ElementRef<HTMLElement>>('queueHeading');
   private readonly conflictNotice = viewChild<ElementRef<HTMLElement>>('conflictNotice');
+  private readonly reuseSearch = viewChild<ElementRef<HTMLInputElement>>('reuseSearch');
+  protected readonly storeSearchHint = storeSearchHint;
 
   constructor() {
     effect(() => {
@@ -258,7 +260,8 @@ export class Curation {
   // Optional reuse of an existing canonical record, found with a catalog search.
   protected async search(item: ReviewItemView): Promise<void> {
     const q = this.searchText().trim();
-    if (!q) return;
+    // Testo non cercabile fra i punti vendita: il suggerimento è già accanto al campo, la ricerca precedente resta com'è.
+    if (!q || this.storeTooShort(item)) return;
     const ticket = this.searchRequest.begin();
     this.searchBusy.set(true);
     this.feedback.set('');
@@ -273,14 +276,9 @@ export class Curation {
         found = (await this.client.read(listRetailerLegalEntities({ ...options, query: { q, limit: 10 } }))).data.map(legalChoice);
       } else if (item.type === 'Store') {
         const chainId = this.chainOf(this.payload(item));
-        const text = storeSearchText(q);
         if (!chainId) { found = []; }
-        else if (!text) {
-          // Il server rifiuta un testo senza una parola di 2 caratteri: lo si dice invece di mostrare un errore generico.
-          found = [];
-          this.feedback.set(storeSearchHint);
-        } else {
-          this.storeSearch.set({ chainId, q: text, next: null });
+        else {
+          this.storeSearch.set({ chainId, q, next: null });
           found = await this.storePage(ticket, false);
         }
       } else if (item.type === 'Brand') {
@@ -291,20 +289,32 @@ export class Curation {
       }
       if (ticket.current()) this.choices.set(found);
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainProblem(error));
+      if (ticket.current()) this.feedback.set(explainProblem(error, item.type === 'Store' ? storeSearchContext : {}));
     } finally {
       if (ticket.current()) this.searchBusy.set(false);
     }
   }
 
+  /** Testo che il server rifiuterebbe nella ricerca dei punti vendita: il suggerimento resta accanto al campo. */
+  protected storeTooShort(item: ReviewItemView): boolean {
+    return item.type === 'Store' && storeSearchText(this.searchText()) === undefined;
+  }
+
+  /**
+   * «Carica altri punti vendita»: il pulsante resta in pagina (`aria-disabled` durante un caricamento) e tiene il focus; quando le
+   * pagine finiscono sparisce e il focus torna al campo di ricerca, solo se questa richiesta è ancora quella attuale.
+   */
   protected async searchMoreStores(): Promise<void> {
+    if (this.searchBusy()) return;
     const ticket = this.searchRequest.begin();
     this.searchBusy.set(true);
     try {
       const more = await this.storePage(ticket, true);
-      if (ticket.current()) this.choices.update(current => [...(current ?? []), ...more]);
+      if (!ticket.current()) return;
+      this.choices.update(current => [...(current ?? []), ...more]);
+      if (!this.moreStores()) this.focus(this.reuseSearch);
     } catch (error) {
-      if (ticket.current()) this.feedback.set(explainProblem(error));
+      if (ticket.current()) this.feedback.set(explainProblem(error, storeSearchContext));
     } finally {
       if (ticket.current()) this.searchBusy.set(false);
     }

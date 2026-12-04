@@ -65,9 +65,13 @@
               <div [id]="'reuse-' + item.key">
                 <form class="cat-form" (submit)="$event.preventDefault(); search(item)">
                   <label>{{ item.type === 'Store' ? 'Cerca il punto vendita (indirizzo, città, CAP o codice)' : item.type === 'RetailChain' ? 'Cerca l’insegna (nome o alias)' : item.type === 'RetailerLegalEntity' ? 'Cerca la società (ragione sociale)' : 'Cerca nel catalogo' }}
-                    <input #reuseSearch class="input" type="search" required [value]="searchText()" (input)="searchText.set(reuseSearch.value)"></label>
+                    <input #reuseSearch class="input" type="search" required [value]="searchText()" (input)="searchText.set(reuseSearch.value)"
+                      [attr.aria-describedby]="item.type === 'Store' ? 'reuse-hint-' + item.key : null"></label>
                   <button class="btn btn-primary" type="submit" [disabled]="searchBusy() || !searchText().trim()">Cerca</button>
                 </form>
+                @if (item.type === 'Store') {
+                  <p class="live-note" role="status" [id]="'reuse-hint-' + item.key">@if (storeTooShort(item)) { {{ storeSearchHint }} }</p>
+                }
                 @if (searchBusy()) { <p role="status" class="muted">Ricerca…</p> }
                 @if (choices(); as found) {
                   @if (!found.length && !searchBusy()) {
@@ -81,8 +85,9 @@
                         <button class="btn btn-tertiary" type="button" [disabled]="busy()" [attr.aria-label]="'Usa ' + choice.name" (click)="useExisting(item, choice)">Usa questo</button></li>
                     }
                   </ul>
-                  @if (moreStores() && !searchBusy()) {
-                    <button class="btn btn-secondary" type="button" (click)="searchMoreStores()">Carica altri punti vendita</button>
+                  @if (moreStores()) {
+                    <button class="btn btn-secondary" type="button" [attr.aria-disabled]="searchBusy() || null" (click)="searchMoreStores()">
+                      {{ searchBusy() ? 'Caricamento…' : 'Carica altri punti vendita' }}</button>
                   }
                 }
               </div>

@@ -31,7 +31,7 @@
     <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''" [attr.aria-invalid]="periodInvalid || null"
       [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
     @if (periodInvalid) { <p class="field-error full-row" role="alert" [id]="periodErrorId">{{ periodError() }}</p> }
-    <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" />
+    <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" (chainRemoved)="clearRetailer(true)" (storeRemoved)="clearRetailer(false)" />
     <label class="field">Valuta
       <input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" [value]="query.currency">
     </label>

@@ -4,9 +4,9 @@
       <button class="text-button" type="button" [disabled]="disabled()" (click)="changeChain()">Cambia insegna</button></p>
     <label class="field">Cerca il punto vendita (indirizzo, città, CAP o codice)
       <input #storeInput type="search" maxlength="120" [value]="storeText()" (input)="typeStore(storeInput.value)" autocomplete="off"
-        [disabled]="disabled()">
+        [disabled]="disabled()" [attr.aria-describedby]="storeHintId">
     </label>
-    @if (storeTooShort()) { <p class="muted">{{ storeSearchHint }}</p> }
+    <p class="live-note" role="status" [id]="storeHintId">@if (storeTooShort()) { {{ storeSearchHint }} }</p>
     @if (stores(); as found) {
       @if (!found.length && !storeBusy()) {
         <p class="muted">{{ storeText().trim() ? 'Nessun punto vendita dell’insegna corrisponde alla ricerca.' : 'Nessun punto vendita verificato per questa insegna. Puoi proporne uno nuovo.' }}</p>
@@ -19,8 +19,9 @@
           </li>
         }
       </ul>
-      @if (next() && !storeBusy()) {
-        <button class="btn btn-secondary" type="button" [disabled]="disabled()" (click)="searchStores(true)">Carica altri punti vendita</button>
+      @if (next()) {
+        <button class="btn btn-secondary" type="button" [disabled]="disabled()" [attr.aria-disabled]="storeBusy() || null"
+          (click)="moreStores()">{{ storeBusy() ? 'Caricamento…' : 'Carica altri punti vendita' }}</button>
       }
     }
     @if (storeBusy()) { <p role="status" class="muted">Ricerca dei punti vendita…</p> }
