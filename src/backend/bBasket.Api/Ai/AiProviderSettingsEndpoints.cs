@@ -29,7 +29,7 @@ internal static class AiProviderSettingsEndpoints
         settings.MapGet("", GetAsync).WithSummary("URL, enabled flag and key status of a provider (OpenRouter or Sparky); never the key.")
             .Produces<ProviderSettingsDto>().ProducesProblem(400).ProducesProblem(403);
         settings.MapPut("", SaveAsync).WithSummary(
-                "Save URL, enabled flag and the key operation apiKeyAction (keep, replace with the write-only apiKey, remove, useDeployment); If-Match with the current version. Keeping the key on a URL with another host is refused (api_key_required).")
+                "Save URL, enabled flag and the key operation apiKeyAction (keep, replace with the write-only apiKey, remove, useDeployment); If-Match with the current version. Keeping the key on a URL with another host is refused (api_key_required). OpenRouter only: dataMode protected (default) or permissive; permissive needs acknowledgeDataMode=true (data_mode_ack_required) and lets endpoints that may retain or use the requests serve them.")
             .Produces<ProviderSettingsDto>().Accepts<SaveProviderSettings>("application/json")
             .ProducesProblem(400).ProducesProblem(403).ProducesProblem(409).ProducesProblem(412).ProducesProblem(422).ProducesProblem(428);
         settings.MapDelete("", ResetAsync).WithSummary("Drop the admin-panel override: the deployment configuration (ai.env, key file) applies again. If-Match with the current version.")
@@ -69,7 +69,14 @@ internal static class AiProviderSettingsEndpoints
             ApiKeyActionDto.UseDeployment => AiApiKeyAction.UseDeployment,
             _ => AiApiKeyAction.Keep
         };
-        var change = new AiProviderSettingsChange(request.Url, request.Enabled, action, request.ApiKey);
+        var dataMode = request.DataMode switch
+        {
+            DataModeDto.Protected => AiDataMode.Protected,
+            DataModeDto.Permissive => AiDataMode.Permissive,
+            _ => (AiDataMode?)null
+        };
+        var change = new AiProviderSettingsChange(request.Url, request.Enabled, action, request.ApiKey, dataMode,
+            request.AcknowledgeDataMode == true);
         return Result(await store.SaveAsync(kind, change, version, actor.UserId, actor.SecurityStamp, token), http);
     }
 
@@ -144,9 +151,30 @@ internal static class AiProviderSettingsEndpoints
         public StrictApiKeyActionConverter() : base(null, allowIntegerValues: false) { }
     }
 
-    /// <summary>ApiKey is write-only (only read with apiKeyAction=replace) and never appears in any response. apiKeyAction defaults to keep.</summary>
+    /// <summary>
+    /// Data-retention policy of the OpenRouter provider (ADR-35): protected = data_collection deny + zdr true (default); permissive =
+    /// data_collection allow + zdr false (endpoints that may retain or use the requests, receipt photos included).
+    /// </summary>
+    [JsonConverter(typeof(StrictDataModeConverter))]
+    private enum DataModeDto
+    {
+        [JsonStringEnumMemberName("protected")] Protected,
+        [JsonStringEnumMemberName("permissive")] Permissive
+    }
+
+    private sealed class StrictDataModeConverter : JsonStringEnumConverter<DataModeDto>
+    {
+        public StrictDataModeConverter() : base(null, allowIntegerValues: false) { }
+    }
+
+    /// <summary>
+    /// ApiKey is write-only (only read with apiKeyAction=replace) and never appears in any response. apiKeyAction defaults to keep.
+    /// dataMode (OpenRouter only; 400 data_mode_not_supported for Sparky) absent = keep the current mode (protected on a first save);
+    /// moving to permissive requires acknowledgeDataMode=true (422 data_mode_ack_required otherwise).
+    /// </summary>
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-    private sealed record SaveProviderSettings(string? Url, bool? Enabled, ApiKeyActionDto? ApiKeyAction, string? ApiKey)
+    private sealed record SaveProviderSettings(string? Url, bool? Enabled, ApiKeyActionDto? ApiKeyAction, string? ApiKey,
+        DataModeDto? DataMode = null, bool? AcknowledgeDataMode = null)
     {
         public override string ToString() => nameof(SaveProviderSettings);
     }
@@ -165,7 +193,7 @@ internal static class AiProviderSettingsEndpoints
     private sealed record ProviderSettingsDto(string Provider, bool Applicable, string? Url, string? DefaultUrl, bool Enabled, string State,
         string Source, string UrlSource, string EnabledSource, string ApiKeySource, bool HasApiKey, bool ApiKeyUnreadable,
         bool Configured, bool Available, string[] AllowedHosts, long Version, DateTimeOffset? UpdatedAt, Guid? UpdatedBy,
-        ConnectionTestRecordDto? LastTest)
+        ConnectionTestRecordDto? LastTest, ProviderDataPolicyDto? DataPolicy)
     {
         public static ProviderSettingsDto From(AiProviderSettingsView view) => new(view.Provider.ToString(), view.Applicable, view.Url,
             view.DefaultUrl, view.Enabled, view.State switch
@@ -175,10 +203,19 @@ internal static class AiProviderSettingsEndpoints
                 _ => "notConfigured"
             }, Lower(view.Source), Lower(view.UrlSource), Lower(view.EnabledSource), Lower(view.ApiKeySource), view.HasApiKey,
             view.ApiKeyUnreadable, view.Configured, view.Available, view.AllowedHosts.ToArray(), view.Version, view.UpdatedAt,
-            view.UpdatedBy, view.LastTest is { } test ? new ConnectionTestRecordDto(test.At, test.Ok, test.Status, test.HttpStatus, test.LatencyMs) : null);
+            view.UpdatedBy, view.LastTest is { } test ? new ConnectionTestRecordDto(test.At, test.Ok, test.Status, test.HttpStatus, test.LatencyMs) : null,
+            view.DataMode is { } mode ? new ProviderDataPolicyDto(AiDataModes.Name(mode), AiDataModes.DataCollection(mode), AiDataModes.Zdr(mode),
+                Lower(view.DataModeSource)) : null);
 
         private static string Lower(AiSettingsSource source) => source.ToString().ToLowerInvariant();
     }
+
+    /// <summary>
+    /// The data-retention policy in force for OpenRouter (null for providers without one): mode protected | permissive, the values
+    /// actually sent as provider.data_collection (deny | allow) and provider.zdr, and where the choice comes from (database = saved
+    /// from the admin panel, default = protected default). allow_fallbacks=false and require_parameters=true hold in both modes.
+    /// </summary>
+    private sealed record ProviderDataPolicyDto(string Mode, string DataCollection, bool Zdr, string Source);
 
     /// <summary>Last test of the saved settings (memory only, cleared when the settings change).</summary>
     private sealed record ConnectionTestRecordDto(DateTimeOffset At, bool Ok, string Status, int? HttpStatus, int LatencyMs);

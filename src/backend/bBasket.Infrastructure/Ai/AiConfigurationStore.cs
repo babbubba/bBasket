@@ -289,7 +289,9 @@ public sealed class AiConfigurationStore
     {
         var snapshot = await CatalogAsync(cancellationToken);
         var now = clock.GetUtcNow();
-        var zdr = await ZdrAsync(cancellationToken);
+        // The advisory follows the policy in force (ADR-35); the permissive mode makes the ZDR list irrelevant, so it is not even fetched.
+        var mode = providers.Settings.Get(AiProviderKind.OpenRouter).DataMode;
+        var zdr = mode == AiDataMode.Permissive ? null : await ZdrAsync(cancellationToken);
         return snapshot.Models.Select(model =>
         {
             var compatibility = Enum.GetValues<AiSpecialist>()
@@ -299,7 +301,7 @@ public sealed class AiConfigurationStore
                 false, model.Supports("structured_outputs"), model.InputModalities, model.OutputModalities, model.ContextLength,
                 model.MaxCompletionTokens, new AiModelPricing(PerMillion(model.Pricing.Prompt), PerMillion(model.Pricing.Completion),
                     PerMillion(model.Pricing.InputCacheRead), model.Pricing.Image, model.Pricing.Request), compatibility,
-                OpenRouterDataPolicy.Evaluate(model, zdr));
+                OpenRouterDataPolicy.Evaluate(model, zdr, mode));
         });
     }
 

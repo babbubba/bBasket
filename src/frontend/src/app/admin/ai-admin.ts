@@ -191,12 +191,15 @@ export class AiAdmin {
     }
   }
 
-  /** Advisory (issue #2): the model has no OpenRouter endpoint compatible with the fixed data policy (ZDR). Never blocks saving. */
+  /**
+   * Advisory (issue #2): the model has no OpenRouter endpoint compatible with the data policy in force (ZDR, protected mode). The server
+   * does not flag anything in the permissive mode (ADR-35). Never blocks saving.
+   */
   protected policyWarning(model: ModelDto | undefined): string | null {
     if (model?.dataPolicy?.status !== 'NoCompliantEndpoint') return null;
     switch (model.dataPolicy.reason) {
       case 'no_zdr_endpoint_free_variant':
-        return 'La variante gratuita (:free) non ha endpoint a conservazione zero dei dati: le chiamate verrebbero rifiutate. Usa la variante senza «:free».';
+        return 'La variante gratuita (:free) non ha endpoint a conservazione zero dei dati: le chiamate verrebbero rifiutate. Usa la variante senza «:free» oppure, accettandone i rischi, la modalità permissiva in Provider → OpenRouter.';
       case 'zdr_endpoint_parameters_unsupported':
         return 'Gli endpoint a conservazione zero dei dati di questo modello non supportano l’output JSON richiesto: le chiamate verrebbero rifiutate.';
       default:

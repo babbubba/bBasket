@@ -21,6 +21,12 @@
       <div><dt>URL</dt><dd>{{ s.url ?? 'Non impostato' }} <span class="muted">· {{ sourceLabel(s.urlSource) }}</span></dd></div>
       <div><dt>Abilitazione</dt><dd>{{ s.enabled ? 'Abilitato' : 'Disabilitato' }} <span class="muted">· {{ sourceLabel(s.enabledSource) }}</span></dd></div>
       <div><dt>Chiave API</dt><dd>{{ s.hasApiKey ? 'Presente' : 'Assente' }} <span class="muted">· {{ sourceLabel(s.apiKeySource) }}</span></dd></div>
+      @if (s.dataPolicy; as policy) {
+        <div><dt>Policy sui dati</dt><dd>
+          <span class="badge" [class.badge-success]="policy.mode === 'protected'" [class.badge-warning]="policy.mode === 'permissive'">{{ policy.mode === 'permissive' ? 'Permissiva' : 'Protetta' }}</span>
+          <span class="muted">· data_collection: {{ policy.dataCollection }}, zdr: {{ policy.zdr ? 'true' : 'false' }} · {{ sourceLabel(policy.source) }}</span>
+        </dd></div>
+      }
       <div><dt>Ultimo test</dt><dd>
         @if (s.lastTest; as last) {
           <span class="badge" [class.badge-success]="last.ok" [class.badge-error]="!last.ok">{{ last.ok ? 'Riuscito' : 'Non riuscito' }}</span>
@@ -31,6 +37,9 @@
 
     @if (s.apiKeyUnreadable) {
       <p class="feature-feedback" role="alert">La chiave salvata non è più leggibile (portachiavi cambiato). Reinseriscila con “Sostituisci” oppure usa “Ripristina impostazioni del deploy”.</p>
+    }
+    @if (s.dataPolicy?.mode === 'permissive') {
+      <p class="feature-feedback" role="note">Modalità permissiva attiva: gli endpoint che serviranno le richieste possono conservarle o usarle (anche per l’addestramento). Le foto degli scontrini inviate a questo provider non sono coperte da zero data retention.</p>
     }
     @if (feedback()) { <p class="feature-feedback" role="alert">{{ feedback() }}</p> }
     @if (notice()) {
@@ -86,6 +95,40 @@
           <p class="feature-feedback" role="note">Hai cambiato host: la chiave corrente non viene portata sul nuovo host. Scegli “Sostituisci” con una nuova chiave oppure “Rimuovi”.</p>
         }
       </fieldset>
+
+      @if (isCloud()) {
+        <fieldset class="field key-field data-policy">
+          <legend>Conservazione dei dati</legend>
+          <p class="muted hint" [id]="'data-help-' + provider()">
+            Decide a quali endpoint OpenRouter può inviare le richieste. In entrambe le modalità restano attivi
+            <code>allow_fallbacks: false</code> e <code>require_parameters: true</code>.
+          </p>
+          <div class="radio-row" role="radiogroup" [attr.aria-describedby]="'data-help-' + provider()">
+            <label><input type="radio" [name]="'data-mode-' + provider()" value="protected" aria-label="Protetta (predefinita)" [checked]="dataMode() === 'protected'" [disabled]="!!busy()" (change)="setDataMode('protected')" />
+              <span><strong>Protetta</strong> (predefinita)<br /><span class="muted hint">data_collection: deny, zdr: true. Solo endpoint senza conservazione né uso dei dati.</span></span></label>
+            <label><input type="radio" [name]="'data-mode-' + provider()" value="permissive" aria-label="Permissiva" [checked]="dataMode() === 'permissive'" [disabled]="!!busy()" (change)="setDataMode('permissive')" />
+              <span><strong>Permissiva</strong><br /><span class="muted hint">data_collection: allow, zdr: false. Anche endpoint che possono conservare o usare i dati.</span></span></label>
+          </div>
+          @if (dataMode() === 'permissive') {
+            <div class="feature-feedback" role="note" [id]="'data-warning-' + provider()">
+              <strong>Attenzione.</strong> Con la modalità permissiva le foto degli scontrini e il testo estratto possono essere inviati a
+              provider che li conservano o li usano per addestrare i modelli, senza garanzia di cancellazione. Sono dati personali privati.
+              Serve solo per modelli senza endpoint a zero data retention (ad esempio le varianti <code>:free</code>). La modifica vale per le
+              nuove richieste; i job già in coda o in corso falliscono con “provider_settings_changed” e vanno rielaborati.
+            </div>
+            @if (relaxing()) {
+              <div class="checkbox-field field">
+                <input type="checkbox" [id]="'data-ack-' + provider()" [checked]="dataAck()" [disabled]="!!busy()"
+                  [attr.aria-invalid]="!!fieldError().dataMode" #ackBox (change)="dataAck.set(ackBox.checked); fieldError.update(e => ({ ...e, dataMode: '' }))" />
+                <label [attr.for]="'data-ack-' + provider()">Ho capito: accetto che le richieste possano essere conservate o usate dai provider</label>
+              </div>
+            }
+          } @else if (savedMode() === 'permissive') {
+            <p class="muted hint">Salvando tornerai alla modalità protetta: da quel momento i modelli senza endpoint ZDR non saranno più instradabili.</p>
+          }
+          @if (fieldError().dataMode) { <p class="field-error" role="alert">{{ fieldError().dataMode }}</p> }
+        </fieldset>
+      }
 
       <div class="actions">
         <button class="btn btn-primary" type="submit" [disabled]="!!busy() || loading()">{{ busy() === 'save' ? 'Salvataggio…' : 'Salva' }}</button>

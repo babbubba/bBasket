@@ -49,11 +49,14 @@ internal sealed partial class OpenRouterProvider : IAiProvider
         // Version fence on the very connection used below: URL and key come from this snapshot only.
         if (request.SettingsVersion is { } pinned && pinned != current.Version)
             return AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Detail: AiHarness.SettingsChangedDetail));
+        // The data policy comes from the very connection snapshot the version fence above just checked, so the body can never carry a
+        // policy other than the one the job was pinned with (ADR-35).
+        var policy = AiDataModes.Name(current.DataMode);
         try
         {
             using var message = new HttpRequestMessage(HttpMethod.Post, current.BaseUrl + "/chat/completions")
             {
-                Content = new ByteArrayContent(Encoding.UTF8.GetBytes(BuildBody(request).ToJsonString()))
+                Content = new ByteArrayContent(Encoding.UTF8.GetBytes(BuildBody(request, current.DataMode).ToJsonString()))
             };
             message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.ApiKey!);
@@ -69,24 +72,28 @@ internal sealed partial class OpenRouterProvider : IAiProvider
                     request.Pin.Specialist, request.CorrelationId, request.Pin.ServerModelId, failure.Code,
                     Describe((int)response.StatusCode, upstream, includeMessage: true));
             }
-            return result;
+            return WithPolicy(result, policy);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
             // HttpClient.Timeout surfaces as a cancellation that the caller did not request.
-            return AiProviderResult.Failed(new AiFailure(AiFailureCode.Timeout, true));
+            return WithPolicy(AiProviderResult.Failed(new AiFailure(AiFailureCode.Timeout, true)), policy);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {
-            return AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, true));
+            return WithPolicy(AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, true)), policy);
         }
         catch (JsonException)
         {
-            return AiProviderResult.Failed(new AiFailure(AiFailureCode.MalformedOutput));
+            return WithPolicy(AiProviderResult.Failed(new AiFailure(AiFailureCode.MalformedOutput)), policy);
         }
     }
 
-    internal JsonObject BuildBody(AiRequest request)
+    /// <summary>Stamps the policy that the request body carried on the result, so the usage ledger records what was really applied.</summary>
+    private static AiProviderResult WithPolicy(AiProviderResult result, string policy)
+        => result with { Usage = (result.Usage ?? new AiUsageMetadata()) with { DataPolicy = policy } };
+
+    internal JsonObject BuildBody(AiRequest request, AiDataMode dataMode = AiDataMode.Protected)
     {
         // Plain-text contracts (undefined schema) use the model's native prompt in the user turn, like the Sparky adapter.
         var plainText = request.Schema.ValueKind == JsonValueKind.Undefined;
@@ -132,12 +139,14 @@ internal sealed partial class OpenRouterProvider : IAiProvider
                 : new JsonObject { ["type"] = "json_object" };
         }
 
-        // Fixed policy (ADR-33): same-model endpoints only, zero data retention, no fallback to other endpoints or models.
+        // Routing policy (ADR-33, ADR-35): same-model endpoints only, no fallback to other endpoints or models, required parameters
+        // honoured. Data retention follows the configured mode: protected (default) = zero data retention and no data collection;
+        // permissive (explicit admin choice) = endpoints that may retain or use the requests.
         body["provider"] = new JsonObject
         {
             ["require_parameters"] = true,
-            ["data_collection"] = "deny",
-            ["zdr"] = true,
+            ["data_collection"] = AiDataModes.DataCollection(dataMode),
+            ["zdr"] = AiDataModes.Zdr(dataMode),
             ["sort"] = "price",
             ["allow_fallbacks"] = false
         };
@@ -235,8 +244,8 @@ internal sealed partial class OpenRouterProvider : IAiProvider
 
     /// <summary>
     /// OpenRouter answers 404 "No endpoints found ..." (data policy, required parameters) or "No allowed providers ..." when the
-    /// fixed policy (ZDR, data_collection deny, require_parameters, no fallback) leaves no endpoint for the model, e.g. a ":free"
-    /// variant served only by an endpoint that retains data. A plain unknown model is a different 404 and stays Unavailable.
+    /// configured policy (by default ZDR and data_collection deny; always require_parameters, no fallback) leaves no endpoint for the
+    /// model, e.g. a ":free" variant served only by an endpoint that retains data while the protected mode is active. A plain unknown model is a different 404 and stays Unavailable.
     /// </summary>
     internal static bool IsNoCompliantEndpoint(int status, UpstreamError upstream)
         => (status == 404 || upstream.Code == 404) && upstream.Message is { } message && NoEndpointPattern().IsMatch(message);

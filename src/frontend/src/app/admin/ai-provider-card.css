@@ -11,6 +11,10 @@
 .radio-row { display: grid; gap: var(--space-2); }
 .radio-row label { display: flex; gap: var(--space-2); align-items: center; font-weight: 400; }
 .radio-row input { inline-size: 1.25rem; block-size: 1.25rem; accent-color: var(--color-action); flex: none; }
+.data-policy .radio-row label { align-items: flex-start; }
+.data-policy .radio-row input { margin-block-start: 0.15rem; }
+.data-policy .feature-feedback { margin-block: var(--space-3) 0; }
+.data-policy .checkbox-field { margin-block-start: var(--space-3); }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-block: var(--space-3); }
 .feature-inset { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .feature-inset p { flex: 1 1 100%; margin: 0; }

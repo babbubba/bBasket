@@ -2323,7 +2323,7 @@
         "tags": [
           "AI provider settings"
         ],
-        "summary": "Save URL, enabled flag and the key operation apiKeyAction (keep, replace with the write-only apiKey, remove, useDeployment); If-Match with the current version. Keeping the key on a URL with another host is refused (api_key_required).",
+        "summary": "Save URL, enabled flag and the key operation apiKeyAction (keep, replace with the write-only apiKey, remove, useDeployment); If-Match with the current version. Keeping the key on a URL with another host is refused (api_key_required). OpenRouter only: dataMode protected (default) or permissive; permissive needs acknowledgeDataMode=true (data_mode_ack_required) and lets endpoints that may retain or use the requests serve them.",
         "parameters": [
           {
             "name": "provider",
@@ -8725,6 +8725,12 @@
               "string"
             ],
             "format": "double"
+          },
+          "dataPolicy": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9374,6 +9380,13 @@
             "type": "string"
           }
         }
+      },
+      "DataModeDto": {
+        "enum": [
+          "protected",
+          "permissive",
+          null
+        ]
       },
       "DataPolicyDto": {
         "required": [
@@ -12606,6 +12619,29 @@
           }
         }
       },
+      "ProviderDataPolicyDto": {
+        "required": [
+          "mode",
+          "dataCollection",
+          "zdr",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "dataCollection": {
+            "type": "string"
+          },
+          "zdr": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string"
+          }
+        }
+      },
       "ProviderDto": {
         "required": [
           "kind",
@@ -12668,7 +12704,8 @@
           "version",
           "updatedAt",
           "updatedBy",
-          "lastTest"
+          "lastTest",
+          "dataPolicy"
         ],
         "type": "object",
         "properties": {
@@ -12755,6 +12792,16 @@
               },
               {
                 "$ref": "#/components/schemas/ConnectionTestRecordDto"
+              }
+            ]
+          },
+          "dataPolicy": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProviderDataPolicyDto"
               }
             ]
           }
@@ -15662,6 +15709,22 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "dataMode": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DataModeDto"
+              }
+            ]
+          },
+          "acknowledgeDataMode": {
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         },

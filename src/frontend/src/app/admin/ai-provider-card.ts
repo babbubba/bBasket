@@ -4,7 +4,7 @@ import {
   deleteApiV1AdminAiProvidersByProviderSettings, getApiV1AdminAiProvidersByProviderSettings,
   postApiV1AdminAiProvidersByProviderSettingsTest, putApiV1AdminAiProvidersByProviderSettings,
 } from '../api/generated/sdk.gen';
-import type { ApiKeyActionDto, ConnectionTestDto, ProviderSettingsDto, SaveProviderSettings } from '../api/generated/types.gen';
+import type { ApiKeyActionDto, ConnectionTestDto, DataModeDto, ProviderSettingsDto, SaveProviderSettings } from '../api/generated/types.gen';
 import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
 import { dateTime, toNumber } from './ai-format';
 
@@ -21,7 +21,9 @@ const TEST: Record<string, string> = {
   unreachable: 'Servizio non raggiungibile.', timeout: 'Tempo scaduto.', not_configured: 'Nulla da provare: provider disabilitato o non configurato.',
 };
 
-function explainProvider(error: unknown, hosts: { cloud: boolean; allowed: string[] } = { cloud: true, allowed: [] }): { message: string; field: 'url' | 'apiKey' | '' } {
+type DataMode = DataModeDto;
+
+function explainProvider(error: unknown, hosts: { cloud: boolean; allowed: string[] } = { cloud: true, allowed: [] }): { message: string; field: 'url' | 'apiKey' | 'dataMode' | '' } {
   if (!(error instanceof RequestFailed)) return { message: 'Operazione non riuscita. Puoi riprovare.', field: '' };
   const url = (message: string) => ({ message, field: 'url' as const });
   switch (error.code) {
@@ -35,6 +37,8 @@ function explainProvider(error: unknown, hosts: { cloud: boolean; allowed: strin
       : hosts.cloud ? 'Solo l’host predefinito (openrouter.ai) o gli host autorizzati dal deploy.' : 'Host non consentito dalla configurazione del deploy (es. loopback).');
     case 'invalid_api_key': return { message: 'Chiave non valida: niente spazi o caratteri di controllo.', field: 'apiKey' };
     case 'api_key_required': return { message: 'L’URL punta a un host diverso: la chiave corrente non viene trasferita. Inserisci una nuova chiave oppure scegli “Rimuovi”.', field: 'apiKey' };
+    case 'data_mode_ack_required': return { message: 'Per passare alla modalità permissiva conferma di aver letto le conseguenze.', field: 'dataMode' };
+    case 'data_mode_not_supported': return { message: 'La policy sui dati è prevista solo per OpenRouter.', field: '' };
     case 'provider_not_applicable': return { message: 'Questo provider non è applicabile nella modalità del deploy.', field: '' };
     case 'if_match_required': case 'invalid_if_match': return { message: 'Errore interno del client: ricarica la pagina.', field: '' };
   }
@@ -73,7 +77,7 @@ export class AiProviderCard {
   protected readonly loadError = signal('');
   protected readonly feedback = signal('');
   protected readonly notice = signal('');
-  protected readonly fieldError = signal<{ url: string; apiKey: string }>({ url: '', apiKey: '' });
+  protected readonly fieldError = signal<{ url: string; apiKey: string; dataMode: string }>({ url: '', apiKey: '', dataMode: '' });
   protected readonly testResult = signal<{ result: ConnectionTestDto; saved: boolean } | null>(null);
   protected readonly confirmReset = signal(false);
 
@@ -82,6 +86,9 @@ export class AiProviderCard {
   protected readonly action = signal<ApiKeyActionDto>('keep');
   // Write-only: lives only in the field until the request is sent, then it is cleared.
   protected readonly apiKey = signal('');
+  // Data-retention policy (OpenRouter only, ADR-35): protected is the default; relaxing needs an explicit acknowledgement.
+  protected readonly dataMode = signal<DataMode>('protected');
+  protected readonly dataAck = signal(false);
 
   protected readonly stateLabel = (state: string) => STATE[state] ?? state;
   protected readonly stateHelp = (state: string) => STATE_HELP[state] ?? '';
@@ -98,11 +105,16 @@ export class AiProviderCard {
     return hasKey && !!before && !!after && before !== after && this.action() !== 'replace' && this.action() !== 'remove';
   });
 
+  /** The mode in force on the server (protected when the provider has no data policy). */
+  protected readonly savedMode = computed<DataMode>(() => this.settings()?.dataPolicy?.mode === 'permissive' ? 'permissive' : 'protected');
+  /** Moving from the protected to the permissive mode: the one change that needs the acknowledgement. */
+  protected readonly relaxing = computed(() => this.isCloud() && this.dataMode() === 'permissive' && this.savedMode() !== 'permissive');
+
   protected readonly dirty = computed(() => {
     const current = this.settings();
     if (!current) return false;
     return this.url().trim() !== (current.url ?? current.defaultUrl ?? '') || this.enabled() !== current.enabled
-      || this.action() !== 'keep';
+      || this.action() !== 'keep' || (this.isCloud() && this.dataMode() !== this.savedMode());
   });
 
   constructor() { queueMicrotask(() => void this.load()); }
@@ -129,8 +141,16 @@ export class AiProviderCard {
     this.enabled.set(data.enabled);
     this.action.set('keep');
     this.apiKey.set('');
-    this.fieldError.set({ url: '', apiKey: '' });
+    this.dataMode.set(data.dataPolicy?.mode === 'permissive' ? 'permissive' : 'protected');
+    this.dataAck.set(false);
+    this.fieldError.set({ url: '', apiKey: '', dataMode: '' });
     this.confirmReset.set(false);
+  }
+
+  protected setDataMode(value: string): void {
+    this.dataMode.set(value === 'permissive' ? 'permissive' : 'protected');
+    this.dataAck.set(false);
+    this.fieldError.update(errors => ({ ...errors, dataMode: '' }));
   }
 
   protected setAction(value: string): void {
@@ -148,11 +168,20 @@ export class AiProviderCard {
     const action = this.action();
     const key = this.apiKey();
     if (action === 'replace' && !key.trim()) {
-      this.fieldError.set({ url: '', apiKey: 'Inserisci la nuova chiave oppure scegli un’altra operazione.' });
+      this.fieldError.set({ url: '', apiKey: 'Inserisci la nuova chiave oppure scegli un’altra operazione.', dataMode: '' });
+      return;
+    }
+    if (this.relaxing() && !this.dataAck()) {
+      this.fieldError.set({ url: '', apiKey: '', dataMode: 'Conferma di aver letto le conseguenze per passare alla modalità permissiva.' });
       return;
     }
     const body: SaveProviderSettings = { url: this.url().trim(), enabled: this.enabled(), apiKeyAction: action,
       apiKey: action === 'replace' ? key : null };
+    // Only the explicit choice of the admin is sent; the acknowledgement travels only with the move to the permissive mode.
+    if (this.isCloud()) {
+      body.dataMode = this.dataMode();
+      body.acknowledgeDataMode = this.relaxing() ? true : null;
+    }
     this.apiKey.set('');
     this.busy.set('save');
     this.resetMessages();
@@ -218,12 +247,12 @@ export class AiProviderCard {
   private resetMessages(): void {
     this.feedback.set('');
     this.notice.set('');
-    this.fieldError.set({ url: '', apiKey: '' });
+    this.fieldError.set({ url: '', apiKey: '', dataMode: '' });
   }
 
   private async fail(error: unknown): Promise<void> {
     const { message, field } = explainProvider(error, { cloud: this.isCloud(), allowed: this.settings()?.allowedHosts ?? [] });
-    if (field) this.fieldError.set({ url: field === 'url' ? message : '', apiKey: field === 'apiKey' ? message : '' });
+    if (field) this.fieldError.set({ url: field === 'url' ? message : '', apiKey: field === 'apiKey' ? message : '', dataMode: field === 'dataMode' ? message : '' });
     else this.feedback.set(message);
     if (error instanceof RequestFailed && error.status === 412) {
       this.feedback.set(message);

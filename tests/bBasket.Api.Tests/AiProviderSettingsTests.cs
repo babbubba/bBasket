@@ -1126,6 +1126,217 @@ public sealed class AiProviderSettingsHttpTests(IdentityDatabase factory)
         }
     }
 
+    // ---------------------------------------------------------------- OR11 / ADR-35: data-retention policy
+
+    [PostgresFact]
+    public async Task The_data_policy_is_protected_by_default_needs_an_acknowledgement_to_relax_and_only_for_the_administrator()
+    {
+        using var ordinary = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(ordinary, factory.AccountA);
+        var ordinaryCsrf = await IdentityHttpTests.GetCsrfAsync(ordinary);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SendAsync(ordinary, HttpMethod.Put, Url("OpenRouter"),
+            new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "permissive", acknowledgeDataMode = true }, "\"0\"", ordinaryCsrf)).StatusCode);
+
+        using var admin = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(admin, await CreateAdminAsync());
+        var csrf = await IdentityHttpTests.GetCsrfAsync(admin);
+        try
+        {
+            using var initial = await admin.GetAsync(Url("OpenRouter"));
+            var etag = initial.Headers.ETag!.Tag;
+            var policy = (await JsonAsync(initial)).GetProperty("dataPolicy");
+            Assert.Equal(("protected", "deny", true, "default"), (policy.GetProperty("mode").GetString(), policy.GetProperty("dataCollection").GetString(),
+                policy.GetProperty("zdr").GetBoolean(), policy.GetProperty("source").GetString()));
+
+            async Task<(HttpStatusCode, string?)> PutAsync(object body, string tag)
+            {
+                using var response = await SendAsync(admin, HttpMethod.Put, Url("OpenRouter"), body, tag, csrf);
+                return (response.StatusCode, response.StatusCode == HttpStatusCode.OK ? null : await CodeAsync(response));
+            }
+
+            // A first save without dataMode stays protected (and the source is now the database).
+            using var first = await SendAsync(admin, HttpMethod.Put, Url("OpenRouter"),
+                new { url = AiProviderUrl.OpenRouterDefault, enabled = true, apiKeyAction = "replace", apiKey = Key }, etag, csrf);
+            Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+            policy = (await JsonAsync(first)).GetProperty("dataPolicy");
+            Assert.Equal(("protected", "database"), (policy.GetProperty("mode").GetString(), policy.GetProperty("source").GetString()));
+            var current = first.Headers.ETag!.Tag;
+
+            // Relaxing needs an explicit acknowledgement; malformed values are 400, nothing changes.
+            var relax = new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "permissive" };
+            Assert.Equal((HttpStatusCode.UnprocessableEntity, "data_mode_ack_required"), await PutAsync(relax, current));
+            Assert.Equal((HttpStatusCode.UnprocessableEntity, "data_mode_ack_required"),
+                await PutAsync(new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "permissive", acknowledgeDataMode = false }, current));
+            Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "allow" }, current)).Item1);
+            Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = 1 }, current)).Item1);
+            Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "PERMISSIVE" }, current)).Item1);
+            using (var unchanged = await admin.GetAsync(Url("OpenRouter")))
+                Assert.Equal(("protected", current), ((await JsonAsync(unchanged)).GetProperty("dataPolicy").GetProperty("mode").GetString(), unchanged.Headers.ETag!.Tag));
+
+            // Explicit and acknowledged: permissive, with the values really sent, a new version, and applied to the running host.
+            using var permissive = await SendAsync(admin, HttpMethod.Put, Url("OpenRouter"),
+                new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "permissive", acknowledgeDataMode = true }, current, csrf);
+            Assert.Equal(HttpStatusCode.OK, permissive.StatusCode);
+            policy = (await JsonAsync(permissive)).GetProperty("dataPolicy");
+            Assert.Equal(("permissive", "allow", false, "database"), (policy.GetProperty("mode").GetString(), policy.GetProperty("dataCollection").GetString(),
+                policy.GetProperty("zdr").GetBoolean(), policy.GetProperty("source").GetString()));
+            Assert.NotEqual(current, permissive.Headers.ETag!.Tag);
+            Assert.Equal(AiDataMode.Permissive, factory.Services.GetRequiredService<AiProviderSettings>().Connection(AiProviderKind.OpenRouter)!.DataMode);
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var stored = await scope.ServiceProvider.GetRequiredService<BasketDbContext>().Set<AiProviderSettingsRow>().AsNoTracking()
+                    .SingleAsync(item => item.Provider == "OpenRouter");
+                Assert.Equal("permissive", stored.DataMode);
+            }
+
+            // Saving something else keeps the mode (absent = keep, no acknowledgement needed to stay permissive).
+            using var kept = await SendAsync(admin, HttpMethod.Put, Url("OpenRouter"),
+                new { url = AiProviderUrl.OpenRouterDefault, enabled = true }, permissive.Headers.ETag!.Tag, csrf);
+            Assert.Equal("permissive", (await JsonAsync(kept)).GetProperty("dataPolicy").GetProperty("mode").GetString());
+
+            // Back to protected needs no acknowledgement.
+            using var back = await SendAsync(admin, HttpMethod.Put, Url("OpenRouter"),
+                new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "protected" }, kept.Headers.ETag!.Tag, csrf);
+            Assert.Equal(HttpStatusCode.OK, back.StatusCode);
+            policy = (await JsonAsync(back)).GetProperty("dataPolicy");
+            Assert.Equal(("protected", "deny", true), (policy.GetProperty("mode").GetString(), policy.GetProperty("dataCollection").GetString(),
+                policy.GetProperty("zdr").GetBoolean()));
+
+            // Sparky has no data policy: its settings do not carry one.
+            using var sparky = await admin.GetAsync(Url("Sparky"));
+            Assert.Equal(JsonValueKind.Null, (await JsonAsync(sparky)).GetProperty("dataPolicy").ValueKind);
+        }
+        finally
+        {
+            using var latest = await admin.GetAsync(Url("OpenRouter"));
+            using var cleanup = await SendAsync(admin, HttpMethod.Delete, Url("OpenRouter"), null, latest.Headers.ETag!.Tag, csrf);
+            Assert.Equal(HttpStatusCode.OK, cleanup.StatusCode);
+        }
+    }
+
+    [PostgresFact]
+    public async Task A_data_policy_change_bumps_the_job_fence_is_audited_and_a_reset_returns_to_protected()
+    {
+        var account = await CreateAdminAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        var stamp = (await scope.ServiceProvider.GetRequiredService<UserManager<BasketUser>>().FindByIdAsync(account.Id.ToString()))!.SecurityStamp;
+        var protector = scope.ServiceProvider.GetRequiredService<AiProviderKeyProtector>();
+        var deployment = OpenRouterTests.Deployment([.. AiProviderSettingsTests.SparkyBase, ("Ai:OpenRouter:ApiKey", "deploy-key-not-real")]);
+        var settings = new AiProviderSettings(deployment, null, protector);
+        settings.Apply(await db.Set<AiProviderSettingsRow>().AsNoTracking().ToListAsync());
+        var log = new CaptureLogger<AiProviderSettingsStore>();
+        var store = new AiProviderSettingsStore(db, settings, protector, TimeProvider.System, log);
+        var router = new AiProviderRouter(deployment, new FakeAiProvider(), null, null, settings);
+        var configuration = new AiConfigurationStore(null!, router, new OpenRouterTests.ManualClock());
+        var pin = new AiModelPin(AiSpecialist.ProductResolver, AiProviderKind.OpenRouter, "acme/x", "acme/x", true, "v");
+        try
+        {
+            Task<AiProviderSettingsView> Save(AiDataMode? mode, bool acknowledged)
+                => store.SaveAsync(AiProviderKind.OpenRouter, new AiProviderSettingsChange(AiProviderUrl.OpenRouterDefault, true, AiApiKeyAction.Keep, null,
+                    mode, acknowledged), store.Get(AiProviderKind.OpenRouter).Version, account.Id, stamp, default);
+            async Task<string?> CodeOf(Func<Task> action) => (await Assert.ThrowsAsync<AiConfigurationException>(action)).Code;
+
+            var protectedSave = await Save(null, false);
+            Assert.Equal((AiDataMode.Protected, AiSettingsSource.Database), (protectedSave.DataMode, protectedSave.DataModeSource));
+            // A job pinned now carries this settings version.
+            var snapshot = $"ai-{Guid.NewGuid():N}.o{protectedSave.Version}";
+            Assert.True(configuration.ProviderSettingsCurrent(snapshot, pin));
+
+            Assert.Equal("data_mode_ack_required", await CodeOf(() => Save(AiDataMode.Permissive, false)));
+            Assert.Equal(AiDataMode.Protected, store.Get(AiProviderKind.OpenRouter).DataMode);
+            Assert.True(configuration.ProviderSettingsCurrent(snapshot, pin));
+
+            var relaxed = await Save(AiDataMode.Permissive, true);
+            Assert.Equal((AiDataMode.Permissive, protectedSave.Version + 1), (relaxed.DataMode, relaxed.Version));
+            // The change is fenced: the queued job pinned with the protected policy is refused instead of being sent with the other one.
+            Assert.False(configuration.ProviderSettingsCurrent(snapshot, pin));
+            Assert.True(configuration.ProviderSettingsCurrent($"ai-{Guid.NewGuid():N}.o{relaxed.Version}", pin));
+            Assert.Equal(AiDataMode.Permissive, settings.Connection(AiProviderKind.OpenRouter)!.DataMode);
+
+            // The mode survives a save that does not mention it, and tightening needs no acknowledgement.
+            Assert.Equal(AiDataMode.Permissive, (await Save(null, false)).DataMode);
+            var tightened = await Save(AiDataMode.Protected, false);
+            Assert.Equal(AiDataMode.Protected, tightened.DataMode);
+            var again = await Save(AiDataMode.Permissive, true);
+
+            // A reset drops back to the protected default whatever the stored mode was.
+            var reset = await store.ResetAsync(AiProviderKind.OpenRouter, again.Version, account.Id, stamp, default);
+            Assert.Equal((AiDataMode.Protected, AiSettingsSource.Default, again.Version + 1), (reset.DataMode, reset.DataModeSource, reset.Version));
+            var tombstone = await db.Set<AiProviderSettingsRow>().AsNoTracking().SingleAsync(row => row.Provider == "OpenRouter");
+            Assert.Equal((false, "protected"), (tombstone.Overridden, tombstone.DataMode));
+
+            // Sparky has no data policy: a save carrying one is refused before anything is stored.
+            Assert.Equal("data_mode_not_supported", await CodeOf(() => store.SaveAsync(AiProviderKind.Sparky,
+                new AiProviderSettingsChange("https://sparky.example.test/v1", true, AiApiKeyAction.Keep, null, AiDataMode.Protected),
+                store.Get(AiProviderKind.Sparky).Version, account.Id, stamp, default)));
+
+            // Audit: who, when, which provider and the move between policies; the relaxation is a warning-level event; no key.
+            var lines = log.Lines.ToArray();
+            Assert.DoesNotContain(lines, line => line.Contains("deploy-key", StringComparison.Ordinal));
+            var changes = lines.Where(line => line.Contains("data policy changed", StringComparison.Ordinal)).ToArray();
+            Assert.Equal(3, changes.Length);
+            Assert.All(changes, line => Assert.Contains(account.Id.ToString(), line, StringComparison.Ordinal));
+            Assert.Contains(changes, line => line.Contains("protected -> permissive", StringComparison.Ordinal) &&
+                                             line.Contains("data_collection allow", StringComparison.Ordinal) && line.Contains("zdr False", StringComparison.Ordinal));
+            Assert.Contains(changes, line => line.Contains("permissive -> protected", StringComparison.Ordinal));
+            Assert.Contains(lines, line => line.Contains("reset", StringComparison.OrdinalIgnoreCase) &&
+                                           line.Contains("permissive -> protected", StringComparison.Ordinal));
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+            foreach (var row in await db.Set<AiProviderSettingsRow>().Where(item => item.Overridden).ToListAsync())
+            {
+                row.Overridden = false;
+                row.BaseUrl = null;
+                row.ApiKeyProtected = null;
+                row.ApiKeyMode = AiProviderSettingsRow.KeyDeployment;
+                row.DataMode = AiDataModes.ProtectedName;
+                row.Enabled = false;
+                row.Version++;
+            }
+            await db.SaveChangesAsync();
+            await ResyncHostAsync(db);
+        }
+    }
+
+    [PostgresFact]
+    public async Task The_schema_defaults_to_protected_and_only_openrouter_can_leave_it()
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        // Existing rows (and an insert that says nothing) are protected: the migration default is the safe one.
+        var columnDefault = await db.Database.SqlQuery<string>($"""
+            SELECT column_default AS "Value" FROM information_schema.columns
+            WHERE table_schema = 'processing' AND table_name = 'ai_provider_settings' AND column_name = 'data_mode'
+            """).SingleAsync();
+        Assert.Contains("'protected'", columnDefault, StringComparison.Ordinal);
+
+        var account = await CreateAdminAsync();
+        foreach (var (provider, mode) in new[] { ("Sparky", "permissive"), ("OpenRouter", "allow"), ("OpenRouter", "Permissive") })
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO processing.ai_provider_settings (provider, overridden, base_url, enabled, api_key_mode, data_mode, version, updated_by, updated_at)
+                VALUES ({provider}, true, 'https://x.example.test/v1', false, 'none', {mode}, 1, {account.Id}, now())
+                ON CONFLICT (provider) DO UPDATE SET data_mode = EXCLUDED.data_mode
+                """));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+            await transaction.RollbackAsync();
+        }
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            var error = await Assert.ThrowsAsync<PostgresException>(() => db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO processing.ai_usage_calls (id, operation_kind, operation_id, contract_version, specialist, provider, requested_model,
+                    cost_status, provider_outcome, data_policy, started_at)
+                VALUES ({Guid.NewGuid()}, 'Direct', {Guid.NewGuid()}, 'v', 'ReceiptExtractor', 'OpenRouter', 'a/b', 'Unknown', 'Failed', 'maybe', now())
+                """));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
+            await transaction.RollbackAsync();
+        }
+    }
+
     private sealed class CaptureLogger<T> : ILogger<T>
     {
         public List<string> Lines { get; } = [];

@@ -19,13 +19,46 @@ public enum AiCostStatus { Pending, Reported, Reconciled, Unknown, NotApplicable
 /// </summary>
 public sealed record AiUsageMetadata(string? ActualModel = null, string? UpstreamProvider = null,
     string? ExternalGenerationId = null, long? TotalTokens = null, long? ReasoningTokens = null, long? CachedTokens = null,
-    long? CacheWriteTokens = null, decimal? CostUsd = null, string? FinishReason = null);
+    long? CacheWriteTokens = null, decimal? CostUsd = null, string? FinishReason = null, string? DataPolicy = null);
+
+/// <summary>
+/// Data-retention policy of the OpenRouter provider (ADR-35). Protected (default) = <c>data_collection: "deny"</c> and
+/// <c>zdr: true</c>: only zero-data-retention endpoints that do not collect data. Permissive = <c>data_collection: "allow"</c> and
+/// <c>zdr: false</c>: endpoints that may retain or use the requests (receipt photos included), chosen explicitly by an administrator.
+/// </summary>
+public enum AiDataMode { Protected, Permissive }
+
+public static class AiDataModes
+{
+    public const string ProtectedName = "protected";
+    public const string PermissiveName = "permissive";
+
+    /// <summary>Stable lowercase name used in the database, the API and the usage ledger.</summary>
+    public static string Name(AiDataMode mode) => mode == AiDataMode.Permissive ? PermissiveName : ProtectedName;
+
+    public static bool TryParse(string? value, out AiDataMode mode)
+    {
+        mode = AiDataMode.Protected;
+        switch (value)
+        {
+            case ProtectedName: return true;
+            case PermissiveName: mode = AiDataMode.Permissive; return true;
+            default: return false;
+        }
+    }
+
+    /// <summary>The <c>provider.data_collection</c> value sent to OpenRouter for the mode.</summary>
+    public static string DataCollection(AiDataMode mode) => mode == AiDataMode.Permissive ? "allow" : "deny";
+
+    /// <summary>The <c>provider.zdr</c> value sent to OpenRouter for the mode.</summary>
+    public static bool Zdr(AiDataMode mode) => mode != AiDataMode.Permissive;
+}
 
 public enum AiFailureCode
 {
     InvalidInput, Unavailable, Timeout, Cancelled, ContextLimit, InvalidSchema, MalformedOutput,
     UnsupportedCapability, RateLimited, BudgetExceeded, Truncated, ProviderFailure, InvalidOutputReference,
-    /// <summary>The provider has no endpoint for the model that satisfies the fixed data policy (ZDR, no data collection, required parameters).</summary>
+    /// <summary>The provider has no endpoint for the model that satisfies the configured data policy (ADR-35: ZDR and no data collection by default, required parameters).</summary>
     NoCompliantEndpoint
 }
 

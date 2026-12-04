@@ -24,8 +24,9 @@ internal sealed record OpenRouterCatalogSnapshot(IReadOnlyList<OpenRouterModel> 
 internal sealed record OpenRouterZdrEndpoint(string ModelId, bool Free, IReadOnlyList<string> SupportedParameters);
 
 /// <summary>
-/// Whether a model can be served under the fixed data policy of ADR-33 (zdr, data_collection deny, require_parameters).
-/// Advisory only: Unknown when the ZDR list is not available, never a reason to refuse a selection.
+/// Whether a model can be served under the configured data policy (ADR-33, ADR-35): by default zdr and data_collection deny,
+/// always require_parameters. Advisory only: Unknown when the ZDR list is not available or does not apply (permissive mode), never
+/// a reason to refuse a selection.
 /// </summary>
 public enum AiDataPolicyStatus { Unknown, Compliant, NoCompliantEndpoint }
 
@@ -33,8 +34,13 @@ public sealed record AiDataPolicy(AiDataPolicyStatus Status, string? Reason);
 
 internal static class OpenRouterDataPolicy
 {
-    public static AiDataPolicy Evaluate(OpenRouterModel model, IReadOnlyList<OpenRouterZdrEndpoint>? zdr)
+    public static AiDataPolicy Evaluate(OpenRouterModel model, IReadOnlyList<OpenRouterZdrEndpoint>? zdr,
+        AiDataMode mode = AiDataMode.Protected)
     {
+        // Permissive: any endpoint of the model may serve it, so the ZDR list proves nothing either way. Never flagged as incompatible
+        // (the public metadata gives no complete endpoint list without an extra call per model); a provider-side refusal still maps to
+        // NoCompliantEndpoint at run time.
+        if (mode == AiDataMode.Permissive) return new(AiDataPolicyStatus.Unknown, "data_policy_permissive");
         if (zdr is null) return new(AiDataPolicyStatus.Unknown, "zdr_list_unavailable");
         var variant = model.Id.IndexOf(':', StringComparison.Ordinal);
         var baseId = variant > 0 ? model.Id[..variant] : model.Id;

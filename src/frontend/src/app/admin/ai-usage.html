@@ -231,7 +231,7 @@
         <thead><tr>
           <th scope="col">Data</th><th scope="col">Specialista</th><th scope="col">Provider / modello</th>
           <th scope="col" class="num">Token in/out</th><th scope="col" class="num">Costo</th>
-          <th scope="col">Esito</th><th scope="col" class="num">Latenza</th>
+          <th scope="col">Esito</th><th scope="col">Policy dati</th><th scope="col" class="num">Latenza</th>
         </tr></thead>
         <tbody>
           @for (call of calls(); track call.id) {
@@ -242,6 +242,11 @@
               <td class="num">{{ count(call.inputTokens) }} / {{ count(call.outputTokens) }}</td>
               <td class="num">{{ callCost(call) }}</td>
               <td><span class="badge" [class.badge-success]="callOk(call)" [class.badge-error]="!callOk(call) && call.providerOutcome !== 'Pending' && call.providerOutcome !== 'NotDispatched'">{{ callOutcome(call) }}</span></td>
+              <td>
+                @if (call.dataPolicy === 'permissive') { <span class="badge badge-warning" title="data_collection: allow, zdr: false. Gli endpoint potevano conservare o usare la richiesta.">Permissiva</span> }
+                @else if (call.dataPolicy === 'protected') { <span class="muted" title="data_collection: deny, zdr: true">Protetta</span> }
+                @else { <span class="muted" title="Non applicabile o non registrata">—</span> }
+              </td>
               <td class="num">{{ millis(call.latencyMs) }}</td>
             </tr>
           }

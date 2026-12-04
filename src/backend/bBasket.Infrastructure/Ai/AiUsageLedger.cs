@@ -54,6 +54,12 @@ public sealed class AiUsageCall
     public string? ValidationOutcome { get; set; }
     public string? FinishReason { get; set; }
     public string? ErrorCode { get; set; }
+    /// <summary>
+    /// Data-retention policy the request body actually carried (ADR-35): "protected" (ZDR, data_collection deny) or "permissive".
+    /// Null for local providers and for calls that never reached the provider adapter's request (refused before dispatch, or
+    /// aborted before an answer or a transport error was observed) and for rows written before ADR-35.
+    /// </summary>
+    public string? DataPolicy { get; set; }
     public DateTimeOffset StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
     public DateTimeOffset? MeteredAt { get; set; }
@@ -79,7 +85,10 @@ internal static class AiUsageModel
         model.Entity<AiUsageCall>(call =>
         {
             call.ToTable("ai_usage_calls", "processing", table =>
-                table.HasCheckConstraint("ck_ai_usage_calls_cost", "cost_usd IS NULL OR cost_usd >= 0"));
+            {
+                table.HasCheckConstraint("ck_ai_usage_calls_cost", "cost_usd IS NULL OR cost_usd >= 0");
+                table.HasCheckConstraint("ck_ai_usage_calls_data_policy", "data_policy IS NULL OR data_policy IN ('protected', 'permissive')");
+            });
             call.HasKey(row => row.Id);
             call.Property(row => row.Id).ValueGeneratedNever();
             call.Property(row => row.OperationKind).HasConversion<string>().HasMaxLength(16);
@@ -98,6 +107,7 @@ internal static class AiUsageModel
             call.Property(row => row.ValidationOutcome).HasMaxLength(32);
             call.Property(row => row.FinishReason).HasMaxLength(64);
             call.Property(row => row.ErrorCode).HasMaxLength(32);
+            call.Property(row => row.DataPolicy).HasMaxLength(16);
             call.HasIndex(row => new { row.Provider, row.ExternalGenerationId }).IsUnique()
                 .HasFilter("external_generation_id IS NOT NULL").HasDatabaseName("ux_ai_usage_calls_generation");
             call.HasIndex(row => row.StartedAt).HasDatabaseName("ix_ai_usage_calls_started");
@@ -310,6 +320,9 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
         var actualModel = Clip(usage?.ActualModel, 128);
         var upstream = Clip(usage?.UpstreamProvider, 128);
         var finish = Clip(usage?.FinishReason, 64);
+        // Only the two known names reach the column (and its CHECK); anything else is recorded as unknown (null).
+        var dataPolicy = handle.Provider == AiProviderKind.OpenRouter && AiDataModes.TryParse(usage?.DataPolicy, out var appliedMode)
+            ? AiDataModes.Name(appliedMode) : null;
         var inputTokens = response?.InputTokens;
         var outputTokens = response?.OutputTokens;
         var totalTokens = usage?.TotalTokens;
@@ -344,6 +357,7 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
                     .SetProperty(row => row.ValidationOutcome, validation)
                     .SetProperty(row => row.FinishReason, finish)
                     .SetProperty(row => row.ErrorCode, errorCode)
+                    .SetProperty(row => row.DataPolicy, dataPolicy)
                     .SetProperty(row => row.CompletedAt, now)
                     .SetProperty(row => row.MeteredAt, now)
                     .SetProperty(row => row.LatencyMs, latency),

@@ -237,6 +237,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("base_url");
 
+                    b.Property<string>("DataMode")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("protected")
+                        .HasColumnName("data_mode");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean")
                         .HasColumnName("enabled");
@@ -264,6 +272,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ai_provider_settings", "processing", t =>
                         {
+                            t.HasCheckConstraint("ck_ai_provider_settings_data_mode", "data_mode IN ('protected', 'permissive') AND (data_mode = 'protected' OR provider = 'OpenRouter')");
+
                             t.HasCheckConstraint("ck_ai_provider_settings_key", "(api_key_mode = 'database') = (api_key_protected IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_ai_provider_settings_key_mode", "api_key_mode IN ('deployment', 'database', 'none')");
@@ -361,6 +371,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<decimal?>("CostUsd")
                         .HasColumnType("numeric(28,12)")
                         .HasColumnName("cost_usd");
+
+                    b.Property<string>("DataPolicy")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("data_policy");
 
                     b.Property<string>("ErrorCode")
                         .HasMaxLength(32)
@@ -487,6 +502,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.ToTable("ai_usage_calls", "processing", t =>
                         {
                             t.HasCheckConstraint("ck_ai_usage_calls_cost", "cost_usd IS NULL OR cost_usd >= 0");
+
+                            t.HasCheckConstraint("ck_ai_usage_calls_data_policy", "data_policy IS NULL OR data_policy IN ('protected', 'permissive')");
                         });
                 });
 

@@ -69,7 +69,11 @@ public static class AiRegistration
                 table.HasCheckConstraint("ck_ai_provider_settings_key", "(api_key_mode = 'database') = (api_key_protected IS NOT NULL)");
                 table.HasCheckConstraint("ck_ai_provider_settings_override", "overridden = (base_url IS NOT NULL)");
                 table.HasCheckConstraint("ck_ai_provider_settings_version", "version > 0");
+                // ADR-35: only OpenRouter may leave the protected default.
+                table.HasCheckConstraint("ck_ai_provider_settings_data_mode",
+                    "data_mode IN ('protected', 'permissive') AND (data_mode = 'protected' OR provider = 'OpenRouter')");
             });
+            row.Property(item => item.DataMode).HasMaxLength(16).HasDefaultValue(AiDataModes.ProtectedName);
             row.HasKey(item => item.Provider);
             row.Property(item => item.Provider).HasMaxLength(16);
             row.Property(item => item.BaseUrl).HasMaxLength(AiProviderUrl.MaxLength);

@@ -212,6 +212,7 @@ export type CallDto = {
     latencyMs: null | number | string;
     reconciledCostUsd?: null | number | string;
     costDiscrepancyUsd?: null | number | string;
+    dataPolicy?: null | string;
 };
 
 export type CallsPage = {
@@ -346,6 +347,8 @@ export type ContributionView = {
 export type CsrfResponse = {
     requestToken: string;
 };
+
+export type DataModeDto = 'protected' | 'permissive';
 
 export type DataPolicyDto = {
     status: string;
@@ -932,6 +935,13 @@ export type ProposalItemView = {
     evidenceReceiptId?: null | string;
 };
 
+export type ProviderDataPolicyDto = {
+    mode: string;
+    dataCollection: string;
+    zdr: boolean;
+    source: string;
+};
+
 export type ProviderDto = {
     kind: string;
     enabled: boolean;
@@ -962,6 +972,7 @@ export type ProviderSettingsDto = {
     updatedAt: null | string;
     updatedBy: null | string;
     lastTest: null | ConnectionTestRecordDto;
+    dataPolicy: null | ProviderDataPolicyDto;
 };
 
 export type ReceiptAnomaly = {
@@ -1513,6 +1524,8 @@ export type SaveProviderSettings = {
     enabled: null | boolean;
     apiKeyAction: null | ApiKeyActionDto;
     apiKey: null | string;
+    dataMode?: null | DataModeDto;
+    acknowledgeDataMode?: null | boolean;
 };
 
 export type SaveSelection = {

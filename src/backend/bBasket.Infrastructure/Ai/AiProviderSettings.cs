@@ -50,6 +50,11 @@ public sealed class AiProviderSettingsRow
     /// <summary>deployment = the key of the deployment configuration; database = <see cref="ApiKeyProtected"/>; none = no key.</summary>
     public string ApiKeyMode { get; set; } = KeyDeployment;
     public string? ApiKeyProtected { get; set; }
+    /// <summary>
+    /// Data-retention policy (ADR-35), OpenRouter only: protected (default, ZDR and no data collection) or permissive. It is part of
+    /// the override: a reset drops it back to protected, and every change bumps <see cref="Version"/> (the job fence).
+    /// </summary>
+    public string DataMode { get; set; } = AiDataModes.ProtectedName;
     public long Version { get; set; }
     public Guid UpdatedBy { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
@@ -60,7 +65,7 @@ public sealed class AiProviderSettingsRow
 /// <summary>The settings of one provider as they apply right now. Holds the plaintext key in memory only; never printed.</summary>
 internal sealed record AiProviderEffective(AiProviderKind Kind, bool Applicable, string? BaseUrl, bool UrlAllowed, bool Enabled,
     AiSettingsSource Source, AiSettingsSource UrlSource, AiSettingsSource EnabledSource, AiKeySource KeySource, string? ApiKey,
-    bool KeyUnreadable, long Version, DateTimeOffset? UpdatedAt, Guid? UpdatedBy)
+    bool KeyUnreadable, long Version, DateTimeOffset? UpdatedAt, Guid? UpdatedBy, AiDataMode DataMode = AiDataMode.Protected)
 {
     /// <summary>
     /// A usable URL and the credentials the provider needs are known (it may still be disabled). OpenRouter always needs a key;
@@ -73,7 +78,8 @@ internal sealed record AiProviderEffective(AiProviderKind Kind, bool Applicable,
 }
 
 /// <summary>What a provider call needs: a normalized base URL (no trailing slash) and the key (null only for Sparky without authentication).</summary>
-internal sealed record AiProviderConnection(string BaseUrl, string? ApiKey, long Revision, long Version = 0)
+internal sealed record AiProviderConnection(string BaseUrl, string? ApiKey, long Revision, long Version = 0,
+    AiDataMode DataMode = AiDataMode.Protected)
 {
     public override string ToString() => nameof(AiProviderConnection);
 }
@@ -254,7 +260,9 @@ internal sealed class AiProviderSettings
         if (!IsConfigurable(kind)) return null;
         var current = CurrentSnapshot();
         var effective = current.Effective[kind];
-        return effective.Available ? new AiProviderConnection(effective.BaseUrl!, effective.ApiKey, current.Revision, effective.Version) : null;
+        return effective.Available
+            ? new AiProviderConnection(effective.BaseUrl!, effective.ApiKey, current.Revision, effective.Version, effective.DataMode)
+            : null;
     }
 
     public AiConnectionTestRecord? LastTest(AiProviderKind kind) => tests.TryGetValue(kind, out var record) ? record : null;
@@ -287,9 +295,11 @@ internal sealed class AiProviderSettings
             var allowed = Uri.TryCreate(row.BaseUrl, UriKind.Absolute, out var uri) &&
                           AiProviderUrl.IsSchemeAllowed(kind, uri, AllowPrivateHttp(kind)) &&
                           AiProviderUrl.IsHostAllowed(kind, uri, AllowedHosts(kind));
+            // Only OpenRouter has a data policy; an unknown stored value is read as the protected default, never as permissive.
+            var dataMode = kind == AiProviderKind.OpenRouter && AiDataModes.TryParse(row.DataMode, out var stored) ? stored : AiDataMode.Protected;
             return new AiProviderEffective(kind, applicable, row.BaseUrl, allowed, row.Enabled, AiSettingsSource.Database,
                 AiSettingsSource.Database, AiSettingsSource.Database, keySource, key,
-                keySource == AiKeySource.Database && key is null, version, updatedAt, updatedBy);
+                keySource == AiKeySource.Database && key is null, version, updatedAt, updatedBy, dataMode);
         }
 
         var keyFromDeployment = deploymentKey is null ? AiKeySource.None : AiKeySource.Deployment;

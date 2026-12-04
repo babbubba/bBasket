@@ -165,6 +165,59 @@ public sealed class AiUsageLedgerTests(UsageDatabase db) : IClassFixture<UsageDa
     }
 
     [PostgresFact]
+    public async Task The_policy_the_provider_applied_is_recorded_for_openrouter_only_and_unknown_values_are_dropped()
+    {
+        var permissive = Guid.NewGuid();
+        var odd = Guid.NewGuid();
+        var local = Guid.NewGuid();
+        var missing = Guid.NewGuid();
+        var harness = db.Harness(new Scripted((request, _) => Task.FromResult(new AiProviderResult(Receipt, null, 10, 5,
+            request.CorrelationId == permissive ? Usage(0.1m, null) with { DataPolicy = "permissive" }
+            : request.CorrelationId == odd ? Usage(0.1m, null) with { DataPolicy = "maybe" }
+            : request.CorrelationId == local ? Usage(null, null) with { DataPolicy = "permissive" }
+            : null))));
+        await harness.RunAsync(AiContracts.Receipt, PinFor(AiProviderKind.OpenRouter), permissive, Text, default);
+        await harness.RunAsync(AiContracts.Receipt, PinFor(AiProviderKind.OpenRouter), odd, Text, default);
+        await harness.RunAsync(AiContracts.Receipt, PinFor(AiProviderKind.Sparky), local, Text, default);
+        await harness.RunAsync(AiContracts.Receipt, PinFor(AiProviderKind.OpenRouter), missing, Text, default);
+
+        Assert.Equal("permissive", Assert.Single(await db.RowsAsync(permissive)).DataPolicy);
+        Assert.Null(Assert.Single(await db.RowsAsync(odd)).DataPolicy);
+        Assert.Null(Assert.Single(await db.RowsAsync(local)).DataPolicy);
+        Assert.Null(Assert.Single(await db.RowsAsync(missing)).DataPolicy);
+    }
+
+    [PostgresFact]
+    public async Task A_real_openrouter_call_stores_the_policy_its_request_carried()
+    {
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var reply = JsonSerializer.Serialize(new
+        {
+            id = "gen-" + first, model = "vendor/requested", provider = "UpstreamCo",
+            choices = new[] { new { finish_reason = "stop", message = new { role = "assistant", content = Receipt } } },
+            usage = new { prompt_tokens = 10, completion_tokens = 5, total_tokens = 15, cost = 0.001 }
+        });
+        var handler = new OpenRouterTests.StubHandler(_ => OpenRouterTests.Json(HttpStatusCode.OK, reply));
+        AiProviderConnection? connection = new("https://openrouter.ai/api/v1", "key-not-real", 1, 1, AiDataMode.Permissive);
+        var harness = db.Harness(new OpenRouterProvider(new HttpClient(handler), () => connection));
+
+        Assert.Null((await harness.RunAsync(AiContracts.Receipt, PinFor(AiProviderKind.OpenRouter), first, Text, default)).Failure);
+        connection = connection with { Version = 2, DataMode = AiDataMode.Protected };
+        handler.Respond = _ => OpenRouterTests.Json(HttpStatusCode.OK, reply.Replace("gen-" + first, "gen-" + second, StringComparison.Ordinal));
+        Assert.Null((await harness.RunAsync(AiContracts.Receipt, PinFor(AiProviderKind.OpenRouter), second, Text, default)).Failure);
+
+        using (var sent = JsonDocument.Parse(handler.Requests[0].Body))
+        {
+            var provider = sent.RootElement.GetProperty("provider");
+            Assert.Equal(("allow", false, false, true), (provider.GetProperty("data_collection").GetString(), provider.GetProperty("zdr").GetBoolean(),
+                provider.GetProperty("allow_fallbacks").GetBoolean(), provider.GetProperty("require_parameters").GetBoolean()));
+        }
+        Assert.Equal("permissive", Assert.Single(await db.RowsAsync(first)).DataPolicy);
+        Assert.Equal("protected", Assert.Single(await db.RowsAsync(second)).DataPolicy);
+    }
+
+    [PostgresFact]
     public async Task Stale_pending_rows_become_unknown_after_fifteen_minutes()
     {
         var operation = Guid.NewGuid();

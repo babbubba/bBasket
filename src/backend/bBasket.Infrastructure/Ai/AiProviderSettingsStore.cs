@@ -18,10 +18,16 @@ public enum AiProviderConfigState { Configured, NotConfigured, Disabled }
 public sealed record AiProviderSettingsView(AiProviderKind Provider, bool Applicable, string? Url, string? DefaultUrl, bool Enabled,
     AiProviderConfigState State, AiSettingsSource Source, AiSettingsSource UrlSource, AiSettingsSource EnabledSource,
     AiSettingsSource ApiKeySource, bool HasApiKey, bool ApiKeyUnreadable, bool Configured, bool Available,
-    IReadOnlyList<string> AllowedHosts, long Version, DateTimeOffset? UpdatedAt, Guid? UpdatedBy, AiConnectionTestRecord? LastTest);
+    IReadOnlyList<string> AllowedHosts, long Version, DateTimeOffset? UpdatedAt, Guid? UpdatedBy, AiConnectionTestRecord? LastTest,
+    AiDataMode? DataMode = null, AiSettingsSource DataModeSource = AiSettingsSource.Default);
 
-/// <summary>A requested change. ApiKey is only read for <see cref="AiApiKeyAction.Replace"/>; it is write-only and never printed.</summary>
-public sealed record AiProviderSettingsChange(string? Url, bool? Enabled, AiApiKeyAction KeyAction, string? ApiKey)
+/// <summary>
+/// A requested change. ApiKey is only read for <see cref="AiApiKeyAction.Replace"/>; it is write-only and never printed.
+/// DataMode (OpenRouter only, ADR-35): null keeps the current mode (protected on a first save). Moving to permissive needs
+/// <paramref name="DataModeAcknowledged"/>: the administrator has read the consequences.
+/// </summary>
+public sealed record AiProviderSettingsChange(string? Url, bool? Enabled, AiApiKeyAction KeyAction, string? ApiKey,
+    AiDataMode? DataMode = null, bool DataModeAcknowledged = false)
 {
     public override string ToString() => nameof(AiProviderSettingsChange);
 }
@@ -51,6 +57,7 @@ public sealed class AiProviderSettingsStore
     private const long SettingsLock = 0x624261736B657413;
     private const int MaxKeyLength = 512;
     private static readonly EventId ChangedEvent = new(7101, "AiProviderSettingsChanged");
+    private static readonly EventId DataPolicyChangedEvent = new(7102, "AiProviderDataPolicyChanged");
 
     private readonly BasketDbContext db;
     private readonly AiProviderSettings settings;
@@ -83,6 +90,8 @@ public sealed class AiProviderSettingsStore
             ?? throw new AiConfigurationException(400, error);
         if (change.Enabled is not { } enabled) throw new AiConfigurationException(400, "invalid_settings");
         var apiKey = ValidateKey(change);
+        // The data policy exists for OpenRouter only: a Sparky save carrying one is a malformed request, not a silent no-op.
+        if (change.DataMode is not null && kind != AiProviderKind.OpenRouter) throw new AiConfigurationException(400, "data_mode_not_supported");
         var url = uri.AbsoluteUri.TrimEnd('/');
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -130,6 +139,13 @@ public sealed class AiProviderSettingsStore
             default: mode = AiProviderSettingsRow.KeyDeployment; cipher = null; break;
         }
 
+        // Data policy (ADR-35): omitted = keep (protected on a first save). The stricter-to-looser move is explicit and acknowledged;
+        // going back to protected needs no acknowledgement.
+        var previousMode = kind == AiProviderKind.OpenRouter ? before.DataMode : AiDataMode.Protected;
+        var newMode = kind == AiProviderKind.OpenRouter ? change.DataMode ?? previousMode : AiDataMode.Protected;
+        if (newMode == AiDataMode.Permissive && previousMode != AiDataMode.Permissive && !change.DataModeAcknowledged)
+            throw new AiConfigurationException(422, "data_mode_ack_required");
+
         var keyChanged = change.KeyAction is AiApiKeyAction.Replace or AiApiKeyAction.Remove or AiApiKeyAction.UseDeployment;
         var urlChanged = before.BaseUrl != url;
         var now = clock.GetUtcNow();
@@ -143,6 +159,7 @@ public sealed class AiProviderSettingsStore
         row.Enabled = enabled;
         row.ApiKeyMode = mode;
         row.ApiKeyProtected = cipher;
+        row.DataMode = AiDataModes.Name(newMode);
         row.Version = expectedVersion + 1;
         row.UpdatedBy = actorId;
         row.UpdatedAt = now;
@@ -151,8 +168,17 @@ public sealed class AiProviderSettingsStore
         await ApplyAsync(cancellationToken);
 
         logger.Log(LogLevel.Information, ChangedEvent,
-            "AI provider settings saved: provider {Provider} by {ActorId} at {At}; url changed {UrlChanged} (host {Host}), enabled {Enabled}, API key action {KeyAction}, key changed {KeyChanged}; version {Version}.",
-            kind, actorId, now, urlChanged, AiProviderUrl.HostOf(url), enabled, change.KeyAction, keyChanged, row.Version);
+            "AI provider settings saved: provider {Provider} by {ActorId} at {At}; url changed {UrlChanged} (host {Host}), enabled {Enabled}, API key action {KeyAction}, key changed {KeyChanged}, data policy {PreviousDataPolicy} -> {DataPolicy}; version {Version}.",
+            kind, actorId, now, urlChanged, AiProviderUrl.HostOf(url), enabled, change.KeyAction, keyChanged,
+            AiDataModes.Name(previousMode), AiDataModes.Name(newMode), row.Version);
+        if (newMode != previousMode)
+        {
+            // A change of the data-retention policy is the one setting that alters what happens to receipt photos at the provider.
+            logger.Log(newMode == AiDataMode.Permissive ? LogLevel.Warning : LogLevel.Information, DataPolicyChangedEvent,
+                "AI provider data policy changed: provider {Provider} by {ActorId} at {At}: {PreviousDataPolicy} -> {DataPolicy} (data_collection {DataCollection}, zdr {Zdr}); version {Version}.",
+                kind, actorId, now, AiDataModes.Name(previousMode), AiDataModes.Name(newMode), AiDataModes.DataCollection(newMode),
+                AiDataModes.Zdr(newMode), row.Version);
+        }
         return ViewOf(kind);
     }
 
@@ -178,6 +204,9 @@ public sealed class AiProviderSettingsStore
         row.Enabled = false;
         row.ApiKeyMode = AiProviderSettingsRow.KeyDeployment;
         row.ApiKeyProtected = null;
+        // The deployment configuration knows no permissive mode: a reset always returns to the protected default (ADR-35).
+        var droppedMode = row.DataMode;
+        row.DataMode = AiDataModes.ProtectedName;
         row.Version = expectedVersion + 1;
         row.UpdatedBy = actorId;
         row.UpdatedAt = now;
@@ -186,8 +215,8 @@ public sealed class AiProviderSettingsStore
         await ApplyAsync(cancellationToken);
 
         logger.Log(LogLevel.Information, ChangedEvent,
-            "AI provider settings reset to the deployment configuration: provider {Provider} by {ActorId} at {At}; version {Version}.",
-            kind, actorId, now, row.Version);
+            "AI provider settings reset to the deployment configuration: provider {Provider} by {ActorId} at {At}; data policy {PreviousDataPolicy} -> {DataPolicy}; version {Version}.",
+            kind, actorId, now, droppedMode, AiDataModes.ProtectedName, row.Version);
         return ViewOf(kind);
     }
 
@@ -210,7 +239,8 @@ public sealed class AiProviderSettingsStore
             kind == AiProviderKind.OpenRouter ? AiProviderUrl.OpenRouterDefault : null, effective.Enabled, state, effective.Source,
             effective.UrlSource, effective.EnabledSource, keySource, effective.ApiKey is not null, effective.KeyUnreadable,
             effective.Configured, effective.Available, settings.AllowedHosts(kind), effective.Version, effective.UpdatedAt,
-            effective.UpdatedBy, settings.LastTest(kind));
+            effective.UpdatedBy, settings.LastTest(kind), kind == AiProviderKind.OpenRouter ? effective.DataMode : null,
+            effective.Source == AiSettingsSource.Database ? AiSettingsSource.Database : AiSettingsSource.Default);
     }
 
     /// <summary>The key to store for Replace; for every other action no key may be sent. Validation errors are 400 invalid_api_key.</summary>
