@@ -11,7 +11,8 @@
   "scripts": {
     "start": "ng serve",
     "build": "ng build",
-    "lint": "eslint .",
+    "lint": "eslint . && npm run routes:check",
+    "routes:check": "node scripts/check-nginx-routes.mjs",
     "typecheck": "ngc --noEmit -p tsconfig.app.json",
     "api:generate": "node scripts/generate-api.mjs",
     "api:check": "node scripts/generate-api.mjs --check"
