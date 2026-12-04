@@ -252,10 +252,17 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
             if (injected.StatusCode != HttpStatusCode.NotFound) failures.Add($"peer PUT page -> {(int)injected.StatusCode}");
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
 
-            // Lists and summaries of the peer never include the owner's identifiers, even with the owner's printed merchant key.
+            // Lists and summaries of the peer never include the owner's identifiers, even with the owner's printed merchant handle
+            // (an opaque value scoped to the owner's workspace: it selects nothing in another one).
             var printedKey = (await GetJsonAsync(owner, $"/api/v1/receipts/{receiptId}/revisions/{revisionId}")).GetProperty("printedKey").GetString();
             Assert.NotNull(printedKey);
+            Assert.Matches("^[A-Za-z0-9_-]{22}$", printedKey);
             var group = Uri.EscapeDataString(printedKey);
+            using (var peerGroup = await peer.Http.GetAsync($"/api/v1/spending/receipts?printedGroup={group}&linked=any"))
+            {
+                Assert.Equal(HttpStatusCode.OK, peerGroup.StatusCode);
+                Assert.Empty((await peerGroup.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+            }
             foreach (var list in new[] { "/api/v1/receipts", "/api/v1/prices/personal", "/api/v1/spending/summary?from=2026-01-01&to=2026-12-31",
                          "/api/v1/spending/receipts", $"/api/v1/spending/receipts?printedGroup={group}", $"/api/v1/spending/receipts?printedGroup={group}&linked=any",
                          "/api/v1/contributions/price-sources", "/api/v1/contributions/sources", "/api/v1/nutrition/captures" })

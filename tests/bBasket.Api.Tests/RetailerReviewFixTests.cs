@@ -85,7 +85,9 @@ public sealed partial class RetailerProposalTests
     [PostgresFact]
     public async Task Revoking_the_only_source_of_approved_retailer_records_suspends_them_for_curator_review()
     {
-        using var a = await LoginAsync(Fixture.AccountA);
+        // R7-L7: a workspace of its own, so the revocation never races another test's authorizations.
+        var owner = await Fixture.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
         using var b = await LoginAsync(Fixture.AccountB);
         using var peer = await LoginAsync(Fixture.PeerWorkspace);
         var sfx = Suffix();
@@ -100,7 +102,6 @@ public sealed partial class RetailerProposalTests
         var (chain, legal, store) = (ids["chain"], ids["legal"], ids["store"]);
         using (var visible = await peer.Http.GetAsync($"/api/v1/catalog/stores/{store}")) Assert.Equal(HttpStatusCode.OK, visible.StatusCode);
 
-        try
         {
             await DecideAsync(a, "Catalog", false);
 
@@ -112,7 +113,7 @@ public sealed partial class RetailerProposalTests
                 var row = await db.Stores.AsNoTracking().SingleAsync(item => item.Id == store);
                 Assert.Equal((CatalogStatus.Conflicting, false), (row.Status, row.IsVerified));
                 Assert.Equal(3, await db.CatalogAuditEvents.CountAsync(item => (item.EntityId == chain || item.EntityId == legal || item.EntityId == store) &&
-                    item.Action == "SuspendedSourceRevoked" && item.ActorId == Fixture.AccountA.Id));
+                    item.Action == "SuspendedSourceRevoked" && item.ActorId == owner.Id));
 
                 // Suspended records leave reads, resolution and new links.
                 var resolver = scope.ServiceProvider.GetRequiredService<StoreResolver>();
@@ -142,10 +143,6 @@ public sealed partial class RetailerProposalTests
             }
             using var back = await peer.Http.GetAsync($"/api/v1/catalog/stores/{store}");
             Assert.Equal(HttpStatusCode.OK, back.StatusCode);
-        }
-        finally
-        {
-            await DecideAsync(a, "Catalog", true);
         }
     }
 
@@ -383,12 +380,14 @@ public sealed partial class RetailerProposalTests
         var chain = await CreatedIdAsync(b, "/api/v1/catalog/retail-chains", new { canonicalName = $"Catena Collisione {sfx}", country = "IT" });
         var coded = await CreatedIdAsync(b, "/api/v1/catalog/stores", new { chainId = chain, storeCode = "K1" + sfx[..4], address = $"Via Collisione {sfx[..3]} 7", postalCode = "00100" });
         var twinChain = Guid.NewGuid();
+        var otherTwin = Guid.NewGuid();
         var twinStore = Guid.NewGuid();
         await using (var seed = Fixture.Services.CreateAsyncScope())
         {
             var db = seed.ServiceProvider.GetRequiredService<BasketDbContext>();
             // Written before X4: no name key yet, and an address key of another normalizer (postal code and city included).
             db.RetailChains.Add(new RetailChain { Id = twinChain, CanonicalName = $"catena  collisione {sfx}!", Country = "IT" });
+            db.RetailChains.Add(new RetailChain { Id = otherTwin, CanonicalName = $"CATENA COLLISIONE {sfx}.", Country = "IT" });
             db.Stores.Add(new Store
             {
                 Id = twinStore, ChainId = chain, Address = $"Via Collisione {sfx[..3]} 7, 00100 Roma", PostalCode = "00100", Country = "IT", IsVerified = true,
@@ -402,6 +401,7 @@ public sealed partial class RetailerProposalTests
             report = await RetailerKeyBackfill.RunAsync(scope.ServiceProvider.GetRequiredService<BasketDbContext>(), default);
         Assert.StartsWith("backfill-", report.CorrelationId);
         Assert.Contains(new RetailerKeyCollision("RetailChain", twinChain, chain, RetailerNormalizer.NameKey($"Catena Collisione {sfx}")!), report.Collisions);
+        Assert.Contains(new RetailerKeyCollision("RetailChain", otherTwin, chain, RetailerNormalizer.NameKey($"Catena Collisione {sfx}")!), report.Collisions);
         Assert.Contains(new RetailerKeyCollision("Store", twinStore, coded, $"VIA COLLISIONE {sfx[..3].ToUpperInvariant()} 7"), report.Collisions);
 
         await using (var scope = Fixture.Services.CreateAsyncScope())
@@ -412,30 +412,59 @@ public sealed partial class RetailerProposalTests
             Assert.Equal((null, CatalogStatus.Verified), (twin.NormalizedName, twin.Status));
             var store = await db.Stores.AsNoTracking().SingleAsync(row => row.Id == twinStore);
             Assert.Equal(($"VIA COLLISIONE {sfx[..3].ToUpperInvariant()} 7", AddressNormalizer.Version, true), (store.NormalizedAddress, store.AddressNormalizerVersion, store.IsVerified));
-            var audits = await db.CatalogAuditEvents.AsNoTracking().Where(row => (row.EntityId == twinChain || row.EntityId == twinStore) && row.Action == "KeyCollisionReported").ToListAsync();
-            Assert.Equal(2, audits.Count);
+            var audits = await db.CatalogAuditEvents.AsNoTracking().Where(row => (row.EntityId == twinChain || row.EntityId == otherTwin || row.EntityId == twinStore) &&
+                row.Action == "KeyCollisionReported").ToListAsync();
+            Assert.Equal(3, audits.Count);
             Assert.All(audits, row => Assert.Equal((report.CorrelationId, (Guid?)null), (row.CorrelationId, row.ActorId)));
         }
 
-        // A second run reports the chain again but opens no second review item.
+        // A second run reports the chains again (their items are still open) but opens no second review item.
         await using (var scope = Fixture.Services.CreateAsyncScope())
         {
             var again = await RetailerKeyBackfill.RunAsync(scope.ServiceProvider.GetRequiredService<BasketDbContext>(), default);
             Assert.Contains(again.Collisions, row => row.EntityId == twinChain);
+            Assert.Contains(again.Collisions, row => row.EntityId == otherTwin);
             Assert.DoesNotContain(again.Collisions, row => row.EntityId == twinStore);
         }
-        var items = (await GetAsync(b, "/api/v1/catalog/review/items?limit=100")).EnumerateArray()
-            .Where(row => row.GetProperty("entityId").GetGuid() is var id && (id == twinChain || id == twinStore)).ToArray();
-        Assert.Equal(2, items.Length);
-        Assert.All(items, row => Assert.Equal(RetailerKeyBackfill.CollisionReason, row.GetProperty("reason").GetString()));
+        // Looked up directly: the shared review queue lists the oldest open items first and other tests leave theirs open.
+        CatalogReviewItem[] items;
+        await using (var scope = Fixture.Services.CreateAsyncScope())
+            items = await scope.ServiceProvider.GetRequiredService<BasketDbContext>().CatalogReviewItems.AsNoTracking()
+                .Where(row => row.EntityId == twinChain || row.EntityId == otherTwin || row.EntityId == twinStore).ToArrayAsync();
+        Assert.Equal(3, items.Length);
+        Assert.All(items, row => Assert.Equal((RetailerKeyBackfill.CollisionReason, ReviewItemStatus.Open), (row.Reason, row.Status)));
+        Guid ItemOf(Guid entity) => items.Single(row => row.EntityId == entity).Id;
 
-        // The curator decides: the duplicate store is deprecated, the chain is acknowledged as a distinct record.
-        var storeItem = items.Single(row => row.GetProperty("entityId").GetGuid() == twinStore).GetProperty("id").GetGuid();
-        using var deprecated = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/items/{storeItem}/resolve", new { resolution = "Deprecate" });
-        Assert.Equal("Deprecated", (await BodyAsync(deprecated)).GetProperty("currentRecordStatus").GetString());
-        var chainItem = items.Single(row => row.GetProperty("entityId").GetGuid() == twinChain).GetProperty("id").GetGuid();
-        using var kept = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/items/{chainItem}/resolve", new { resolution = "Reinstate" });
-        Assert.Equal("Verified", (await BodyAsync(kept)).GetProperty("currentRecordStatus").GetString());
+        // The curator decides both ways: one chain is acknowledged as a distinct record, the other duplicate is deprecated.
+        using (var kept = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/items/{ItemOf(twinChain)}/resolve", new { resolution = "Reinstate" }))
+            Assert.Equal("Verified", (await BodyAsync(kept)).GetProperty("currentRecordStatus").GetString());
+        using (var retired = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/items/{ItemOf(otherTwin)}/resolve", new { resolution = "Deprecate" }))
+            Assert.Equal("Deprecated", (await BodyAsync(retired)).GetProperty("currentRecordStatus").GetString());
+        // R7-M1: a collision item whose record was retired another way is still closable (either answer), and the record is untouched.
+        await using (var scope = Fixture.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<BasketDbContext>().Database
+                .ExecuteSqlAsync($"UPDATE catalog.stores SET status = 'Deprecated', is_verified = false WHERE id = {twinStore}");
+        using (var closed = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/items/{ItemOf(twinStore)}/resolve", new { resolution = "Reinstate" }))
+        {
+            Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
+            var view = await BodyAsync(closed);
+            Assert.Equal(("Resolved", "Deprecated"), (view.GetProperty("status").GetString(), view.GetProperty("currentRecordStatus").GetString()));
+        }
+
+        // R7-M1: once the curator decided, a later backfill run neither reports these records again nor opens a new item.
+        await using (var scope = Fixture.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var third = await RetailerKeyBackfill.RunAsync(db, default);
+            Assert.DoesNotContain(third.Collisions, row => row.EntityId == twinChain || row.EntityId == otherTwin || row.EntityId == twinStore);
+            var all = await db.CatalogReviewItems.AsNoTracking().Where(row => row.EntityId == twinChain || row.EntityId == otherTwin || row.EntityId == twinStore).ToListAsync();
+            Assert.Equal(3, all.Count);
+            Assert.All(all, row => Assert.Equal(ReviewItemStatus.Resolved, row.Status));
+            Assert.Equal(CatalogStatus.Deprecated, (await db.Stores.AsNoTracking().SingleAsync(row => row.Id == twinStore)).Status);
+            Assert.Single(await db.CatalogAuditEvents.AsNoTracking().Where(row => row.EntityId == twinStore && row.Action == "CollisionClosed").ToListAsync());
+            Assert.Equal((null, CatalogStatus.Verified), await db.RetailChains.AsNoTracking().Where(row => row.Id == twinChain)
+                .Select(row => new ValueTuple<string?, CatalogStatus>(row.NormalizedName, row.Status)).SingleAsync());
+        }
     }
 
     // ---- R2-L3: an idempotent replay answers with the ETag of the original response -----------------------------------
@@ -478,32 +507,85 @@ public sealed partial class RetailerProposalTests
         var coded = await CreatedIdAsync(b, "/api/v1/catalog/stores", new { chainId = chain, storeCode = "SRC" + sfx[..5], address = "Via Diversa 9" });
         var elsewhere = await CreatedIdAsync(b, "/api/v1/catalog/stores", new { chainId = other, address = $"Via Cerca {sfx[..4]} 1" });
 
-        async Task<(Guid[] Ids, string? Next)> SearchAsync(string query)
+        // POST with a JSON body (R8-L1): the query may hold a printed address, so it stays out of URLs and access logs.
+        async Task<(Guid[] Ids, string? Next)> SearchAsync(string q, Guid? chainId = null, string? cursor = null, int? limit = null)
         {
-            var page = await GetAsync(a, "/api/v1/catalog/stores/search?" + query);
+            using var response = await SendAsync(a, HttpMethod.Post, "/api/v1/catalog/stores/search", new { q, chainId, cursor, limit });
+            Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+            var page = await BodyAsync(response);
             return (page.GetProperty("items").EnumerateArray().Select(row => row.GetProperty("id").GetGuid()).ToArray(), page.GetProperty("nextCursor").GetString());
         }
 
         // The normalized address words match whatever the printed abbreviation; the chain filter narrows.
-        Assert.Equal(new[] { first, second, elsewhere }.Order(), (await SearchAsync($"q=cerca%20{sfx[..4]}")).Ids.Order());
-        Assert.Equal(new[] { first, second }.Order(), (await SearchAsync($"q=cerca%20{sfx[..4]}&chainId={chain}")).Ids.Order());
-        Assert.Equal([second], (await SearchAsync($"q=piazza%20cerca%20{sfx[..4]}&chainId={chain}")).Ids);
-        Assert.Equal([first], (await SearchAsync($"q=cercopoli%20{sfx[..4]}")).Ids);
-        Assert.Equal([second], (await SearchAsync($"q=00200&chainId={chain}")).Ids);
-        Assert.Equal([coded], (await SearchAsync($"q=src{sfx[..5]}")).Ids);
+        Assert.Equal(new[] { first, second, elsewhere }.Order(), (await SearchAsync($"cerca {sfx[..4]}")).Ids.Order());
+        Assert.Equal(new[] { first, second }.Order(), (await SearchAsync($"cerca {sfx[..4]}", chain)).Ids.Order());
+        Assert.Equal([second], (await SearchAsync($"piazza cerca {sfx[..4]}", chain)).Ids);
+        Assert.Equal([first], (await SearchAsync($"cercopoli {sfx[..4]}")).Ids);
+        Assert.Equal([second], (await SearchAsync("00200", chain)).Ids);
+        Assert.Equal([coded], (await SearchAsync($"src{sfx[..5]}")).Ids);
+        // R8-L4: words shorter than 2 characters are ignored (they would match almost every row), never an empty result. (A single
+        // letter right after a number is a civic letter and joins it, as in an address: "12 a" is "12A".)
+        Assert.Equal(new[] { first, second }.Order(), (await SearchAsync("a cerca , x", chain)).Ids.Order());
 
         // Keyset paging: two pages of one, no repeats, no gaps.
-        var page1 = await SearchAsync($"q=cerca%20{sfx[..4]}&chainId={chain}&limit=1");
+        var page1 = await SearchAsync($"cerca {sfx[..4]}", chain, limit: 1);
         Assert.NotNull(page1.Next);
-        var page2 = await SearchAsync($"q=cerca%20{sfx[..4]}&chainId={chain}&limit=1&cursor={page1.Next}");
+        var page2 = await SearchAsync($"cerca {sfx[..4]}", chain, page1.Next, 1);
         Assert.Null(page2.Next);
         Assert.Equal(new[] { first, second }.Order(), page1.Ids.Concat(page2.Ids).Order());
 
-        foreach (var (query, code) in new[] { ("q=cerca&cursor=not-a-cursor", "invalid_cursor"), ("q=cerca&limit=0", "invalid_limit"), ("q=%20%2C%2C", "invalid_catalog_text") })
+        foreach (var (body, code) in new object[]
+                 {
+                     new { q = "cerca", cursor = "not-a-cursor" }, new { q = "cerca", limit = 0 }, new { q = " ,," }, new { q = "a b" },
+                     new { q = "cerca", chainId = Guid.Empty }
+                 }.Zip(new[] { "invalid_cursor", "invalid_limit", "invalid_catalog_text", "invalid_catalog_text", "unknown_retail_chain" }))
         {
-            using var bad = await a.Http.GetAsync("/api/v1/catalog/stores/search?" + query);
+            using var bad = await SendAsync(a, HttpMethod.Post, "/api/v1/catalog/stores/search", body);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, bad.StatusCode);
             Assert.Equal(code, (await BodyAsync(bad)).GetProperty("code").GetString());
+        }
+
+        // The body is bounded and strict: too large (declared or chunked) is a 413, malformed or with unknown members a 400,
+        // another media type a 415; without the antiforgery token the POST is refused before the handler.
+        foreach (var (content, status, code) in new (HttpContent, HttpStatusCode, string?)[]
+                 {
+                     (new StringContent($"{{\"q\":\"{new string('x', 5000)}\"}}", System.Text.Encoding.UTF8, "application/json"), HttpStatusCode.RequestEntityTooLarge, "payload_too_large"),
+                     (new ChunkedJson($"{{\"q\":\"{new string('x', 5000)}\"}}"), HttpStatusCode.RequestEntityTooLarge, "payload_too_large"),
+                     (new StringContent("{\"q\":", System.Text.Encoding.UTF8, "application/json"), HttpStatusCode.BadRequest, "invalid_body"),
+                     (new StringContent("{\"q\":\"cerca\",\"address\":\"x\"}", System.Text.Encoding.UTF8, "application/json"), HttpStatusCode.BadRequest, "invalid_body"),
+                     (new StringContent("null", System.Text.Encoding.UTF8, "application/json"), HttpStatusCode.BadRequest, "invalid_body"),
+                     (new StringContent("q=cerca", System.Text.Encoding.UTF8, "text/plain"), HttpStatusCode.UnsupportedMediaType, null)
+                 })
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/catalog/stores/search") { Content = content };
+            request.Headers.Add("X-CSRF-TOKEN", a.Token);
+            using var response = await a.Http.SendAsync(request);
+            Assert.True(response.StatusCode == status, $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+            if (code is not null) Assert.Equal(code, (await BodyAsync(response)).GetProperty("code").GetString());
+        }
+        using (var noToken = await a.Http.PostAsync("/api/v1/catalog/stores/search", System.Net.Http.Json.JsonContent.Create(new { q = "cerca" })))
+            Assert.False(noToken.IsSuccessStatusCode);
+        using (var legacy = await a.Http.GetAsync($"/api/v1/catalog/stores/search?q=cerca"))
+            Assert.True(legacy.StatusCode is HttpStatusCode.MethodNotAllowed or HttpStatusCode.NotFound, $"GET search -> {(int)legacy.StatusCode}");
+    }
+
+    /// <summary>A JSON body sent without a Content-Length (chunked): the bound must hold on the bytes actually read.</summary>
+    private sealed class ChunkedJson : HttpContent
+    {
+        private readonly byte[] bytes;
+
+        public ChunkedJson(string json)
+        {
+            bytes = System.Text.Encoding.UTF8.GetBytes(json);
+            Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+        }
+
+        protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) => stream.WriteAsync(bytes).AsTask();
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
         }
     }
 

@@ -142,7 +142,7 @@ public sealed class PriceNormalizationTests
         var pack = Pieces(1, 3m, null);
         var cmp = PriceComparison.Compare(new(product, null, item), new(product, Guid.NewGuid(), pack), PromotionPolicy.RegularOnly);
         Assert.False(cmp.Comparable);
-        Assert.Contains("basis", cmp.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(PriceNotComparable.IncompatibleBasis, cmp.Reason);
     }
 
     [Fact]
@@ -226,8 +226,38 @@ public sealed class PriceNormalizationTests
         var p = Guid.NewGuid();
         var eur = new PricedObservation(p, null, Pieces(1, 0.65m, G420));
         var usd = new PricedObservation(p, null, PriceNormalizer.Normalize(Line(1, PriceUnit.Piece, 0.65m, currency: "USD"), Regular, G420));
-        Assert.Contains("currency", PriceComparison.Compare(eur, usd, PromotionPolicy.RegularOnly).Reason);
+        Assert.Equal(PriceNotComparable.IncompatibleCurrency, PriceComparison.Compare(eur, usd, PromotionPolicy.RegularOnly).Reason);
         var unknown = new PricedObservation(p, null, Pieces(1, 0.65m, G420, new PriceAttribution(PromotionKind.Unknown)));
         Assert.False(PriceComparison.Compare(eur, unknown, PromotionPolicy.AnyLabelled).Comparable);
+    }
+
+    /// <summary>Every way prices fail to compare yields a typed reason, and every reason of the contract enum is reachable (R9-L16).</summary>
+    [Fact]
+    public void Every_not_comparable_outcome_is_a_typed_reason()
+    {
+        var product = Guid.NewGuid();
+        var regular = new PricedObservation(product, null, Pieces(1, 0.65m, G420));
+        var usd = new PricedObservation(product, null, PriceNormalizer.Normalize(Line(1, PriceUnit.Piece, 0.65m, currency: "USD"), Regular, G420));
+        var unknown = new PricedObservation(product, null, new PriceNormalization { Status = NormalizationStatus.Unknown, RuleVersion = "x" });
+        var general = new PricedObservation(product, null, Pieces(1, 0.65m, G420, new PriceAttribution(PromotionKind.GeneralPromotion)));
+        var other = new PricedObservation(Guid.NewGuid(), null, Pieces(1, 0.65m, G420));
+        var item = new PricedObservation(product, null, Pieces(1, 3m, new PriceFormatSnapshot(6m, PriceUnit.Piece)));
+        var pack = new PricedObservation(product, Guid.NewGuid(), Pieces(1, 3m, null));
+        var otherPack = new PricedObservation(product, Guid.NewGuid(), Pieces(1, 3m, null));
+        var cases = new (PriceComparisonResult Result, PriceNotComparable Expected)[]
+        {
+            (PriceComparison.Order([], PromotionPolicy.RegularOnly), PriceNotComparable.NoObservations),
+            (PriceComparison.Compare(regular, unknown, PromotionPolicy.RegularOnly), PriceNotComparable.PriceUnknown),
+            (PriceComparison.Compare(regular, general, PromotionPolicy.RegularOnly), PriceNotComparable.PromotionOutsidePolicy),
+            (PriceComparison.Compare(regular, other, PromotionPolicy.RegularOnly), PriceNotComparable.DifferentMerchandise),
+            (PriceComparison.Compare(regular, usd, PromotionPolicy.RegularOnly), PriceNotComparable.IncompatibleCurrency),
+            (PriceComparison.Compare(item, pack, PromotionPolicy.RegularOnly), PriceNotComparable.IncompatibleBasis),
+            (PriceComparison.Compare(pack, otherPack, PromotionPolicy.RegularOnly), PriceNotComparable.PackFormatDiffers)
+        };
+        Assert.All(cases, row => Assert.Equal((false, (PriceNotComparable?)row.Expected), (row.Result.Comparable, row.Result.Reason)));
+        Assert.Equal(Enum.GetValues<PriceNotComparable>().Order(), cases.Select(row => row.Expected).Order());
+        // The contract carries the enum name, never free text.
+        Assert.Equal("\"PackFormatDiffers\"", System.Text.Json.JsonSerializer.Serialize<PriceNotComparable?>(PriceNotComparable.PackFormatDiffers));
+        Assert.Null(PriceComparison.Compare(regular, regular, PromotionPolicy.RegularOnly).Reason);
     }
 }

@@ -580,7 +580,7 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
             await ConfirmAsync(a, await NewReceiptAsync(a, catalog with { Format = Guid.Empty }, amount: "3.10", day: "2026-11-30"));
             var mixed = await MarketAsync(peer, catalog.Product);
             Assert.False(mixed.GetProperty("comparison").GetProperty("comparable").GetBoolean());
-            Assert.Equal("Incompatible basis", mixed.GetProperty("comparison").GetProperty("reason").GetString());
+            Assert.Equal("IncompatibleBasis", mixed.GetProperty("comparison").GetProperty("reason").GetString());
             using var notComparable = await peer.Http.GetAsync($"/api/v1/market/prices?productId={catalog.Product}&order=price");
             Assert.Equal(HttpStatusCode.UnprocessableEntity, notComparable.StatusCode);
             Assert.Equal("not_comparable", (await BodyAsync(notComparable)).GetProperty("code").GetString());

@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -62,11 +63,18 @@ public sealed class SpendingAndPriceDiagnosticsTests(IdentityDatabase factory)
         await ExecuteAsync("UPDATE catalog.stores SET status = 'Deprecated', is_verified = false WHERE id = @id", ("id", deprecated));
         await MakeAsync(peer, null, "Mercato Sintetico Srl", "Via Roma 1", "2031-05-08", "EUR", "99.00");
 
-        const string noCap = "pmk1:MERCATO SINTETICO SRL|VIA ROMA 1|";
-        const string lapsedKey = "pmk1:NEGOZIO SOSPESO|VIA SOSPESA 2|";
-        // The key is persisted on each published revision and exposed on the revision read (null without a printed name).
-        Assert.Equal(noCap, (await GetAsync(a, $"/api/v1/receipts/{first.Receipt}/revisions/{first.Revision}")).GetProperty("printedKey").GetString());
-        Assert.Equal($"{noCap}20100", (await GetAsync(a, $"/api/v1/receipts/{capA.Receipt}/revisions/{capA.Revision}")).GetProperty("printedKey").GetString());
+        // The key stays on the server; clients see only its opaque handle, scoped to the workspace (R8-L1).
+        const string noCapKey = "pmk1:MERCATO SINTETICO SRL|VIA ROMA 1|";
+        string Handle(string key) => PrintedMerchantKey.Handle(owner.WorkspaceId!.Value, key)!;
+        var noCap = Handle(noCapKey);
+        var lapsedKey = Handle("pmk1:NEGOZIO SOSPESO|VIA SOSPESA 2|");
+        Assert.Matches("^[A-Za-z0-9_-]{22}$", noCap);
+        Assert.NotEqual(noCap, PrintedMerchantKey.Handle(other.WorkspaceId!.Value, noCapKey));
+        // The handle is persisted on each published revision and exposed on the revision read (null without a printed name).
+        var firstRead = await GetAsync(a, $"/api/v1/receipts/{first.Receipt}/revisions/{first.Revision}");
+        Assert.Equal(noCap, firstRead.GetProperty("printedKey").GetString());
+        Assert.DoesNotContain("pmk1:", firstRead.GetRawText());
+        Assert.Equal(Handle($"{noCapKey}20100"), (await GetAsync(a, $"/api/v1/receipts/{capA.Receipt}/revisions/{capA.Revision}")).GetProperty("printedKey").GetString());
         Assert.Equal(JsonValueKind.Null, (await GetAsync(a, $"/api/v1/receipts/{nameless.Receipt}/revisions/{nameless.Revision}")).GetProperty("printedKey").ValueKind);
 
         var before = await GetAsync(a, "/api/v1/spending/summary?" + period);
@@ -93,8 +101,9 @@ public sealed class SpendingAndPriceDiagnosticsTests(IdentityDatabase factory)
         // The printed text is shown as printed: one of the spellings of the group, never the normalized key.
         Assert.Contains(printed.GetProperty("printedName").GetString(), new[] { "Mercato Sintetico Srl", "MERCATO  SINTETICO SRL" });
         Assert.Contains(printed.GetProperty("printedAddress").GetString(), new[] { "V. Roma 1", "Via Roma, 1" });
-        Assert.Equal("2.00", Group($"{noCap}20100").GetProperty("totals").GetProperty("declaredDue").GetString());
-        Assert.Equal("1.00", Group($"{noCap}20121").GetProperty("totals").GetProperty("declaredDue").GetString());
+        Assert.Equal("2.00", Group(Handle($"{noCapKey}20100")).GetProperty("totals").GetProperty("declaredDue").GetString());
+        Assert.Equal("1.00", Group(Handle($"{noCapKey}20121")).GetProperty("totals").GetProperty("declaredDue").GetString());
+        Assert.DoesNotContain("pmk1:", before.GetRawText());
         Assert.Equal("4.00", Group(lapsedKey).GetProperty("totals").GetProperty("declaredDue").GetString());
         Assert.Equal(JsonValueKind.Null, groups[^1].GetProperty("printedKey").ValueKind);
         Assert.Equal("3.00", groups[^1].GetProperty("totals").GetProperty("declaredDue").GetString());
@@ -128,7 +137,10 @@ public sealed class SpendingAndPriceDiagnosticsTests(IdentityDatabase factory)
         var unverified = await PageAllAsync(a, $"/api/v1/spending/receipts?{period}&unknownStore=true&limit=3");
         Assert.Equal(new[] { lapsed, capB, capA, usd, nameless, elsewhere, second, first }.Select(item => item.Receipt).ToArray(), unverified);
         Assert.Empty((await GetAsync(peer, $"/api/v1/spending/receipts?{period}&storeId={store}")).GetProperty("items").EnumerateArray());
-        var peerGroup = await GetAsync(peer, $"/api/v1/spending/receipts?{period}&printedGroup={group}&linked=any");
+        // Another workspace with the same printed merchant has another handle: this one finds nothing there, its own finds its receipt.
+        var peerHandle = PrintedMerchantKey.Handle(other.WorkspaceId!.Value, noCapKey);
+        Assert.Empty((await GetAsync(peer, $"/api/v1/spending/receipts?{period}&printedGroup={group}&linked=any")).GetProperty("items").EnumerateArray());
+        var peerGroup = await GetAsync(peer, $"/api/v1/spending/receipts?{period}&printedGroup={peerHandle}&linked=any");
         Assert.DoesNotContain(first.Receipt.ToString(), peerGroup.GetRawText());
         Assert.Equal(1, peerGroup.GetProperty("items").GetArrayLength());
 
@@ -138,6 +150,9 @@ public sealed class SpendingAndPriceDiagnosticsTests(IdentityDatabase factory)
                      ("unknownGroup=true&storeId=" + store, "invalid_store_filter"), ("limit=0", "invalid_limit"), ("limit=101", "invalid_limit"),
                      ("cursor=not-a-cursor", "invalid_cursor"), ("from=2031-06-01&to=2031-05-01", "invalid_period"), ("currency=EURO", "invalid_currency"),
                      ("printedGroup=X", "invalid_printed_group"), ("printedGroup=" + Uri.EscapeDataString("pmk0:MERCATO||"), "invalid_printed_group"),
+                     // The raw key is never accepted as a group (R8-L1), nor a handle-sized value outside the base64url alphabet.
+                     ("printedGroup=" + Uri.EscapeDataString(noCapKey), "invalid_printed_group"),
+                     ("printedGroup=" + Uri.EscapeDataString(new string('+', 22)), "invalid_printed_group"),
                      ("linked=any", "invalid_store_filter"), ($"printedGroup={group}&linked=bogus", "invalid_store_filter"),
                      ($"printedGroup={group}&storeId={store}", "invalid_store_filter"), ($"printedGroup={group}&unknownStore=true&linked=any", "invalid_store_filter")
                  })
@@ -180,7 +195,25 @@ public sealed class SpendingAndPriceDiagnosticsTests(IdentityDatabase factory)
         Assert.NotEqual(second.Revision, relinkedRevision);
         Assert.Equal(noCap, (await GetAsync(a, $"/api/v1/receipts/{second.Receipt}/revisions/{relinkedRevision}")).GetProperty("printedKey").GetString());
         Assert.Single((await GetAsync(a, $"/api/v1/spending/receipts?{period}&currency=USD&printedGroup={group}")).GetProperty("items").EnumerateArray());
-        Assert.Equal(1, (await GetAsync(peer, $"/api/v1/spending/receipts?{period}&printedGroup={group}&linked=any")).GetProperty("items").GetArrayLength());
+        Assert.Equal(1, (await GetAsync(peer, $"/api/v1/spending/receipts?{period}&printedGroup={peerHandle}&linked=any")).GetProperty("items").GetArrayLength());
+
+        // R7-M2: a store/chain drill-down lists only receipts of a store that is verified now, like the summary groups them. A store
+        // of the same chain that is deprecated afterwards keeps its receipt in the printed group, never under the chain or the store.
+        const string june = "from=2031-06-01&to=2031-06-30";
+        var sibling = await CreatedIdAsync(curator, "/api/v1/catalog/stores", new { chainId = chain, storeCode = "S" + sfx[..5], address = $"Via Sorella {sfx[..3]} 3", city = "Prova" });
+        var kept = await MakeAsync(a, store, "Verified Shop", "Via Verificata 1", "2031-06-02", "EUR", "6.00");
+        var orphan = await MakeAsync(a, sibling, "Negozio Sorella", "Via Sorella 3", "2031-06-03", "EUR", "8.00");
+        Assert.Equal(new[] { orphan.Receipt, kept.Receipt }, Ids(await GetAsync(a, $"/api/v1/spending/receipts?{june}&chainId={chain}")));
+        await ExecuteAsync("UPDATE catalog.stores SET status = 'Deprecated', is_verified = false WHERE id = @id", ("id", sibling));
+        Assert.Equal(new[] { kept.Receipt }, Ids(await GetAsync(a, $"/api/v1/spending/receipts?{june}&chainId={chain}")));
+        Assert.Equal(new[] { kept.Receipt }, await PageAllAsync(a, $"/api/v1/spending/receipts?{june}&chainId={chain}&limit=1"));
+        Assert.Empty((await GetAsync(a, $"/api/v1/spending/receipts?{june}&storeId={sibling}")).GetProperty("items").EnumerateArray());
+        var juneSummary = await GetAsync(a, "/api/v1/spending/summary?" + june);
+        AssertGroupsAddUp(juneSummary);
+        var juneChain = Assert.Single(Currency(juneSummary, "EUR").GetProperty("chains").EnumerateArray(), row => row.GetProperty("chainId").ValueKind != JsonValueKind.Null);
+        Assert.Equal("6.00", juneChain.GetProperty("totals").GetProperty("declaredDue").GetString());
+        var orphanRow = Assert.Single((await GetAsync(a, $"/api/v1/spending/receipts?{june}&printedGroup={Handle(PrintedMerchantKey.Of("Negozio Sorella", "Via Sorella 3")!)}")).GetProperty("items").EnumerateArray());
+        Assert.Equal((orphan.Receipt, "PrintedUnverified"), (orphanRow.GetProperty("receiptId").GetGuid(), orphanRow.GetProperty("identity").GetString()));
     }
 
     // ---- A06: own prices regardless of consent and identity ------------------------------------------------------------
@@ -304,6 +337,76 @@ public sealed class SpendingAndPriceDiagnosticsTests(IdentityDatabase factory)
             using var response = await a.Http.GetAsync($"/api/v1/prices/personal?{bad}");
             Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, $"{bad} -> {(int)response.StatusCode}");
         }
+    }
+
+    // ---- R7-L5: the SQL promotion predicate agrees with DiscountFacts ------------------------------------------------------
+
+    [PostgresFact]
+    public async Task The_promotion_filter_selects_exactly_the_lines_whose_shown_promotion_matches_for_every_discount_shape()
+    {
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
+        const string period = "from=2031-08-01&to=2031-08-31";
+        // Every discount shape a published revision can hold on a one-line receipt, with the promotion DiscountFacts gives it.
+        var shapes = new (DiscountAttribution? Attribution, bool OnLine, bool InBase, string Expected)[]
+        {
+            (null, true, false, "Regular"),
+            (DiscountAttribution.General, true, false, "GeneralPromotion"),
+            (DiscountAttribution.Personal, true, false, "Personal"),
+            (DiscountAttribution.Unknown, true, false, "Unknown"),
+            (DiscountAttribution.General, true, true, "GeneralPromotion"),
+            (DiscountAttribution.Personal, true, true, "Personal"),
+            (DiscountAttribution.General, false, false, "Unknown"),
+            (DiscountAttribution.Unknown, false, false, "Unknown"),
+            // A personal discount on the document is the customer's own: it never makes the other lines promotional.
+            (DiscountAttribution.Personal, false, false, "Regular")
+        };
+        var expected = new Dictionary<Guid, string?>();
+        for (var index = 0; index < shapes.Length; index++)
+        {
+            var shape = shapes[index];
+            var made = await MakeAsync(a, null, "Negozio Promo", "Via Promo 1", $"2031-08-{index + 1:00}", "EUR", "2.00");
+            if (shape.Attribution is { } attribution) await DiscountAsync(owner, made, attribution, shape.OnLine, shape.InBase);
+            expected[made.Receipt] = shape.Expected;
+        }
+
+        // Unfiltered, the promotion shown is always the shared builder's (DiscountFacts), whatever the SQL predicate says.
+        var shown = (await GetAsync(a, $"/api/v1/prices/personal?{period}&limit=100")).GetProperty("items").EnumerateArray()
+            .ToDictionary(row => row.GetProperty("receiptId").GetGuid(), row => row.GetProperty("promotion").GetString());
+        Assert.Equal(expected.OrderBy(entry => entry.Key).ToArray(), shown.OrderBy(entry => entry.Key).ToArray());
+        // Each filter (narrowed in SQL first) returns exactly the lines whose shown promotion belongs to it: nothing lost, nothing extra.
+        foreach (var (filter, kinds) in new[] { ("no", new[] { "Regular" }), ("yes", new[] { "GeneralPromotion", "Personal" }), ("unknown", new[] { "Unknown" }) })
+            Assert.Equal(shown.Where(entry => kinds.Contains(entry.Value)).Select(entry => entry.Key).Order().ToArray(),
+                Ids(await GetAsync(a, $"/api/v1/prices/personal?{period}&promo={filter}&limit=100")).Order().ToArray());
+    }
+
+    // ---- R8-L5: a filter decided in code reads at most the scan budget per request -----------------------------------------
+
+    [PostgresFact]
+    public async Task A_filter_decided_in_code_reads_at_most_the_scan_budget_and_resumes_where_the_scan_stopped()
+    {
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
+        using var curator = await LoginAsync(factory.CuratorMember);
+        var sfx = Suffix();
+        var (product, format) = await ProductAsync(curator, $"Pelati Budget {sfx}");
+        // The oldest line has a mass price; 2,250 newer lines have none (no format), so basis=NetMass can only drop them in code.
+        var priced = await MakeAsync(a, null, "Negozio Budget", "Via Budget 1", "2031-09-01", "EUR", "1.20", new Line($"Pelati Budget {sfx}", "1.20", "1", product, format));
+        for (var day = 10; day < 15; day++) await ManyLinesAsync(a, $"2031-09-{day}", 450);
+
+        const string url = "/api/v1/prices/personal?from=2031-09-01&to=2031-09-30&basis=NetMass&limit=5";
+        var first = await GetAsync(a, url);
+        // 2,000 rows read and none kept: the page is empty but not the end, and continues where the scan stopped.
+        Assert.Empty(first.GetProperty("items").EnumerateArray());
+        var cursor = first.GetProperty("nextCursor").GetString();
+        Assert.NotNull(cursor);
+        var second = await GetAsync(a, $"{url}&cursor={Uri.EscapeDataString(cursor)}");
+        Assert.Equal(priced.Receipt, Assert.Single(second.GetProperty("items").EnumerateArray()).GetProperty("receiptId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("nextCursor").ValueKind);
+        // A filter decided in SQL is exact and not budgeted: full pages, the last line reached by the keyset.
+        var regular = await GetAsync(a, "/api/v1/prices/personal?from=2031-09-01&to=2031-09-30&promo=no&limit=100");
+        Assert.Equal(100, regular.GetProperty("items").GetArrayLength());
+        Assert.NotNull(regular.GetProperty("nextCursor").GetString());
     }
 
     // ---- A07: consent, diagnostics and re-evaluation -----------------------------------------------------------------------
@@ -588,6 +691,31 @@ public sealed class SpendingAndPriceDiagnosticsTests(IdentityDatabase factory)
         using var confirmed = await client.Http.SendAsync(request);
         Assert.True(confirmed.StatusCode == HttpStatusCode.Created, await confirmed.Content.ReadAsStringAsync());
         return new Made(receipt, (await BodyAsync(confirmed)).GetProperty("revisionId").GetGuid());
+    }
+
+    /// <summary>A confirmed manual receipt of many unresolved one-cent product lines (no format, so no mass price).</summary>
+    private static async Task ManyLinesAsync(Client client, string day, int count)
+    {
+        var body = new
+        {
+            header = new { merchantName = "Negozio Budget", merchantAddress = "Via Budget 1", purchaseDate = day, currency = "EUR",
+                receiptNumber = Guid.NewGuid().ToString("N"), declaredTotal = (count * 0.01m).ToString("0.00", CultureInfo.InvariantCulture) },
+            lines = Enumerable.Range(1, count).Select(index => new
+            {
+                description = $"Voce budget {index}", kind = "Product", quantity = "1", saleUnit = "piece", unitPrice = "0.01", lineAmount = "0.01"
+            }).ToArray()
+        };
+        using var response = await SendAsync(client, HttpMethod.Post, "/api/v1/receipts", body, Guid.NewGuid().ToString("N"));
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
+        var created = await BodyAsync(response);
+        var receipt = created.GetProperty("receiptId").GetGuid();
+        var draft = created.GetProperty("draftId").GetGuid();
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/receipts/{receipt}/drafts/{draft}/confirm") { Content = JsonContent.Create(new { }) };
+        request.Headers.Add("X-CSRF-TOKEN", client.Token);
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+        using var confirmed = await client.Http.SendAsync(request);
+        Assert.True(confirmed.StatusCode == HttpStatusCode.Created, await confirmed.Content.ReadAsStringAsync());
     }
 
     /// <summary>A published receipt in a currency the confirmation flow does not accept yet (rows written directly, like the spending summary tests do).</summary>
