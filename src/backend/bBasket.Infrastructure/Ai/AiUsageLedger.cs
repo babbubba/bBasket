@@ -289,27 +289,35 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
         }
     }
 
-    /// <summary>Final metering after the provider answered. <paramref name="failure"/> is the mapped (validated) outcome.</summary>
-    internal Task CompleteAsync(AiUsageHandle handle, AiProviderResult response, AiFailure? failure, long latencyMs)
+    /// <summary>
+    /// Final metering after the provider answered. <paramref name="failure"/> is the mapped (validated) outcome.
+    /// <paramref name="sentDataPolicy"/> is the policy the request carried when it left (<see cref="AiDispatchTrace"/>).
+    /// </summary>
+    internal Task CompleteAsync(AiUsageHandle handle, AiProviderResult response, AiFailure? failure, long latencyMs,
+        string? sentDataPolicy = null)
     {
         var providerFailed = response.Failure is not null;
         return FinishAsync(handle, response, providerFailed ? AiProviderOutcome.Failed : AiProviderOutcome.Succeeded,
             providerFailed ? null : failure is null ? "Validated" : failure.Code.ToString(),
-            failure?.Code.ToString(), latencyMs, dispatched: true);
+            failure?.Code.ToString(), latencyMs, dispatched: true, sentDataPolicy);
     }
 
-    /// <summary>Exception, timeout or cancellation. After dispatch the provider may have billed: cost stays unknown, never zero.</summary>
-    internal Task AbortAsync(AiUsageHandle handle, bool dispatched, AiProviderResult? response, AiFailureCode code, long latencyMs)
+    /// <summary>
+    /// Exception, timeout or cancellation. After dispatch the provider may have billed: cost stays unknown, never zero. The policy
+    /// recorded at send time is kept even without a result: the request (receipt photos included) did leave with it (ADR-35).
+    /// </summary>
+    internal Task AbortAsync(AiUsageHandle handle, bool dispatched, AiProviderResult? response, AiFailureCode code, long latencyMs,
+        string? sentDataPolicy = null)
     {
         if (response is not null)
             return FinishAsync(handle, response, response.Failure is null ? AiProviderOutcome.Succeeded : AiProviderOutcome.Failed,
-                null, code.ToString(), latencyMs, dispatched: true);
+                null, code.ToString(), latencyMs, dispatched: true, sentDataPolicy);
         return FinishAsync(handle, null, dispatched ? AiProviderOutcome.Unknown : AiProviderOutcome.NotDispatched,
-            null, code.ToString(), dispatched ? latencyMs : null, dispatched);
+            null, code.ToString(), dispatched ? latencyMs : null, dispatched, sentDataPolicy);
     }
 
     private async Task FinishAsync(AiUsageHandle handle, AiProviderResult? response, AiProviderOutcome outcome,
-        string? validation, string? errorCode, long? latencyMs, bool dispatched)
+        string? validation, string? errorCode, long? latencyMs, bool dispatched, string? sentDataPolicy)
     {
         var usage = response?.Usage;
         var cost = handle.Provider == AiProviderKind.OpenRouter && usage?.CostUsd is >= 0 ? usage.CostUsd : null;
@@ -320,8 +328,10 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
         var actualModel = Clip(usage?.ActualModel, 128);
         var upstream = Clip(usage?.UpstreamProvider, 128);
         var finish = Clip(usage?.FinishReason, 64);
-        // Only the two known names reach the column (and its CHECK); anything else is recorded as unknown (null).
-        var dataPolicy = handle.Provider == AiProviderKind.OpenRouter && AiDataModes.TryParse(usage?.DataPolicy, out var appliedMode)
+        // The policy recorded when the request was sent wins; the one stamped on the result covers providers called without a trace.
+        // Only the two known names reach the column (and its CHECK); anything else is recorded as unknown (null). Nothing sent, no policy.
+        var dataPolicy = handle.Provider == AiProviderKind.OpenRouter && dispatched &&
+                         AiDataModes.TryParse(sentDataPolicy ?? usage?.DataPolicy, out var appliedMode)
             ? AiDataModes.Name(appliedMode) : null;
         var inputTokens = response?.InputTokens;
         var outputTokens = response?.OutputTokens;

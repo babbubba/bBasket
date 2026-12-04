@@ -61,6 +61,8 @@ internal sealed partial class OpenRouterProvider : IAiProvider
             message.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
             message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", current.ApiKey!);
             message.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+            // Recorded before the send: a call that then times out or is cancelled still left with this policy (ADR-35).
+            request.Trace?.Sent(current.DataMode);
             using var response = await http.SendAsync(message, HttpCompletionOption.ResponseContentRead, cancellationToken);
             var body = await response.Content.ReadAsByteArrayAsync(cancellationToken);
             var result = Parse(request.Pin.ServerModelId, (int)response.StatusCode, response.Headers.RetryAfter, body);

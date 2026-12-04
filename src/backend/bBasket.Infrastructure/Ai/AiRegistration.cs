@@ -20,6 +20,7 @@ public static class AiRegistration
         services.AddSingleton(provider => new AiProviderSettings(provider.GetRequiredService<AiDeployment>(),
             provider.GetRequiredService<IServiceScopeFactory>(), provider.GetRequiredService<AiProviderKeyProtector>(),
             provider.GetRequiredService<ILogger<AiProviderSettings>>()));
+        services.AddHostedService(provider => new AiDataPolicyStartupCheck(provider.GetRequiredService<AiProviderSettings>()));
         services.AddSingleton(provider => new AiProviderRouter(provider.GetRequiredService<AiDeployment>(),
             provider.GetRequiredService<FakeAiProvider>(), provider.GetRequiredService<TimeProvider>(),
             provider.GetRequiredService<AiProviderSettings>(), provider.GetRequiredService<ILogger<OpenRouterProvider>>()));

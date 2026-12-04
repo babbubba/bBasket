@@ -88,6 +88,8 @@ public sealed class AiModelProbe
         var operationId = Guid.NewGuid();
         var handle = await usage.BeginAsync(new AiUsageOperation(AiOperationKind.Probe, operationId), pin.Specialist, pin, ContractVersion)
             ?? throw new AiConfigurationException(503, "usage_ledger_unavailable");
+        // Same metering as the harness: the policy the probe was sent with is recorded even when it times out (ADR-35).
+        var trace = new AiDispatchTrace();
         var request = new AiRequest(pin, operationId,
             vision
                 ? "Probe. Look at the image. Answer only the JSON object {\"ok\":true,\"color\":<the dominant colour of the image: red, green, blue, yellow, black or white>}."
@@ -95,7 +97,7 @@ public sealed class AiModelProbe
             vision ? ImageSchema : TextSchema,
             new AiInput(vision ? "Which colour is the image?" : "Reply with the word basket.",
                 vision ? [new AiImage(RedSquare(), "image/png")] : []),
-            MaxOutputTokens);
+            MaxOutputTokens, Trace: trace);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(CallTimeout);
@@ -108,12 +110,12 @@ public sealed class AiModelProbe
         catch (OperationCanceledException)
         {
             await usage.AbortAsync(handle, true, null, cancellationToken.IsCancellationRequested ? AiFailureCode.Cancelled : AiFailureCode.Timeout,
-                clockWatch.ElapsedMilliseconds);
+                clockWatch.ElapsedMilliseconds, trace.DataPolicy);
             throw;
         }
         catch (Exception)
         {
-            await usage.AbortAsync(handle, true, null, AiFailureCode.ProviderFailure, clockWatch.ElapsedMilliseconds);
+            await usage.AbortAsync(handle, true, null, AiFailureCode.ProviderFailure, clockWatch.ElapsedMilliseconds, trace.DataPolicy);
             throw;
         }
         clockWatch.Stop();
@@ -135,7 +137,7 @@ public sealed class AiModelProbe
 
         var passed = failureCode is null && checks.All(check => check.Passed);
         AiFailure? validation = passed ? null : new AiFailure(response.Failure?.Code ?? AiFailureCode.InvalidSchema);
-        await usage.CompleteAsync(handle, response, validation, clockWatch.ElapsedMilliseconds);
+        await usage.CompleteAsync(handle, response, validation, clockWatch.ElapsedMilliseconds, trace.DataPolicy);
         logger.LogInformation("AI probe {Specialist} {Outcome}; provider {ProviderMs} ms.", pin.Specialist,
             passed ? "passed" : failureCode ?? "failed", clockWatch.ElapsedMilliseconds);
         var meta = response.Usage;
