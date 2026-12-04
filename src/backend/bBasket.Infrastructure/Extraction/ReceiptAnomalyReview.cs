@@ -1,3 +1,4 @@
+using bBasket.Domain.Pricing;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
 
@@ -18,7 +19,10 @@ public static class ReceiptAnomalyReview
         IReadOnlyDictionary<Guid, (int? Page, int? Segment)> lineSegments)
     {
         var anomalies = details.Anomalies;
-        if (anomalies is null || anomalies.Count == 0) return details with { ActiveWarnings = details.Warnings };
+        // The segment-level "amount association unverified" warning stays active only while a line still needs the owner's word.
+        var warnings = lines.Any(line => line.AmountAssociation is LineAmountAssociation.Unverified or LineAmountAssociation.Conflict)
+            ? details.Warnings : details.Warnings.Where(code => code != ReceiptExtractionWarnings.AmountAssociationUnverified).ToArray();
+        if (anomalies is null || anomalies.Count == 0) return details with { ActiveWarnings = warnings };
 
         var byIdentity = lines.ToDictionary(row => row.LineIdentityId);
         var ordered = lines.OrderBy(row => row.Sequence).ToArray();
@@ -28,6 +32,14 @@ public static class ReceiptAnomalyReview
         {
             var anomaly = anomalies[index];
             status[index] = ReceiptAnomalyStatus.Open;
+            if (anomaly.Code == ReceiptAnomalyCodes.AmountAssociationConflict)
+            {
+                // ADR-36: resolved only by the owner on the line itself (the amount edited, or the line attested); never by totals.
+                // Without a line link nothing can resolve it: it stays Open.
+                if (anomaly.LineIdentityId is { } linked)
+                    status[index] = byIdentity.TryGetValue(linked, out var associated) ? OfAssociation(associated) : ReceiptAnomalyStatus.NeedsVerification;
+                continue;
+            }
             if (anomaly.Code != ReceiptAnomalyCodes.UnreadAmount) continue;
             if (anomaly.LineIdentityId is { } identity)
                 status[index] = byIdentity.TryGetValue(identity, out var line) ? OfLine(line) : ReceiptAnomalyStatus.NeedsVerification;
@@ -53,9 +65,13 @@ public static class ReceiptAnomalyReview
         var reviewed = anomalies.Select((anomaly, index) => anomaly with { Status = status[index] }).ToArray();
         var unread = reviewed.Where(row => row.Code == ReceiptAnomalyCodes.UnreadAmount).ToArray();
         var active = unread.Length > 0 && unread.All(row => row.Status is ReceiptAnomalyStatus.ResolvedManual or ReceiptAnomalyStatus.ResolvedAuto)
-            ? details.Warnings.Where(code => code != AmountMissingWarning).ToArray() : details.Warnings;
+            ? warnings.Where(code => code != AmountMissingWarning).ToArray() : warnings;
         return details with { Anomalies = reviewed, ActiveWarnings = active };
     }
+
+    private static string OfAssociation(ReceiptLineVersion line)
+        => line.AmountAssociation is LineAmountAssociation.Manual or LineAmountAssociation.Attested
+            ? ReceiptAnomalyStatus.ResolvedManual : ReceiptAnomalyStatus.Open;
 
     private static string OfLine(ReceiptLineVersion line)
         => line.ManualLineAmount.HasValue || line.PrintedAmount.HasValue ? ReceiptAnomalyStatus.ResolvedManual : ReceiptAnomalyStatus.Open;

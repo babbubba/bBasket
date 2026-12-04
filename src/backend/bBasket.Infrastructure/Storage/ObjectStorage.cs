@@ -117,7 +117,8 @@ public sealed class FileSystemObjectStorage
     {
         var path = GetPath(candidate.WorkspaceId, candidate.Key, candidate.Temporary);
         RejectLink(path);
-        File.Delete(path);
+        try { File.Delete(path); }
+        catch (DirectoryNotFoundException) { /* the workspace folder does not exist: nothing to delete, same as a missing file */ }
     }
 
     private string GetPath(Guid workspaceId, Guid key, bool temporary)

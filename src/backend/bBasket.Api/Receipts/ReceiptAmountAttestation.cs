@@ -1,3 +1,4 @@
+using bBasket.Api.Security;
 using bBasket.Api.Storage;
 using bBasket.Domain.Pricing;
 using bBasket.Infrastructure.Persistence;
@@ -13,8 +14,14 @@ namespace bBasket.Api.Receipts;
 /// Attested next to the revision's publisher and time. Already eligible lines are an idempotent no-op that does not bump the version.
 /// </summary>
 internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkflow intake, ReceiptIdempotency idempotency,
-    TimeProvider clock)
+    TimeProvider clock, RequestActor actor, ILogger<ReceiptAmountAttestation> logger)
 {
+    /// <summary>
+    /// Audit trail of an attestation: actor, receipt, draft, line and time, ids only, never content (no amount, no text). Written
+    /// after the commit, under a stable event id, to the application audit log; the published line keeps Attested next to the
+    /// revision's publisher and time. A dedicated persisted audit row needs a schema change (see the EVR2 handoff).
+    /// </summary>
+    internal static readonly EventId AttestedEvent = new(3601, "ReceiptAmountAttested");
     internal Task<ReceiptOperationResult<ReceiptAmountAttestationResponse>> AttestAsync(Guid receiptId, Guid draftId,
         Guid lineIdentityId, long expected, string key, CancellationToken ct)
         => idempotency.RunAsync("amount-attestation", key, ReceiptInput.Hash(new { receiptId, draftId, lineIdentityId, expected }), async token =>
@@ -31,10 +38,12 @@ internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkfl
                 case AmountAttestationOutcome.NotRequired: throw new ReceiptApiException(409, "amount_attestation_not_required");
                 case AmountAttestationOutcome.AmountRequired: throw new ReceiptApiException(422, "amount_required");
                 case AmountAttestationOutcome.Attested:
-                    line.AmountAssociation = LineAmountAssociation.Attested;
+                    line.AmountAssociation = LineAmountAssociations.OwnerAttestedAmount();
                     draft.Version++;
                     draft.UpdatedAt = clock.GetUtcNow();
                     await db.SaveChangesAsync(token);
+                    logger.LogInformation(AttestedEvent, "Amount attested by {ActorId} on receipt {ReceiptId} draft {DraftId} line {LineIdentityId} at {At:O}.",
+                        actor.UserId, receipt.Id, draft.Id, line.LineIdentityId, draft.UpdatedAt);
                     break;
             }
             return new ReceiptOperationResult<ReceiptAmountAttestationResponse>(200, $"/api/v1/receipts/{receipt.Id}/drafts/{draft.Id}",

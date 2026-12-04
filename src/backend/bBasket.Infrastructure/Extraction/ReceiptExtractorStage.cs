@@ -53,7 +53,37 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
                 execution.DraftId, execution.Attempt, geometry.PageIndex, geometry.SegmentIndex))
             : null;
         try { return await ExtractCoreAsync(execution, geometry, input, capture, ct); }
-        finally { if (capture is not null) await capture.FlushAsync(ct); }
+        finally { if (capture is not null) await FlushQuietlyAsync(capture); }
+    }
+
+    /// <summary>Longest wait for the diagnostics flush at the end of a segment.</summary>
+    internal static readonly TimeSpan FlushTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// The flush runs in a finally block: it must never replace the job outcome or the exception in flight. It is not bound to the
+    /// job token (a cancelled job still writes what it collected), has its own short timeout, and swallows everything.
+    /// </summary>
+    internal static async Task FlushQuietlyAsync(SegmentDiagnosticsCapture capture)
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(FlushTimeout);
+            await capture.FlushAsync(timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            _ = exception; // best effort by design (ADR-36): a lost artifact is acceptable, a changed outcome is not
+        }
+    }
+
+    /// <summary>
+    /// The interpreter input for the pinned contract version. The size is checked on the final prompt (UTF-8 bytes, the unit of the
+    /// harness limit): null means the evidence does not fit and the segment must fail with ContextLimit before any dispatch.
+    /// </summary>
+    internal static string? InterpreterPrompt(ReceiptEvidence evidence, AiContract<AiReceiptReferences> contract)
+    {
+        var prompt = ReceiptReferenceAssembler.Prompt(evidence, contract.Version);
+        return System.Text.Encoding.UTF8.GetByteCount(prompt) > AiHarness.MaxPromptBytes ? null : prompt;
     }
 
     private async Task<AiResult<AiReceiptExtraction>> ExtractCoreAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
@@ -73,8 +103,10 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
         if (ReceiptReferenceAssembler.Prepare(layout.Value, provenance) is not { } evidence)
             return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.ContextLimit));
         capture?.Add(null, ExtractionDiagnosticStages.Evidence, evidence);
-        var roles = await harness.RunForJobAsync(execution, AiContracts.Receipt,
-            new AiInput(ReceiptReferenceAssembler.Prompt(evidence), []), ct, capture?.Exchange());
+        var interpreter = AiContracts.Receipt;
+        if (InterpreterPrompt(evidence, interpreter) is not { } prompt)
+            return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.ContextLimit));
+        var roles = await harness.RunForJobAsync(execution, interpreter, new AiInput(prompt, []), ct, capture?.Exchange());
         if (roles.Value is null) return AiResult<AiReceiptExtraction>.Fail(roles.Failure!);
         var assembled = ReceiptExtractionWireMapper.ToCheckpoint(ReceiptReferenceAssembler.Assemble(evidence, roles.Value, geometry));
         capture?.AddAssembled(assembled);

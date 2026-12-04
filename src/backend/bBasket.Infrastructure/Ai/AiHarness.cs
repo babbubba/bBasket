@@ -13,6 +13,9 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
 {
     // Whole-page vision extraction on the private Sparky model measures 60-120 s; transport limits sit just above this budget.
     internal static readonly TimeSpan ProviderTimeout = TimeSpan.FromSeconds(180);
+
+    /// <summary>Input limit of the harness (UTF-8 bytes of the text input): a larger prompt is refused before dispatch. Single owner of the limit.</summary>
+    public const int MaxPromptBytes = 32 * 1024;
     private static readonly JsonSerializerOptions OutputJson = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = false,
@@ -100,7 +103,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         var inputBytes = Encoding.UTF8.GetByteCount(input.Text) + input.Images.Sum(image => (long)image.Bytes.Length);
         if (correlationId == Guid.Empty || pin.Specialist != contract.Specialist || pin.Version != contract.Version ||
             (contract.RequiresImage && input.Images.Count == 0) || (!contract.RequiresImage && input.Images.Count != 0) ||
-            Encoding.UTF8.GetByteCount(input.Text) > 32 * 1024 || input.Images.Count > 3 ||
+            Encoding.UTF8.GetByteCount(input.Text) > MaxPromptBytes || input.Images.Count > 3 ||
             input.Images.Any(image => image.MimeType is not ("image/jpeg" or "image/png" or "image/webp") ||
                                       image.Bytes.Length is < 1 or > 8 * 1024 * 1024) ||
             input.Images.Sum(image => image.Bytes.Length) > 12 * 1024 * 1024 ||

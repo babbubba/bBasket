@@ -15,15 +15,21 @@ public sealed class ExtractionDiagnosticsPurger(BasketDbContext db, IObjectStora
 {
     public const int BatchSize = 200;
 
+    public const int MaxBatchesPerRun = 20;
+
     public async Task<int> PurgeAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
         var removed = 0;
-        for (var batch = 0; batch < 20; batch++)
+        // A row whose object cannot be deleted is skipped for the rest of this run (and retried by the next one) instead of
+        // blocking the head of the queue, so the TTL still holds for every other artifact.
+        var skipped = new List<Guid>();
+        for (var batch = 0; batch < MaxBatchesPerRun; batch++)
         {
             // The purge is a maintenance command over every workspace partition, like the storage sweep.
             var expired = await db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters().AsNoTracking()
-                .Where(ExtractionDiagnosticArtifact.Expired(now)).OrderBy(row => row.ExpiresAt).Take(BatchSize)
+                .Where(ExtractionDiagnosticArtifact.Expired(now)).Where(row => !skipped.Contains(row.Id))
+                .OrderBy(row => row.ExpiresAt).ThenBy(row => row.Id).Take(BatchSize)
                 .Select(row => new { row.Id, row.WorkspaceId, row.ObjectKey }).ToArrayAsync(ct);
             if (expired.Length == 0) break;
             var done = new List<Guid>(expired.Length);
@@ -34,17 +40,24 @@ public sealed class ExtractionDiagnosticsPurger(BasketDbContext db, IObjectStora
                     storage.Delete(new StoredObject(row.WorkspaceId, row.ObjectKey, Temporary: false));
                     done.Add(row.Id);
                 }
+                catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+                {
+                    // The object is already gone (or its workspace folder never existed): the retention goal is met, drop the row.
+                    done.Add(row.Id);
+                }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ReceiptStorageException)
                 {
                     // Kept for the next run; ids only.
+                    skipped.Add(row.Id);
                     logger.LogWarning("Diagnostics artifact {ArtifactId} could not be deleted ({Type}); retried later.", row.Id,
                         exception.GetType().Name);
                 }
             }
 
-            removed += await db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters().Where(row => done.Contains(row.Id))
-                .ExecuteDeleteAsync(ct);
-            if (done.Count < expired.Length || expired.Length < BatchSize) break;
+            if (done.Count > 0)
+                removed += await db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters().Where(row => done.Contains(row.Id))
+                    .ExecuteDeleteAsync(ct);
+            if (expired.Length < BatchSize) break;
         }
         return removed;
     }

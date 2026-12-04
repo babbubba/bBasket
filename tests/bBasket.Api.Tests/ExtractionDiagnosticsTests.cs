@@ -361,7 +361,7 @@ public sealed class ExtractionDiagnosticsDatabaseTests(IdentityDatabase factory)
         var owner = await NewClientAsync(enabled, workspace: true, AccountCapability.AiConfigurationAdmin);
         try
         {
-            var (receiptId, jobId, expiredId) = await SeedAsync(enabled, owner, "{}", TimeSpan.FromMinutes(5), createdAgo: TimeSpan.FromHours(80));
+            var (receiptId, jobId, expiredId) = await SeedAsync(enabled, owner, "{}", TimeSpan.FromMinutes(-5), createdAgo: TimeSpan.FromHours(80));
             var (_, _, liveId) = await SeedAsync(enabled, owner, "{}", TimeSpan.FromHours(10), existingJob: (receiptId, jobId));
             var workspace = owner.Account.WorkspaceId!.Value;
             var directory = Path.Combine(factory.StorageRoot, workspace.ToString("N"));
@@ -373,8 +373,9 @@ public sealed class ExtractionDiagnosticsDatabaseTests(IdentityDatabase factory)
             await using var scope = enabled.Services.CreateAsyncScope();
             var sweep = await scope.ServiceProvider.GetRequiredService<StorageMaintenance>().SweepAsync();
             Assert.True(sweep.RemovedObjects >= 0);
-            var purged = await scope.ServiceProvider.GetRequiredService<ExtractionDiagnosticsPurger>().PurgeAsync(default);
-            Assert.True(purged >= 1);
+            // The sweep purges expired diagnostics itself (TTL without the Quartz job); a second purge finds nothing left.
+            Assert.True(sweep.PurgedDiagnostics >= 1);
+            Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<ExtractionDiagnosticsPurger>().PurgeAsync(default));
 
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             var remaining = await db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters().Where(row => row.JobId == jobId)
@@ -386,6 +387,81 @@ public sealed class ExtractionDiagnosticsDatabaseTests(IdentityDatabase factory)
         finally
         {
             owner.Http.Dispose();
+        }
+    }
+
+    [PostgresFact]
+    public async Task The_purge_counts_a_missing_object_as_deleted_and_never_stalls_behind_an_undeletable_one()
+    {
+        using var enabled = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ExtractionDiagnosticsOptions>();
+            services.AddSingleton(ExtractionDiagnosticsOptions.Normalize(true, 72, 0));
+        }));
+        var owner = await NewClientAsync(enabled, workspace: true, AccountCapability.AiConfigurationAdmin);
+        try
+        {
+            // Oldest first: the undeletable row heads the queue, then a row whose object is already gone, then a normal one.
+            var (receiptId, jobId, stuckId) = await SeedAsync(enabled, owner, "{}", TimeSpan.FromHours(-3), createdAgo: TimeSpan.FromHours(80));
+            var (_, _, goneId) = await SeedAsync(enabled, owner, "{}", TimeSpan.FromHours(-2), createdAgo: TimeSpan.FromHours(80), existingJob: (receiptId, jobId));
+            var (_, _, normalId) = await SeedAsync(enabled, owner, "{}", TimeSpan.FromHours(-1), createdAgo: TimeSpan.FromHours(80), existingJob: (receiptId, jobId));
+
+            await using var scope = enabled.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var keys = await db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters().Where(row => row.JobId == jobId)
+                .ToDictionaryAsync(row => row.Id, row => row.ObjectKey);
+            var storage = new FaultyStorage(scope.ServiceProvider.GetRequiredService<IObjectStorage>(), keys[stuckId], keys[goneId]);
+            var purger = new ExtractionDiagnosticsPurger(db, storage, TimeProvider.System, NullLogger<ExtractionDiagnosticsPurger>.Instance);
+
+            Assert.True(await purger.PurgeAsync(default) >= 2);
+            var remaining = await db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters().AsNoTracking().Where(row => row.JobId == jobId)
+                .Select(row => row.Id).ToArrayAsync();
+            Assert.Equal([stuckId], remaining);
+            Assert.DoesNotContain(normalId, remaining);
+        }
+        finally
+        {
+            owner.Http.Dispose();
+        }
+    }
+
+    [PostgresFact]
+    public async Task The_storage_sweep_also_purges_expired_diagnostics_so_the_ttl_holds_without_the_processing_scheduler()
+    {
+        using var enabled = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ExtractionDiagnosticsOptions>();
+            services.AddSingleton(ExtractionDiagnosticsOptions.Normalize(true, 72, 0));
+        }));
+        var owner = await NewClientAsync(enabled, workspace: true, AccountCapability.AiConfigurationAdmin);
+        try
+        {
+            var (_, jobId, expiredId) = await SeedAsync(enabled, owner, "{}", TimeSpan.FromMinutes(-5), createdAgo: TimeSpan.FromHours(80));
+            await using var scope = enabled.Services.CreateAsyncScope();
+            var sweep = await scope.ServiceProvider.GetRequiredService<StorageMaintenance>().SweepAsync();
+            Assert.True(sweep.PurgedDiagnostics >= 1);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            Assert.DoesNotContain(expiredId, await db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters().AsNoTracking()
+                .Where(row => row.JobId == jobId).Select(row => row.Id).ToArrayAsync());
+        }
+        finally
+        {
+            owner.Http.Dispose();
+        }
+    }
+
+    /// <summary>Real storage except for two keys: one cannot be deleted (IOException), one is already gone (DirectoryNotFound).</summary>
+    private sealed class FaultyStorage(IObjectStorage inner, Guid stuck, Guid gone) : IObjectStorage
+    {
+        public Task<IPendingObject> StageAsync(Guid workspaceId, Stream content, long maxBytes, CancellationToken cancellationToken)
+            => inner.StageAsync(workspaceId, content, maxBytes, cancellationToken);
+        public Stream OpenRead(Guid workspaceId, Guid key) => inner.OpenRead(workspaceId, key);
+        public IEnumerable<StoredObject> ListOrphanCandidates(DateTimeOffset cutoff) => inner.ListOrphanCandidates(cutoff);
+        public void Delete(StoredObject candidate)
+        {
+            if (candidate.Key == stuck) throw new IOException("synthetic undeletable object");
+            if (candidate.Key == gone) throw new DirectoryNotFoundException("synthetic missing folder");
+            inner.Delete(candidate);
         }
     }
 

@@ -1,12 +1,17 @@
+using bBasket.Infrastructure.Diagnostics;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Infrastructure.Storage;
 
-public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storage, TimeProvider time)
+public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storage, TimeProvider time,
+    ExtractionDiagnosticsPurger? diagnosticsPurger = null)
 {
     public async Task<SweepResult> SweepAsync(CancellationToken cancellationToken = default)
     {
+        // Expired diagnostics artifacts (ADR-36) are purged here too, so the TTL holds even when Processing:Enabled is off and the
+        // Quartz purge job is not scheduled. Done first: the sweep below then never sees their objects.
+        var purged = diagnosticsPurger is null ? 0 : await diagnosticsPurger.PurgeAsync(cancellationToken);
         var now = time.GetUtcNow();
         var candidates = storage.ListOrphanCandidates(now.AddHours(-48)).ToArray();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -56,8 +61,8 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
         }
 
         await sweep.CommitAsync(cancellationToken);
-        return new SweepResult(stages, removed);
+        return new SweepResult(stages, removed, purged);
     }
 }
 
-public sealed record SweepResult(int ExpiredStages, int RemovedObjects);
+public sealed record SweepResult(int ExpiredStages, int RemovedObjects, int PurgedDiagnostics = 0);

@@ -24,9 +24,18 @@ public static class LineAmountAssociations
     /// </summary>
     public static LineAmountAssociation AfterOwnerSave(LineAmountAssociation? prior, decimal? shownAmount, decimal? savedAmount)
     {
-        if (prior is not { } previous) return savedAmount.HasValue ? LineAmountAssociation.Manual : LineAmountAssociation.NotAssessed;
-        return savedAmount.HasValue && savedAmount != shownAmount ? LineAmountAssociation.Manual : previous;
+        if (prior is not { } previous) return savedAmount.HasValue ? OwnerEnteredAmount() : LineAmountAssociation.NotAssessed;
+        return OwnerChangedAmount(shownAmount, savedAmount) ? OwnerEnteredAmount() : previous;
     }
+
+    /// <summary>True only when the owner really changed the amount a line shows (a new amount over a different shown one).</summary>
+    public static bool OwnerChangedAmount(decimal? shownAmount, decimal? savedAmount) => savedAmount.HasValue && savedAmount != shownAmount;
+
+    /// <summary>The one transition to Manual: the owner typed or changed the amount of the line.</summary>
+    public static LineAmountAssociation OwnerEnteredAmount() => LineAmountAssociation.Manual;
+
+    /// <summary>The one transition to Attested: the owner confirmed the amount the line shows, without changing it.</summary>
+    public static LineAmountAssociation OwnerAttestedAmount() => LineAmountAssociation.Attested;
 
     /// <summary>
     /// Explicit owner attestation of the amount a line shows. Only Unverified and Conflict lines need it, and only when they show an

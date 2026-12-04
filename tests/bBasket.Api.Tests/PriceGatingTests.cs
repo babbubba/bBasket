@@ -200,7 +200,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             }
             Assert.Equal("Attested", (await LineAsync(a, next)).GetProperty("amountAssociation").GetString());
 
-            await ConfirmAsync(a, next with { Version = next.Version + 1 });
+            await ConfirmAsync(a, next with { Version = next.Version + 1 }, basePublishedRevisionId: revision);
             var sources = await SourcesAsync(draft.Receipt);
             Assert.Equal(2, sources.Count);
             Assert.Equal(PriceSourceStatus.Withdrawn, Assert.Single(sources, row => row.RevisionId == revision).Status);
@@ -209,7 +209,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             Assert.Single(await ObservationsAsync(catalog.Product));
             await AssertInvariantsAsync();
         }
-        finally { await DecideAsync(a, "Price", false); }
+        finally { await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync(); }
     }
 
     [PostgresFact]
@@ -243,7 +243,36 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             using (var missing = await AttestAsync(a, empty, empty.Version)) Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
             await AssertInvariantsAsync();
         }
-        finally { await DecideAsync(a, "Price", false); }
+        finally { await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync(); }
+    }
+
+    [PostgresFact]
+    public async Task A_conflict_line_stays_pending_review_without_an_observation_and_a_verified_line_is_published()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            // A misassociated line (the amount is printed on another row) confirmed as is: private, with its reason, no observation.
+            var conflict = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(conflict, LineAmountAssociation.Conflict);
+            await ConfirmAsync(a, conflict);
+            var pending = Assert.Single(await SourcesAsync(conflict.Receipt));
+            Assert.Equal((PriceSourceStatus.PendingReview, "AmountAssociationUnverified", null),
+                (pending.Status, pending.Reason, pending.ObservationId));
+            Assert.Empty(await ObservationsAsync(catalog.Product));
+
+            // A verified line confirmed with the general opt-in on is published.
+            var verified = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(verified, LineAmountAssociation.Verified);
+            await ConfirmAsync(a, verified);
+            Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(Assert.Single(await SourcesAsync(verified.Receipt))));
+            Assert.Single(await ObservationsAsync(catalog.Product));
+            await AssertInvariantsAsync();
+        }
+        finally { await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync(); }
     }
 
     [PostgresFact]
@@ -288,7 +317,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             Assert.Equal(2, (await ObservationsAsync(catalog.Product)).Count(row => row.IsActive));
             await AssertInvariantsAsync();
         }
-        finally { await DecideAsync(a, "Price", false); }
+        finally { await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync(); }
     }
 
     // ---- Helpers -----------------------------------------------------------------------------------------------
@@ -321,6 +350,29 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
         var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
         return await db.PriceObservations.AsNoTracking().Where(row => row.ProductId == product).ToListAsync();
     }
+
+    /// <summary>The global MarketPriceTests invariant: every Published source rests on the current authorized Price authorization of its workspace.</summary>
+    private async Task AssertNoStaleAuthorizationAsync()
+    {
+        await using var connection = new NpgsqlConnection(factory.Connection);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT count(*) FROM personal.price_observation_sources s WHERE s.status = 'Published' AND NOT EXISTS
+                (SELECT 1 FROM personal.contribution_authorizations a WHERE a.workspace_id = s.workspace_id AND a.type = 'Price'
+                    AND a.scope_id IS NULL AND a.is_current AND a.is_authorized AND a.id = s.authorization_id)
+            """, connection);
+        Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+    }
+
+    /// <summary>
+    /// The fixture accounts are shared with MarketPriceTests, whose race test revokes by raw SQL and expects the workspace to hold no
+    /// live source of another test (a later grant would republish them under the new authorization). Withdraw what this test left.
+    /// </summary>
+    private Task WithdrawLeftoversAsync()
+        => ExecuteAsync("""
+            UPDATE personal.price_observation_sources SET status = 'Withdrawn', reason = 'TestCleanup'
+            WHERE workspace_id = @workspace AND status <> 'Withdrawn'
+            """, ("workspace", factory.AccountA.WorkspaceId!.Value));
 
     /// <summary>The projection invariants (same as MarketPriceTests), plus: no line of a revision has two sources under any rule.</summary>
     private async Task AssertInvariantsAsync()
@@ -407,9 +459,10 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
         => (await GetAsync(client, $"/api/v1/receipts/{draft.Receipt}/drafts/{draft.Id}")).GetProperty("lines").EnumerateArray()
             .Single(row => row.GetProperty("lineIdentityId").GetGuid() == draft.Line);
 
-    private static async Task<(Guid Revision, long ReceiptVersion)> ConfirmAsync(Client client, Draft draft)
+    private static async Task<(Guid Revision, long ReceiptVersion)> ConfirmAsync(Client client, Draft draft, Guid? basePublishedRevisionId = null)
     {
-        using var response = await SendAsync(client, HttpMethod.Post, $"/api/v1/receipts/{draft.Receipt}/drafts/{draft.Id}/confirm", new { }, draft.Version);
+        using var response = await SendAsync(client, HttpMethod.Post, $"/api/v1/receipts/{draft.Receipt}/drafts/{draft.Id}/confirm",
+            basePublishedRevisionId is null ? (object)new { } : new { basePublishedRevisionId, reason = "Synthetic amount review" }, draft.Version);
         Assert.True(response.StatusCode == HttpStatusCode.Created, await response.Content.ReadAsStringAsync());
         var body = await BodyAsync(response);
         return (body.GetProperty("revisionId").GetGuid(), body.GetProperty("receiptVersion").GetInt64());
