@@ -60,7 +60,7 @@ internal sealed class AliasCatalog(BasketDbContext db, CatalogWriter writer, Req
             {
                 if (!await db.RetailChains.AnyAsync(chain => chain.Id == input.ChainId && chain.Status == CatalogStatus.Verified, ct))
                     throw new CatalogApiException(422, "unknown_retail_chain");
-                if (input.StoreId is { } storeId && !await db.Stores.AnyAsync(store => store.Id == storeId && store.ChainId == input.ChainId, ct))
+                if (input.StoreId is { } storeId && !await db.VerifiedStores().AnyAsync(store => store.Id == storeId && store.ChainId == input.ChainId, ct))
                     throw new CatalogApiException(422, "store_chain_mismatch");
                 await RequireTargetAsync(input.ProductId, input.FormatId, alias.Status == CatalogStatus.Verified, normalized, ct);
                 db.GlobalReceiptAliases.Add(alias);
@@ -107,7 +107,7 @@ internal sealed class AliasCatalog(BasketDbContext db, CatalogWriter writer, Req
         {
             if (!await db.RetailChains.AnyAsync(chain => chain.Id == input.ChainId && chain.Status == CatalogStatus.Verified, ct))
                 throw new CatalogApiException(422, "unknown_retail_chain");
-            if (input.StoreId is { } storeId && !await db.Stores.AnyAsync(store => store.Id == storeId && store.ChainId == input.ChainId, ct))
+            if (input.StoreId is { } storeId && !await db.VerifiedStores().AnyAsync(store => store.Id == storeId && store.ChainId == input.ChainId, ct))
                 throw new CatalogApiException(422, "store_chain_mismatch");
             await RequireTargetAsync(input.ProductId, input.FormatId, true, normalized, ct);
             db.PrivateAliasOverrides.Add(row);

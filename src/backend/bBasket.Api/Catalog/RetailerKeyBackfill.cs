@@ -19,7 +19,8 @@ public sealed record RetailerKeyBackfillReport(string CorrelationId, int Chains,
 /// name key is left empty (unique per country), for a store the new key is kept; the record gets an open curator review item
 /// (<see cref="CollisionReason"/>) and the collision is reported to the caller, which logs it. The curator's decision is final: a chain
 /// that is no longer Verified, or whose collision item was resolved (acknowledged or deprecated), is not looked at again, so a later
-/// run neither reopens nor re-reports it. Last, the store search column is filled where it was never computed (no audit: derived index text).
+/// run neither reopens nor re-reports it. Last, the store search column is filled where it was never computed or was computed by another
+/// version of its rule (<see cref="StoreSearchText.Version"/>; no audit: derived index text).
 /// </summary>
 public static class RetailerKeyBackfill
 {
@@ -111,11 +112,14 @@ public static class RetailerKeyBackfill
             db.ChangeTracker.Clear();
         }
 
-        // 4. The store search column of rows written before it existed (stores saved above already got it from SaveChanges).
+        // 4. The store search column of rows written before it existed or with another version of its rule (stores saved above already
+        // got the current one from SaveChanges). Every refreshed row gets the current version, so the loop ends.
         var searchCount = 0;
         while (true)
         {
-            var batch = await db.Stores.Where(row => row.SearchText == null).OrderBy(row => row.Id).Take(500).ToArrayAsync(ct);
+            var batch = await db.Stores.Where(row => row.SearchText == null || row.SearchTextVersion == null ||
+                    row.SearchTextVersion != StoreSearchText.Version)
+                .OrderBy(row => row.Id).Take(500).ToArrayAsync(ct);
             if (batch.Length == 0) break;
             foreach (var store in batch) store.RefreshSearchText();
             searchCount += batch.Length;

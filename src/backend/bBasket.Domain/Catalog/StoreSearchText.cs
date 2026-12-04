@@ -14,6 +14,13 @@ public static class StoreSearchText
     /// <summary>Upper bound of the column: a 400-character address key plus city, postal code and code words.</summary>
     public const int MaxLength = 700;
 
+    /// <summary>
+    /// Version of the rule that builds the text: this class's own rule plus the address normalizer whose words it folds. Persisted per
+    /// store next to the text; the <c>--migrate</c> backfill recomputes every row whose version differs, so changing either rule (bump
+    /// the <c>search-v</c> part here for a change of this class) refreshes the column of existing stores.
+    /// </summary>
+    public const string Version = "search-v1/" + AddressNormalizer.Version;
+
     /// <summary>The search text of a store; empty (never null) when it has none of the parts, so a computed row is never visited again.</summary>
     public static string Of(string? normalizedAddress, string? city, string? postalCode, string? storeCode)
     {

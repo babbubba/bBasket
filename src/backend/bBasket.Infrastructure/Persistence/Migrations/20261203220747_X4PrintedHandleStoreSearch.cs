@@ -24,6 +24,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                 nullable: true);
 
             migrationBuilder.AddColumn<string>(
+                name: "search_text_version",
+                schema: "catalog",
+                table: "stores",
+                type: "character varying(64)",
+                maxLength: 64,
+                nullable: true);
+
+            migrationBuilder.AddColumn<string>(
                 name: "printed_merchant_handle",
                 schema: "personal",
                 table: "receipt_revisions",
@@ -138,6 +146,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropColumn(
                 name: "search_text",
+                schema: "catalog",
+                table: "stores");
+
+            migrationBuilder.DropColumn(
+                name: "search_text_version",
                 schema: "catalog",
                 table: "stores");
 

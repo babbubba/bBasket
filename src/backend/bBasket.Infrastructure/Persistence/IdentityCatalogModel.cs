@@ -104,6 +104,7 @@ internal static class IdentityCatalogModel
                 .HasDatabaseName("ix_stores_address_trgm");
             // Store search: one normalized column (address key, city, postal code, code words), filtered directly with LIKE '%word%'.
             store.Property(row => row.SearchText).HasMaxLength(700);
+            store.Property(row => row.SearchTextVersion).HasMaxLength(64);
             store.HasIndex(row => row.SearchText).HasMethod("gin").HasOperators("gin_trgm_ops")
                 .HasDatabaseName("ix_stores_search_text_trgm");
         });

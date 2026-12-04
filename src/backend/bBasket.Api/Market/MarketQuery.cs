@@ -48,11 +48,12 @@ internal sealed class MarketQuery(BasketDbContext db)
         var gramToKg = PriceUnits.ToBase(1m, PriceUnit.Gram);
         var query = from o in db.PriceObservations.AsNoTracking()
                     join p in db.CommercialProducts.AsNoTracking() on o.ProductId equals p.Id
-                    join s in db.Stores.AsNoTracking() on o.StoreId equals s.Id
+                    // One "verified store" rule (store and chain Verified), as everywhere else.
+                    join s in db.VerifiedStores() on o.StoreId equals s.Id
                     join c in db.RetailChains.AsNoTracking() on s.ChainId equals c.Id
                     join m in db.MerchandiseProducts.AsNoTracking() on p.MerchandiseProductId equals m.Id into merchandise
                     from m in merchandise.DefaultIfEmpty()
-                    where o.IsActive && p.Status == CatalogStatus.Verified && s.IsVerified && kinds.Contains(o.PromotionKind) &&
+                    where o.IsActive && p.Status == CatalogStatus.Verified && kinds.Contains(o.PromotionKind) &&
                         (o.FormatId == null || db.ProductFormats.Any(f => f.Id == o.FormatId && f.Status == CatalogStatus.Verified)) &&
                         db.PriceObservationSources.IgnoreQueryFilters().Any(source => source.ObservationId == o.Id &&
                             source.Status == PriceSourceStatus.Published && db.ContributionAuthorizations.IgnoreQueryFilters().Any(auth =>

@@ -49,8 +49,18 @@ public sealed class Store
     /// </summary>
     public string? SearchText { get; set; }
 
-    /// <summary>Recomputes <see cref="SearchText"/> from the current fields.</summary>
-    public void RefreshSearchText() => SearchText = bBasket.Domain.Catalog.StoreSearchText.Of(NormalizedAddress, City, PostalCode, VerifiedStoreCode);
+    /// <summary>
+    /// <see cref="bBasket.Domain.Catalog.StoreSearchText.Version"/> of the rule that computed <see cref="SearchText"/> (null: never
+    /// computed). The --migrate backfill recomputes rows whose version differs from the current one.
+    /// </summary>
+    public string? SearchTextVersion { get; set; }
+
+    /// <summary>Recomputes <see cref="SearchText"/> from the current fields, with the version of the rule used.</summary>
+    public void RefreshSearchText()
+    {
+        SearchText = bBasket.Domain.Catalog.StoreSearchText.Of(NormalizedAddress, City, PostalCode, VerifiedStoreCode);
+        SearchTextVersion = bBasket.Domain.Catalog.StoreSearchText.Version;
+    }
 
     /// <summary>
     /// Record status: Proposed (never verified), Verified, Conflicting (suspended for curator review) or Deprecated. The released

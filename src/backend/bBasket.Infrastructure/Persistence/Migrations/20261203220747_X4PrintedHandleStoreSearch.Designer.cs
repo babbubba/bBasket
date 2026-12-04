@@ -4301,6 +4301,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(700)")
                         .HasColumnName("search_text");
 
+                    b.Property<string>("SearchTextVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("search_text_version");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
