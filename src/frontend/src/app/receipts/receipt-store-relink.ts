@@ -6,7 +6,7 @@ import type { ReceiptRevisionView, SpendingReceiptsView, RetailerPrefillView, St
 import { ApiClient, RequestFailed } from '../shared/api-client';
 import { day } from '../shared/dates';
 import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
-import { explainProblem } from '../shared/problems';
+import { explainProblem, type ProblemContext } from '../shared/problems';
 import { RetailerDirectory } from '../shared/retailer-directory';
 import { relinkPendingReason, storeReason } from '../shared/store-text';
 import { StoreCandidates } from './store-candidates';
@@ -21,6 +21,8 @@ interface SameMerchant { key: string; items: Other[]; truncated: boolean; }
 const pageSize = 50;
 /** L'anteprima accetta al massimo 50 scontrini: questo più 49 altri. */
 const maxOthers = 49;
+/** Qui una richiesta troppo grande (413) è sempre una selezione di scontrini, non un testo. */
+const relinkContext: ProblemContext = { codes: { payload_too_large: 'Selezione troppo grande: riduci il numero di scontrini e riprova.' } };
 
 /**
  * Associazione del punto vendita a scontrini già pubblicati: scelta, anteprima di ciò che cambia (solo il punto vendita),
@@ -67,7 +69,7 @@ export class ReceiptStoreRelink {
   protected readonly available = computed(() => this.revision().isCurrent && this.revision().receiptStatus !== 'Voided');
   protected readonly currentStoreId = computed(() => this.revision().header.storeId);
   protected readonly merchant = computed(() => this.revision().header.merchantName);
-  /** Chiave opaca del gruppo «esercente stampato» (`pmk1:…`) della revisione: rimandata tale e quale, mai costruita dal client. */
+  /** Chiave opaca del gruppo «esercente stampato» (handle opaco di 22 caratteri) della revisione: rimandata tale e quale, mai costruita dal client. */
   protected readonly printedKey = computed(() => this.revision().printedKey);
   protected readonly self = computed(() => this.items().find(item => item.receiptId === this.receiptId()) ?? null);
   protected readonly more = computed(() => this.items().filter(item => item.receiptId !== this.receiptId()));
@@ -256,7 +258,7 @@ export class ReceiptStoreRelink {
       return;
     }
     if (error instanceof RequestFailed && (error.status === 412 || error.code === 'stale_revision')) this.stale.set(true);
-    this.error.set(explainProblem(error));
+    this.error.set(explainProblem(error, relinkContext));
   }
 
   private describeReceipt(receiptId: string): string {

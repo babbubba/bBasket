@@ -70,6 +70,18 @@ export function describeChainStore(chain: string | null | undefined, store: Stor
   return chain ? `${chain} · ${describeStore(store)}` : describeStore(store);
 }
 
+/**
+ * Testo per la ricerca dei punti vendita del server: vuoto significa «nessun filtro» (`null`); un testo senza almeno una parola
+ * di 2 caratteri il server lo rifiuta (422 `invalid_catalog_text`), quindi non è ancora cercabile (`undefined`).
+ */
+export function storeSearchText(text: string): string | null | undefined {
+  const q = text.trim();
+  if (!q) return null;
+  return /[\p{L}\p{N}]{2}/u.test(q) ? q : undefined;
+}
+
+export const storeSearchHint = 'Scrivi almeno 2 lettere o cifre di indirizzo, città, CAP o codice.';
+
 /** Vincoli dei campi che dipendono dal paese: CAP e partita IVA numerici solo dove lo sono davvero (Italia). */
 export function retailerFieldRules(country: string | null | undefined): { postalMax: number; postalMode: string; vatMode: string } {
   const italian = (country ?? '').trim().toUpperCase() === 'IT';

@@ -5,7 +5,7 @@ import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
 import { distinctUntilChanged, map } from 'rxjs';
 import { listMarketPrices, listPriceSources } from '../api/generated/sdk.gen';
 import type {
-  ListMarketPricesData, MarketPricesView, MarketPriceView, PriceSeriesBasis, PriceSourcesSummaryView,
+  ListMarketPricesData, MarketPricesView, MarketPriceView, PriceNotComparable, PriceSeriesBasis, PriceSourcesSummaryView,
 } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ApiClient } from '../shared/api-client';
@@ -71,12 +71,15 @@ function toFilters(query: MarketQuery, product: ProductChoice): MarketFilters {
   };
 }
 
-const comparisonReasons: Record<string, string> = {
-  'Incompatible basis': 'Scegli una sola base di confronto.',
-  'Incompatible currency': 'Scegli una sola valuta.',
-  'Different merchandise': 'Le osservazioni si riferiscono a prodotti non confrontabili.',
-  'Pack prices comparable only for the same format': 'Per confrontare i prezzi a confezione serve lo stesso formato verificato.',
-  'Promotion kind outside the comparison policy': 'Scegli una sola condizione di promozione.',
+/** Motivo per cui il server non ordina le osservazioni per prezzo: mappa esaustiva dell'enum del contratto. */
+const comparisonReasons: Record<PriceNotComparable, string> = {
+  NoObservations: 'Non ci sono osservazioni da confrontare.',
+  PriceUnknown: 'Alcune osservazioni non hanno un prezzo normalizzato: scegli una base di confronto o la qualità «prezzo normalizzato».',
+  PromotionOutsidePolicy: 'Scegli una sola condizione di promozione.',
+  DifferentMerchandise: 'Le osservazioni si riferiscono a prodotti non confrontabili.',
+  IncompatibleCurrency: 'Scegli una sola valuta.',
+  IncompatibleBasis: 'Scegli una sola base di confronto.',
+  PackFormatDiffers: 'Per confrontare i prezzi a confezione serve lo stesso formato verificato.',
 };
 
 /** «Mercato condiviso»: osservazioni pubblicate da tutti, solo per prodotti verificati; mai righe o scontrini privati. */
@@ -205,8 +208,8 @@ export class Market {
     this.reload(this.applied(), this.session.principal()?.workspaceId);
   }
 
-  protected reason(reason: string | null): string {
-    return (reason && comparisonReasons[reason]) || 'Le osservazioni disponibili hanno condizioni di confronto diverse.';
+  protected reason(reason: PriceNotComparable | null): string {
+    return reason ? comparisonReasons[reason] : 'Le osservazioni disponibili hanno condizioni di confronto diverse.';
   }
 
   /** Il contesto di ng-template non è tipizzato: il metodo riporta l'enum del contratto. */

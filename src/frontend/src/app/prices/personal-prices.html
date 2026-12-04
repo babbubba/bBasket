@@ -68,6 +68,12 @@
     <bb-empty-state class="results-state" kind="error" heading="Aggiornamento degli acquisti non riuscito" [description]="feedback()">
       <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button>
     </bb-empty-state>
+  } @else if (loaded() && !rows().length && next()) {
+    <!-- Il server esamina gli acquisti a blocchi: una pagina vuota con cursore non vuol dire che non ce ne siano altri. -->
+    <bb-empty-state class="results-state" heading="Nessun acquisto trovato finora"
+      description="Nessun acquisto con questi filtri nella parte di storico esaminata. Puoi continuare la ricerca negli acquisti più vecchi o cambiare i filtri.">
+      <button stateActions class="btn btn-secondary" type="button" [disabled]="busy()" (click)="more()">Continua la ricerca</button>
+    </bb-empty-state>
   } @else if (loaded() && !rows().length) {
     <bb-empty-state heading="Nessun acquisto trovato"
       description="Non ci sono acquisti confermati con questi filtri. Prova a cambiare testo, periodo o valuta, o a rimuovere i filtri su identificazione, promozione, base o formato." />
@@ -107,6 +113,9 @@
         }
       </ul>
       @if (next()) {
+        @if (emptyRound() && !busy()) {
+          <p class="muted results-more" role="status">Nessun altro acquisto nella parte di storico esaminata: puoi continuare negli acquisti più vecchi.</p>
+        }
         <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="more()">
           {{ busy() ? 'Caricamento…' : 'Carica altri acquisti' }}
         </button>

@@ -1,10 +1,10 @@
-import { afterNextRender, Component, effect, ElementRef, inject, Injector, input, OnInit, output, signal, untracked, viewChild } from '@angular/core';
+import { afterNextRender, Component, computed, effect, ElementRef, inject, Injector, input, OnInit, output, signal, untracked, viewChild } from '@angular/core';
 import { IonButton } from '@ionic/angular';
 import { getRetailChain, listRetailChains, searchStores } from '../api/generated/sdk.gen';
 import type { RetailChainView, StoreView } from '../api/generated/types.gen';
 import { latestRequest, withTicket } from '../shared/latest-request';
 import { explainProblem } from '../shared/problems';
-import { describeStore } from '../shared/store-text';
+import { describeStore, storeSearchHint, storeSearchText } from '../shared/store-text';
 import { ApiClient } from '../shared/api-client';
 
 const pageSize = 20;
@@ -41,6 +41,8 @@ export class StorePicker implements OnInit {
   protected readonly storeBusy = signal(false);
   protected readonly error = signal('');
   protected readonly describe = describeStore;
+  protected readonly storeTooShort = computed(() => storeSearchText(this.storeText()) === undefined);
+  protected readonly storeSearchHint = storeSearchHint;
   private readonly chainInput = viewChild<ElementRef<HTMLInputElement>>('chainInput');
   private readonly storeInput = viewChild<ElementRef<HTMLInputElement>>('storeInput');
 
@@ -94,6 +96,13 @@ export class StorePicker implements OnInit {
 
   protected typeStore(value: string): void {
     this.storeText.set(value);
+    if (storeSearchText(value) === undefined) {
+      // Testo non ancora cercabile: nessuna richiesta, l'elenco precedente non vale più per questo testo.
+      this.cancelStores();
+      this.stores.set(null);
+      this.next.set(null);
+      return;
+    }
     this.storeBusy.set(true);
     this.storeRequest.debounce(() => void this.searchStores(false));
   }
@@ -101,14 +110,14 @@ export class StorePicker implements OnInit {
   protected async searchStores(append: boolean): Promise<void> {
     const chain = this.chain();
     const cursor = append ? this.next() : null;
-    if (!chain || (append && !cursor)) return;
+    const q = storeSearchText(this.storeText());
+    if (!chain || (append && !cursor) || q === undefined) return;
     const ticket = this.storeRequest.begin();
     this.storeBusy.set(true);
     this.error.set('');
     try {
-      const q = this.storeText().trim() || undefined;
-      const { data } = await this.client.read(searchStores({ ...withTicket(this.client.options(), ticket),
-        query: { chainId: chain.id, q, limit: pageSize, cursor: cursor ?? undefined } }));
+      const { data } = await this.client.search(ticket.signal, headers => searchStores({ ...withTicket(this.client.options(), ticket),
+        headers, body: { chainId: chain.id, q, limit: pageSize, cursor } }));
       if (!ticket.current()) return;
       this.stores.update(current => append && current ? [...current, ...data.items] : data.items);
       this.next.set(data.nextCursor);

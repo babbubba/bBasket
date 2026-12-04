@@ -15,7 +15,7 @@ import type {
 import { ApiClient, RequestFailed } from '../shared/api-client';
 import { latestRequest, RequestTicket, withTicket } from '../shared/latest-request';
 import { RetailerDirectory } from '../shared/retailer-directory';
-import { catalogReviewReason, describeStore } from '../shared/store-text';
+import { catalogReviewReason, describeStore, storeSearchHint, storeSearchText } from '../shared/store-text';
 import { RetailerAdmin } from './retailer-admin';
 import { explainProblem, itemTypes } from '../shared/problems';
 import { ProductDirectory } from '../shared/product-directory';
@@ -273,9 +273,14 @@ export class Curation {
         found = (await this.client.read(listRetailerLegalEntities({ ...options, query: { q, limit: 10 } }))).data.map(legalChoice);
       } else if (item.type === 'Store') {
         const chainId = this.chainOf(this.payload(item));
+        const text = storeSearchText(q);
         if (!chainId) { found = []; }
-        else {
-          this.storeSearch.set({ chainId, q, next: null });
+        else if (!text) {
+          // Il server rifiuta un testo senza una parola di 2 caratteri: lo si dice invece di mostrare un errore generico.
+          found = [];
+          this.feedback.set(storeSearchHint);
+        } else {
+          this.storeSearch.set({ chainId, q: text, next: null });
           found = await this.storePage(ticket, false);
         }
       } else if (item.type === 'Brand') {
@@ -309,8 +314,8 @@ export class Curation {
   private async storePage(ticket: RequestTicket, append: boolean): Promise<Choice[]> {
     const state = this.storeSearch();
     if (!state || (append && !state.next)) return [];
-    const { data } = await this.client.read(searchStores({ ...withTicket(this.client.options(), ticket),
-      query: { chainId: state.chainId, q: state.q, limit: storePage, cursor: append ? state.next ?? undefined : undefined } }));
+    const { data } = await this.client.search(ticket.signal, headers => searchStores({ ...withTicket(this.client.options(), ticket),
+      headers, body: { chainId: state.chainId, q: state.q, limit: storePage, cursor: append ? state.next : null } }));
     if (!ticket.current()) return [];
     this.storeSearch.set({ ...state, next: data.nextCursor });
     this.moreStores.set(!!data.nextCursor);

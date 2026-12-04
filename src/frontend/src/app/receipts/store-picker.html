@@ -6,6 +6,7 @@
       <input #storeInput type="search" maxlength="120" [value]="storeText()" (input)="typeStore(storeInput.value)" autocomplete="off"
         [disabled]="disabled()">
     </label>
+    @if (storeTooShort()) { <p class="muted">{{ storeSearchHint }}</p> }
     @if (stores(); as found) {
       @if (!found.length && !storeBusy()) {
         <p class="muted">{{ storeText().trim() ? 'Nessun punto vendita dell’insegna corrisponde alla ricerca.' : 'Nessun punto vendita verificato per questa insegna. Puoi proporne uno nuovo.' }}</p>

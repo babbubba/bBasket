@@ -34,6 +34,8 @@ type PromotionFilter = keyof typeof personalPromotionFilters;
 
 const identities = Object.keys(identityLabels) as PersonalPriceIdentity[];
 const promotionFilters = Object.keys(personalPromotionFilters) as PromotionFilter[];
+/** Pagine vuote (con cursore) seguite in automatico in un solo caricamento, oltre la prima. */
+const emptyPagesFollowed = 4;
 
 /**
  * Filtri applicati, letti dall'indirizzo: sono l'unica fonte di verità di elenco, etichette e campi del form. L'indirizzo porta
@@ -103,6 +105,8 @@ export class PersonalPrices {
   protected readonly next = signal<string | null>(null);
   protected readonly busy = signal(false);
   protected readonly loaded = signal(false);
+  /** L'ultimo caricamento non ha trovato acquisti nella parte di storico esaminata, ma il server ne ha altri da esaminare. */
+  protected readonly emptyRound = signal(false);
   protected readonly feedback = signal('');
   /** Errore di validazione del periodo: legato ai campi data, non è un errore del server e non offre «Riprova». */
   protected readonly periodError = signal('');
@@ -208,6 +212,7 @@ export class PersonalPrices {
     this.rows.set([]);
     this.next.set(null);
     this.loaded.set(false);
+    this.emptyRound.set(false);
     this.feedback.set('');
     this.periodError.set('');
     this.listed = null;
@@ -222,18 +227,33 @@ export class PersonalPrices {
     void this.fetch(this.listed);
   }
 
+  /**
+   * Il server esamina un numero limitato di acquisti per richiesta: una pagina può tornare vuota con un cursore. Le pagine
+   * vuote si seguono da sole fino a {@link emptyPagesFollowed}, poi la scelta di continuare resta all'utente.
+   */
   private async fetch(filters: Filters, cursor?: string): Promise<void> {
     const ticket = this.requests.begin();
     this.busy.set(true);
     this.feedback.set('');
+    this.emptyRound.set(false);
     try {
-      const { data } = await this.client.read(listPersonalPrices({
-        ...withTicket(this.client.options(), ticket), query: { ...filters, cursor },
-      }));
-      if (!ticket.current()) return;
-      this.rows.update(current => cursor ? [...current, ...data.items] : data.items);
-      this.next.set(data.nextCursor);
-      this.loaded.set(true);
+      let pageCursor = cursor;
+      let append = cursor !== undefined;
+      let found = 0;
+      for (let page = 0; page <= emptyPagesFollowed; page += 1) {
+        const { data } = await this.client.read(listPersonalPrices({
+          ...withTicket(this.client.options(), ticket), query: { ...filters, cursor: pageCursor },
+        }));
+        if (!ticket.current()) return;
+        this.rows.update(current => append ? [...current, ...data.items] : data.items);
+        this.next.set(data.nextCursor);
+        this.loaded.set(true);
+        found += data.items.length;
+        if (found > 0 || !data.nextCursor) break;
+        pageCursor = data.nextCursor;
+        append = true;
+      }
+      this.emptyRound.set(found === 0 && this.next() !== null);
     } catch (error) {
       if (ticket.current()) this.feedback.set(explainProblem(error));
     } finally {

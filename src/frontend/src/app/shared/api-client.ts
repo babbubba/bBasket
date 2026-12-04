@@ -74,6 +74,17 @@ export class ApiClient {
     }
   }
 
+  /**
+   * Ricerca in POST (filtri nel corpo, così il testo cercato non finisce in URL e log): è una lettura, ma il server chiede il
+   * token CSRF per ogni POST. Nessun `Idempotency-Key` né `If-Match`. `signal` annulla anche la lettura del token.
+   */
+  async search<T>(signal: AbortSignal,
+    request: (headers: { 'X-CSRF-TOKEN': string }) => Promise<{ data?: T; error?: unknown; response?: Response }>) {
+    const options = this.options();
+    const token = (await this.read(getCsrf({ ...options, signal: AbortSignal.any([options.signal, signal]) }))).data.requestToken;
+    return this.read(request({ 'X-CSRF-TOKEN': token }));
+  }
+
   versioned<T>(operation: unknown, etag: string,
     request: (headers: { 'X-CSRF-TOKEN': string; 'If-Match': string; 'Idempotency-Key': string }) =>
       Promise<{ data?: T; error?: unknown; response?: Response }>) {

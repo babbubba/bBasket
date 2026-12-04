@@ -76,6 +76,7 @@
     <label class="field">Cerca tra i punti vendita (indirizzo, città, CAP o codice)
       <input #storeFilterInput class="input" type="search" maxlength="120" [value]="storeFilter()" (input)="filterStores(storeFilterInput.value)">
     </label>
+    @if (storeTooShort()) { <p class="muted">{{ storeSearchHint }}</p> }
     @if (storesBusy()) { <p role="status" class="muted">Ricerca dei punti vendita…</p> }
     @if (stores(); as found) {
       @if (!found.length && !storesBusy()) {
