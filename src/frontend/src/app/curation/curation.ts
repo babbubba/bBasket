@@ -154,18 +154,14 @@ export class Curation {
     this.queue.set((await this.client.read(listSubmittedProposalBundles({ ...this.client.options(), query: { limit: 50 } }))).data);
   }
 
-  /** Record sospesi con i nomi leggibili (prodotto, insegna, punto vendita, società); come {@link fetchQueue}, senza guardia. */
+  /**
+   * Record sospesi; ognuno porta il proprio nome leggibile (`recordLabel`) letto dal server in qualunque stato, perché le letture
+   * pubbliche restituiscono solo record verificati. Come {@link fetchQueue}, senza guardia.
+   */
   private async fetchRecords(): Promise<void> {
     const { data } = await this.client.read(listCatalogReviewItems({ ...this.client.options(),
       query: { includeResolved: this.showResolved(), limit: 50 } }));
     this.records.set(data);
-    const ids = (type: string) => data.filter(row => row.entityType === type).map(row => row.entityId);
-    await Promise.all([
-      this.directory.ensure(ids('CommercialProduct')),
-      this.retailers.ensureChains(ids('RetailChain')),
-      this.retailers.ensureStores(ids('Store')),
-      this.retailers.ensureLegalEntities(ids('RetailerLegalEntity')),
-    ]);
   }
 
   protected toggleResolved(): void {
@@ -450,15 +446,12 @@ export class Curation {
     catch (error) { this.feedback.set(`Elenco delle proposte non aggiornato: ${explainProblem(error)}`); }
   }
 
-  /** Nome leggibile del record sospeso; l'identificativo resta solo come dato secondario nel modello. */
+  /**
+   * Nome leggibile del record sospeso, dal server; senza nome (altri tipi di record, record non più presente) resta il tipo.
+   * L'identificativo è solo un dato secondario nella riga.
+   */
   protected recordTitle(row: CatalogReviewItemView): string {
-    switch (row.entityType) {
-      case 'CommercialProduct': return this.directory.name(row.entityId);
-      case 'RetailChain': return this.retailers.chainName(row.entityId);
-      case 'Store': return this.retailers.storeLabel(row.entityId);
-      case 'RetailerLegalEntity': return this.retailers.legalName(row.entityId);
-      default: return this.types[row.entityType] ?? 'Record del catalogo';
-    }
+    return row.recordLabel?.trim() || (this.types[row.entityType] ?? 'Record del catalogo');
   }
 
   protected recordId(row: CatalogReviewItemView): string {

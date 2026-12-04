@@ -1,13 +1,14 @@
 import { inject, Injectable, signal } from '@angular/core';
-import { getRetailChain, getRetailerLegalEntity, getStore } from '../api/generated/sdk.gen';
-import type { RetailChainView, RetailerLegalEntityView, StoreView } from '../api/generated/types.gen';
+import { getRetailChain, getStore } from '../api/generated/sdk.gen';
+import type { RetailChainView, StoreView } from '../api/generated/types.gen';
 import { ApiClient } from './api-client';
 import { describeChainStore } from './store-text';
 
 /**
  * Cache per componente di insegne e punti vendita globali, così gli elenchi mostrano nomi e non identificatori.
  * Solo le letture riuscite restano in cache: un errore viene mostrato come «non disponibile» ma la richiesta successiva
- * dello stesso id riprova.
+ * dello stesso id riprova. Legge solo record verificati (letture pubbliche): i record sospesi da rivedere arrivano già col
+ * nome dal server (`recordLabel` delle voci di revisione).
  */
 @Injectable()
 export class RetailerDirectory {
@@ -15,7 +16,6 @@ export class RetailerDirectory {
   private readonly pending = new Set<string>();
   readonly chains = signal<ReadonlyMap<string, RetailChainView>>(new Map());
   readonly stores = signal<ReadonlyMap<string, StoreView>>(new Map());
-  readonly legalEntities = signal<ReadonlyMap<string, RetailerLegalEntityView>>(new Map());
   private readonly failed = signal<ReadonlySet<string>>(new Set());
 
   async ensureStores(ids: Iterable<string | null | undefined>): Promise<void> {
@@ -27,11 +27,6 @@ export class RetailerDirectory {
   async ensureChains(ids: Iterable<string | null | undefined>): Promise<void> {
     const loaded = await this.load(this.fresh(ids, this.chains()), id => getRetailChain({ ...this.client.options(), path: { id } }));
     if (loaded.length) this.chains.update(current => new Map([...current, ...loaded.map(chain => [chain.id, chain] as const)]));
-  }
-
-  async ensureLegalEntities(ids: Iterable<string | null | undefined>): Promise<void> {
-    const loaded = await this.load(this.fresh(ids, this.legalEntities()), id => getRetailerLegalEntity({ ...this.client.options(), path: { id } }));
-    if (loaded.length) this.legalEntities.update(current => new Map([...current, ...loaded.map(legal => [legal.id, legal] as const)]));
   }
 
   /**
@@ -49,13 +44,6 @@ export class RetailerDirectory {
     const chain = this.chains().get(id);
     if (chain) return chain.canonicalName;
     return this.failed().has(id) ? 'Insegna non disponibile' : 'Caricamento…';
-  }
-
-  legalName(id: string | null | undefined): string {
-    if (!id) return '';
-    const legal = this.legalEntities().get(id);
-    if (legal) return legal.vatNumber ? `${legal.legalName} · P. IVA ${legal.vatNumber}` : legal.legalName;
-    return this.failed().has(id) ? 'Società non disponibile' : 'Caricamento…';
   }
 
   /** «Insegna · indirizzo, città (codice)» oppure un segnaposto finché il record non è stato letto. */
