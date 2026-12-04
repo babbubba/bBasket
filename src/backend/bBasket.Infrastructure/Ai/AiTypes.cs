@@ -78,8 +78,28 @@ public sealed record AiModelPin(AiSpecialist Specialist, AiProviderKind Provider
 /// version of the very connection (URL and key) it is about to use and refuses on a difference, so a change between the check and the
 /// call cannot send the job to another endpoint or with another key. Null = no fence (direct calls, fake, probe).
 /// </param>
+/// <param name="Trace">
+/// Filled by the provider at the moment the request leaves the process (ADR-35), so the usage ledger knows what was sent even
+/// when no result comes back (timeout, cancellation, transport error). Null = the caller does not meter the call.
+/// </param>
 public sealed record AiRequest(AiModelPin Pin, Guid CorrelationId, string Instructions, JsonElement Schema,
-    AiInput Input, int MaxOutputTokens, long? SettingsVersion = null);
+    AiInput Input, int MaxOutputTokens, long? SettingsVersion = null, AiDispatchTrace? Trace = null);
+
+/// <summary>
+/// What a provider recorded when it sent a request. Written just before the request leaves the process, from the same connection
+/// snapshot that built the body; read by the caller after the call ended in any way. A null field = nothing was sent.
+/// </summary>
+public sealed class AiDispatchTrace
+{
+    private string? dataPolicy;
+
+    /// <summary>The data policy (<see cref="AiDataModes"/> name) the request body carried; null when no request was sent.</summary>
+    public string? DataPolicy => Volatile.Read(ref dataPolicy);
+
+    internal void Sent(AiDataMode mode) => Volatile.Write(ref dataPolicy, AiDataModes.Name(mode));
+
+    public override string ToString() => nameof(AiDispatchTrace);
+}
 
 /// <summary>
 /// Provider answer. Usage is kept on failures too (truncation, model mismatch, schema errors): a billed but rejected

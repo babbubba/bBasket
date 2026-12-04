@@ -72,3 +72,40 @@ X4 era già su `dev` (`85192da`, con `X4Retailers`, `X4PrintedMerchantKey`, `X4P
 
 ## Ripresa
 Prossimo: integrazione su `dev` **solo con autorizzazione** e dopo X4/EV (procedura sopra); poi CI e aggiornamento dell'ambiente personale (RUNBOOK-aggiornamento, autorizzazione separata: la migrazione è additiva e il default è protetto, quindi nessun cambio di comportamento al primo avvio). Con una chiave dedicata e autorizzazione di spesa, un probe breve di un modello `:free` in permissiva chiuderebbe la verifica live (rientra in OR-G2/OR-G4). Da non rifare: OR10 (P1/P2), UI, ADR-35. Checklist: diff reviewed, tests recorded, secrets excluded, handoff persisted. Container di test `bbasket-or11-test-pg` (porta 54711) e worktree `bBasket-or11` vanno rimossi a chiusura (`docker rm -f bbasket-or11-test-pg`, `git worktree remove`).
+
+## OR11-fix (2026-12-04, subagente)
+
+- Autore/ruolo: subagente OR11-fix (assegnato dal coordinatore); modello effettivo claude-opus-5-5, effort Unknown; escalation 0; usage NOT AVAILABLE.
+- Branch/worktree: `fix/or11-review` in `C:\source\repos\babbubba\bBasket-evE`, da `origin/dev` `96adc4a`. Commit: `78a4412` (fix backend), `c9071a1` (fix frontend), `a910c3b` (test), più il commit docs di questa sezione. Nessuna migrazione: nessuna tabella o colonna nuova.
+- Input: [decisioni del coordinatore](../reviews/20261204-OR11-decisions.md), [review architettura](../reviews/20261204-OR11-review-architecture.md), [review sicurezza](../reviews/20261204-OR11-review-security.md) (committate con questo lavoro). TASKBOARD e LATEST non toccati.
+
+| Decisione | Modifica | Prova |
+|---|---|---|
+| M1: istantanea non aggiornata dopo il commit | `AiProviderSettingsStore`: righe lette sotto l'advisory lock (non tracciate) più la riga scritta; commit con `CancellationToken.None` (`CommitAsync`); dopo il commit `Publish` applica quelle righe con `AiProviderSettings.ApplyCommitted` (nessun accesso al DB, nessun token). Un errore del commit o dell'applicazione chiama `Invalidate()`: l'istantanea scade e la lettura successiva ricarica dal DB (la revisione continua, la cache Sparky non riusa client vecchi). `ApplyCommitted` non riporta mai indietro la versione di un provider (due salvataggi applicati fuori ordine). Una ricarica dal DB che cambia versione notifica `Changed` come un salvataggio. | `A_committed_policy_change_is_applied_even_when_the_request_is_cancelled_or_fails_after_the_commit` (interceptor EF dopo il commit: annullamento, poi chiamata OpenRouter `deny`/`zdr:true` e GET con la nuova versione; errore riportato dal commit, poi ricarica dal DB con la policy committata). Con il vecchio `ApplyAsync(token)` il test fallisce con `OperationCanceledException` (controllo per mutazione) |
+| Audit dopo il commit | 7101/7102 scritti subito dopo il commit, prima dell'applicazione; commit con esito incerto: Warning 7104 con il cambio tentato; ogni caricamento dal DB con OpenRouter permissiva: Warning 7103 (`AiProviderSettings.WarnIfPermissive`), e le impostazioni sono caricate all'avvio da `AiDataPolicyStartupCheck` (hosted service, fuori dal percorso di avvio). Tabella durevole: non fatta (decisione) | stesso test: righe 7102, 7104 e 7103 nei log catturati |
+| M2: `data_policy` nullo su timeout/annullamento dopo l'invio | `AiDispatchTrace` su `AiRequest.Trace`: `OpenRouterProvider` la imposta subito prima di `SendAsync` dalla stessa istantanea di connessione del corpo; `AiHarness` e `AiModelProbe` la passano a `CompleteAsync`/`AbortAsync`; `FinishAsync` scrive la policy inviata (fallback: quella sul risultato) solo se la chiamata è partita | `Pinned_jobs_are_fenced_across_a_mode_change_and_the_ledger_keeps_the_policy_of_a_call_cut_by_the_job_deadline` (provider bloccato oltre la scadenza del job: `Unknown`/`Timeout`/`permissive`); `A_call_cancelled_after_it_left_records_the_policy_it_was_sent_with_and_a_call_never_sent_records_none`. Senza la traccia entrambi falliscono (mutazione) |
+| Proprietà JSON duplicate | `AiProviderSettingsEndpoints.StrictBodyJson`: opzioni dell'app con `AllowDuplicateProperties = false` per PUT e test di connessione → 400 `invalid_settings` | asserzione aggiunta a `The_data_policy_is_protected_by_default_...` (`acknowledgeDataMode` ripetuto) |
+| Catalogo errori frontend | `ai-provider-card.ts`: `explainProblem` + `ProblemContext` (host consentiti, 412 con ricarica, 429 del test); resta locale solo `FIELD_BY_CODE`. `problems.ts`: sezione «Amministrazione AI» con i codici del provider | `lint`, `typecheck`, `build` |
+| Accessibilità card | nessun `role="radiogroup"`, nessun `aria-label` sui radio (nome = etichetta); suggerimenti con `aria-describedby` (testo nascosto al nome, letto come descrizione); casella di conferma descritta da `data-warning-{provider}` | revisione del template; browser NOT RUN (vedi sotto) |
+| Test mancanti (c), (d) | (c) `Calls_expose_the_data_policy_each_openrouter_call_was_sent_with`; (d) fence end-to-end con router e provider reali via `RunReservedAsync` (stesso percorso di `RunForJobAsync` dopo la risoluzione del pin) nel test M2 sopra | suite |
+| INFO processo singolo, INFO avviso ai proprietari | documentati in ADR-35 (assunto di un solo processo API; avviso accettato per l'installazione personale, resta OR-G4) | — |
+
+### Comandi
+| Comando | Ambiente | Exit | Esito |
+|---|---|---|---|
+| `dotnet build src/backend/bBasket.sln` | container `mcr.microsoft.com/dotnet/sdk:10.0.404`, PostgreSQL 18.7 effimero `bbasket-x4-test-pg` | 0 | 0 warning, 0 errori |
+| `dotnet test tests/bBasket.Api.Tests --filter AiProviderSettings\|AiUsage\|OpenRouterDataMode\|AiModelProbe\|AiHarness` | idem | 0 | 130/130 |
+| Controlli per mutazione (ledger senza traccia; vecchia rilettura col token) | idem | 1 atteso | i nuovi test falliscono, poi codice ripristinato |
+| `dotnet test tests/bBasket.Api.Tests` (suite completa) | idem | 0 | 1090 passati, 1 ignorato, 1091 totali |
+| `npm ci`, `api:check`, `lint` (con `routes:check`), `typecheck`, `build` in `src/frontend` | node locale | 0/0/0/0/0 | contratto API invariato: `api:generate` non necessario |
+| Browser desktop/mobile | — | — | NOT RUN: nessuno stack in esecuzione in questo worktree; la modifica UI è solo di attributi ARIA e di testi, coperta da typecheck/build |
+
+### Rischi residui
+- Una riga `Pending` lasciata da un crash del processo durante la chiamata resta senza policy (diventa `Unknown`/`Interrupted`).
+- Commit con esito incerto: la risposta è un errore anche se il cambio può essere attivo; il processo ricarica dal DB e il log 7104/7103 lo dice, ma l'amministratore deve ricaricare il pannello.
+- Un solo processo API (ADR-35): con repliche o worker separati serve polling/`LISTEN/NOTIFY`.
+- Audit solo nei log (rotazione `json-file`, persi alla ricreazione del container): tabella durevole rinviata per decisione.
+- Live OpenRouter e stack reale NOT RUN (OR-G2/OR-G4 restano BLOCKED).
+
+### Ripresa
+Review del coordinatore e integrazione di `fix/or11-review` su `dev` secondo WORKFLOW (solo con autorizzazione), poi release v0.1.0-beta.3. Checklist: diff rivisto, test registrati, segreti esclusi (scansione del diff), handoff persistito.

@@ -199,6 +199,9 @@ internal sealed class AiProviderSettings
 {
     private static readonly AiProviderKind[] Configurable = [AiProviderKind.OpenRouter, AiProviderKind.Sparky];
     private const long RetryAfterFailureMs = 5000;
+    /// <summary>Expiry of an invalidated snapshot: already past (0 means "never expires").</summary>
+    private const long ExpiredTick = long.MinValue;
+    private static readonly EventId PermissiveInForceEvent = new(7103, "AiProviderDataPolicyPermissiveInForce");
 
     private sealed record Snapshot(IReadOnlyDictionary<AiProviderKind, AiProviderEffective> Effective, long Revision, long ExpiresAtTick);
 
@@ -319,8 +322,28 @@ internal sealed class AiProviderSettings
             updatedAt, updatedBy);
     }
 
-    /// <summary>Replaces the cached view with the given stored rows (after a save or a reset) and notifies subscribers.</summary>
-    public void Apply(IReadOnlyCollection<AiProviderSettingsRow> rows)
+    /// <summary>Replaces the cached view with the given stored rows and notifies subscribers.</summary>
+    public void Apply(IReadOnlyCollection<AiProviderSettingsRow> rows) => Replace(rows, keepNewer: false);
+
+    /// <summary>
+    /// Applies the rows of a committed save or reset, as read inside its write transaction (no database access, nothing to cancel).
+    /// A provider never steps back to an older version: a save that committed later may already have been applied.
+    /// </summary>
+    public void ApplyCommitted(IReadOnlyCollection<AiProviderSettingsRow> rows) => Replace(rows, keepNewer: true);
+
+    /// <summary>
+    /// Expires the cached view after a failure that followed a commit: the next read reloads it from the database, so a committed
+    /// change (a data policy included) can never stay unapplied in this process. The revision keeps counting.
+    /// </summary>
+    public void Invalidate()
+    {
+        lock (gate)
+        {
+            if (snapshot is { } current) snapshot = current with { ExpiresAtTick = ExpiredTick };
+        }
+    }
+
+    private void Replace(IReadOnlyCollection<AiProviderSettingsRow> rows, bool keepNewer)
     {
         Snapshot? previous;
         Snapshot next;
@@ -328,8 +351,21 @@ internal sealed class AiProviderSettings
         {
             previous = snapshot;
             next = Build(rows, (previous?.Revision ?? 0) + 1, 0);
+            if (keepNewer && previous is not null)
+            {
+                next = next with
+                {
+                    Effective = Configurable.ToDictionary(kind => kind, kind =>
+                        previous.Effective[kind].Version > next.Effective[kind].Version ? previous.Effective[kind] : next.Effective[kind])
+                };
+            }
             snapshot = next;
         }
+        Notify(previous, next);
+    }
+
+    private void Notify(Snapshot? previous, Snapshot next)
+    {
         foreach (var kind in Configurable)
         {
             if (previous is null || previous.Effective[kind].Version != next.Effective[kind].Version ||
@@ -346,49 +382,83 @@ internal sealed class AiProviderSettings
     {
         var current = snapshot;
         if (current is not null && (current.ExpiresAtTick == 0 || Environment.TickCount64 < current.ExpiresAtTick)) return current;
-        lock (gate)
+        Snapshot? reloaded = null;
+        Snapshot? replaced = null;
+        try
         {
-            current = snapshot;
-            if (current is not null && (current.ExpiresAtTick == 0 || Environment.TickCount64 < current.ExpiresAtTick)) return current;
-            var revision = (current?.Revision ?? 0) + 1;
-            if (scopes is null) return snapshot = Build([], revision, 0);
-            try
+            lock (gate)
             {
-                using var scope = scopes.CreateScope();
-                var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
-                var rows = db.Set<AiProviderSettingsRow>().AsNoTracking().ToList();
-                return snapshot = Build(rows, revision, 0);
+                current = snapshot;
+                if (current is not null && (current.ExpiresAtTick == 0 || Environment.TickCount64 < current.ExpiresAtTick)) return current;
+                return LoadLocked(current, out reloaded, out replaced);
             }
-            catch (Exception exception) when (exception is not OutOfMemoryException)
+        }
+        finally
+        {
+            // Outside the lock: subscribers (catalog reset) must not run under it. A reload after an invalidation or a failed read
+            // may bring another version: what was learned with the old one is dropped, as after a save.
+            if (reloaded is not null && replaced is not null) Notify(replaced, reloaded);
+        }
+    }
+
+    private Snapshot LoadLocked(Snapshot? current, out Snapshot? reloaded, out Snapshot? replaced)
+    {
+        reloaded = null;
+        replaced = current;
+        var revision = (current?.Revision ?? 0) + 1;
+        if (scopes is null) return snapshot = Build([], revision, 0);
+        try
+        {
+            using var scope = scopes.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var rows = db.Set<AiProviderSettingsRow>().AsNoTracking().ToList();
+            reloaded = snapshot = Build(rows, revision, 0);
+            WarnIfPermissive(reloaded);
+            return reloaded;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            var now = Environment.TickCount64;
+            if (IsMissingTable(exception))
             {
-                var now = Environment.TickCount64;
-                if (IsMissingTable(exception))
-                {
-                    // Not migrated yet: there cannot be any override, so the deployment configuration is the whole truth; retry soon.
-                    if (now - lastFailureLoggedTick > 60_000)
-                    {
-                        lastFailureLoggedTick = now;
-                        logger.LogWarning("AI provider settings table is missing; using the deployment configuration.");
-                    }
-                    return snapshot = Build([], revision, now + RetryAfterFailureMs);
-                }
-                // Any other read failure: an override (a disabled provider, another URL or key) may exist and cannot be seen, so the
-                // configurable providers are treated as not configured instead of falling back to the deployment values. Versions
-                // are kept so the fence of pinned jobs is unchanged. Retry soon.
+                // Not migrated yet: there cannot be any override, so the deployment configuration is the whole truth; retry soon.
                 if (now - lastFailureLoggedTick > 60_000)
                 {
                     lastFailureLoggedTick = now;
-                    logger.LogWarning("AI provider settings could not be read from the database ({Type}); the configurable providers are treated as not configured until it can be read.",
-                        exception.GetType().Name);
+                    logger.LogWarning("AI provider settings table is missing; using the deployment configuration.");
                 }
-                var unreadable = Configurable.ToDictionary(kind => kind, kind => Resolve(kind, null) with
-                {
-                    BaseUrl = null, UrlAllowed = false, ApiKey = null, KeySource = AiKeySource.None, KeyUnreadable = false,
-                    Version = current is not null && current.Effective.TryGetValue(kind, out var known) ? known.Version : 0
-                });
-                return snapshot = new Snapshot(unreadable, revision, now + RetryAfterFailureMs);
+                return snapshot = Build([], revision, now + RetryAfterFailureMs);
             }
+            // Any other read failure: an override (a disabled provider, another URL or key) may exist and cannot be seen, so the
+            // configurable providers are treated as not configured instead of falling back to the deployment values. Versions
+            // are kept so the fence of pinned jobs is unchanged. Retry soon.
+            if (now - lastFailureLoggedTick > 60_000)
+            {
+                lastFailureLoggedTick = now;
+                logger.LogWarning("AI provider settings could not be read from the database ({Type}); the configurable providers are treated as not configured until it can be read.",
+                    exception.GetType().Name);
+            }
+            var unreadable = Configurable.ToDictionary(kind => kind, kind => Resolve(kind, null) with
+            {
+                BaseUrl = null, UrlAllowed = false, ApiKey = null, KeySource = AiKeySource.None, KeyUnreadable = false,
+                Version = current is not null && current.Effective.TryGetValue(kind, out var known) ? known.Version : 0
+            });
+            return snapshot = new Snapshot(unreadable, revision, now + RetryAfterFailureMs);
         }
+    }
+
+    /// <summary>
+    /// Every load from the database (process start, reload after an invalidation) states a permissive OpenRouter policy as a warning
+    /// (ADR-35): it is an explicit admin choice, but one that must stay visible in the logs of every run, not only at the change.
+    /// </summary>
+    private void WarnIfPermissive(Snapshot loaded)
+    {
+        var openRouter = loaded.Effective[AiProviderKind.OpenRouter];
+        if (openRouter.DataMode != AiDataMode.Permissive) return;
+        logger.Log(LogLevel.Warning, PermissiveInForceEvent,
+            "AI provider data policy in force: provider {Provider} is {DataPolicy} (data_collection {DataCollection}, zdr {Zdr}), set by {ActorId} at {At}; version {Version}.",
+            AiProviderKind.OpenRouter, AiDataModes.PermissiveName, AiDataModes.DataCollection(AiDataMode.Permissive),
+            AiDataModes.Zdr(AiDataMode.Permissive), openRouter.UpdatedBy, openRouter.UpdatedAt, openRouter.Version);
     }
 
     /// <summary>PostgreSQL 42P01 (undefined table) anywhere in the exception chain.</summary>
@@ -412,4 +482,19 @@ internal sealed class AiProviderSettings
         }
         return new Snapshot(effective, revision, expiresAtTick);
     }
+}
+
+/// <summary>
+/// Loads the provider settings once when the API starts, so the data policy in force is stated in the log of every run (a permissive
+/// OpenRouter policy is a warning, ADR-35) instead of only at the first AI call. Runs off the startup path: it never delays the host.
+/// </summary>
+internal sealed class AiDataPolicyStartupCheck(AiProviderSettings settings) : Microsoft.Extensions.Hosting.IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        _ = Task.Run(() => settings.Get(AiProviderKind.OpenRouter), CancellationToken.None);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

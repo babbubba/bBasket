@@ -6,6 +6,7 @@ import {
 } from '../api/generated/sdk.gen';
 import type { ApiKeyActionDto, ConnectionTestDto, DataModeDto, ProviderSettingsDto, SaveProviderSettings } from '../api/generated/types.gen';
 import { ApiClient, RequestFailed } from '../shared/api-client';
+import { explainProblem, type ProblemContext } from '../shared/problems';
 import { dateTime, toNumber } from './ai-format';
 
 const SOURCE: Record<string, string> = { database: 'database (impostato da amministratore)', deployment: 'configurazione del deploy', default: 'valore predefinito' };
@@ -22,34 +23,32 @@ const TEST: Record<string, string> = {
 };
 
 type DataMode = DataModeDto;
+type ProviderField = 'url' | 'apiKey' | 'dataMode' | '';
 
-function explainProvider(error: unknown, hosts: { cloud: boolean; allowed: string[] } = { cloud: true, allowed: [] }): { message: string; field: 'url' | 'apiKey' | 'dataMode' | '' } {
-  if (!(error instanceof RequestFailed)) return { message: 'Operazione non riuscita. Puoi riprovare.', field: '' };
-  const url = (message: string) => ({ message, field: 'url' as const });
-  switch (error.code) {
-    case 'invalid_url': return url('URL non valido.');
-    case 'url_too_long': return url('URL troppo lungo.');
-    case 'url_scheme_not_allowed': return url('Schema non consentito: OpenRouter richiede https.');
-    case 'url_credentials_not_allowed': return url('L’URL non deve contenere utente o password.');
-    case 'url_query_not_allowed': return url('L’URL non deve contenere parametri o frammenti.');
-    case 'url_path_invalid': return url('Percorso non valido (llama.cpp usa il percorso /v1).');
-    case 'url_host_not_allowed': return url(hosts.allowed.length ? `Host non consentito. Usa uno degli host elencati: ${hosts.allowed.join(', ')}.`
-      : hosts.cloud ? 'Solo l’host predefinito (openrouter.ai) o gli host autorizzati dal deploy.' : 'Host non consentito dalla configurazione del deploy (es. loopback).');
-    case 'invalid_api_key': return { message: 'Chiave non valida: niente spazi o caratteri di controllo.', field: 'apiKey' };
-    case 'api_key_required': return { message: 'L’URL punta a un host diverso: la chiave corrente non viene trasferita. Inserisci una nuova chiave oppure scegli “Rimuovi”.', field: 'apiKey' };
-    case 'data_mode_ack_required': return { message: 'Per passare alla modalità permissiva conferma di aver letto le conseguenze.', field: 'dataMode' };
-    case 'data_mode_not_supported': return { message: 'La policy sui dati è prevista solo per OpenRouter.', field: '' };
-    case 'provider_not_applicable': return { message: 'Questo provider non è applicabile nella modalità del deploy.', field: '' };
-    case 'if_match_required': case 'invalid_if_match': return { message: 'Errore interno del client: ricarica la pagina.', field: '' };
-  }
-  switch (error.status) {
-    case 401: return { message: 'Sessione scaduta. Accedi di nuovo.', field: '' };
-    case 403: return { message: 'Non hai i permessi per modificare la configurazione AI.', field: '' };
-    case 412: return { message: 'Le impostazioni sono state modificate da qualcun altro. Ho ricaricato i valori correnti: ricontrolla e salva di nuovo.', field: '' };
-    case 429: return { message: 'Troppe prove di connessione: attendi circa un minuto.', field: '' };
-    case 503: return { message: 'Servizio non disponibile. Puoi riprovare più tardi.', field: '' };
-    default: return { message: 'Operazione non riuscita. Puoi riprovare.', field: '' };
-  }
+/** Only the routing of an error to its form field is local; the messages come from the shared catalogue (shared/problems.ts). */
+const FIELD_BY_CODE: Readonly<Record<string, ProviderField>> = {
+  invalid_url: 'url', url_too_long: 'url', url_scheme_not_allowed: 'url', url_credentials_not_allowed: 'url',
+  url_query_not_allowed: 'url', url_path_invalid: 'url', url_host_not_allowed: 'url',
+  invalid_api_key: 'apiKey', api_key_required: 'apiKey', data_mode_ack_required: 'dataMode',
+};
+
+/** What only this card knows: the hosts the deploy allows, the reload it does on 412, and that its only 429 is the connection test. */
+function providerContext(hosts: { cloud: boolean; allowed: string[] }): ProblemContext {
+  return {
+    codes: {
+      url_host_not_allowed: hosts.allowed.length ? `Host non consentito. Usa uno degli host elencati: ${hosts.allowed.join(', ')}.`
+        : hosts.cloud ? 'Solo l’host predefinito (openrouter.ai) o gli host autorizzati dal deploy.' : 'Host non consentito dalla configurazione del deploy (es. loopback).',
+    },
+    statuses: {
+      412: 'Le impostazioni sono state modificate da qualcun altro. Ho ricaricato i valori correnti: ricontrolla e salva di nuovo.',
+      429: 'Troppe prove di connessione: attendi circa un minuto.',
+    },
+  };
+}
+
+function explainProvider(error: unknown, hosts: { cloud: boolean; allowed: string[] } = { cloud: true, allowed: [] }): { message: string; field: ProviderField } {
+  const field = error instanceof RequestFailed ? FIELD_BY_CODE[error.code] ?? '' : '';
+  return { message: explainProblem(error, providerContext(hosts)), field };
 }
 
 function hostOf(value: string | null | undefined): string {

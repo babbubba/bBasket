@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -8,6 +9,7 @@ using bBasket.Infrastructure.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -279,7 +281,7 @@ public sealed class AiProviderSettingsTests
          "usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12,"cost":0.0001}}
         """;
 
-    private static AiRequest ProductRequest(string model)
+    internal static AiRequest ProductRequest(string model)
     {
         var pin = new AiModelPin(AiSpecialist.ProductResolver, AiProviderKind.OpenRouter, model, model, true,
             AiContracts.VersionFor(AiSpecialist.ProductResolver));
@@ -1170,6 +1172,17 @@ public sealed class AiProviderSettingsHttpTests(IdentityDatabase factory)
             Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "allow" }, current)).Item1);
             Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = 1 }, current)).Item1);
             Assert.Equal(HttpStatusCode.BadRequest, (await PutAsync(new { url = AiProviderUrl.OpenRouterDefault, enabled = true, dataMode = "PERMISSIVE" }, current)).Item1);
+            // A repeated member is refused, not read "last one wins": a proxy or a log reading the first one would see another consent.
+            using (var duplicated = new HttpRequestMessage(HttpMethod.Put, Url("OpenRouter")))
+            {
+                duplicated.Content = new StringContent(
+                    $$"""{"url":"{{AiProviderUrl.OpenRouterDefault}}","enabled":true,"dataMode":"permissive","acknowledgeDataMode":false,"acknowledgeDataMode":true}""",
+                    System.Text.Encoding.UTF8, "application/json");
+                duplicated.Headers.IfMatch.Add(new EntityTagHeaderValue(current));
+                duplicated.Headers.Add("X-CSRF-TOKEN", csrf);
+                using var refused = await admin.SendAsync(duplicated);
+                Assert.Equal((HttpStatusCode.BadRequest, "invalid_settings"), (refused.StatusCode, await CodeAsync(refused)));
+            }
             using (var unchanged = await admin.GetAsync(Url("OpenRouter")))
                 Assert.Equal(("protected", current), ((await JsonAsync(unchanged)).GetProperty("dataPolicy").GetProperty("mode").GetString(), unchanged.Headers.ETag!.Tag));
 
@@ -1334,6 +1347,227 @@ public sealed class AiProviderSettingsHttpTests(IdentityDatabase factory)
                 """));
             Assert.Equal(PostgresErrorCodes.CheckViolation, error.SqlState);
             await transaction.RollbackAsync();
+        }
+    }
+
+    // ---------------------------------------------------------------- OR11-fix: commit, apply and ledger of the data policy
+
+    [PostgresFact]
+    public async Task A_committed_policy_change_is_applied_even_when_the_request_is_cancelled_or_fails_after_the_commit()
+    {
+        var account = await CreateAdminAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var stamp = (await scope.ServiceProvider.GetRequiredService<UserManager<BasketUser>>().FindByIdAsync(account.Id.ToString()))!.SecurityStamp;
+        var protector = scope.ServiceProvider.GetRequiredService<AiProviderKeyProtector>();
+        var settingsLog = new CaptureLogger<AiProviderSettings>();
+        // Like the host's: an expired or missing cached view is read again from the database.
+        var settings = new AiProviderSettings(OpenRouterTests.Deployment(CloudConfig), factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            protector, settingsLog);
+        var afterCommit = new AfterCommit();
+        await using var db = new BasketDbContext(new DbContextOptionsBuilder<BasketDbContext>()
+            .UseNpgsql(factory.Connection!, postgres => postgres.SetPostgresVersion(18, 0).MigrationsHistoryTable("__ef_migrations_history", "public"))
+            .AddInterceptors(afterCommit).Options);
+        var log = new CaptureLogger<AiProviderSettingsStore>();
+        var store = new AiProviderSettingsStore(db, settings, protector, TimeProvider.System, log);
+        var chat = new OpenRouterTests.StubHandler(_ => OpenRouterTests.Json(HttpStatusCode.OK, AiProviderSettingsTests.ChatReply));
+        var provider = new OpenRouterProvider(new HttpClient(chat), () => settings.Connection(AiProviderKind.OpenRouter));
+        Task<AiProviderSettingsView> Save(AiDataMode mode, CancellationToken token = default)
+            => store.SaveAsync(AiProviderKind.OpenRouter, new AiProviderSettingsChange(AiProviderUrl.OpenRouterDefault, true, AiApiKeyAction.Keep,
+                null, mode, mode == AiDataMode.Permissive), store.Get(AiProviderKind.OpenRouter).Version, account.Id, stamp, token);
+        async Task<long> StoredVersionAsync()
+        {
+            await using var read = factory.Services.CreateAsyncScope();
+            return (await read.ServiceProvider.GetRequiredService<BasketDbContext>().Set<AiProviderSettingsRow>().AsNoTracking()
+                .SingleAsync(row => row.Provider == "OpenRouter")).Version;
+        }
+        try
+        {
+            var relaxed = await Save(AiDataMode.Permissive);
+            Assert.Equal(AiDataMode.Permissive, settings.Connection(AiProviderKind.OpenRouter)!.DataMode);
+
+            // The administrator tightens the policy and the request is aborted right after the commit (tab closed, network lost).
+            using var abort = new CancellationTokenSource();
+            afterCommit.Committed = abort.Cancel;
+            var tightened = await Save(AiDataMode.Protected, abort.Token);
+            Assert.True(abort.IsCancellationRequested);
+            Assert.Equal((AiDataMode.Protected, relaxed.Version + 1), (tightened.DataMode, tightened.Version));
+            // The running process holds what was committed: GET shows the new version and the next call is sent protected.
+            Assert.Equal(await StoredVersionAsync(), store.Get(AiProviderKind.OpenRouter).Version);
+            var connection = settings.Connection(AiProviderKind.OpenRouter)!;
+            Assert.Equal((AiDataMode.Protected, tightened.Version), (connection.DataMode, connection.Version));
+            Assert.Null((await provider.InvokeAsync(AiProviderSettingsTests.ProductRequest("acme/text-model"), default)).Failure);
+            using (var sent = JsonDocument.Parse(chat.Requests.Single().Body))
+            {
+                var policy = sent.RootElement.GetProperty("provider");
+                Assert.Equal(("deny", true), (policy.GetProperty("data_collection").GetString(), policy.GetProperty("zdr").GetBoolean()));
+            }
+            Assert.Contains(log.Lines, line => line.Contains("data policy changed", StringComparison.Ordinal) &&
+                                               line.Contains("permissive -> protected", StringComparison.Ordinal));
+
+            // The commit itself reports a failure: the outcome is unknown, so it is logged and the cached view is read again from the
+            // database, which holds the change.
+            afterCommit.Committed = () => throw new InvalidOperationException("connection lost after the commit");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Save(AiDataMode.Permissive));
+            var stored = await StoredVersionAsync();
+            Assert.Equal(tightened.Version + 1, stored);
+            connection = settings.Connection(AiProviderKind.OpenRouter)!;
+            Assert.Equal((AiDataMode.Permissive, stored), (connection.DataMode, connection.Version));
+            Assert.Equal(stored, store.Get(AiProviderKind.OpenRouter).Version);
+            Assert.Contains(log.Lines, line => line.Contains("unknown outcome", StringComparison.Ordinal) &&
+                                               line.Contains("protected -> permissive", StringComparison.Ordinal));
+            // A load from the database that finds the permissive policy says so as a warning (also at every start).
+            Assert.Contains(settingsLog.Lines, line => line.Contains("data policy in force", StringComparison.Ordinal) &&
+                                                       line.Contains("is permissive", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await ResetOverridesAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task Pinned_jobs_are_fenced_across_a_mode_change_and_the_ledger_keeps_the_policy_of_a_call_cut_by_the_job_deadline()
+    {
+        var account = await CreateAdminAsync();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        var stamp = (await scope.ServiceProvider.GetRequiredService<UserManager<BasketUser>>().FindByIdAsync(account.Id.ToString()))!.SecurityStamp;
+        var protector = scope.ServiceProvider.GetRequiredService<AiProviderKeyProtector>();
+        var clock = new OpenRouterTests.ManualClock();
+        var deployment = OpenRouterTests.Deployment(CloudConfig);
+        var settings = new AiProviderSettings(deployment, null, protector);
+        settings.Apply(await db.Set<AiProviderSettingsRow>().AsNoTracking().ToListAsync());
+        var providerSettings = new AiProviderSettingsStore(db, settings, protector, TimeProvider.System, NullLogger<AiProviderSettingsStore>.Instance);
+        var chat = new GatedChat();
+        var catalog = new OpenRouterCatalog(new HttpClient(new OpenRouterTests.StubHandler(_ =>
+            OpenRouterTests.Json(HttpStatusCode.OK, OpenRouterTests.CatalogJson))), "k-not-real", clock);
+        // The real router and provider: the policy and the fence come from the settings the store applies.
+        var router = new AiProviderRouter(deployment, new FakeAiProvider(),
+            new OpenRouterProvider(new HttpClient(chat), () => settings.Connection(AiProviderKind.OpenRouter), catalog.SupportsTemperature), catalog, settings);
+        var store = new AiConfigurationStore(db, router, clock);
+        var fakeOnly = new AiConfigurationStore(db, new AiProviderRouter(OpenRouterTests.Deployment(), new FakeAiProvider(), (TimeProvider?)null, null), clock);
+        var harness = new AiHarness(router, NullLogger<AiHarness>.Instance, store, null, clock, factory.Services.GetRequiredService<AiUsageRecorder>());
+        var input = new AiInput("synthetic", [], new HashSet<string>(), new HashSet<string>());
+        async Task RestoreAsync()
+        {
+            foreach (var specialist in Enum.GetValues<AiSpecialist>())
+                await fakeOnly.SaveAsync(specialist, null, "fake-v1", (await fakeOnly.GetAsync(default)).Version, account.Id, stamp, default);
+        }
+        Task<AiProviderSettingsView> SaveMode(AiDataMode mode)
+            => providerSettings.SaveAsync(AiProviderKind.OpenRouter, new AiProviderSettingsChange(AiProviderUrl.OpenRouterDefault, true,
+                AiApiKeyAction.Keep, null, mode, mode == AiDataMode.Permissive), providerSettings.Get(AiProviderKind.OpenRouter).Version, account.Id, stamp, default);
+        async Task<(AiResult<AiProductResolution> Result, AiUsageCall? Row)> RunAsync(string snapshot, TimeSpan deadline)
+        {
+            var operation = Guid.NewGuid();
+            var result = await harness.RunReservedAsync(AiContracts.Products, snapshot, operation, clock.GetUtcNow().Add(deadline), input,
+                _ => Task.FromResult(true), default);
+            await using var read = factory.Services.CreateAsyncScope();
+            return (result, await read.ServiceProvider.GetRequiredService<BasketDbContext>().Set<AiUsageCall>().AsNoTracking()
+                .SingleOrDefaultAsync(row => row.OperationId == operation));
+        }
+        Task<string> PinAsync() => store.PinCurrentAsync([AiSpecialist.ProductResolver], default);
+
+        try
+        {
+            await RestoreAsync();
+            await SaveMode(AiDataMode.Protected);
+            await store.SaveAsync(AiSpecialist.ProductResolver, AiProviderKind.OpenRouter, "acme/text-model:free",
+                (await store.GetAsync(default)).Version, account.Id, stamp, default);
+
+            // Pinned under the protected policy, then relaxed: the job is refused before anything is built or sent.
+            var pinnedProtected = await PinAsync();
+            await SaveMode(AiDataMode.Permissive);
+            var (refused, refusedRow) = await RunAsync(pinnedProtected, TimeSpan.FromMinutes(5));
+            Assert.Equal((AiFailureCode.Unavailable, "provider_settings_changed"), (refused.Failure?.Code, refused.Failure?.Detail));
+            Assert.Null(refusedRow);
+            Assert.Empty(chat.Bodies);
+
+            // Pinned after the change: sent with the permissive policy, with fallbacks still off, and the ledger records it.
+            var pinnedPermissive = await PinAsync();
+            var (sent, sentRow) = await RunAsync(pinnedPermissive, TimeSpan.FromMinutes(5));
+            Assert.NotNull(sent.Value);
+            using (var body = JsonDocument.Parse(Assert.Single(chat.Bodies)))
+            {
+                var policy = body.RootElement.GetProperty("provider");
+                Assert.Equal(("allow", false, false, true), (policy.GetProperty("data_collection").GetString(), policy.GetProperty("zdr").GetBoolean(),
+                    policy.GetProperty("allow_fallbacks").GetBoolean(), policy.GetProperty("require_parameters").GetBoolean()));
+            }
+            Assert.Equal("permissive", sentRow!.DataPolicy);
+
+            // The provider holds the request past the job deadline: the harness cuts it and no result comes back, yet the request
+            // (and its photos, for a vision call) did leave with the permissive policy, and the ledger says so.
+            chat.Block = true;
+            var (cut, cutRow) = await RunAsync(pinnedPermissive, TimeSpan.FromSeconds(1));
+            Assert.Equal(AiFailureCode.Timeout, cut.Failure?.Code);
+            Assert.Equal(2, chat.Bodies.Count);
+            Assert.Equal((AiProviderOutcome.Unknown, AiCostStatus.Unknown, "Timeout", "permissive"),
+                (cutRow!.ProviderOutcome, cutRow.CostStatus, cutRow.ErrorCode, cutRow.DataPolicy));
+            chat.Block = false;
+
+            // Back to protected: the permissive pin is refused in turn, a new one is sent and recorded protected.
+            await SaveMode(AiDataMode.Protected);
+            Assert.Equal("provider_settings_changed", (await RunAsync(pinnedPermissive, TimeSpan.FromMinutes(5))).Result.Failure?.Detail);
+            Assert.Equal(2, chat.Bodies.Count);
+            var (tightened, tightenedRow) = await RunAsync(await PinAsync(), TimeSpan.FromMinutes(5));
+            Assert.NotNull(tightened.Value);
+            Assert.Equal("protected", tightenedRow!.DataPolicy);
+            using (var body = JsonDocument.Parse(chat.Bodies[^1]))
+                Assert.Equal("deny", body.RootElement.GetProperty("provider").GetProperty("data_collection").GetString());
+        }
+        finally
+        {
+            await RestoreAsync();
+            await ResetOverridesAsync();
+        }
+    }
+
+    /// <summary>Drops every override left by a test (tombstone, protected) and resynchronizes the host.</summary>
+    private async Task ResetOverridesAsync()
+    {
+        await using var cleanup = factory.Services.CreateAsyncScope();
+        var db = cleanup.ServiceProvider.GetRequiredService<BasketDbContext>();
+        foreach (var row in await db.Set<AiProviderSettingsRow>().Where(item => item.Overridden).ToListAsync())
+        {
+            row.Overridden = false;
+            row.BaseUrl = null;
+            row.ApiKeyProtected = null;
+            row.ApiKeyMode = AiProviderSettingsRow.KeyDeployment;
+            row.DataMode = AiDataModes.ProtectedName;
+            row.Enabled = false;
+            row.Version++;
+        }
+        await db.SaveChangesAsync();
+        await ResyncHostAsync(db);
+    }
+
+    /// <summary>Runs an action once, right after the database confirmed a commit (before EF returns to the caller).</summary>
+    private sealed class AfterCommit : DbTransactionInterceptor
+    {
+        public Action? Committed { get; set; }
+
+        public override Task TransactionCommittedAsync(DbTransaction transaction, TransactionEndEventData eventData,
+            CancellationToken cancellationToken = default)
+        {
+            var action = Committed;
+            Committed = null;
+            action?.Invoke();
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>OpenRouter chat stub that records each body and, when blocked, holds the request until the caller gives up.</summary>
+    private sealed class GatedChat : HttpMessageHandler
+    {
+        private readonly List<string> bodies = [];
+        public bool Block { get; set; }
+        public IReadOnlyList<string> Bodies { get { lock (bodies) return [.. bodies]; } }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var body = await request.Content!.ReadAsStringAsync(cancellationToken);
+            lock (bodies) bodies.Add(body);
+            if (Block) await Task.Delay(System.Threading.Timeout.Infinite, cancellationToken);
+            return OpenRouterTests.Json(HttpStatusCode.OK, AiProviderSettingsTests.ChatReply);
         }
     }
 

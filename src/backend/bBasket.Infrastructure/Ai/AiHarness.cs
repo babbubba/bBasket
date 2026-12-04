@@ -119,6 +119,9 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         AiUsageHandle? handle = null;
         AiProviderResult? response = null;
         var dispatched = false;
+        // The provider writes what it sent (the data policy) here before the request leaves, so the ledger records it on every
+        // ending of a call that went out, including a timeout or a cancellation without any result (ADR-35).
+        var trace = new AiDispatchTrace();
         var providerDuration = new Stopwatch();
         try
         {
@@ -140,11 +143,12 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
             providerDuration.Start();
             dispatched = true;
             response = await provider.InvokeAsync(new AiRequest(pin, correlationId, contract.Instructions,
-                contract.Schema, input, contract.MaxOutputTokens, settingsVersion), timeout.Token);
+                contract.Schema, input, contract.MaxOutputTokens, settingsVersion, trace), timeout.Token);
             providerDuration.Stop();
             var (result, discarded) = Map(contract, input, response);
             if (observe is not null) await ObserveAsync(observe, contract, pin, input, response);
-            if (handle is { } finished) await usage!.CompleteAsync(finished, response, result.Failure, providerDuration.ElapsedMilliseconds);
+            if (handle is { } finished)
+                await usage!.CompleteAsync(finished, response, result.Failure, providerDuration.ElapsedMilliseconds, trace.DataPolicy);
             logger.LogInformation("AI {Specialist} {Provider} {Outcome}. Provider {ProviderMs} ms; total {ElapsedMs} ms; input {InputBytes} bytes; output {OutputBytes} bytes; tokens {InputTokens}/{OutputTokens}; discarded items {Discarded}. {Detail}",
                 contract.Specialist, pin.Provider, result.Failure?.Code.ToString() ?? "Validated", providerDuration.ElapsedMilliseconds,
                 elapsed.ElapsedMilliseconds, inputBytes, response.Text is null ? 0 : Encoding.UTF8.GetByteCount(response.Text),
@@ -154,14 +158,16 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         catch (OperationCanceledException)
         {
             var code = cancellationToken.IsCancellationRequested ? AiFailureCode.Cancelled : AiFailureCode.Timeout;
-            if (handle is { } aborted) await usage!.AbortAsync(aborted, dispatched, response, code, providerDuration.ElapsedMilliseconds);
+            if (handle is { } aborted)
+                await usage!.AbortAsync(aborted, dispatched, response, code, providerDuration.ElapsedMilliseconds, trace.DataPolicy);
             return AiResult<T>.Fail(code == AiFailureCode.Cancelled
                 ? new AiFailure(AiFailureCode.Cancelled)
                 : new AiFailure(AiFailureCode.Timeout, true));
         }
         catch (Exception) when (handle is not null)
         {
-            await usage!.AbortAsync(handle.Value, dispatched, response, AiFailureCode.ProviderFailure, providerDuration.ElapsedMilliseconds);
+            await usage!.AbortAsync(handle.Value, dispatched, response, AiFailureCode.ProviderFailure, providerDuration.ElapsedMilliseconds,
+                trace.DataPolicy);
             throw;
         }
     }

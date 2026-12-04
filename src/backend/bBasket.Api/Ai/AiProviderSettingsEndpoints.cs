@@ -5,6 +5,8 @@ using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using bBasket.Api.Security;
 using bBasket.Infrastructure.Ai;
+using Microsoft.AspNetCore.Http.Json;
+using Microsoft.Extensions.Options;
 
 namespace bBasket.Api.Ai;
 
@@ -43,12 +45,24 @@ internal static class AiProviderSettingsEndpoints
     private static IResult GetAsync(string provider, AiProviderSettingsStore store, HttpContext http)
         => Result(store.Get(ParseProvider(provider)), http);
 
-    // The body is read here (not by parameter binding) so that a malformed document, an unknown apiKeyAction or an unexpected member
-    // is a 400 with a stable code like every other error of this API, and never reaches the generic exception handler.
+    private static JsonSerializerOptions? strictBodyJson;
+
+    /// <summary>
+    /// The application's JSON options with duplicate properties refused: on a consent flag such as acknowledgeDataMode, a body
+    /// read "last one wins" here and "first one wins" by a proxy or a log would disagree about what the administrator sent.
+    /// </summary>
+    private static JsonSerializerOptions StrictBodyJson(HttpContext http)
+        => strictBodyJson ??= new JsonSerializerOptions(http.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions)
+        {
+            AllowDuplicateProperties = false
+        };
+
+    // The body is read here (not by parameter binding) so that a malformed document, an unknown apiKeyAction, an unexpected or a
+    // repeated member is a 400 with a stable code like every other error of this API, and never reaches the generic exception handler.
     private static async Task<T?> ReadBodyAsync<T>(HttpContext http, CancellationToken token) where T : class
     {
         if (http.Request.ContentLength == 0 || !http.Request.HasJsonContentType()) return null;
-        try { return await http.Request.ReadFromJsonAsync<T>(token); }
+        try { return await http.Request.ReadFromJsonAsync<T>(StrictBodyJson(http), token); }
         catch (Exception exception) when (exception is JsonException or InvalidOperationException or BadHttpRequestException)
         {
             throw new AiConfigurationException(400, "invalid_settings");

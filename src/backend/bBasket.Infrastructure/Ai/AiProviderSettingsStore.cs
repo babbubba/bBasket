@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging;
 
 namespace bBasket.Infrastructure.Ai;
@@ -58,6 +59,7 @@ public sealed class AiProviderSettingsStore
     private const int MaxKeyLength = 512;
     private static readonly EventId ChangedEvent = new(7101, "AiProviderSettingsChanged");
     private static readonly EventId DataPolicyChangedEvent = new(7102, "AiProviderDataPolicyChanged");
+    private static readonly EventId UncertainCommitEvent = new(7104, "AiProviderSettingsCommitUncertain");
 
     private readonly BasketDbContext db;
     private readonly AiProviderSettings settings;
@@ -100,6 +102,9 @@ public sealed class AiProviderSettingsStore
             throw new AiConfigurationException(403, "forbidden");
 
         var name = kind.ToString();
+        // Every row is read under the lock (fresh, untracked): with the row written below, they are what the running process applies
+        // once this change is committed.
+        var stored = await db.Set<AiProviderSettingsRow>().AsNoTracking().ToListAsync(cancellationToken);
         var row = await db.Set<AiProviderSettingsRow>().SingleOrDefaultAsync(item => item.Provider == name, cancellationToken);
         if ((row?.Version ?? 0) != expectedVersion) throw new AiConfigurationException(412, "settings_version_mismatch");
 
@@ -164,9 +169,9 @@ public sealed class AiProviderSettingsStore
         row.UpdatedBy = actorId;
         row.UpdatedAt = now;
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await ApplyAsync(cancellationToken);
+        await CommitAsync(transaction, kind, actorId, now, AiDataModes.Name(previousMode), AiDataModes.Name(newMode), row.Version);
 
+        // Audit first, right after the commit: the change is durable whatever happens next.
         logger.Log(LogLevel.Information, ChangedEvent,
             "AI provider settings saved: provider {Provider} by {ActorId} at {At}; url changed {UrlChanged} (host {Host}), enabled {Enabled}, API key action {KeyAction}, key changed {KeyChanged}, data policy {PreviousDataPolicy} -> {DataPolicy}; version {Version}.",
             kind, actorId, now, urlChanged, AiProviderUrl.HostOf(url), enabled, change.KeyAction, keyChanged,
@@ -179,6 +184,7 @@ public sealed class AiProviderSettingsStore
                 kind, actorId, now, AiDataModes.Name(previousMode), AiDataModes.Name(newMode), AiDataModes.DataCollection(newMode),
                 AiDataModes.Zdr(newMode), row.Version);
         }
+        Publish([.. stored.Where(item => item.Provider != name), row]);
         return ViewOf(kind);
     }
 
@@ -194,6 +200,7 @@ public sealed class AiProviderSettingsStore
             throw new AiConfigurationException(403, "forbidden");
 
         var name = kind.ToString();
+        var stored = await db.Set<AiProviderSettingsRow>().AsNoTracking().ToListAsync(cancellationToken);
         var row = await db.Set<AiProviderSettingsRow>().SingleOrDefaultAsync(item => item.Provider == name, cancellationToken);
         if ((row?.Version ?? 0) != expectedVersion) throw new AiConfigurationException(412, "settings_version_mismatch");
         if (row is not { Overridden: true }) return ViewOf(kind);
@@ -211,17 +218,50 @@ public sealed class AiProviderSettingsStore
         row.UpdatedBy = actorId;
         row.UpdatedAt = now;
         await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        await ApplyAsync(cancellationToken);
+        await CommitAsync(transaction, kind, actorId, now, droppedMode, AiDataModes.ProtectedName, row.Version);
 
+        // Audit first, right after the commit, as for a save.
         logger.Log(LogLevel.Information, ChangedEvent,
             "AI provider settings reset to the deployment configuration: provider {Provider} by {ActorId} at {At}; data policy {PreviousDataPolicy} -> {DataPolicy}; version {Version}.",
             kind, actorId, now, droppedMode, AiDataModes.ProtectedName, row.Version);
+        Publish([.. stored.Where(item => item.Provider != name), row]);
         return ViewOf(kind);
     }
 
-    private async Task ApplyAsync(CancellationToken cancellationToken)
-        => settings.Apply(await db.Set<AiProviderSettingsRow>().AsNoTracking().ToListAsync(cancellationToken));
+    /// <summary>
+    /// Commits without the request's token: once the change is written, a client that goes away must not leave the outcome open.
+    /// If the commit reports a failure the outcome is unknown (it may have reached the database): the attempt is logged, and the
+    /// cached settings are expired so the next read takes them from the database, never from memory.
+    /// </summary>
+    private async Task CommitAsync(IDbContextTransaction transaction, AiProviderKind kind, Guid actorId, DateTimeOffset at,
+        string previousPolicy, string policy, long version)
+    {
+        try { await transaction.CommitAsync(CancellationToken.None); }
+        catch (Exception exception)
+        {
+            settings.Invalidate();
+            logger.Log(LogLevel.Warning, UncertainCommitEvent,
+                "AI provider settings change with unknown outcome: provider {Provider} by {ActorId} at {At}, data policy {PreviousDataPolicy} -> {DataPolicy}, version {Version}; the commit failed ({Type}) and the settings are reloaded from the database.",
+                kind, actorId, at, previousPolicy, policy, version, exception.GetType().Name);
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// Applies the committed change to the running process from the rows already read and written in the transaction: no further
+    /// database access and no cancellation between the commit and the in-memory policy (ADR-34/35). Should applying fail anyway,
+    /// the cached settings are expired so the next read (the view returned right after) reloads the committed state.
+    /// </summary>
+    private void Publish(IReadOnlyCollection<AiProviderSettingsRow> rows)
+    {
+        try { settings.ApplyCommitted(rows); }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            settings.Invalidate();
+            logger.LogError("AI provider settings committed but not applied in memory ({Type}); they are reloaded from the database.",
+                exception.GetType().Name);
+        }
+    }
 
     private AiProviderSettingsView ViewOf(AiProviderKind kind)
     {
