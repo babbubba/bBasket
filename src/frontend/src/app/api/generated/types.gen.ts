@@ -371,6 +371,19 @@ export type DayRow = {
     knownCostUsd: number | string;
 };
 
+export type DiagnosticArtifactView = {
+    id: string;
+    stage: string;
+    attempt: number | string;
+    pageIndex: number | string;
+    segmentIndex: number | string;
+    tileIndex: null | number | string;
+    bytes: number | string;
+    sha256: string;
+    createdAt: string;
+    expiresAt: string;
+};
+
 export type DuplicateDecisionInput = {
     decision: null | string;
     candidateReceiptId: string;
@@ -1071,6 +1084,15 @@ export type ProviderSettingsDto = {
     dataPolicy: null | ProviderDataPolicyDto;
 };
 
+export type ReceiptAmountAttestationResponse = {
+    receiptId: string;
+    draftId: string;
+    draftVersion: number | string;
+    lineIdentityId: string;
+    amountAssociation: string;
+    changed: boolean;
+};
+
 export type ReceiptAnomaly = {
     code: string;
     eventKind: string;
@@ -1269,6 +1291,7 @@ export type ReceiptLineView = {
     proposalId?: null | string;
     proposalBundleId?: null | string;
     proposalStatus?: null | string;
+    amountAssociation?: string;
 };
 
 export type ReceiptListItem = {
@@ -2515,6 +2538,59 @@ export type ReadReceiptJobResponses = {
 
 export type ReadReceiptJobResponse = ReadReceiptJobResponses[keyof ReadReceiptJobResponses];
 
+export type AttestReceiptLineAmountData = {
+    body?: never;
+    headers: {
+        'If-Match': string;
+        'Idempotency-Key': string;
+    };
+    path: {
+        receiptId: string;
+        draftId: string;
+        lineIdentityId: string;
+    };
+    query?: never;
+    url: '/api/v1/receipts/{receiptId}/drafts/{draftId}/lines/{lineIdentityId}/amount-attestation';
+};
+
+export type AttestReceiptLineAmountErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type AttestReceiptLineAmountError = AttestReceiptLineAmountErrors[keyof AttestReceiptLineAmountErrors];
+
+export type AttestReceiptLineAmountResponses = {
+    /**
+     * OK
+     */
+    200: ReceiptAmountAttestationResponse;
+};
+
+export type AttestReceiptLineAmountResponse = AttestReceiptLineAmountResponses[keyof AttestReceiptLineAmountResponses];
+
 export type ReadReceiptDraftData = {
     body?: never;
     path: {
@@ -3739,6 +3815,54 @@ export type GetApiV1AdminAiUsageOpenrouterKeyResponses = {
 };
 
 export type GetApiV1AdminAiUsageOpenrouterKeyResponse = GetApiV1AdminAiUsageOpenrouterKeyResponses[keyof GetApiV1AdminAiUsageOpenrouterKeyResponses];
+
+export type ListExtractionDiagnosticsData = {
+    body?: never;
+    path: {
+        receiptId: string;
+        jobId: string;
+    };
+    query?: never;
+    url: '/api/v1/receipts/{receiptId}/jobs/{jobId}/diagnostics';
+};
+
+export type ListExtractionDiagnosticsErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type ListExtractionDiagnosticsError = ListExtractionDiagnosticsErrors[keyof ListExtractionDiagnosticsErrors];
+
+export type ListExtractionDiagnosticsResponses = {
+    /**
+     * OK
+     */
+    200: Array<DiagnosticArtifactView>;
+};
+
+export type ListExtractionDiagnosticsResponse = ListExtractionDiagnosticsResponses[keyof ListExtractionDiagnosticsResponses];
+
+export type ReadExtractionDiagnosticData = {
+    body?: never;
+    path: {
+        receiptId: string;
+        jobId: string;
+        artifactId: string;
+    };
+    query?: never;
+    url: '/api/v1/receipts/{receiptId}/jobs/{jobId}/diagnostics/{artifactId}';
+};
+
+export type ReadExtractionDiagnosticErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+};
+
+export type ReadExtractionDiagnosticError = ReadExtractionDiagnosticErrors[keyof ReadExtractionDiagnosticErrors];
 
 export type ListRetailChainsData = {
     body?: never;

@@ -1,0 +1,276 @@
+{
+  "Merchant": {
+    "ChainName": "MERCATINO DEL TEST",
+    "StoreAddress": "VICOLO DEI CAMPIONI 5",
+    "Evidence": [
+      "L1",
+      "L2"
+    ]
+  },
+  "Document": {
+    "Currency": "EUR",
+    "Total": "4.00",
+    "Evidence": {
+      "Total": "L8",
+      "Currency": "L8"
+    }
+  },
+  "Coverage": {
+    "Pages": [
+      0
+    ],
+    "Incomplete": true
+  },
+  "Fragments": [
+    {
+      "FragmentId": "L1",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 1,
+      "RawText": "MERCATINO DEL TEST",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L2",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 2,
+      "RawText": "VICOLO DEI CAMPIONI 5",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L3",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 3,
+      "RawText": "SHAMPOO FINTO 22,0% 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SHAMPOO FINTO",
+        "22,0%",
+        "4,00"
+      ]
+    },
+    {
+      "FragmentId": "L4",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 4,
+      "RawText": "SCONTO 25% -1,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.132,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SCONTO 25%",
+        "",
+        "-1,00"
+      ]
+    },
+    {
+      "FragmentId": "L5",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 5,
+      "RawText": "BISCOTTI DEMO 10,0% 2,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.164,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BISCOTTI DEMO",
+        "10,0%",
+        "2,50"
+      ]
+    },
+    {
+      "FragmentId": "L6",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 6,
+      "RawText": "SCONTO FEDELTA' 0,50-",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SCONTO FEDELTA'",
+        "",
+        "0,50-"
+      ]
+    },
+    {
+      "FragmentId": "L7",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 7,
+      "RawText": "BUONO SPESA 1,00-",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.228,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BUONO SPESA",
+        "",
+        "1,00-"
+      ]
+    },
+    {
+      "FragmentId": "L8",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 8,
+      "RawText": "TOTALE EURO 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L9",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 9,
+      "RawText": "CARTA DI DEBITO 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.33,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    }
+  ],
+  "Lines": [
+    {
+      "Sequence": 1,
+      "RawText": "SHAMPOO FINTO 22,0% 4,00",
+      "Kind": "Product",
+      "QuantitySource": "Unknown",
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "4.00",
+      "VatRate": 22.0,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L3"
+      ],
+      "AmountAssociation": "Verified"
+    },
+    {
+      "Sequence": 2,
+      "RawText": "BISCOTTI DEMO 10,0% 2,50",
+      "Kind": "Product",
+      "QuantitySource": "Unknown",
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "2.50",
+      "VatRate": 10.0,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L5"
+      ],
+      "AmountAssociation": "Verified"
+    }
+  ],
+  "Adjustments": [
+    {
+      "FragmentIds": [
+        "L4"
+      ],
+      "RawText": "SCONTO 25% -1,00",
+      "Amount": "-1.00",
+      "Kind": "Discount",
+      "Inclusion": "Counted",
+      "PromotionKind": "Unknown"
+    },
+    {
+      "FragmentIds": [
+        "L6"
+      ],
+      "RawText": "SCONTO FEDELTA' 0,50-",
+      "Amount": "-0.50",
+      "Kind": "Discount",
+      "Inclusion": "Counted",
+      "PromotionKind": "Unknown"
+    },
+    {
+      "FragmentIds": [
+        "L7"
+      ],
+      "RawText": "BUONO SPESA 1,00-",
+      "Amount": "-1.00",
+      "Kind": "Discount",
+      "Inclusion": "Counted",
+      "PromotionKind": "Unknown"
+    }
+  ],
+  "Payments": [],
+  "Warnings": [
+    "DroppedReference",
+    "MissingFact:Date"
+  ],
+  "Anomalies": [
+    {
+      "Code": "DroppedEvent",
+      "EventKind": "Discount",
+      "RawText": "BUONO SPESA 1,00-",
+      "AmountText": "1,00-",
+      "PageIndex": 0,
+      "SegmentIndex": 0,
+      "FragmentIds": [
+        "L7"
+      ],
+      "Reason": "InvalidFragmentReference"
+    },
+    {
+      "Code": "DroppedEvent",
+      "EventKind": "AppliedPayment",
+      "RawText": "CARTA DI DEBITO 4,00",
+      "AmountText": "4,00",
+      "PageIndex": 0,
+      "SegmentIndex": 0,
+      "FragmentIds": [
+        "L9"
+      ],
+      "Reason": "TokenOutsideCitedFragments"
+    }
+  ],
+  "SpatialRule": "spatial-v2"
+}

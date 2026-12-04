@@ -1,0 +1,243 @@
+{
+  "LayoutIncomplete": false,
+  "Fragments": [
+    {
+      "Id": "L1",
+      "Order": 1,
+      "Text": "BOTTEGA CAMPIONE",
+      "Bbox": {
+        "X": 0.25,
+        "Y": 0.02,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text"
+    },
+    {
+      "Id": "L2",
+      "Order": 2,
+      "Text": "PIAZZA DEI CAMPIONI 3",
+      "Bbox": {
+        "X": 0.25,
+        "Y": 0.04,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text"
+    },
+    {
+      "Id": "L3",
+      "Order": 3,
+      "Text": "DESCRIZIONE QTA PREZZO IMPORTO",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.1,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "DESCRIZIONE",
+        "QTA",
+        "PREZZO",
+        "IMPORTO"
+      ]
+    },
+    {
+      "Id": "L4",
+      "Order": 4,
+      "Text": "UOVA FINTE 3 1,20 3,60",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.14,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "UOVA FINTE",
+        "3",
+        "1,20",
+        "3,60"
+      ]
+    },
+    {
+      "Id": "L5",
+      "Order": 5,
+      "Text": "MELE SINTETICHE 2,5 1,80 4,50",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.18,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "MELE SINTETICHE",
+        "2,5",
+        "1,80",
+        "4,50"
+      ]
+    },
+    {
+      "Id": "L6",
+      "Order": 6,
+      "Text": "SACCHETTO 0,10 0,10",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.22,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SACCHETTO",
+        "",
+        "0,10",
+        "0,10"
+      ]
+    },
+    {
+      "Id": "L7",
+      "Order": 7,
+      "Text": "TOTALE COMPLESSIVO EUR 8,20",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.3,
+        "Width": 0.84,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text"
+    },
+    {
+      "Id": "L8",
+      "Order": 8,
+      "Text": "CARTA DI CREDITO 8,20",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.33,
+        "Width": 0.84,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text"
+    },
+    {
+      "Id": "L9",
+      "Order": 9,
+      "Text": "12-04-2026 17:40",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.36,
+        "Width": 0.42,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text"
+    }
+  ],
+  "Tokens": [
+    {
+      "Id": "N1",
+      "FragmentId": "L2",
+      "Printed": "3",
+      "Form": "integer",
+      "Value": 3
+    },
+    {
+      "Id": "N2",
+      "FragmentId": "L4",
+      "Printed": "3",
+      "Form": "integer",
+      "Value": 3
+    },
+    {
+      "Id": "N3",
+      "FragmentId": "L4",
+      "Printed": "1,20",
+      "Form": "money",
+      "Value": 1.20
+    },
+    {
+      "Id": "N4",
+      "FragmentId": "L4",
+      "Printed": "3,60",
+      "Form": "money",
+      "Value": 3.60
+    },
+    {
+      "Id": "N5",
+      "FragmentId": "L5",
+      "Printed": "2,5",
+      "Form": "decimal",
+      "Value": 2.5
+    },
+    {
+      "Id": "N6",
+      "FragmentId": "L5",
+      "Printed": "1,80",
+      "Form": "money",
+      "Value": 1.80
+    },
+    {
+      "Id": "N7",
+      "FragmentId": "L5",
+      "Printed": "4,50",
+      "Form": "money",
+      "Value": 4.50
+    },
+    {
+      "Id": "N8",
+      "FragmentId": "L6",
+      "Printed": "0,10",
+      "Form": "money",
+      "Value": 0.10
+    },
+    {
+      "Id": "N9",
+      "FragmentId": "L6",
+      "Printed": "0,10",
+      "Form": "money",
+      "Value": 0.10
+    },
+    {
+      "Id": "N10",
+      "FragmentId": "L7",
+      "Printed": "EUR",
+      "Form": "currency"
+    },
+    {
+      "Id": "N11",
+      "FragmentId": "L7",
+      "Printed": "8,20",
+      "Form": "money",
+      "Value": 8.20
+    },
+    {
+      "Id": "N12",
+      "FragmentId": "L8",
+      "Printed": "8,20",
+      "Form": "money",
+      "Value": 8.20
+    },
+    {
+      "Id": "N13",
+      "FragmentId": "L9",
+      "Printed": "12-04-2026",
+      "Form": "date"
+    },
+    {
+      "Id": "N14",
+      "FragmentId": "L9",
+      "Printed": "17:40",
+      "Form": "time"
+    }
+  ]
+}

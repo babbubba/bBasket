@@ -1,0 +1,86 @@
+{
+  "Facts": [
+    {
+      "kind": "Merchant",
+      "refs": [
+        "L1"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Address",
+      "refs": [
+        "L2"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Date",
+      "refs": [
+        "L13"
+      ],
+      "token": "N9"
+    },
+    {
+      "kind": "Time",
+      "refs": [
+        "L13"
+      ],
+      "token": "N10"
+    },
+    {
+      "kind": "Total",
+      "refs": [
+        "L7",
+        "L8"
+      ],
+      "token": "N6"
+    }
+  ],
+  "Events": [
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L3"
+      ],
+      "Amount": "N2"
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L4"
+      ],
+      "Amount": "N3"
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L5"
+      ],
+      "Amount": "N4"
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L6"
+      ],
+      "Amount": "N5"
+    },
+    {
+      "Kind": "Tendered",
+      "Refs": [
+        "L9",
+        "L10"
+      ],
+      "Amount": "N7"
+    },
+    {
+      "Kind": "Change",
+      "Refs": [
+        "L11",
+        "L12"
+      ],
+      "Amount": "N8"
+    }
+  ]
+}

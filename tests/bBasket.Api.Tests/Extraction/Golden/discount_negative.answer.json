@@ -1,0 +1,86 @@
+{
+  "Facts": [
+    {
+      "kind": "Merchant",
+      "refs": [
+        "L1"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Address",
+      "refs": [
+        "L2"
+      ],
+      "token": null
+    },
+    {
+      "kind": "Currency",
+      "refs": [
+        "L8"
+      ],
+      "token": "N10"
+    },
+    {
+      "kind": "Total",
+      "refs": [
+        "L8"
+      ],
+      "token": "N11"
+    }
+  ],
+  "Events": [
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L3"
+      ],
+      "Amount": "N3",
+      "VatRate": "N2"
+    },
+    {
+      "Kind": "Discount",
+      "Refs": [
+        "L4"
+      ],
+      "Amount": "N5"
+    },
+    {
+      "Kind": "Item",
+      "Refs": [
+        "L5"
+      ],
+      "Amount": "N7",
+      "VatRate": "N6"
+    },
+    {
+      "Kind": "Discount",
+      "Refs": [
+        "L6"
+      ],
+      "Amount": "N8"
+    },
+    {
+      "Kind": "Discount",
+      "Refs": [
+        "L7"
+      ],
+      "Amount": "N9"
+    },
+    {
+      "Kind": "Discount",
+      "Refs": [
+        "L99"
+      ],
+      "Amount": "N9"
+    },
+    {
+      "Kind": "AppliedPayment",
+      "Refs": [
+        "L9"
+      ],
+      "Amount": "N11",
+      "Method": "Card"
+    }
+  ]
+}

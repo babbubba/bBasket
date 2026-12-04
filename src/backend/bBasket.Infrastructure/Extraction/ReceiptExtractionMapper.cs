@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using bBasket.Domain.Pricing;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
@@ -77,10 +78,64 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     {
         var ids = anomaly.FragmentIds.Where(sources.ContainsKey).Select(id => sources[id].Id).Distinct().ToArray();
         if (ids.Length == 0) return anomaly;
-        // A purchase row kept without amount is the line made of exactly the fragments the anomaly names.
-        Guid? line = anomaly.Code == ReceiptAnomalyCodes.UnreadAmount &&
-                     knownLines.TryGetValue(string.Join(',', ids.Order()), out var known) ? known.Line.LineIdentityId : null;
+        var line = LinkedLine(anomaly.Code, ids, knownLines.ToDictionary(row => row.Key, row => row.Value.Line.LineIdentityId, StringComparer.Ordinal));
         return anomaly with { LineIdentityId = line, SourceFragmentIds = ids };
+    }
+
+    /// <summary>
+    /// The line an anomaly belongs to. A purchase row kept without amount (UnreadAmount) is the line made of exactly the fragments
+    /// the anomaly names. An amount association conflict (ADR-36) names the row and possibly the foreign row its amount was
+    /// printed on: it belongs to the line made of exactly those fragments or, failing that, to the only line all of whose
+    /// fragments it names. A reading conflict (TileMergeConflict) or an uncovered amount (UncoveredAmount) names the fragment the
+    /// conflict or the amount is printed in: it belongs to the line made of exactly those fragments or, failing that, to the only
+    /// line that cites all of them (a fragment no line cites stays unlinked). Anything else stays unlinked (never guessed). Keys
+    /// are the sorted fragment ids joined by commas.
+    /// </summary>
+    internal static Guid? LinkedLine(string code, IReadOnlyCollection<Guid> fragmentIds, IReadOnlyDictionary<string, Guid> lines)
+    {
+        if (code is not (ReceiptAnomalyCodes.UnreadAmount or ReceiptAnomalyCodes.AmountAssociationConflict or
+                ReceiptAnomalyCodes.TileMergeConflict or ReceiptAnomalyCodes.UncoveredAmount) || fragmentIds.Count == 0)
+            return null;
+        if (lines.TryGetValue(string.Join(',', fragmentIds.Order()), out var exact)) return exact;
+        if (code == ReceiptAnomalyCodes.UnreadAmount) return null;
+        var named = fragmentIds.ToHashSet();
+        var candidates = code == ReceiptAnomalyCodes.AmountAssociationConflict
+            ? lines.Where(row => Fragments(row.Key).All(named.Contains))
+            : lines.Where(row => named.All(Fragments(row.Key).Contains));
+        var linked = candidates.Select(row => row.Value).Distinct().Take(2).ToArray();
+        return linked.Length == 1 ? linked[0] : null;
+
+        static HashSet<Guid> Fragments(string key)
+            => key.Split(',').Select(id => Guid.TryParse(id, out var fragment) ? fragment : Guid.Empty).ToHashSet();
+    }
+
+    /// <summary>
+    /// Persisted association of an extracted line (ADR-36). Null means the extraction did not assess it (a checkpoint written before
+    /// EV): NotAssessed. A value this code does not know is never trusted: Unverified.
+    /// </summary>
+    internal static LineAmountAssociation AssociationOf(string? claim) => AssociationOf(claim, assessed: false);
+
+    /// <summary>
+    /// Persisted association of an extracted line of a segment. <paramref name="assessed"/>: the segment records the spatial rule
+    /// that assessed it (ADR-36 evidence present). Then a line without an association, or marked NotAssessed, is never trusted
+    /// (Unverified, fail closed); a segment without that record (history, checkpoints written before EV) keeps NotAssessed (D4).
+    /// </summary>
+    internal static LineAmountAssociation AssociationOf(string? claim, bool assessed) => claim switch
+    {
+        null or nameof(AiAmountAssociation.NotAssessed) => assessed ? LineAmountAssociation.Unverified : LineAmountAssociation.NotAssessed,
+        nameof(AiAmountAssociation.Verified) => LineAmountAssociation.Verified,
+        nameof(AiAmountAssociation.Conflict) => LineAmountAssociation.Conflict,
+        _ => LineAmountAssociation.Unverified
+    };
+
+    /// <summary>The same printed line read twice (segment overlap) keeps the less trusted association: Conflict, then Unverified.</summary>
+    internal static LineAmountAssociation Stricter(LineAmountAssociation left, LineAmountAssociation right)
+    {
+        static int Rank(LineAmountAssociation value) => value switch
+        {
+            LineAmountAssociation.Conflict => 3, LineAmountAssociation.Unverified => 2, LineAmountAssociation.NotAssessed => 1, _ => 0
+        };
+        return Rank(right) > Rank(left) ? right : left;
     }
 
     // Annotation rows (promotion labels, offer text) by line, additive to the evidence of the line itself.
@@ -157,6 +212,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             if (knownLines.TryGetValue(identity, out var prior))
             {
                 AddAnnotations(prior.Line, annotationIds);
+                prior.Line.AmountAssociation = Stricter(prior.Line.AmountAssociation, AssociationOf(claim.AmountAssociation, value.SpatialRule is not null));
                 if (prior.Line.PrintedAmount != amount || prior.Line.Kind.ToString() != claim.Kind) MarkIncomplete("ConflictingOverlapClaims");
                 if (!ambiguousParents.Contains(claim.Sequence)) parents.TryAdd(claim.Sequence, prior);
                 continue;
@@ -172,7 +228,9 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
                 Kind = kind, PrintedCode = ExactText(claim.PrintedProductCode, refs), Quantity = quantity,
                 SaleUnit = saleUnit, QuantitySource = quantity.HasValue ? ValueOrigin.Printed : ValueOrigin.Unknown,
                 PrintedUnitPrice = unitPrice, UnitPriceSource = unitPrice.HasValue ? ValueOrigin.Printed : ValueOrigin.Unknown,
-                PrintedAmount = amount, VatRate = SupportedNumber(claim.VatRate, refs), ResolutionSource = ValueOrigin.Unknown
+                PrintedAmount = amount, VatRate = SupportedNumber(claim.VatRate, refs), ResolutionSource = ValueOrigin.Unknown,
+                // The assembler's spatial check of the amount (ADR-36): the basis of the shared price gating.
+                AmountAssociation = AssociationOf(claim.AmountAssociation, value.SpatialRule is not null)
             };
             db.ReceiptLineIdentities.Add(new ReceiptLineIdentity
                 { Id = line.LineIdentityId, WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, CreatedAt = now });

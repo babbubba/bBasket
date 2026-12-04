@@ -507,6 +507,134 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Diagnostics.ExtractionDiagnosticAccess", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("action");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<Guid?>("ArtifactId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("artifact_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "JobId", "CreatedAt");
+
+                    b.ToTable("receipt_extraction_diagnostic_access", "processing");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Diagnostics.ExtractionDiagnosticArtifact", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempt")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempt");
+
+                    b.Property<long>("Bytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("bytes");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("JobId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("job_id");
+
+                    b.Property<Guid>("ObjectKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("object_key");
+
+                    b.Property<int>("PageIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("page_index");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<int>("SegmentIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("segment_index");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("stage");
+
+                    b.Property<int?>("TileIndex")
+                        .HasColumnType("integer")
+                        .HasColumnName("tile_index");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAt");
+
+                    b.HasIndex("WorkspaceId", "ObjectKey")
+                        .IsUnique();
+
+                    b.HasIndex("WorkspaceId", "JobId", "CreatedAt");
+
+                    b.ToTable("receipt_extraction_diagnostics", "processing", t =>
+                        {
+                            t.HasCheckConstraint("ck_receipt_extraction_diagnostics_size", "bytes >= 0 AND expires_at > created_at");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Extraction.ReceiptDraftExtraction", b =>
                 {
                     b.Property<Guid>("WorkspaceId")
@@ -3493,6 +3621,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<string>("AmountAssociation")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasDefaultValue("NotAssessed")
+                        .HasColumnName("amount_association");
+
                     b.Property<decimal?>("ComputedUnitPrice")
                         .HasPrecision(18, 4)
                         .HasColumnType("numeric(18,4)")
@@ -3669,6 +3805,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("receipt_line_versions", "personal", t =>
                         {
+                            t.HasCheckConstraint("ck_line_versions_amount_association", "amount_association IN ('NotAssessed', 'Verified', 'Unverified', 'Conflict', 'Manual', 'Attested')");
+
                             t.HasCheckConstraint("ck_line_versions_format", "format_id IS NULL OR product_id IS NOT NULL");
 
                             t.HasCheckConstraint("ck_line_versions_quantity", "quantity >= 0");

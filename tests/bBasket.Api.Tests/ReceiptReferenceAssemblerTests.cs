@@ -217,7 +217,7 @@ public sealed class ReceiptReferenceAssemblerTests
 
     // Supermarket-style rows read by column: article code, description and price are separate printed fragments, the price on
     // the visual row of its description. Synthetic text, no real receipt content.
-    private static (ReceiptReferenceAssembler.Evidence Evidence, Func<string, string> Token, Func<string, string> Fragment) CodeRows()
+    private static (ReceiptEvidence Evidence, Func<string, string> Token, Func<string, string> Fragment) CodeRows()
     {
         var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(
             "image_index=0 text [100, 100, 300, 110]\n1111111111111\n\n" +
@@ -275,7 +275,7 @@ public sealed class ReceiptReferenceAssemblerTests
     }
 
     // Three printed lines: an item, an extra amount line and the total.
-    private static (ReceiptReferenceAssembler.Evidence Evidence, Func<string, string> Token) Basket(string middle)
+    private static (ReceiptEvidence Evidence, Func<string, string> Token) Basket(string middle)
     {
         var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(
             $"image_index=0 text [0, 0, 1000, 100]\nPOMODORI 3,54\n{middle}\nTOTALE 6,04").Value!)!;

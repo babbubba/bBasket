@@ -62,7 +62,7 @@ Il backup è un punto nel tempo. Tutto ciò che è accaduto dopo non c'è: scont
 ## 6. Log, segreti e configurazione (stato verificato in T34)
 
 - Configurazione: `appsettings.json` contiene solo `Backend:ServiceName`. Stringhe di connessione, password del certificato e chiavi arrivano da file montati come secret (`BBASKET_CONFIG_DIRECTORY=/run/secrets`, key-per-file). `.local-dev/` è ignorato da Git; CI esegue gitleaks sul repository (`dir`) e T34 lo ha rieseguito: nessun finding.
-- Log applicativi: solo conteggi, durate, codici di esito e tipo di eccezione (`AiHarness`, resolver, classificatore, estrazione nutrizionale, dispatcher). Nessun testo di scontrino, nome di riga, output grezzo del modello né immagine. L'output grezzo del provider non è persistito (nessuna colonna, nessun payload diagnostico). Il dettaglio di uno schema non valido riporta solo parole chiave e percorsi dal contratto, non valori.
+- Log applicativi: solo conteggi, durate, codici di esito e tipo di eccezione (`AiHarness`, resolver, classificatore, estrazione nutrizionale, dispatcher). Nessun testo di scontrino, nome di riga, output grezzo del modello né immagine. L'output grezzo del provider non entra nei log né nel database applicativo; è persistito solo nella diagnostica strutturata opt-in (§11), nello storage privato con TTL. Il checkpoint di estrazione conserva `TranscriberText` e `AlternativeText` (testo stampato letto dal trascrittore, dato privato come l'estrazione). Il dettaglio di uno schema non valido riporta solo parole chiave e percorsi dal contratto, non valori.
 - `--provision-account` e `--sweep-storage` stampano messaggi fissi senza dati.
 - Non abilitare mai `EnableSensitiveDataLogging` o livelli `Debug`/`Trace` su `Microsoft.EntityFrameworkCore` in un ambiente con dati reali: i parametri SQL conterrebbero contenuti privati.
 - Gestione dei segreti: sempre file nella cartella privata, mai variabili d'ambiente in chiaro in `docker-compose` committati, mai nei commit, nelle fixture, negli screenshot o nei report. Placeholder consentiti nei documenti: `<cartella-privata>`, `<progetto>`, `<indirizzo IPv4 privato dell'host>`.
@@ -74,7 +74,8 @@ Il backup è un punto nel tempo. Tutto ciò che è accaduto dopo non c'è: scont
 | Originali degli scontrini (immagine, con EXIF) | Nessun TTL. Restano finché non c'è cancellazione esplicita autorizzata. Includono scontrini annullati (void), revisioni e bozze annullate | Nessuna API o job li cancella, per scelta. Verificato da test: `void` di uno scontrino confermato lascia l'originale leggibile e immutato; un anno dopo (mtime a −400 giorni) lo sweep non lo tocca e rimuove solo gli orfani di uno staging annullato; «scarta» di una cattura nutrizionale ritira le sue foto dalle API senza cancellare il file |
 | Derivati (JPEG ridimensionato per l'AI) | Conservati finché referenziati | Non purgati automaticamente |
 | Staging di upload non completati | Scade a 24 h dall'ultimo uso; metadati terminali 7 giorni; file orfani dopo 48 h | Solo con il comando di manutenzione `bBasket.Api --sweep-storage` (§8): **non è schedulato**, va eseguito dall'operatore |
-| Output grezzo AI / testo OCR | Non persistito | Nessun payload grezzo nel database né nei log |
+| Output grezzo AI / testo OCR | Non nei log né nel database applicativo; persistito solo dalla diagnostica opt-in (riga seguente). Il checkpoint di estrazione tiene `TranscriberText`/`AlternativeText` | Nessun payload grezzo nei log; il testo letto resta nel checkpoint privato del job |
+| Diagnostica strutturata dell'estrazione (ADR-36) | Disattivata di default; se attivata, per job: JSON per stadio nello storage privato del workspace, TTL 72 h (massimo 336 h), nessuna cifratura applicativa (D6) | Job Quartz `extraction-diagnostics-purge` ogni 15 minuti (registrato con `Processing:Enabled=true`) **e** purge eseguito da `bBasket.Api --sweep-storage`, quindi il TTL regge anche senza scheduler (§11). Un oggetto già assente conta come cancellato; un oggetto non cancellabile non blocca gli altri |
 | Idempotenza (`receipt_operations` e simili) | 7 giorni dopo lo stato terminale | Rimosse dallo sweep |
 | Backup | 14 giornalieri + 4 settimanali, cifrati dall'operatore | Manuale (§3) |
 
@@ -85,7 +86,7 @@ Il backup è un punto nel tempo. Tutto ciò che è accaduto dopo non c'è: scont
 3. Disattivare l'accesso: `update personal.workspaces set is_active=false` e `update personal.workspace_accesses set is_active=false` per il workspace (effetto dalla richiesta successiva; il lavoro in coda non produce più effetti).
 4. Fermare `api`, cancellare la directory `<volume receipt-storage>/<workspaceId in formato N>/` (originali e derivati) ed eseguire `bBasket.Api --sweep-storage` per i riferimenti rimasti; riavviare.
 5. Le righe di database restano (ledger, audit e revisioni sono immutabili per vincolo): l'aggregato è illeggibile ma presente fino al purge dei record, **non ancora implementato**. Gli originali ora mancanti rispondono `404` (test `Originals_have_no_ttl_survive_void_and_sweep_and_purged_bytes_answer_404`).
-6. I backup già fatti contengono ancora i byte: scadono secondo la politica di rotazione; non ripristinare un backup precedente al purge senza ripetere i passi 3–4.
+6. I backup già fatti contengono ancora i byte, anche oltre il TTL (per esempio la diagnostica scaduta dopo 72 h resta nei backup del volume `receipt-storage` fino alla loro rotazione di 14 giornalieri + 4 settimanali, quindi fino a circa 4 settimane): scadono secondo la politica di rotazione; non ripristinare un backup precedente al purge senza ripetere i passi 3–4 e il purge della diagnostica.
 
 ## 8. Manutenzione periodica
 
@@ -120,3 +121,24 @@ Il backup è un punto nel tempo. Tutto ciò che è accaduto dopo non c'è: scont
 | 503 dalla readiness | `docker compose ps`, log di `api` e `postgres`; i job interrotti vengono ripresi dalla riconciliazione Quartz all'avvio |
 
 Non allegare a ticket o chat log con dati reali, originali o dump: usare conteggi, ID e hash.
+
+## 11. Diagnostica strutturata dell'estrazione (ADR-36, EV05)
+
+Strumento dell'operatore per capire perché una lettura è sbagliata. **Disattivato di default**, non attivabile dal pannello admin AI: solo configurazione di deploy.
+
+| Variabile (appsettings `Diagnostics:ReceiptExtraction:*`) | Default | Note |
+|---|---|---|
+| `Diagnostics__ReceiptExtraction__Enabled` | `false` | Solo `true` valido; qualsiasi altro valore = spento. Richiede riavvio di `api` |
+| `Diagnostics__ReceiptExtraction__RetentionHours` | `72` | Mancante o ≤ 0 = 72; oltre 336 = 336 |
+| `Diagnostics__ReceiptExtraction__MaxBytesPerJob` | `4194304` | Tra 64 KiB e 32 MiB; un singolo artefatto al massimo un quarto |
+
+Esempio (nessun segreto): `Diagnostics__ReceiptExtraction__Enabled=true`, `Diagnostics__ReceiptExtraction__RetentionHours=72`.
+
+- **Contenuto per job, segmento e tile:** SHA-256 e dimensione dell'immagine della tile (mai i byte), contratto/versione/provider/modello e testo delle istruzioni e dello schema, prompt dell'interprete, risposte grezze del trascrittore e dell'interprete, layout letto/raffinato/fuso, evidenza canonica, esiti spaziali, estrazione assemblata, riepilogo del ledger, anomalie. **Sono dati privati dello scontrino**: stessa protezione degli originali (storage privato del workspace, nessuna cifratura applicativa, decisione D6). Mai chiavi o header del provider.
+- **Dove:** oggetti nello storage del workspace (chiavi opache) e indice `processing.receipt_extraction_diagnostics` (id, hash, dimensioni, scadenza; nessun testo). Un fallimento della cattura viene solo loggato (stadio, id, tipo di eccezione) e non cambia né fa fallire il job.
+- **Lettura (solo API, nessuna UI):** `GET /api/v1/receipts/{receiptId}/jobs/{jobId}/diagnostics` (elenco) e `.../diagnostics/{artifactId}` (JSON). Serve la capability `AiConfigurationAdmin` **e** l'appartenenza al workspace proprietario dello scontrino; un altro workspace riceve 404. 404 anche se la funzione è spenta o l'artefatto è scaduto. Ogni lettura scrive una riga in `processing.receipt_extraction_diagnostic_access` (attore, job, artefatto, ora; mai contenuto) prima di restituire i dati.
+- **Scadenza:** il job Quartz `extraction-diagnostics-purge` (gruppo `processing-maintenance`, ogni 15 minuti) cancella prima l'oggetto, poi la riga d'indice, anche con la cattura spenta. `bBasket.Api --sweep-storage` esegue lo stesso purge prima dello sweep (garanzia del TTL con `Processing:Enabled=false`) e non tocca gli oggetti ancora indicizzati e non scaduti. Se un oggetto non è cancellabile la riga resta e viene ritentata alla run successiva, senza fermare le righe seguenti; un oggetto o una cartella già assenti contano come cancellati.
+- **Cancellazione anticipata (su richiesta del proprietario):** impostare `expires_at = now()` sulle righe del job e attendere il purge (o eseguire lo sweep dopo aver cancellato le righe); disattivare `Enabled` non cancella nulla di per sé.
+- **Backup:** i backup del database contengono solo l'indice; i byte stanno nel volume `receipt-storage`, quindi seguono la rotazione dei suoi backup.
+- **Scelta di contratto (D7):** le route diagnostiche sono volutamente fuori da `api-v1.json` (solo API per l'amministratore, nessuna UI né client generato).
+- **Audit dell'attestazione:** l'attestazione dell'importo di una riga (ADR-36, D2) scrive nel log applicativo evento `ReceiptAmountAttested` (3601) attore, scontrino, bozza, riga e ora, mai importi o testo; l'importo pubblicato resta marcato `Attested` nella revisione.

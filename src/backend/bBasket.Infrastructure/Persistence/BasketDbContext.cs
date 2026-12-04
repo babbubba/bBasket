@@ -1,6 +1,7 @@
 using System.Linq.Expressions;
 using System.Text.RegularExpressions;
 using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Diagnostics;
 using bBasket.Infrastructure.Extraction;
 using bBasket.Infrastructure.NutritionExtraction;
 using bBasket.Infrastructure.Processing;
@@ -92,6 +93,8 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
     public DbSet<NutritionCapture> NutritionCaptures => Set<NutritionCapture>();
     public DbSet<NutritionImage> NutritionImages => Set<NutritionImage>();
     public DbSet<NutritionJob> NutritionJobs => Set<NutritionJob>();
+    public DbSet<ExtractionDiagnosticArtifact> ExtractionDiagnosticArtifacts => Set<ExtractionDiagnosticArtifact>();
+    public DbSet<ExtractionDiagnosticAccess> ExtractionDiagnosticAccesses => Set<ExtractionDiagnosticAccess>();
 
     protected override void OnModelCreating(ModelBuilder model)
     {
@@ -120,6 +123,7 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         NutritionJobModel.Configure(model);
         ProcessingModel.Configure(model);
         ReceiptExtractionModel.Configure(model);
+        ExtractionDiagnosticsModel.Configure(model);
 
         // Bind the filter to each DbContext instance so the cached EF model never captures a workspace.
         Expression<Func<IWorkspaceOwned, bool>> scope = row =>

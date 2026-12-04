@@ -1,12 +1,17 @@
+using bBasket.Infrastructure.Diagnostics;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Infrastructure.Storage;
 
-public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storage, TimeProvider time)
+public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storage, TimeProvider time,
+    ExtractionDiagnosticsPurger? diagnosticsPurger = null)
 {
     public async Task<SweepResult> SweepAsync(CancellationToken cancellationToken = default)
     {
+        // Expired diagnostics artifacts (ADR-36) are purged here too, so the TTL holds even when Processing:Enabled is off and the
+        // Quartz purge job is not scheduled. Done first: the sweep below then never sees their objects.
+        var purged = diagnosticsPurger is null ? 0 : await diagnosticsPurger.PurgeAsync(cancellationToken);
         var now = time.GetUtcNow();
         var candidates = storage.ListOrphanCandidates(now.AddHours(-48)).ToArray();
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -18,6 +23,7 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
         var pages = db.ReceiptUploadPages.IgnoreQueryFilters();
         var images = db.ReceiptImages.IgnoreQueryFilters();
         var nutritionImages = db.NutritionImages.IgnoreQueryFilters();
+        var diagnostics = db.ExtractionDiagnosticArtifacts.IgnoreQueryFilters();
         var expired = uploads.Where(upload => upload.Status == ReceiptUploadStatus.Open && upload.ExpiresAt <= now);
         await pages.Where(page => expired.Any(upload => upload.WorkspaceId == page.WorkspaceId && upload.Id == page.UploadId))
             .ExecuteDeleteAsync(cancellationToken);
@@ -43,7 +49,9 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
                 await images.AnyAsync(image => image.WorkspaceId == workspaceId &&
                     (image.Data.OriginalKey == key || image.Data.DerivedKey == key), cancellationToken) ||
                 await nutritionImages.AnyAsync(image => image.WorkspaceId == workspaceId &&
-                    (image.Data.OriginalKey == key || image.Data.DerivedKey == key), cancellationToken)))
+                    (image.Data.OriginalKey == key || image.Data.DerivedKey == key), cancellationToken) ||
+                // Diagnostic artifacts (ADR-36) have their own, shorter retention: only the diagnostics purge removes them.
+                await diagnostics.AnyAsync(row => row.WorkspaceId == workspaceId && row.ObjectKey == key, cancellationToken)))
             {
                 continue;
             }
@@ -53,8 +61,8 @@ public sealed class StorageMaintenance(BasketDbContext db, IObjectStorage storag
         }
 
         await sweep.CommitAsync(cancellationToken);
-        return new SweepResult(stages, removed);
+        return new SweepResult(stages, removed, purged);
     }
 }
 
-public sealed record SweepResult(int ExpiredStages, int RemovedObjects);
+public sealed record SweepResult(int ExpiredStages, int RemovedObjects, int PurgedDiagnostics = 0);

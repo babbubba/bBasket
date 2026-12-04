@@ -219,6 +219,32 @@ public sealed class ReceiptBoxRefinerTests
     }
 
     [Fact]
+    public void A_moved_box_keeps_the_transcriber_box_as_raw_box_and_untouched_lines_keep_none()
+    {
+        // ADR-36: refined (and partially snapped) lines keep the model's box as RawBbox; lines the refiner leaves alone keep null.
+        var detected = new AiLayoutLine("titolo", new AiBoundingBox(0.15m, 0.1m, 0.4m, 0.02m));
+        var good = Share(300, 40, 6);
+        var layout = new AiReceiptLayout([detected, .. good], false);
+
+        var result = ReceiptBoxRefiner.Refine(Image(SixRows()), layout);
+
+        Assert.Null(result.Lines[0].RawBbox);
+        for (var i = 1; i < layout.Lines.Count; i++)
+        {
+            Assert.Equal(AiBoxQuality.Refined, result.Lines[i].Quality);
+            Assert.Equal(layout.Lines[i].Bbox, result.Lines[i].RawBbox);
+            Assert.NotEqual(result.Lines[i].Bbox, result.Lines[i].RawBbox);
+        }
+
+        var rows = SixRows();
+        rows[2] = rows[2] with { Top = 358, Bottom = 400 };
+        rows[3] = rows[3] with { Top = 401, Bottom = 440 };
+        var partial = ReceiptBoxRefiner.Refine(Image(rows), new AiReceiptLayout(good, false));
+        Assert.All(partial.Lines, line => Assert.Equal(AiBoxQuality.Estimated, line.Quality));
+        Assert.Equal(good[0].Bbox, partial.Lines[0].RawBbox);
+    }
+
+    [Fact]
     public void Nothing_to_refine_or_an_undecodable_image_returns_the_layout_unchanged()
     {
         var onlyDetected = new AiReceiptLayout([new AiLayoutLine("a", new AiBoundingBox(0.1m, 0.1m, 0.2m, 0.02m)), new AiLayoutLine("b", null)], false);

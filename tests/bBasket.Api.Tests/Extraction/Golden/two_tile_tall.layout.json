@@ -1,0 +1,267 @@
+{
+  "Lines": [
+    {
+      "Text": "OFFICINA DEL GUSTO FITTIZIA",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.021,
+        "Width": 0.4,
+        "Height": 0.015488
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "TileIndex": 0,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "VIALE DEI MODELLI 15",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.036488,
+        "Width": 0.4,
+        "Height": 0.015488
+      },
+      "Quality": "Estimated",
+      "Role": "Text",
+      "TileIndex": 0,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "ARTICOLO PREZZO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.078225,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "Quality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "ARTICOLO",
+        "PREZZO"
+      ],
+      "TileIndex": 0,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "ZUCCHERO DI PROVA 1,05",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.09905,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "ZUCCHERO DI PROVA",
+        "1,05"
+      ],
+      "TileIndex": 0,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "FARINA FINTA 0,89",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.119875,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "FARINA FINTA",
+        "0,89"
+      ],
+      "TileIndex": 0,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "OLIVE DEMO 2,35",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1407,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "OLIVE DEMO",
+        "2,35"
+      ],
+      "TileIndex": 0,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "TONNO IMMAGINARIO 3,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.161525,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "TONNO IMMAGINARIO",
+        "3,20"
+      ],
+      "TileIndex": 0,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "RISO SINTETICO 1,90",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.18235,
+        "Width": 0.8,
+        "Height": 0.020825
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "RISO SINTETICO",
+        "1,90"
+      ],
+      "TileIndex": 0,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "SUBTOTALE 20,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.483525,
+        "Width": 0.8,
+        "Height": 0.012075
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "TileIndex": 0,
+      "MergeOutcome": "CutKept"
+    },
+    {
+      "Text": "SCONTO CARTA -1,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.5044,
+        "Width": 0.8,
+        "Height": 0.012075
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "TileIndex": 1,
+      "MergeOutcome": "CutKept"
+    },
+    {
+      "Text": "SALE FINO FITTIZIO 0,60",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.573175,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SALE FINO FITTIZIO",
+        "0,60"
+      ],
+      "TileIndex": 1,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "PEPE DEMO 2,40",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.588794,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PEPE DEMO",
+        "2,40"
+      ],
+      "TileIndex": 1,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "ACETO DI PROVA 1,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.604412,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "ACETO DI PROVA",
+        "1,50"
+      ],
+      "TileIndex": 1,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "SPEZIE FINTE 2,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.620031,
+        "Width": 0.8,
+        "Height": 0.015619
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SPEZIE FINTE",
+        "2,20"
+      ],
+      "TileIndex": 1,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "TOTALE",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.774775,
+        "Width": 0.2,
+        "Height": 0.0126
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "TileIndex": 1,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "19,00",
+      "Bbox": {
+        "X": 0.7,
+        "Y": 0.774775,
+        "Width": 0.2,
+        "Height": 0.0126
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "TileIndex": 1,
+      "MergeOutcome": "Single"
+    },
+    {
+      "Text": "02/09/2026 11:30",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.812575,
+        "Width": 0.5,
+        "Height": 0.0126
+      },
+      "Quality": "Detected",
+      "Role": "Text",
+      "TileIndex": 1,
+      "MergeOutcome": "Single"
+    }
+  ],
+  "Incomplete": false,
+  "TileCount": 2
+}

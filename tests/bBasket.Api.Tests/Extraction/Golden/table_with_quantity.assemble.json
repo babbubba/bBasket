@@ -1,0 +1,258 @@
+{
+  "Merchant": {
+    "ChainName": "BOTTEGA CAMPIONE",
+    "StoreAddress": "PIAZZA DEI CAMPIONI 3",
+    "Evidence": [
+      "L1",
+      "L2"
+    ]
+  },
+  "Document": {
+    "LocalDate": "2026-04-12",
+    "LocalTime": "17:40",
+    "Currency": "EUR",
+    "Total": "8.20",
+    "Evidence": {
+      "LocalDate": "L9",
+      "Total": "L7",
+      "LocalTime": "L9",
+      "Currency": "L7"
+    }
+  },
+  "Coverage": {
+    "Pages": [
+      0
+    ],
+    "Incomplete": true
+  },
+  "Fragments": [
+    {
+      "FragmentId": "L1",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 1,
+      "RawText": "BOTTEGA CAMPIONE",
+      "Bbox": {
+        "X": 0.25,
+        "Y": 0.02,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L2",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 2,
+      "RawText": "PIAZZA DEI CAMPIONI 3",
+      "Bbox": {
+        "X": 0.25,
+        "Y": 0.04,
+        "Width": 0.5,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L3",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 3,
+      "RawText": "DESCRIZIONE QTA PREZZO IMPORTO",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.1,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "DESCRIZIONE",
+        "QTA",
+        "PREZZO",
+        "IMPORTO"
+      ]
+    },
+    {
+      "FragmentId": "L4",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 4,
+      "RawText": "UOVA FINTE 3 1,20 3,60",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.14,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "UOVA FINTE",
+        "3",
+        "1,20",
+        "3,60"
+      ]
+    },
+    {
+      "FragmentId": "L5",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 5,
+      "RawText": "MELE SINTETICHE 2,5 1,80 4,50",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.18,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "MELE SINTETICHE",
+        "2,5",
+        "1,80",
+        "4,50"
+      ]
+    },
+    {
+      "FragmentId": "L6",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 6,
+      "RawText": "SACCHETTO 0,10 0,10",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.22,
+        "Width": 0.84,
+        "Height": 0.04
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SACCHETTO",
+        "",
+        "0,10",
+        "0,10"
+      ]
+    },
+    {
+      "FragmentId": "L7",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 7,
+      "RawText": "TOTALE COMPLESSIVO EUR 8,20",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.3,
+        "Width": 0.84,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L8",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 8,
+      "RawText": "CARTA DI CREDITO 8,20",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.33,
+        "Width": 0.84,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L9",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 9,
+      "RawText": "12-04-2026 17:40",
+      "Bbox": {
+        "X": 0.08,
+        "Y": 0.36,
+        "Width": 0.42,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    }
+  ],
+  "Lines": [
+    {
+      "Sequence": 1,
+      "RawText": "UOVA FINTE 3 1,20 3,60",
+      "Kind": "Product",
+      "Quantity": "3",
+      "QuantitySource": "Printed",
+      "UnitPrice": "1.20",
+      "UnitPriceSource": "Printed",
+      "LineAmount": "3.60",
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L4"
+      ],
+      "AmountAssociation": "Verified"
+    },
+    {
+      "Sequence": 2,
+      "RawText": "MELE SINTETICHE 2,5 1,80 4,50",
+      "Kind": "Product",
+      "Quantity": "2.5",
+      "QuantitySource": "Printed",
+      "UnitPrice": "1.80",
+      "UnitPriceSource": "Printed",
+      "LineAmount": "4.50",
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L5"
+      ],
+      "AmountAssociation": "Verified"
+    },
+    {
+      "Sequence": 3,
+      "RawText": "SACCHETTO 0,10 0,10",
+      "Kind": "Product",
+      "QuantitySource": "Unknown",
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "0.10",
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L6"
+      ],
+      "AmountAssociation": "Verified"
+    }
+  ],
+  "Adjustments": [],
+  "Payments": [
+    {
+      "FragmentIds": [
+        "L8"
+      ],
+      "Method": "Card",
+      "Amount": "8.20",
+      "RawText": "CARTA DI CREDITO 8,20"
+    }
+  ],
+  "Warnings": [
+    "UncitedTextOnAmountRow"
+  ],
+  "Anomalies": [
+    {
+      "Code": "UncoveredAmount",
+      "EventKind": "Item",
+      "RawText": "SACCHETTO 0,10 0,10",
+      "AmountText": "0,10",
+      "PageIndex": 0,
+      "SegmentIndex": 0,
+      "FragmentIds": [
+        "L6"
+      ],
+      "Reason": "UnusedAmountInCitedRows"
+    }
+  ],
+  "SpatialRule": "spatial-v2"
+}

@@ -129,6 +129,9 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
     /// <summary>
     /// Creates the missing sources of the current revisions of the workspace's Active receipts (history confirmed before the
     /// projection existed) without reopening them. Idempotent: the unique source/revision/rule index absorbs repeats.
+    /// A line of a revision that already has a source under any rule version (for example one created under eligibility-v1)
+    /// gets no second one: a rule change never creates a parallel source, so it can never publish the same line twice. The
+    /// existing source is re-evaluated with the current policy by the caller (history NotAssessed keeps its eligibility, D4).
     /// </summary>
     internal async Task BackfillAsync(Guid workspaceId, CancellationToken ct)
     {
@@ -141,6 +144,9 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
             FROM personal.receipts r
             JOIN personal.receipt_line_versions l ON l.receipt_id = r.id AND l.snapshot_id = r.published_revision_id AND l.is_published
             WHERE r.workspace_id = {workspaceId} AND r.status = 'Active' AND r.published_revision_id IS NOT NULL AND l.kind = 'Product'
+                AND NOT EXISTS (SELECT 1 FROM personal.price_observation_sources existing
+                    WHERE existing.workspace_id = r.workspace_id AND existing.revision_id = r.published_revision_id
+                        AND existing.line_identity_id = l.line_identity_id)
             ON CONFLICT (workspace_id, revision_id, line_identity_id, rule_version) DO NOTHING
             """, ct);
     }
@@ -254,7 +260,9 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
                 PrintedUnitPrice = line.PrintedUnitPrice, NetAmount = line.NetAmount,
                 LineDiscounts = discounts.LineDiscounts,
                 UnattributedDocumentDiscount = discounts.UnattributedDocumentDiscount,
-                Authorized = authorization?.IsAuthorized == true
+                Authorized = authorization?.IsAuthorized == true,
+                // ADR-36 (D2): every trigger (publish, relink, backfill, grant, identity change) passes through this one gate.
+                AmountAssociation = line.AmountAssociation
             };
             decisions.Add((source, revision, line, PricePublicationPolicy.Decide(facts), authorization?.Id));
         }

@@ -1,0 +1,129 @@
+{
+  "Lines": [
+    {
+      "Text": "MERCATINO DEL TEST",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text"
+    },
+    {
+      "Text": "VICOLO DEI CAMPIONI 5",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "Quality": "Estimated",
+      "Role": "Text"
+    },
+    {
+      "Text": "SHAMPOO FINTO 22,0% 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SHAMPOO FINTO",
+        "22,0%",
+        "4,00"
+      ]
+    },
+    {
+      "Text": "SCONTO 25% -1,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.132,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SCONTO 25%",
+        "",
+        "-1,00"
+      ]
+    },
+    {
+      "Text": "BISCOTTI DEMO 10,0% 2,50",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.164,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BISCOTTI DEMO",
+        "10,0%",
+        "2,50"
+      ]
+    },
+    {
+      "Text": "SCONTO FEDELTA' 0,50-",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "SCONTO FEDELTA'",
+        "",
+        "0,50-"
+      ]
+    },
+    {
+      "Text": "BUONO SPESA 1,00-",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.228,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "Quality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BUONO SPESA",
+        "",
+        "1,00-"
+      ]
+    },
+    {
+      "Text": "TOTALE EURO 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text"
+    },
+    {
+      "Text": "CARTA DI DEBITO 4,00",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.33,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "Quality": "Detected",
+      "Role": "Text"
+    }
+  ],
+  "Incomplete": false
+}

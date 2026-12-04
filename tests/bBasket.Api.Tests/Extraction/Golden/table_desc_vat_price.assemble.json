@@ -1,0 +1,253 @@
+{
+  "Merchant": {
+    "ChainName": "EMPORIO DELLE PROVE",
+    "StoreAddress": "VIA DEGLI ESEMPI 7",
+    "Evidence": [
+      "L1",
+      "L2"
+    ]
+  },
+  "Document": {
+    "LocalDate": "2026-03-05",
+    "LocalTime": "10:15",
+    "Number": "0001-0042",
+    "Currency": "EUR",
+    "Total": "7.75",
+    "Evidence": {
+      "LocalDate": "L9",
+      "Total": "L8",
+      "Number": "L9",
+      "LocalTime": "L9",
+      "Currency": "L8"
+    }
+  },
+  "Coverage": {
+    "Pages": [
+      0
+    ],
+    "Incomplete": false
+  },
+  "Fragments": [
+    {
+      "FragmentId": "L1",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 1,
+      "RawText": "EMPORIO DELLE PROVE",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L2",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 2,
+      "RawText": "VIA DEGLI ESEMPI 7",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L3",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 3,
+      "RawText": "DESCRIZIONE IVA PREZZO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "DESCRIZIONE",
+        "IVA",
+        "PREZZO"
+      ]
+    },
+    {
+      "FragmentId": "L4",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 4,
+      "RawText": "PANE DI PROVA 4,0% 2,30",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.132,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PANE DI PROVA",
+        "4,0%",
+        "2,30"
+      ]
+    },
+    {
+      "FragmentId": "L5",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 5,
+      "RawText": "LATTE FINTO 10,0% 1,10",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.164,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "LATTE FINTO",
+        "10,0%",
+        "1,10"
+      ]
+    },
+    {
+      "FragmentId": "L6",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 6,
+      "RawText": "BIBITA TEST 22,0% 3,40",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BIBITA TEST",
+        "22,0%",
+        "3,40"
+      ]
+    },
+    {
+      "FragmentId": "L7",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 7,
+      "RawText": "PASTA DEMO 10,0% 0,95",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.228,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PASTA DEMO",
+        "10,0%",
+        "0,95"
+      ]
+    },
+    {
+      "FragmentId": "L8",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 8,
+      "RawText": "TOTALE EURO 7,75",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    },
+    {
+      "FragmentId": "L9",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 9,
+      "RawText": "05/03/2026 10:15 DOC. 0001-0042",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.34,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    }
+  ],
+  "Lines": [
+    {
+      "Sequence": 1,
+      "RawText": "PANE DI PROVA 4,0% 2,30",
+      "Kind": "Product",
+      "QuantitySource": "Unknown",
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "2.30",
+      "VatRate": 4.0,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L4"
+      ],
+      "AmountAssociation": "Verified"
+    },
+    {
+      "Sequence": 2,
+      "RawText": "LATTE FINTO 10,0% 1,10",
+      "Kind": "Product",
+      "QuantitySource": "Unknown",
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "1.10",
+      "VatRate": 10.0,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L5"
+      ],
+      "AmountAssociation": "Verified"
+    },
+    {
+      "Sequence": 3,
+      "RawText": "BIBITA TEST 22,0% 3,40",
+      "Kind": "Product",
+      "QuantitySource": "Unknown",
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "3.40",
+      "VatRate": 22.0,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L6"
+      ],
+      "AmountAssociation": "Verified"
+    },
+    {
+      "Sequence": 4,
+      "RawText": "PASTA DEMO 10,0% 0,95",
+      "Kind": "Product",
+      "QuantitySource": "Unknown",
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "0.95",
+      "VatRate": 10.0,
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L7"
+      ],
+      "AmountAssociation": "Verified"
+    }
+  ],
+  "Adjustments": [],
+  "Payments": [],
+  "Warnings": [
+    "UncitedTextOnAmountRow"
+  ],
+  "Anomalies": [],
+  "SpatialRule": "spatial-v2"
+}

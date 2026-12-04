@@ -1,0 +1,243 @@
+{
+  "LayoutIncomplete": false,
+  "Fragments": [
+    {
+      "Id": "L1",
+      "Order": 1,
+      "Text": "EMPORIO DELLE PROVE",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text"
+    },
+    {
+      "Id": "L2",
+      "Order": 2,
+      "Text": "VIA DEGLI ESEMPI 7",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated",
+      "Role": "Text"
+    },
+    {
+      "Id": "L3",
+      "Order": 3,
+      "Text": "DESCRIZIONE IVA PREZZO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableHeader",
+      "Cells": [
+        "DESCRIZIONE",
+        "IVA",
+        "PREZZO"
+      ]
+    },
+    {
+      "Id": "L4",
+      "Order": 4,
+      "Text": "PANE DI PROVA 4,0% 2,30",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.132,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PANE DI PROVA",
+        "4,0%",
+        "2,30"
+      ]
+    },
+    {
+      "Id": "L5",
+      "Order": 5,
+      "Text": "LATTE FINTO 10,0% 1,10",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.164,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "LATTE FINTO",
+        "10,0%",
+        "1,10"
+      ]
+    },
+    {
+      "Id": "L6",
+      "Order": 6,
+      "Text": "BIBITA TEST 22,0% 3,40",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "BIBITA TEST",
+        "22,0%",
+        "3,40"
+      ]
+    },
+    {
+      "Id": "L7",
+      "Order": 7,
+      "Text": "PASTA DEMO 10,0% 0,95",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.228,
+        "Width": 0.8,
+        "Height": 0.032
+      },
+      "BoxQuality": "Estimated",
+      "Role": "TableRow",
+      "Cells": [
+        "PASTA DEMO",
+        "10,0%",
+        "0,95"
+      ]
+    },
+    {
+      "Id": "L8",
+      "Order": 8,
+      "Text": "TOTALE EURO 7,75",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text"
+    },
+    {
+      "Id": "L9",
+      "Order": 9,
+      "Text": "05/03/2026 10:15 DOC. 0001-0042",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.34,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected",
+      "Role": "Text"
+    }
+  ],
+  "Tokens": [
+    {
+      "Id": "N1",
+      "FragmentId": "L2",
+      "Printed": "7",
+      "Form": "integer",
+      "Value": 7
+    },
+    {
+      "Id": "N2",
+      "FragmentId": "L4",
+      "Printed": "4,0%",
+      "Form": "rate",
+      "Value": 4.0
+    },
+    {
+      "Id": "N3",
+      "FragmentId": "L4",
+      "Printed": "2,30",
+      "Form": "money",
+      "Value": 2.30
+    },
+    {
+      "Id": "N4",
+      "FragmentId": "L5",
+      "Printed": "10,0%",
+      "Form": "rate",
+      "Value": 10.0
+    },
+    {
+      "Id": "N5",
+      "FragmentId": "L5",
+      "Printed": "1,10",
+      "Form": "money",
+      "Value": 1.10
+    },
+    {
+      "Id": "N6",
+      "FragmentId": "L6",
+      "Printed": "22,0%",
+      "Form": "rate",
+      "Value": 22.0
+    },
+    {
+      "Id": "N7",
+      "FragmentId": "L6",
+      "Printed": "3,40",
+      "Form": "money",
+      "Value": 3.40
+    },
+    {
+      "Id": "N8",
+      "FragmentId": "L7",
+      "Printed": "10,0%",
+      "Form": "rate",
+      "Value": 10.0
+    },
+    {
+      "Id": "N9",
+      "FragmentId": "L7",
+      "Printed": "0,95",
+      "Form": "money",
+      "Value": 0.95
+    },
+    {
+      "Id": "N10",
+      "FragmentId": "L8",
+      "Printed": "EURO",
+      "Form": "currency"
+    },
+    {
+      "Id": "N11",
+      "FragmentId": "L8",
+      "Printed": "7,75",
+      "Form": "money",
+      "Value": 7.75
+    },
+    {
+      "Id": "N12",
+      "FragmentId": "L9",
+      "Printed": "05/03/2026",
+      "Form": "date"
+    },
+    {
+      "Id": "N13",
+      "FragmentId": "L9",
+      "Printed": "10:15",
+      "Form": "time"
+    },
+    {
+      "Id": "N14",
+      "FragmentId": "L9",
+      "Printed": "0001-0042",
+      "Form": "serial"
+    }
+  ]
+}

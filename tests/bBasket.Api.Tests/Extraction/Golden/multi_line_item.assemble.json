@@ -1,0 +1,193 @@
+{
+  "Merchant": {
+    "ChainName": "DELIZIE DI ESEMPIO",
+    "StoreAddress": "VIA DELLE PROVE 99",
+    "Evidence": [
+      "L1",
+      "L2"
+    ]
+  },
+  "Document": {
+    "Currency": "EUR",
+    "Total": "9.75",
+    "Evidence": {
+      "Total": "L8",
+      "Currency": "L8"
+    }
+  },
+  "Coverage": {
+    "Pages": [
+      0
+    ],
+    "Incomplete": false
+  },
+  "Fragments": [
+    {
+      "FragmentId": "L1",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 1,
+      "RawText": "DELIZIE DI ESEMPIO",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.02,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L2",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 2,
+      "RawText": "VIA DELLE PROVE 99",
+      "Bbox": {
+        "X": 0.3,
+        "Y": 0.04,
+        "Width": 0.4,
+        "Height": 0.02
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L3",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 3,
+      "RawText": "FORMAGGIO DI PROVA",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.1,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L4",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 4,
+      "RawText": "0,350 kg x 12,00 EUR/kg 4,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.124,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L5",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 5,
+      "RawText": "SALUME DEMO STAGIONATO",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.148,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L6",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 6,
+      "RawText": "2 x 2,10 4,20",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.172,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L7",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 7,
+      "RawText": "CRACKER IMMAGINARI 1,35",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.196,
+        "Width": 0.8,
+        "Height": 0.024
+      },
+      "BoxQuality": "Estimated"
+    },
+    {
+      "FragmentId": "L8",
+      "PageIndex": 0,
+      "SegmentId": "p0-s0",
+      "Order": 8,
+      "RawText": "TOTALE EURO 9,75",
+      "Bbox": {
+        "X": 0.1,
+        "Y": 0.3,
+        "Width": 0.8,
+        "Height": 0.02
+      },
+      "BoxQuality": "Detected"
+    }
+  ],
+  "Lines": [
+    {
+      "Sequence": 1,
+      "RawText": "FORMAGGIO DI PROVA\n0,350 kg x 12,00 EUR/kg 4,20",
+      "Kind": "Product",
+      "Quantity": "0.350",
+      "QuantitySource": "Printed",
+      "UnitPrice": "12.00",
+      "UnitPriceSource": "Printed",
+      "LineAmount": "4.20",
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L3",
+        "L4"
+      ],
+      "AmountAssociation": "Unverified"
+    },
+    {
+      "Sequence": 2,
+      "RawText": "SALUME DEMO STAGIONATO\n2 x 2,10 4,20",
+      "Kind": "Product",
+      "Quantity": "2",
+      "QuantitySource": "Printed",
+      "UnitPrice": "2.10",
+      "UnitPriceSource": "Printed",
+      "LineAmount": "4.20",
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L5",
+        "L6"
+      ],
+      "AmountAssociation": "Unverified"
+    },
+    {
+      "Sequence": 3,
+      "RawText": "CRACKER IMMAGINARI 1,35",
+      "Kind": "Product",
+      "QuantitySource": "Unknown",
+      "UnitPriceSource": "Unknown",
+      "LineAmount": "1.35",
+      "PageIndex": 0,
+      "FragmentIds": [
+        "L7"
+      ],
+      "AmountAssociation": "Verified"
+    }
+  ],
+  "Adjustments": [],
+  "Payments": [],
+  "Warnings": [
+    "AmountAssociationUnverified",
+    "MissingFact:Date"
+  ],
+  "Anomalies": [],
+  "SpatialRule": "spatial-v2"
+}
