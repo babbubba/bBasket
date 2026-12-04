@@ -79,10 +79,10 @@
           @else { OpenRouter richiede una chiave: senza, il provider risulta non configurato. }
         </p>
         <div class="radio-row">
-          <label><input type="radio" [name]="'action-' + provider()" value="keep" aria-label="Mantieni corrente" [checked]="action() === 'keep'" [disabled]="!!busy()" (change)="setAction('keep')" /> Mantieni corrente</label>
-          <label><input type="radio" [name]="'action-' + provider()" value="replace" aria-label="Sostituisci" [checked]="action() === 'replace'" [disabled]="!!busy()" (change)="setAction('replace')" /> Sostituisci</label>
-          <label><input type="radio" [name]="'action-' + provider()" value="remove" aria-label="Rimuovi" [checked]="action() === 'remove'" [disabled]="!!busy()" (change)="setAction('remove')" /> Rimuovi</label>
-          <label><input type="radio" [name]="'action-' + provider()" value="useDeployment" aria-label="Usa quella del deploy" [checked]="action() === 'useDeployment'" [disabled]="!!busy()" (change)="setAction('useDeployment')" /> Usa quella del deploy</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="keep" [checked]="action() === 'keep'" [disabled]="!!busy()" (change)="setAction('keep')" /> Mantieni corrente</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="replace" [checked]="action() === 'replace'" [disabled]="!!busy()" (change)="setAction('replace')" /> Sostituisci</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="remove" [checked]="action() === 'remove'" [disabled]="!!busy()" (change)="setAction('remove')" /> Rimuovi</label>
+          <label><input type="radio" [name]="'action-' + provider()" value="useDeployment" [checked]="action() === 'useDeployment'" [disabled]="!!busy()" (change)="setAction('useDeployment')" /> Usa quella del deploy</label>
         </div>
         @if (action() === 'replace') {
           <label [attr.for]="'key-' + provider()">Nuova chiave</label>
@@ -103,11 +103,11 @@
             Decide a quali endpoint OpenRouter può inviare le richieste. In entrambe le modalità restano attivi
             <code>allow_fallbacks: false</code> e <code>require_parameters: true</code>.
           </p>
-          <div class="radio-row" role="radiogroup" [attr.aria-describedby]="'data-help-' + provider()">
-            <label><input type="radio" [name]="'data-mode-' + provider()" value="protected" aria-label="Protetta (predefinita)" [checked]="dataMode() === 'protected'" [disabled]="!!busy()" (change)="setDataMode('protected')" />
-              <span><strong>Protetta</strong> (predefinita)<br /><span class="muted hint">data_collection: deny, zdr: true. Solo endpoint senza conservazione né uso dei dati.</span></span></label>
-            <label><input type="radio" [name]="'data-mode-' + provider()" value="permissive" aria-label="Permissiva" [checked]="dataMode() === 'permissive'" [disabled]="!!busy()" (change)="setDataMode('permissive')" />
-              <span><strong>Permissiva</strong><br /><span class="muted hint">data_collection: allow, zdr: false. Anche endpoint che possono conservare o usare i dati.</span></span></label>
+          <div class="radio-row">
+            <label><input type="radio" [name]="'data-mode-' + provider()" value="protected" [attr.aria-describedby]="'data-help-' + provider() + ' data-protected-help-' + provider()" [checked]="dataMode() === 'protected'" [disabled]="!!busy()" (change)="setDataMode('protected')" />
+              <span><strong>Protetta</strong> (predefinita)<br /><span class="muted hint" [id]="'data-protected-help-' + provider()" aria-hidden="true">data_collection: deny, zdr: true. Solo endpoint senza conservazione né uso dei dati.</span></span></label>
+            <label><input type="radio" [name]="'data-mode-' + provider()" value="permissive" [attr.aria-describedby]="'data-help-' + provider() + ' data-permissive-help-' + provider()" [checked]="dataMode() === 'permissive'" [disabled]="!!busy()" (change)="setDataMode('permissive')" />
+              <span><strong>Permissiva</strong><br /><span class="muted hint" [id]="'data-permissive-help-' + provider()" aria-hidden="true">data_collection: allow, zdr: false. Anche endpoint che possono conservare o usare i dati.</span></span></label>
           </div>
           @if (dataMode() === 'permissive') {
             <div class="feature-feedback" role="note" [id]="'data-warning-' + provider()">
@@ -119,7 +119,7 @@
             @if (relaxing()) {
               <div class="checkbox-field field">
                 <input type="checkbox" [id]="'data-ack-' + provider()" [checked]="dataAck()" [disabled]="!!busy()"
-                  [attr.aria-invalid]="!!fieldError().dataMode" #ackBox (change)="dataAck.set(ackBox.checked); fieldError.update(e => ({ ...e, dataMode: '' }))" />
+                  [attr.aria-invalid]="!!fieldError().dataMode" [attr.aria-describedby]="'data-warning-' + provider()" #ackBox (change)="dataAck.set(ackBox.checked); fieldError.update(e => ({ ...e, dataMode: '' }))" />
                 <label [attr.for]="'data-ack-' + provider()">Ho capito: accetto che le richieste possano essere conservate o usate dai provider</label>
               </div>
             }
