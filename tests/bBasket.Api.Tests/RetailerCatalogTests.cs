@@ -69,7 +69,12 @@ public sealed class RetailerCatalogTests(IdentityDatabase factory)
         using var sameCodeSameChain = await PostAsync(curator, "/api/v1/catalog/stores",
             new { chainId = chainX, storeCode = " 042 ", address = "Elsewhere 9" }, curatorToken);
         Assert.Equal(HttpStatusCode.Conflict, sameCodeSameChain.StatusCode);
-        var sameAddress = await StoreAsync(curator, curatorToken, chainX, legalId, null, "via fixture, 1");
+        // The same address key in the same chain and postal code is the same store; another postal code is another place.
+        using var duplicateAddress = await PostAsync(curator, "/api/v1/catalog/stores",
+            new { chainId = chainX, storeCode = (string?)null, address = "via fixture, 1", postalCode = "00100" }, curatorToken);
+        Assert.Equal(HttpStatusCode.Conflict, duplicateAddress.StatusCode);
+        var sameAddress = (await CreatedAsync(curator, curatorToken, "/api/v1/catalog/stores",
+            new { chainId = chainX, legalEntityId = legalId, address = "V. Fixture, 1", city = "Fixture city", postalCode = "00200" })).GetProperty("id").GetGuid();
 
         var vatOnly = await CandidatesAsync(user, userToken, new { country = "IT", vatNumber = vat });
         Assert.Empty(vatOnly.GetProperty("candidates").EnumerateArray());

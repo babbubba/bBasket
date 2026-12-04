@@ -205,7 +205,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
             if (!draftId.HasValue)
             {
                 receipt.Status = ReceiptStatus.Voided;
-                await prices.WithdrawReceiptAsync(receiptId, "ReceiptVoided", now, token);
+                await prices.WithdrawReceiptAsync(receiptId, bBasket.Domain.Pricing.PriceSourceReasons.ReceiptVoided, now, token);
             }
             AddAudit(receipt, draft, receipt.PublishedRevisionId,
                 draftId.HasValue ? ReceiptLifecycleAction.DraftCancelled : ReceiptLifecycleAction.Voided, reason, null, now);

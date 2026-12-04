@@ -6,7 +6,8 @@ import { completeReceiptUpload, deleteApiV1ReceiptUploadsById, getApiV1ReceiptUp
   postApiV1ReceiptUploads, putApiV1ReceiptUploadsByIdPagesByPageIndex } from '../api/generated/sdk.gen';
 import type { ReceiptMutationResponse } from '../api/generated/types.gen';
 import { PageHeader } from '../shared/ui/page-header';
-import { explain, ReceiptClient, RequestFailed } from './receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
+import { explain } from './receipt-problems';
 
 interface Page { file: File; url: string; }
 type Mode = 'Manual' | 'Ai';
@@ -14,7 +15,7 @@ type Mode = 'Manual' | 'Ai';
 @Component({
   selector: 'receipt-capture',
   imports: [IonIcon, IonProgressBar, PageHeader],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './receipt-capture.html',
   styles: `
     :host { display: block; min-width: 0; }
@@ -43,7 +44,7 @@ type Mode = 'Manual' | 'Ai';
   `,
 })
 export class ReceiptCapture {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private transfer?: AbortController;
   private readonly urls = new Set<string>();
   private pending?: { mode: Mode; hashes: string[]; etag: string };

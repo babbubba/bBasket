@@ -91,7 +91,7 @@ internal sealed class ReceiptHistory(BasketDbContext db)
             images, snapshot.Payments.Select(row => new ReceiptPaymentView(row.Kind.ToString(),
                 ReceiptInput.Format(row.AppliedAmount, 2)!, ReceiptInput.Format(row.Tendered, 2), ReceiptInput.Format(row.Change, 2))).ToArray(),
             lineage.Select(row => new ReceiptLineageInput(row.OldLineIdentityId, row.NewLineIdentityId,
-                row.Relation.ToString(), row.Reason)).ToArray());
+                row.Relation.ToString(), row.Reason)).ToArray(), revision.PrintedMerchantHandle);
         await transaction.CommitAsync(ct);
         return view;
     }

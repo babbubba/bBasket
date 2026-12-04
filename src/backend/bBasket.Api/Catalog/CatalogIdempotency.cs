@@ -12,8 +12,10 @@ namespace bBasket.Api.Catalog;
 
 /// <summary>
 /// Optional <c>Idempotency-Key</c> for catalog writes (curator POSTs, proposals, decisions, authorizations). One
-/// transaction takes a per-(actor, key) advisory lock, replays a stored result for the same operation and payload,
-/// rejects the same key with another operation or payload (409), otherwise runs the handler and stores the result
+/// transaction takes a per-(actor, key) advisory lock, replays a stored result for the same operation (method, path and
+/// the actor's workspace) and payload,
+/// rejects the same key with another operation or payload (409), otherwise runs the handler and stores the result (status,
+/// Location, ETag and body)
 /// durably in the same commit. Failed attempts roll back entirely and are not stored, so they can be retried.
 /// </summary>
 internal sealed class CatalogIdempotencyFilter(BasketDbContext db, RequestActor actor, TimeProvider clock,
@@ -30,7 +32,9 @@ internal sealed class CatalogIdempotencyFilter(BasketDbContext db, RequestActor 
 
         var ct = http.RequestAborted;
         var keyHash = Hex(values[0]!);
-        var operation = $"{http.Request.Method} {http.Request.Path.Value?.ToLowerInvariant()}";
+        // The workspace is part of the operation: the same key in another workspace of the same actor is never a replay (409 instead).
+        var operation = $"{http.Request.Method} {http.Request.Path.Value?.ToLowerInvariant()}" +
+            (actor.WorkspaceId is { } workspace ? $" ws:{workspace:N}" : "");
         var payloadHash = Hex(JsonSerializer.Serialize(context.Arguments.Where(IsPayload).ToArray(), json.Value.SerializerOptions));
         var options = json.Value.SerializerOptions;
 
@@ -44,24 +48,26 @@ internal sealed class CatalogIdempotencyFilter(BasketDbContext db, RequestActor 
             if (!string.Equals(prior.Operation, operation, StringComparison.Ordinal) ||
                 !string.Equals(prior.PayloadHash, payloadHash, StringComparison.Ordinal))
                 throw new CatalogApiException(409, "idempotency_conflict");
-            return new ReplayResult(prior.StatusCode, prior.Location, prior.ResultJson);
+            return new ReplayResult(prior.StatusCode, prior.Location, prior.ETag, prior.ResultJson);
         }
 
         var result = await next(context);
         var (status, location, value) = Describe(result);
         if (status >= 400) return result;
         var stored = JsonSerializer.Serialize(value, options);
+        // Versioned writes answer with the new ETag (set by the handler): the replay must give the client the same one.
+        var etag = http.Response.Headers.ETag.Count == 1 ? http.Response.Headers.ETag[0] : null;
         if (prior is null)
         {
             db.CatalogOperations.Add(new CatalogOperation
             {
                 ActorId = actor.UserId, KeyHash = keyHash, Operation = operation, PayloadHash = payloadHash, StatusCode = status,
-                Location = location, ResultJson = stored, CreatedAt = now, ExpiresAt = now + Retention
+                Location = location, ETag = etag, ResultJson = stored, CreatedAt = now, ExpiresAt = now + Retention
             });
         }
         else
         {
-            prior.Operation = operation; prior.PayloadHash = payloadHash; prior.StatusCode = status; prior.Location = location;
+            prior.Operation = operation; prior.PayloadHash = payloadHash; prior.StatusCode = status; prior.Location = location; prior.ETag = etag;
             prior.ResultJson = stored; prior.CreatedAt = now; prior.ExpiresAt = now + Retention;
         }
         await db.SaveChangesAsync(ct);
@@ -92,12 +98,13 @@ internal sealed class CatalogIdempotencyFilter(BasketDbContext db, RequestActor 
 
     private static string Hex(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
-    private sealed class ReplayResult(int status, string? location, string body) : IResult
+    private sealed class ReplayResult(int status, string? location, string? etag, string body) : IResult
     {
         public async Task ExecuteAsync(HttpContext http)
         {
             http.Response.StatusCode = status;
             if (location is not null) http.Response.Headers.Location = location;
+            if (etag is not null) http.Response.Headers.ETag = etag;
             http.Response.Headers["Idempotent-Replayed"] = "true";
             if (status == StatusCodes.Status204NoContent) return;
             http.Response.ContentType = "application/json; charset=utf-8";

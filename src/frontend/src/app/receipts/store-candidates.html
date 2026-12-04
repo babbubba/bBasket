@@ -1,0 +1,19 @@
+<ul class="store-list" aria-label="Punti vendita candidati">
+  @for (candidate of candidates(); track candidate.storeId) {
+    <li>
+      <span>
+        <strong>{{ describe(candidate) }}</strong>
+        @if (matches(candidate.matches); as found) { <small>Coincide per {{ found }}</small> }
+        @if (similarity(candidate.similarity); as similar) { <small>{{ similar }}</small> }
+        @if (chips(candidate.evidence); as list) {
+          @if (list.length) {
+            <ul class="chips" aria-label="Prove del candidato">
+              @for (chip of list; track chip.key) { <li class="chip" [class.ok]="chip.tone === 'ok'" [class.warn]="chip.tone === 'warn'">{{ chip.text }}</li> }
+            </ul>
+          }
+        }
+      </span>
+      <ion-button fill="outline" [disabled]="disabled()" [attr.aria-label]="actionLabel() + ': ' + describe(candidate)" (click)="picked.emit(candidate.storeId)">{{ actionLabel() }}</ion-button>
+    </li>
+  }
+</ul>

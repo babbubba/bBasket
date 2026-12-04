@@ -1,84 +1,70 @@
-<bb-page-header heading="Prezzi osservati"
-  description="Confronta i prezzi condivisi dagli scontrini alle date di acquisto. I prezzi di oggi possono essere diversi.">
-  <a pageActions class="btn btn-secondary" routerLink="/impostazioni" fragment="s-Price">Condivisione prezzi</a>
-</bb-page-header>
+<p class="scope-intro">
+  Prezzi condivisi dagli scontrini degli utenti che hanno autorizzato la condivisione, solo per prodotti verificati del catalogo e punti vendita verificati.
+  Sono prezzi osservati alle date di acquisto, non prezzi correnti. I tuoi acquisti privati sono in
+  <a class="text-link inline" routerLink="/prezzi" [queryParams]="{ ambito: 'personali' }">I miei prezzi</a>.
+  <a class="text-link inline" routerLink="/impostazioni" fragment="s-Price">Condivisione prezzi</a> ·
+  <a class="text-link inline" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
+</p>
 
-<form class="card price-filters" aria-label="Cerca nel catalogo" (submit)="searchProducts($event)">
-  <label class="field">Cerca per
-    <select #type [value]="productType()" [disabled]="lookingUp() || busy()" (change)="changeProductType(type.value)">
-      <option value="merchandise">Famiglia di prodotto</option>
-      <option value="product">Prodotto specifico (SKU)</option>
-    </select>
-  </label>
-  <label class="field search-field">Nome <input name="q" type="search" required maxlength="160" placeholder="Es. pomodori pelati"></label>
-  <button class="btn btn-primary" type="submit" [disabled]="lookingUp() || busy()">Cerca</button>
-</form>
-@if (lookingUp()) {
-  <bb-empty-state kind="loading" heading="Ricerca nel catalogo…" />
-} @else if (searched() && !choices().length && !feedback()) {
-  <bb-empty-state heading="Nessun prodotto trovato" description="Prova a cercare con un altro nome." />
-}
+<section class="card price-filters" aria-label="Cerca un prodotto nel catalogo">
+  <bb-product-search [allowFamily]="true" label="Nome del prodotto" placeholder="Es. Coca-Cola Zero" (chosen)="pick($event)" />
+</section>
 
-@if (choices().length) {
+@let query = applied();
+@if (product()) {
   <form class="card price-filters" aria-label="Filtri osservazioni" (submit)="searchPrices($event)">
-    <label class="field search-field">{{ productType() === 'merchandise' ? 'Famiglia di prodotto' : 'Prodotto specifico' }}
-      <select #choice [value]="selected()" [disabled]="busy()" (change)="changeProduct(choice.value)" required>
-        <option value="">Scegli un risultato</option>
-        @for (row of choices(); track row.id) { <option [value]="row.id" [selected]="row.id === selected()">{{ row.name }}</option> }
-      </select>
-    </label>
-    <label class="field">Dal <input name="from" type="date"></label>
-    <label class="field">Al <input name="to" type="date"></label>
-    <label class="field">Insegna
-      <select #chain [value]="selectedChain()" (change)="changeChain(chain.value)">
-        <option value="">Tutte le insegne</option>
-        @for (row of chains(); track row.id) { <option [value]="row.id">{{ row.canonicalName }}</option> }
-      </select>
-    </label>
-    @if (selectedChain()) {
-      <label class="field">Punto vendita
-        <select name="store">
-          <option value="">Tutti i punti vendita dell’insegna</option>
-          @for (row of stores(); track row.id) { <option [value]="row.id">{{ storeLabel(row) }}</option> }
-        </select>
-      </label>
+    @if (query.product; as current) {
+      <p class="filter-chip full-row">
+        {{ current.kind === 'family' ? 'Famiglia di prodotto' : 'Prodotto' }} applicato: <strong>{{ appliedLabel() }}</strong>
+      </p>
     }
-    <label class="field">Valuta <input name="currency" value="EUR" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
+    @if (pendingProduct(); as pending) {
+      @if (pending.id !== query.product?.id || pending.kind !== query.product?.kind) {
+        <p class="filter-chip full-row" role="status">
+          Scelto: <strong>{{ pending.label }}</strong>. Premi «Mostra prezzi» per applicarlo.
+        </p>
+      }
+    }
+    @let periodInvalid = !!periodError();
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    @if (periodInvalid) { <p class="field-error full-row" role="alert" [id]="periodErrorId">{{ periodError() }}</p> }
+    <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" (chainRemoved)="clearRetailer(true)" (storeRemoved)="clearRetailer(false)" />
+    <label class="field">Valuta
+      <input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" [value]="query.currency">
+    </label>
     <label class="field">Base
-      <select name="basis">
+      <select name="basis" [value]="query.basis ?? ''">
         <option value="">Tutte le basi</option>
-        <option value="NetMass">Per kg netto</option>
-        <option value="DrainedMass">Per kg sgocciolato</option>
-        <option value="Volume">Per litro</option>
-        <option value="Item">Per pezzo</option>
-        <option value="Pack">Per confezione</option>
+        @for (code of bases; track code) { <option [value]="code" [selected]="code === query.basis">{{ basisLabels[code] }}</option> }
       </select>
     </label>
     <label class="field">Promozioni
-      <select name="promo">
+      <select name="promo" [value]="query.promo">
         <option value="Regular">Prezzo ordinario</option>
         <option value="GeneralPromotion">Promozione generale</option>
         <option value="Any">Tutte le condizioni</option>
       </select>
     </label>
     <label class="field">Qualità del dato
-      <select name="quality">
+      <select name="quality" [value]="query.quality ?? ''">
         <option value="">Tutti i dati</option>
         <option value="Normalized">Prezzo normalizzato</option>
         <option value="PackPrice">Solo prezzo a confezione</option>
       </select>
     </label>
-    <button class="btn btn-primary" type="submit" [disabled]="busy() || !selected()">Mostra prezzi</button>
+    <button class="btn btn-primary" type="submit">Mostra prezzi</button>
   </form>
 }
 
-@if (locationFeedback()) {
-  <bb-empty-state class="results-state" kind="error" heading="Filtri per punto vendita non disponibili" [description]="locationFeedback()" />
-}
 @if (feedback()) {
-  <bb-empty-state class="results-state" kind="error" heading="Ricerca non riuscita" [description]="feedback()" />
+  <bb-empty-state class="results-state" kind="error" heading="Ricerca non riuscita" [description]="feedback()">
+    @if (query.product) { <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button> }
+  </bb-empty-state>
 }
-@if (busy()) {
+@if (busy() && !results()) {
   <bb-empty-state class="results-state" kind="loading" heading="Caricamento osservazioni…" />
 }
 
@@ -86,7 +72,7 @@
   <section aria-labelledby="market-results">
     <div class="price-section-head">
       <div>
-        <h2 id="market-results">Osservazioni</h2>
+        <h2 id="market-results">Osservazioni condivise</h2>
         <p class="muted results-period tabular" role="status">Numero di osservazioni: {{ result.observationCount }}</p>
       </div>
       <div class="price-actions">
@@ -101,11 +87,38 @@
       </div>
     </div>
     @if (!result.items.length) {
-      <bb-empty-state heading="Nessuna osservazione" description="Prova a cambiare il periodo o gli altri filtri." />
+      <div class="card empty-explained">
+        <p class="heading"><strong>Nessuna osservazione condivisa per questa selezione</strong></p>
+        <p class="muted">Può dipendere da due cose diverse.</p>
+        <h3>1. Filtri troppo restrittivi</h3>
+        @if (restrictive().length) {
+          <p>Stai filtrando per {{ restrictive().join(', ') }}. Allarga il periodo, scegli «Tutte le insegne», «Tutte le basi» e «Tutte le condizioni».</p>
+        } @else {
+          <p>Non stai usando filtri restrittivi: nessun utente ha condiviso prezzi per questo prodotto.</p>
+        }
+        <h3>2. Le tue fonti non sono ancora pubblicabili</h3>
+        @if (ownSources(); as own) {
+          @if (!own.total) {
+            <p>Non risultano tuoi acquisti confermati che possano alimentare il mercato.</p>
+          } @else if (!own.waiting) {
+            <p>{{ own.total === 1 ? 'La tua unica fonte di prezzo è condivisa' : 'Tutte le tue ' + own.total + ' fonti di prezzo sono condivise' }}: il prodotto scelto non è tra i tuoi acquisti pubblicabili.</p>
+          } @else {
+            <p>{{ own.waiting }} {{ own.waiting === 1 ? 'fonte' : 'fonti' }} di prezzo su {{ own.total }} non {{ own.waiting === 1 ? 'è ancora condivisa' : 'sono ancora condivise' }}.@if (own.main) { Motivo più frequente: {{ own.main }}}
+              @if (!own.sharing) { La condivisione dei prezzi è disattivata.}</p>
+          }
+          <a class="btn btn-secondary" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
+        } @else if (sourcesFailed()) {
+          <p class="muted">Lo stato delle tue fonti non è disponibile in questo momento.</p>
+          <a class="btn btn-secondary" routerLink="/prezzi/fonti">Controlla le tue fonti</a>
+        } @else {
+          <p class="muted" role="status">Controllo delle tue fonti…</p>
+        }
+      </div>
     } @else {
       @if (!result.comparison.comparable && result.items.length > 1) {
         <p class="price-notice warning">{{ reason(result.comparison.reason) }}</p>
       }
+      <bb-price-trend [series]="series()" scope="market" [partial]="!!result.nextCursor" />
       <div class="card price-table">
         <table class="table" aria-labelledby="market-results">
           <thead>
@@ -114,7 +127,7 @@
           <tbody>
             @for (row of result.items; track $index) {
               <tr>
-                <th scope="row"><ng-container *ngTemplateOutlet="product; context: { $implicit: row, comparable: result.comparison.comparable }" /></th>
+                <th scope="row"><ng-container *ngTemplateOutlet="article; context: { $implicit: row, comparable: result.comparison.comparable }" /></th>
                 <td><ng-container *ngTemplateOutlet="observation; context: { $implicit: row }" /></td>
                 <td class="num"><ng-container *ngTemplateOutlet="values; context: { $implicit: row }" /></td>
               </tr>
@@ -125,20 +138,20 @@
       <ul class="price-cards">
         @for (row of result.items; track $index) {
           <li class="card price-card">
-            <div><ng-container *ngTemplateOutlet="product; context: { $implicit: row, comparable: result.comparison.comparable }" /></div>
+            <div><ng-container *ngTemplateOutlet="article; context: { $implicit: row, comparable: result.comparison.comparable }" /></div>
             <div><ng-container *ngTemplateOutlet="observation; context: { $implicit: row }" /></div>
             <div class="price-card-values"><ng-container *ngTemplateOutlet="values; context: { $implicit: row }" /></div>
           </li>
         }
       </ul>
       @if (result.nextCursor) {
-        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="more()">Carica altre osservazioni</button>
+        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="more()">{{ busy() ? 'Caricamento…' : 'Carica altre osservazioni' }}</button>
       }
     }
   </section>
 }
 
-<ng-template #product let-row let-comparable="comparable">
+<ng-template #article let-row let-comparable="comparable">
   <div class="result-title"><strong>{{ row.productName }}</strong></div>
   @if (format(row); as historic) {
     <p class="result-meta">Formato all’acquisto: {{ historic }}</p>
@@ -154,17 +167,15 @@
 
 <ng-template #observation let-row>
   <div class="result-title"><strong>{{ row.chainName }}</strong></div>
-  @if (row.storeAddress || row.storeCity) {
-    <p class="result-meta">{{ row.storeAddress }}@if (row.storeAddress && row.storeCity) { · }{{ row.storeCity }}</p>
-  }
-  <p class="result-meta tabular">{{ row.date | date:'dd/MM/yyyy' }} · {{ promotions[row.promotion] ?? row.promotion }}</p>
+  <p class="result-meta">{{ place(row) }}</p>
+  <p class="result-meta tabular">{{ day(row.date) }} · {{ promotionLabel(row) }}</p>
 </ng-template>
 
 <ng-template #values let-row>
-  <strong class="result-amount">{{ price(row.normalizedPrice, row.currency) }} / {{ basisUnit(row.basis) }}</strong>
+  <strong class="result-amount">{{ normalizedPrice(row.normalizedPrice, row.currency) }} / {{ basisUnit(row.basis) }}</strong>
   @if (row.basis !== 'Pack') {
-    <p class="result-meta tabular">{{ price(row.unitSalePrice, row.currency) }} per {{ row.saleUnit === 'pz' ? 'unità di vendita' : row.saleUnit }}</p>
+    <p class="result-meta tabular">{{ normalizedPrice(row.unitSalePrice, row.currency) }} per {{ saleUnit(row.saleUnit) || 'unità di vendita' }}</p>
   }
-  <p class="result-meta tabular">Quantità in acquisto: {{ decimal(row.saleQuantity) }} {{ row.saleUnit }}</p>
+  <p class="result-meta tabular">Quantità in acquisto: {{ decimal(row.saleQuantity) }} {{ saleUnit(row.saleUnit, row.saleQuantity) }}</p>
   @if (row.quality === 'PackPrice') { <bb-status-badge label="Solo prezzo a confezione" /> }
 </ng-template>

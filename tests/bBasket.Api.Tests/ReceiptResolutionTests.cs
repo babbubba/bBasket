@@ -369,6 +369,30 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
     }
 
     [PostgresFact]
+    public async Task A_verified_chain_alias_and_store_resolve_every_later_receipt_without_any_specialist_call()
+    {
+        await using var world = await World.CreateAsync(factory);
+        var product = await world.ProductAsync("Pelati sintetici", classified: true);
+        await world.AliasAsync($"PELATI SINT {world.Tag}", product);
+        var code = "PV" + world.Tag[..6];
+        var store = await world.StoreAsync(code, "Via Insegna 4");
+        var banner = $"Ins Alias {world.Tag}";
+        await world.AddChainAliasAsync(banner);
+
+        // The printed banner is only known through the verified alias; the printed code and the verified alias answer the rest.
+        foreach (var attempt in new[] { 1, 2 })
+        {
+            var run = await world.RunAsync(Build(banner, code, null, null, new Item($"PELATI SINT {world.Tag} 1,29", "1.29")));
+            Assert.Equal(store, (await world.DraftAsync(run)).StoreId);
+            var resolved = (await world.ResolutionAsync(run)).GetProperty("store");
+            Assert.Equal(("Matched", world.ChainId, store), (resolved.GetProperty("kind").GetString(), resolved.GetProperty("chainId").GetGuid(),
+                resolved.GetProperty("storeId").GetGuid()));
+            Assert.Equal(product, Assert.Single(await world.LinesAsync(run)).ProductId);
+            Assert.Equal((0, 0), (world.Script.ProductCalls, world.Script.MerchandiseCalls));
+        }
+    }
+
+    [PostgresFact]
     public async Task Editing_a_line_discards_its_alias_identity_and_suggestions_in_the_review()
     {
         await using var world = await World.CreateAsync(factory);
@@ -458,9 +482,10 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
     [Fact]
     public void The_store_key_matches_the_catalog_key_used_when_chains_and_stores_are_written()
     {
-        Assert.Equal("CAFFE ROMA 1", StoreResolver.Key("  Caffè  Roma, 1 "));
-        Assert.Null(StoreResolver.Key("  "));
-        Assert.Equal("VIA ROMA 10 A", StoreResolver.Key("Via Roma 10/A"));
+        // One name key for the resolver and the catalog writes (Domain), the API wrapper only adds input validation.
+        Assert.Equal("CAFFE ROMA 1", bBasket.Domain.Catalog.RetailerNormalizer.NameKey("  Caffè  Roma, 1 "));
+        Assert.Null(bBasket.Domain.Catalog.RetailerNormalizer.NameKey("  "));
+        Assert.Equal("VIA ROMA 10 A", bBasket.Domain.Catalog.RetailerNormalizer.NameKey("Via Roma 10/A"));
     }
 
     // ---------------------------------------------------------------- helpers
@@ -740,6 +765,16 @@ public sealed class ReceiptResolutionTests(IdentityDatabase factory)
             request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
             request.Headers.Add("If-Match", $"\"{draft.GetProperty("draftVersion").GetInt64()}\"");
             return await Client.SendAsync(request);
+        }
+
+        /// <summary>Adds a banner alias to the chain (curator, If-Match with the version the chain was created at).</summary>
+        public async Task AddChainAliasAsync(string alias)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/catalog/retail-chains/{ChainId}/aliases") { Content = JsonContent.Create(new { alias }) };
+            request.Headers.Add("X-CSRF-TOKEN", curatorToken);
+            request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+            using var response = await curator.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         }
 
         private async Task<JsonElement> CreatedAsync(string url, object payload)

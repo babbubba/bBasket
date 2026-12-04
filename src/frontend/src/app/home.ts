@@ -11,7 +11,8 @@ import type {
   ReceiptDraftInput, ReceiptListItem, ReceiptMutationResponse, SpendingCurrencyView,
 } from './api/generated/types.gen';
 import { price } from './prices/price-display';
-import { ReceiptClient, explain } from './receipts/receipt-client';
+import { ApiClient } from './shared/api-client';
+import { explain } from './receipts/receipt-problems';
 import { ReceiptCapture } from './receipts/receipt-capture';
 import { ReceiptDetail } from './receipts/receipt-detail';
 import { EmptyState } from './shared/ui/empty-state';
@@ -31,14 +32,14 @@ function purchaseDay(day: Date): string {
 @Component({
   selector: 'basket-home',
   imports: [DatePipe, NgTemplateOutlet, IonIcon, RouterLink, ReceiptCapture, ReceiptDetail, EmptyState, PageHeader, StatusBadge],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './home.html',
   styleUrl: './home.css',
 })
 export class Home {
   private readonly session = inject(Session);
   private readonly router = inject(Router);
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly route = inject(ActivatedRoute);
   private readScope?: AbortController;
   protected readonly query = toSignal(this.route.queryParamMap, { requireSync: true });

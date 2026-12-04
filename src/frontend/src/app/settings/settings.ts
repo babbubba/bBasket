@@ -7,7 +7,7 @@ import { StatusBadge } from '../shared/ui/status-badge';
 import { Session } from '../auth/session';
 import { decideContributionAuthorization, listContributionAuthorizations, listPriceSources } from '../api/generated/sdk.gen';
 import type { ContributionView, PriceSourceView } from '../api/generated/types.gen';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
 
 interface Setting { type: 'Price' | 'Catalog' | 'Alias' | 'Nutrition'; title: string; on: string; off: string; }
@@ -35,13 +35,13 @@ const sourceStatuses: Record<string, string> = {
 @Component({
   selector: 'basket-settings',
   imports: [DatePipe, EmptyState, PageHeader, StatusBadge, RouterLink],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './settings.html',
   styleUrls: ['../catalog/catalog-ui.css', './settings.css'],
 })
 export class Settings {
   private readonly session = inject(Session);
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   protected readonly hasWorkspace = computed(() => !!this.session.principal()?.workspaceId);
   protected readonly settings = settings;
   protected readonly number = Number;

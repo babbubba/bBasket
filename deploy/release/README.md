@@ -1,4 +1,4 @@
-# bBasket - installazione da immagini (v0.1.0-beta.1)
+# bBasket - installazione da immagini (v0.1.0-beta.2)
 
 Questo bundle installa bBasket senza codice sorgente, solo da immagini container pubblicate su GHCR:
 
@@ -16,10 +16,10 @@ Scaricare `bbasket-deploy-<versione>.zip` dalla GitHub Release, verificare l'has
 
 ```powershell
 # Solo questo PC (HTTPS su loopback)
-./Install-BBasket.ps1 -Version 0.1.0-beta.1
+./Install-BBasket.ps1 -Version 0.1.0-beta.2
 
 # PC + smartphone sulla rete di casa: bind su un solo IP privato dell'host
-./Install-BBasket.ps1 -Version 0.1.0-beta.1 -BindAddress <IP-LAN-host>
+./Install-BBasket.ps1 -Version 0.1.0-beta.2 -BindAddress <IP-LAN-host>
 ```
 
 Lo script, in modo idempotente:
@@ -38,7 +38,7 @@ Origin e certificato devono coincidere con l'indirizzo con cui si apre la PWA: I
 Per default `ai.env` contiene `Ai__Mode=Fake` (provider di prova integrato, solo per valutare l'interfaccia). Per usare un endpoint privato OpenAI-compatibile (Sparky) preparare fuori da Git un file di variabili con `Ai__Mode=Sparky`, `Ai__Sparky__BaseUrl`, ecc. e, se l'endpoint la richiede, un file con la sola chiave su una riga (llama.cpp senza autenticazione funziona senza chiave: nessun header `Authorization`):
 
 ```powershell
-./Install-BBasket.ps1 -Version 0.1.0-beta.1 -AiEnvFile <sparky.env> -AiKeyFile <sparky-api-key>
+./Install-BBasket.ps1 -Version 0.1.0-beta.2 -AiEnvFile <sparky.env> -AiKeyFile <sparky-api-key>
 ```
 
 I file vengono copiati nella cartella privata. L'endpoint e la chiave non entrano mai in immagini, compose o log. Le immagini non includono alcun runtime LLM. La scelta del modello per specialista avviene dal pannello admin AI (account con `AiConfigurationAdmin`). Dallo stesso pannello (ADR-34) si possono modificare URL, abilitazione e chiave di Sparky/llama.cpp e di OpenRouter; vedi sotto.
@@ -117,7 +117,7 @@ Non esiste un riferimento `latest`: ogni aggiornamento indica la versione esatta
 ## 7. Profilo VPS Linux (2 vCPU / 4 GB condivisi)
 
 ```powershell
-pwsh ./Install-BBasket.ps1 -Version 0.1.0-beta.1 -Profile Vps -TlsName bbasket.example.net -BindAddress 0.0.0.0 `
+pwsh ./Install-BBasket.ps1 -Version 0.1.0-beta.2 -Profile Vps -TlsName bbasket.example.net -BindAddress 0.0.0.0 `
   -AiEnvFile /srv/bbasket-private/sparky.env -AiKeyFile /srv/bbasket-private/sparky-api-key
 ```
 

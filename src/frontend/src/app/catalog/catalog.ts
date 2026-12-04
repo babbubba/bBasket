@@ -11,8 +11,8 @@ import type {
   BrandView, CategoryNodeView, CommercialProductDetailView, CommercialProductView, MerchandiseProductView,
   NutritionProfileView,
 } from '../api/generated/types.gen';
-import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
-import { explainProblem } from '../shared/problems';
+import { ApiClient, RequestFailed } from '../shared/api-client';
+import { explainProblem, type ProblemContext } from '../shared/problems';
 import { NutritionTable } from '../shared/nutrition';
 
 type Tab = 'prodotti' | 'marche' | 'tassonomia' | 'curatela';
@@ -21,26 +21,19 @@ type Row = { category: CategoryNodeView; depth: number };
 const statusLabels: Record<string, string> = {
   Verified: 'Verificato', Proposed: 'Proposta', Conflicting: 'In conflitto', Rejected: 'Rifiutato', Deprecated: 'Obsoleto',
 };
-const problemMessages: Record<string, string> = {
-  invalid_gtin: 'Il GTIN non è valido: controlla le cifre e la cifra di controllo.',
-  reference_not_verified: 'Un riferimento (marca, categoria o prodotto) non è ancora verificato. Crea la voce come Proposta oppure verifica prima il riferimento.',
-  format_product_mismatch: 'Il formato scelto non appartiene a questo prodotto.',
-  invalid_unit: 'Unità non valida: usa solo lettere minuscole (g, kg, ml, l, pz).',
-  category_cycle: 'Lo spostamento creerebbe un ciclo nella tassonomia.',
-};
-const statusMessages: Record<number, string> = {
-  0: 'Connessione interrotta. Puoi riprovare.',
-  401: 'Sessione scaduta. Accedi di nuovo.',
-  403: 'Non hai i permessi per questa operazione.',
-  404: 'Elemento non trovato.',
-  409: 'Esiste già una voce in conflitto (nome, GTIN o formato duplicato).',
-  422: 'Dati non validi: controlla i campi e i riferimenti.',
-  503: 'Servizio temporaneamente non disponibile. Puoi riprovare.',
+/** Contesto del catalogo: un riferimento non verificato si risolve creando la voce come proposta; stati senza codice noto. */
+const catalogContext: ProblemContext = {
+  codes: {
+    reference_not_verified: 'Un riferimento (marca, categoria o prodotto) non è ancora verificato. Crea la voce come Proposta oppure verifica prima il riferimento.',
+  },
+  statuses: {
+    409: 'Esiste già una voce in conflitto (nome, GTIN o formato duplicato).',
+    422: 'Dati non validi: controlla i campi e i riferimenti.',
+  },
 };
 
-export function explainCatalog(error: unknown): string {
-  if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
-  return problemMessages[error.code] ?? (error.code ? explainProblem(error) : statusMessages[error.status]) ?? 'Operazione non riuscita. Puoi riprovare.';
+function explainCatalog(error: unknown): string {
+  return explainProblem(error, catalogContext);
 }
 
 function flatten(nodes: CategoryNodeView[], depth = 0): Row[] {
@@ -63,13 +56,13 @@ const num = (form: FormData, key: string): number | null => {
 @Component({
   selector: 'basket-catalog',
   imports: [PageHeader, StatusBadge, NutritionTable],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './catalog.html',
   styleUrls: ['./catalog-ui.css'],
 })
 export class Catalog {
   private readonly session = inject(Session);
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   protected readonly status = (value: string) => statusLabels[value] ?? value;
   protected readonly curator = computed(() => !!this.session.principal()?.capabilities.includes('CatalogCurator'));
   protected readonly tab = signal<Tab>('prodotti');

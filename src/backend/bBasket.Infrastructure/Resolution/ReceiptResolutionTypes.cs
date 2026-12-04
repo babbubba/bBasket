@@ -28,6 +28,12 @@ public static class ResolutionReasons
     public const string NoMerchantName = "NoMerchantName";
     public const string NoStoreMatch = "NoStoreMatch";
     public const string StoreConflict = "StoreConflict";
+    /// <summary>Several verified stores of the chain share the printed address: the owner picks one.</summary>
+    public const string StoreAddressAmbiguous = "StoreAddressAmbiguous";
+    /// <summary>The printed store code is not a verified code of the recognized chain (the address then only suggests).</summary>
+    public const string StoreCodeUnknown = "StoreCodeUnknown";
+    /// <summary>Only suggestions exist (address variants, partial evidence); none was assigned.</summary>
+    public const string StoreCandidatesOnly = "StoreCandidatesOnly";
 }
 
 /// <summary>Where a suggestion comes from. Only the deterministic lookups ever become the line identity.</summary>
@@ -54,7 +60,20 @@ public sealed record ReceiptResolutionReview(string Status, long InputDraftVersi
 public sealed record ReceiptStoreResolution(string Kind, Guid? ChainId, Guid? StoreId,
     IReadOnlyList<ReceiptStoreCandidate> Candidates, IReadOnlyList<string> Reasons);
 
-public sealed record ReceiptStoreCandidate(Guid StoreId, string? StoreCode, string? Address, string? City, IReadOnlyList<string> Matches);
+/// <summary>
+/// A possible store, never assigned. <c>Matches</c> lists how it was found (StoreCode, Address: exact verified keys;
+/// AddressSimilar: trigram suggestion, with <c>Similarity</c>). <c>Evidence</c> qualifies it against the printed facts.
+/// </summary>
+public sealed record ReceiptStoreCandidate(Guid StoreId, string? StoreCode, string? Address, string? City, IReadOnlyList<string> Matches,
+    string? PostalCode = null, Guid? ChainId = null, double? Similarity = null, StoreEvidence? Evidence = null);
+
+/// <summary>
+/// What a candidate has in common with the printed receipt: each flag is true (same), false (different) or null (not comparable,
+/// one side is missing). <c>City</c> is only ever true or null; <c>Vat</c> compares the legal entity's VAT, never selects a store.
+/// Every candidate belongs to the recognized chain (<see cref="ReceiptStoreResolution.ChainId"/>). Reviews stored before X4-B1-fix
+/// may still carry a <c>sameChain</c> field: it is ignored when read.
+/// </summary>
+public sealed record StoreEvidence(bool? PostalCode, bool? City, bool? Civic, bool? StoreCode, bool? Vat);
 
 /// <summary>
 /// Per economic line. <c>Kind</c> is the AliasResolver kind (Gtin, RetailerCode, PrivateOverride, VerifiedAlias, Candidates,

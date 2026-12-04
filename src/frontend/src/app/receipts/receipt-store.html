@@ -1,0 +1,53 @@
+<section class="store-block store-embedded" aria-labelledby="store-title">
+  <div class="section-head">
+    <h3 id="store-title" #heading tabindex="-1">Punto vendita</h3>
+    <span class="receipt-tag" [class.attention]="status().tone === 'warning'">{{ status().label }}</span>
+  </div>
+  <p>{{ status().text }}</p>
+  @if (storeId(); as id) { <p><strong>Associato:</strong> {{ directory.storeLabel(id) }}</p> }
+
+  @if (printed().length) {
+    <dl class="store-summary" aria-label="Dati stampati sullo scontrino">
+      @for (row of printed(); track row[0]) { <div><dt>{{ row[0] }}</dt><dd>{{ row[1] }}</dd></div> }
+    </dl>
+  } @else if (prefill()) {
+    <p class="muted">Nessun dato del punto vendita è stato letto dallo scontrino.</p>
+  }
+  @for (reason of reasons(); track reason) { <small class="block">{{ reason }}</small> }
+  @if (current()?.chainId; as chain) { <p class="muted">Insegna riconosciuta dal catalogo: {{ directory.chainName(chain) }}.</p> }
+
+  @if (dirty()) { <p class="store-note info" role="status">Salva le modifiche alla bozza prima di scegliere il punto vendita: il riconoscimento usa i dati salvati.</p> }
+
+  @if (matched(); as id) {
+    <ul class="store-list" aria-label="Punto vendita riconosciuto">
+      <li><span><strong>{{ directory.storeLabel(id) }}</strong></span>
+        <ion-button [disabled]="locked()" [attr.aria-label]="'Usa questo: ' + directory.storeLabel(id)" (click)="useStore.emit(id)">Usa questo</ion-button></li>
+    </ul>
+  }
+  @if (!storeId() && candidates().length) {
+    <h3>Candidati</h3>
+    <bb-store-candidates [candidates]="candidates()" [disabled]="locked()" (picked)="useStore.emit($event)" />
+  }
+
+  <div class="store-actions">
+    <button class="btn btn-secondary" type="button" [disabled]="locked()" aria-controls="store-panel-search"
+      [attr.aria-expanded]="panel() === 'search'" (click)="toggle('search')">Cerca punto vendita</button>
+    <button class="btn btn-secondary" type="button" [disabled]="locked() || !prefill()" aria-controls="store-panel-propose"
+      [attr.aria-expanded]="panel() === 'propose'" (click)="toggle('propose')">Proponi nuovo punto vendita</button>
+    <button class="text-button" type="button" [disabled]="busy()" (click)="load()">Ricalcola riconoscimento</button>
+  </div>
+  @if (busy()) { <p role="status" class="muted">Lettura del riconoscimento…</p> }
+  @if (refreshed()) { <p role="status" class="muted">Riconoscimento aggiornato con i dati salvati e il catalogo attuale.</p> }
+  @if (error()) { <p role="alert">{{ error() }}</p> }
+
+  <div id="store-panel-search">
+    @if (panel() === 'search') {
+      <bb-store-picker [chainId]="current()?.chainId ?? null" [hint]="prefill()?.printed?.name ?? ''" [disabled]="locked()" (picked)="pick($event)" />
+    }
+  </div>
+  <div id="store-panel-propose">
+    @if (panel() === 'propose' && prefill(); as data) {
+      <bb-store-proposal [prefill]="data" [curator]="curator()" (closed)="panel.set(null)" (sent)="sent()" />
+    }
+  </div>
+</section>

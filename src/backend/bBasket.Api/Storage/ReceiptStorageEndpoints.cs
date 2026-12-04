@@ -144,14 +144,12 @@ internal static class ReceiptStorageEndpoints
 
     internal static long ReadEtag(HttpRequest request)
     {
-        var values = request.Headers.IfMatch;
-        if (values.Count == 0) throw new ReceiptStorageException(428, "if_match_required");
-        if (values.Count != 1 || values[0] is not { Length: > 2 } value || value[0] != '"' || value[^1] != '"' ||
-            !long.TryParse(value.AsSpan(1, value.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version) || version < 1)
+        return IfMatchHeader.Read(request, out var version, minimum: 1) switch
         {
-            throw new ReceiptStorageException(400, "invalid_if_match");
-        }
-        return version;
+            IfMatchState.Missing => throw new ReceiptStorageException(428, "if_match_required"),
+            IfMatchState.Invalid => throw new ReceiptStorageException(400, "invalid_if_match"),
+            _ => version
+        };
     }
 
     internal static void SetEtag(HttpContext context, long version)

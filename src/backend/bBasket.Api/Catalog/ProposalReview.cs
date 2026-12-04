@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using bBasket.Api.Market;
 using bBasket.Api.Security;
@@ -42,10 +43,18 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         var rows = await db.CatalogProposals.IgnoreQueryFilters().AsNoTracking().Where(row => row.BundleId == id)
             .Select(row => new { row.LocalKey, row.TargetType, row.PayloadJson, row.DependsOn, row.TargetCanonicalId, row.ExpectedGlobalVersion })
             .ToArrayAsync(ct);
+        // A store shows which legal entity operates it: one proposed in the bundle (by key) or an existing record (by id).
+        var payloads = rows.ToDictionary(row => row.LocalKey, row => ProposalPayloads.Deserialize(row.TargetType, row.PayloadJson), StringComparer.Ordinal);
+        var legalEntities = payloads.Where(entry => entry.Value is LegalEntityPayload)
+            .ToDictionary(entry => "key:" + entry.Key, entry => Label((LegalEntityPayload)entry.Value), StringComparer.Ordinal);
+        var legalIds = payloads.Values.OfType<StorePayload>().Select(store => store.LegalEntity?.Id).OfType<Guid>().Distinct().ToArray();
+        foreach (var legal in await db.RetailerLegalEntities.AsNoTracking().Where(row => legalIds.Contains(row.Id))
+                     .Select(row => new { row.Id, row.LegalName, row.Country, row.VatNumber }).ToArrayAsync(ct))
+            legalEntities["id:" + legal.Id] = Label(new LegalEntityPayload(legal.LegalName, "", legal.Country, legal.VatNumber));
         return new ReviewBundleView(bundle.Id, bundle.Version, DateOnly.FromDateTime((bundle.SubmittedAt ?? default).UtcDateTime),
             rows.OrderBy(row => ProposalPayloads.Rank(row.TargetType)).ThenBy(row => row.LocalKey, StringComparer.Ordinal)
                 .Select(row => new ReviewItemView(row.LocalKey, row.TargetType.ToString(),
-                    Describe(ProposalPayloads.Deserialize(row.TargetType, row.PayloadJson)), row.DependsOn,
+                    Describe(ProposalPayloads.Deserialize(row.TargetType, row.PayloadJson), legalEntities), row.DependsOn,
                     JsonSerializer.Deserialize<JsonElement>(row.PayloadJson), row.TargetCanonicalId, row.ExpectedGlobalVersion)).ToArray());
     }
 
@@ -115,6 +124,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             throw new CatalogApiException(409, "authorization_revoked");
 
         var reuse = ReadMappings(mappings, items);
+        // Retailer keys (chain names, VAT, store codes and addresses) are unique by convention, not by constraint: writers take turns.
+        if (items.Any(item => CatalogRecordSql.IsRetailer(item.TargetType))) await curator.LockAsync(RetailerApproval.LockKey, ct);
         var now = clock.GetUtcNow();
         var canonical = new Dictionary<string, (Guid Id, long Version, bool Reused)>(StringComparer.Ordinal);
         var createdFormats = new Dictionary<Guid, ProductFormat>();
@@ -126,6 +137,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             var payload = ProposalPayloads.Deserialize(item.TargetType, item.PayloadJson);
             await ProposalService.ValidateGlobalReferencesAsync(db, payload, item.TargetCanonicalId, item.TargetType, ct);
 
+            Guid? Resolve(PayloadRef? reference) => reference is null ? null : reference.Id ?? canonical[reference.Key!].Id;
             // Reuse: the curator's explicit choice, else the target the proposer pointed at.
             reuse.TryGetValue(item.LocalKey, out var choice);
             // A nutrition profile is always a new version of its series: there is no canonical profile to point at instead.
@@ -133,6 +145,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             if (item.TargetCanonicalId is { } target && choice?.ReuseCanonicalId is { } other && other != target)
                 throw new CatalogApiException(422, "mapping_conflict");
             var reuseId = choice?.ReuseCanonicalId ?? item.TargetCanonicalId;
+            // Retailer records are never duplicated: the same normalized keys mean the same global record (link, not create).
+            if (reuseId is null && CatalogRecordSql.IsRetailer(item.TargetType)) reuseId = await RetailerApproval.FindExistingAsync(db, item.LocalKey, payload, Resolve, ct);
             if (reuseId is { } existingId)
             {
                 var status = await CatalogRecordSql.LockAsync(db, item.TargetType, existingId, exclusive: false, ct)
@@ -146,7 +160,6 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             }
 
             var id = Guid.NewGuid();
-            Guid? Resolve(PayloadRef? reference) => reference is null ? null : reference.Id ?? canonical[reference.Key!].Id;
             switch (payload)
             {
                 case BrandPayload brand:
@@ -213,6 +226,40 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                         ValidTo = identifier.ValidTo
                     });
                     break;
+                case ChainPayload chain:
+                    db.RetailChains.Add(new RetailChain
+                    {
+                        Id = id, CanonicalName = chain.Name, NormalizedName = chain.NormalizedName, Country = chain.Country, Aliases = chain.Aliases,
+                        Status = CatalogStatus.Verified
+                    });
+                    break;
+                case LegalEntityPayload legal:
+                    db.RetailerLegalEntities.Add(new RetailerLegalEntity
+                    {
+                        Id = id, LegalName = legal.LegalName, NormalizedName = legal.NormalizedName, Country = legal.Country, VatNumber = legal.VatNumber,
+                        Status = CatalogStatus.Verified
+                    });
+                    break;
+                case StorePayload store:
+                    var storeChain = Resolve(store.Chain)!.Value;
+                    var chainCountry = db.RetailChains.Local.FirstOrDefault(row => row.Id == storeChain)?.Country
+                        ?? await db.RetailChains.AsNoTracking().Where(row => row.Id == storeChain).Select(row => row.Country).SingleAsync(ct);
+                    // The same rule as the curator paths: a store's legal entity operates in the store's country.
+                    if (Resolve(store.LegalEntity) is { } storeLegal)
+                    {
+                        var legalCountry = db.RetailerLegalEntities.Local.FirstOrDefault(row => row.Id == storeLegal)?.Country
+                            ?? await db.RetailerLegalEntities.AsNoTracking().Where(row => row.Id == storeLegal).Select(row => row.Country).SingleAsync(ct);
+                        if (legalCountry != (store.Country ?? chainCountry)) throw new CatalogApiException(422, "legal_entity_country_mismatch",
+                            new Dictionary<string, object?> { ["key"] = item.LocalKey });
+                    }
+                    var createdStore = new Store
+                    {
+                        Id = id, ChainId = storeChain, LegalEntityId = Resolve(store.LegalEntity), VerifiedStoreCode = store.StoreCode, City = store.City,
+                        PostalCode = store.PostalCode, Country = store.Country ?? chainCountry, TimeZone = store.TimeZone, Status = CatalogStatus.Verified
+                    };
+                    createdStore.SetAddress(store.Address);
+                    db.Stores.Add(createdStore);
+                    break;
                 case NutritionPayload nutrition:
                     await NutritionApproval.CreateAsync(db, id, nutrition, DateOnly.FromDateTime(now.UtcDateTime), curator.SaveAsync, ct);
                     break;
@@ -240,7 +287,8 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             }
             db.CatalogRecordMetas.Add(new CatalogRecordMeta
             {
-                EntityType = item.TargetType, EntityId = id, Origin = CatalogOrigin.Contribution, Version = 1, UpdatedAt = now
+                EntityType = item.TargetType, EntityId = id, Origin = CatalogOrigin.Contribution,
+                Version = 1, UpdatedAt = now
             });
             canonical[item.LocalKey] = (id, 1, false);
             createdCount++;
@@ -323,15 +371,61 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         var take = limit switch { null => 50, >= 1 and <= 100 => limit.Value, _ => throw new CatalogApiException(422, "invalid_limit") };
         var rows = db.CatalogReviewItems.AsNoTracking().Where(row => includeResolved || row.Status == ReviewItemStatus.Open);
         var items = await rows.OrderBy(row => row.CreatedAt).ThenBy(row => row.Id).Take(take).ToArrayAsync(ct);
+        var labels = await RecordLabelsAsync(items, ct);
         var views = new List<CatalogReviewItemView>();
         foreach (var item in items)
         {
             var status = await CatalogRecordSql.StatusAsync(db, item.EntityType, item.EntityId, ct);
             views.Add(new CatalogReviewItemView(item.Id, item.EntityType.ToString(), item.EntityId, item.Reason, item.Status.ToString(), status,
-                DateOnly.FromDateTime(item.CreatedAt.UtcDateTime)));
+                DateOnly.FromDateTime(item.CreatedAt.UtcDateTime), labels.GetValueOrDefault((item.EntityType, item.EntityId))));
         }
         return views.ToArray();
     }
+
+    /// <summary>
+    /// Display labels of the records behind review items, read whatever their status (a parked record is usually not Verified, so
+    /// the public reads cannot name it). One query per record type; global catalog records only.
+    /// </summary>
+    private async Task<Dictionary<(ProposalTargetType Type, Guid Id), string>> RecordLabelsAsync(IReadOnlyCollection<CatalogReviewItem> items,
+        CancellationToken ct)
+    {
+        Guid[] Ids(ProposalTargetType type) => items.Where(item => item.EntityType == type).Select(item => item.EntityId).Distinct().ToArray();
+        var labels = new Dictionary<(ProposalTargetType Type, Guid Id), string>();
+        void Add(ProposalTargetType type, Guid id, params string?[] parts)
+        {
+            var label = Label(parts);
+            if (label.Length > 0) labels[(type, id)] = label;
+        }
+
+        if (Ids(ProposalTargetType.CommercialProduct) is { Length: > 0 } products)
+            foreach (var row in await (from product in db.CommercialProducts.AsNoTracking().Where(row => products.Contains(row.Id))
+                                       join b in db.Brands.AsNoTracking() on product.BrandId equals b.Id into brands
+                                       from brand in brands.DefaultIfEmpty()
+                                       select new { product.Id, product.CanonicalName, product.Variant, Brand = brand == null ? null : brand.Name })
+                         .ToArrayAsync(ct))
+                Add(ProposalTargetType.CommercialProduct, row.Id, row.CanonicalName, row.Variant, row.Brand);
+        if (Ids(ProposalTargetType.Brand) is { Length: > 0 } brandIds)
+            foreach (var row in await db.Brands.AsNoTracking().Where(row => brandIds.Contains(row.Id)).Select(row => new { row.Id, row.Name }).ToArrayAsync(ct))
+                Add(ProposalTargetType.Brand, row.Id, row.Name);
+        if (Ids(ProposalTargetType.RetailChain) is { Length: > 0 } chains)
+            foreach (var row in await db.RetailChains.AsNoTracking().Where(row => chains.Contains(row.Id))
+                         .Select(row => new { row.Id, row.CanonicalName, row.Country }).ToArrayAsync(ct))
+                Add(ProposalTargetType.RetailChain, row.Id, $"{row.CanonicalName} ({row.Country})");
+        if (Ids(ProposalTargetType.RetailerLegalEntity) is { Length: > 0 } legals)
+            foreach (var row in await db.RetailerLegalEntities.AsNoTracking().Where(row => legals.Contains(row.Id))
+                         .Select(row => new { row.Id, row.LegalName, row.Country }).ToArrayAsync(ct))
+                Add(ProposalTargetType.RetailerLegalEntity, row.Id, $"{row.LegalName} ({row.Country})");
+        if (Ids(ProposalTargetType.Store) is { Length: > 0 } stores)
+            foreach (var row in await (from store in db.Stores.AsNoTracking().Where(row => stores.Contains(row.Id))
+                                       join chain in db.RetailChains.AsNoTracking() on store.ChainId equals chain.Id
+                                       select new { store.Id, Chain = chain.CanonicalName, store.Address, store.PostalCode, store.City, store.VerifiedStoreCode })
+                         .ToArrayAsync(ct))
+                Add(ProposalTargetType.Store, row.Id, row.Chain, StorePlace(row.Address, row.PostalCode, row.City, row.VerifiedStoreCode));
+        return labels;
+    }
+
+    private static string Label(string?[] parts, string separator = " · ")
+        => string.Join(separator, parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim()));
 
     /// <summary>Reinstate (the curator vouches for the record: it becomes curator-origin and Verified again) or Deprecate.</summary>
     public Task<CatalogReviewItemView> ResolveReviewItemAsync(Guid id, ReviewResolveInput input, CancellationToken ct)
@@ -343,6 +437,34 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             var item = await db.CatalogReviewItems.SingleOrDefaultAsync(row => row.Id == id, ct) ?? throw new CatalogApiException(404, "not_found");
             if (item.Status == ReviewItemStatus.Resolved) return await ViewAsync(item, ct);
             var current = await CatalogRecordSql.LockAsync(db, item.EntityType, item.EntityId, exclusive: true, ct);
+            if (item.Reason == RetailerKeyBackfill.CollisionReason && current == CatalogStatus.Verified)
+            {
+                // A key collision found by the backfill never suspended anything: Reinstate keeps the record as it is (acknowledged),
+                // Deprecate retires this duplicate. The curator can also edit the store or map later proposals first.
+                if (input.Resolution == "Deprecate")
+                {
+                    await CatalogRecordSql.SetStatusAsync(db, item.EntityType, item.EntityId, CatalogStatus.Verified, CatalogStatus.Deprecated, ct);
+                    await CatalogRecordSql.BumpVersionAsync(db, item.EntityType, item.EntityId, null, ct);
+                    await prices.IdentityChangedAsync(item.EntityType, item.EntityId, ct);
+                }
+                item.Status = ReviewItemStatus.Resolved;
+                item.ResolvedAt = clock.GetUtcNow();
+                item.Resolution = input.Resolution;
+                CatalogAudit.Record(db, item.EntityType.ToString(), item.EntityId, input.Resolution == "Deprecate" ? "DeprecatedByCurator" : "CollisionAcknowledged",
+                    actor.UserId, curator.CorrelationId, new { reason = item.Reason });
+                return await ViewAsync(item, ct);
+            }
+            if (item.Reason == RetailerKeyBackfill.CollisionReason && current == CatalogStatus.Deprecated)
+            {
+                // The record was retired another way (for example through another review item): the collision is moot. Either answer
+                // closes the item without changing the record, so it never stays open and unresolvable.
+                item.Status = ReviewItemStatus.Resolved;
+                item.ResolvedAt = clock.GetUtcNow();
+                item.Resolution = input.Resolution;
+                CatalogAudit.Record(db, item.EntityType.ToString(), item.EntityId, "CollisionClosed", actor.UserId, curator.CorrelationId,
+                    new { reason = item.Reason, status = current.ToString() });
+                return await ViewAsync(item, ct);
+            }
             if (current != CatalogStatus.Conflicting) throw new CatalogApiException(409, "record_state_changed");
             var target = input.Resolution == "Reinstate" ? CatalogStatus.Verified : CatalogStatus.Deprecated;
             try
@@ -368,8 +490,9 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
     private async Task<CatalogReviewItemView> ViewAsync(CatalogReviewItem item, CancellationToken ct)
     {
         var status = await CatalogRecordSql.StatusAsync(db, item.EntityType, item.EntityId, ct);
+        var labels = await RecordLabelsAsync([item], ct);
         return new CatalogReviewItemView(item.Id, item.EntityType.ToString(), item.EntityId, item.Reason, item.Status.ToString(), status,
-            DateOnly.FromDateTime(item.CreatedAt.UtcDateTime));
+            DateOnly.FromDateTime(item.CreatedAt.UtcDateTime), labels.GetValueOrDefault((item.EntityType, item.EntityId)));
     }
 
     // ---- Helpers -----------------------------------------------------------------------------------------------
@@ -394,22 +517,56 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             new ApprovedMappingView(item.LocalKey, item.TargetType.ToString(), item.ApprovedCanonicalId!.Value,
                 item.ApprovedCanonicalVersion!.Value, item.ApprovedAsReuse)).ToArray());
 
-    private static string Describe(object payload) => payload switch
+    /// <summary>Italian decimal comma, no grouping, no trailing zeros. Fixed format, never the thread culture (and no ICU needed).</summary>
+    private static readonly NumberFormatInfo ItalianNumbers = new() { NumberDecimalSeparator = "," };
+
+    /// <summary>A quantity in the curator texts: «0,5», «400», «1,25».</summary>
+    internal static string Quantity(decimal value) => value.ToString("0.######", ItalianNumbers);
+
+    private static string Label(LegalEntityPayload legal) => Label([$"{legal.LegalName} ({legal.Country})", legal.VatNumber is { } vat ? $"P. IVA {vat}" : null]);
+
+    /// <summary>
+    /// The one store format of the curator texts, as the client's <c>describeStore</c>: «address, postal code city (codice X)».
+    /// Never invents a missing part; without an address the code stands alone.
+    /// </summary>
+    private static string StorePlace(string? address, string? postalCode, string? city, string? code)
     {
-        BrandPayload brand => $"Brand {brand.Name}" + (brand.Country is null ? "" : $" ({brand.Country})"),
-        MerchandisePayload merchandise => $"Merchandise {merchandise.CanonicalName}",
-        ProductPayload product => $"Product {product.CanonicalName}" + (product.Variant is null ? "" : $" - {product.Variant}"),
-        FormatPayload format => "Format " + string.Join(", ", new[]
-        {
-            format.NetQuantity is { } net ? $"net {net:0.######} {format.NetUnit}" : null,
-            format.DrainedQuantity is { } drained ? $"drained {drained:0.######} {format.DrainedUnit}" : null,
-            format.PackCount is { } count ? $"{count} pieces" : null,
-            format.QuantityPerPiece is { } piece ? $"{piece:0.######} per piece" : null,
-            $"sold per {format.SaleUnit}"
-        }.Where(part => part is not null)),
-        IdentifierPayload identifier => $"GTIN {identifier.Gtin}",
+        var place = Label([address, Label([postalCode, city], " ")], ", ");
+        return string.IsNullOrWhiteSpace(code) ? place : place.Length == 0 ? $"codice {code.Trim()}" : $"{place} (codice {code.Trim()})";
+    }
+
+    private static string LegalLabel(PayloadRef reference, IReadOnlyDictionary<string, string> legalEntities)
+        => legalEntities.TryGetValue(reference.Id is { } id ? "id:" + id : "key:" + reference.Key, out var label) ? label
+            : reference.Id is { } unknown ? $"società {unknown}" : $"società della voce {reference.Key}";
+
+    /// <summary>
+    /// Curator-facing one-liner in Italian. The client shows the item type label before it, so the text never repeats the type
+    /// word (no «Marca …», «Prodotto …»): it starts with the record's own name or data.
+    /// </summary>
+    private static string Describe(object payload, IReadOnlyDictionary<string, string> legalEntities) => payload switch
+    {
+        BrandPayload brand => brand.Name + (brand.Country is null ? "" : $" ({brand.Country})"),
+        MerchandisePayload merchandise => merchandise.CanonicalName,
+        ProductPayload product => Label([product.CanonicalName, product.Variant]),
+        FormatPayload format => Label(
+        [
+            format.NetQuantity is { } net ? $"netto {Quantity(net)} {format.NetUnit}" : null,
+            format.DrainedQuantity is { } drained ? $"sgocciolato {Quantity(drained)} {format.DrainedUnit}" : null,
+            format.PackCount is { } count ? $"{count.ToString(CultureInfo.InvariantCulture)} pezzi" : null,
+            format.QuantityPerPiece is { } piece ? $"{Quantity(piece)} a pezzo" : null,
+            $"unità di vendita {format.SaleUnit}"
+        ], ", "),
+        IdentifierPayload identifier => identifier.Gtin,
         NutritionPayload nutrition => NutritionApproval.Describe(nutrition),
-        AliasPayload alias => $"Receipt text \"{alias.RawExample}\"" + (alias.PrintedCode is null ? "" : $" (code {alias.PrintedCode})"),
+        ChainPayload chain => Label([$"{chain.Name} ({chain.Country})", chain.Aliases.Length == 0 ? null : $"alias: {string.Join(", ", chain.Aliases)}"]),
+        LegalEntityPayload legal => Label(legal),
+        StorePayload store => Label(
+        [
+            StorePlace(store.Address, store.PostalCode, store.City, store.StoreCode) is { Length: > 0 } place ? place : "indirizzo non indicato",
+            store.Country is null ? null : $"paese {store.Country}",
+            store.LegalEntity is null ? null : $"gestito da {LegalLabel(store.LegalEntity, legalEntities)}"
+        ]),
+        AliasPayload alias => $"«{alias.RawExample}»" + (alias.PrintedCode is null ? "" : $" (codice {alias.PrintedCode})"),
         _ => payload.GetType().Name
     };
 }

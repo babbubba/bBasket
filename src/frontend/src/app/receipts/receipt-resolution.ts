@@ -8,7 +8,9 @@ import type {
   ReceiptResolutionReview, ProductSuggestionInput,
 } from '../api/generated/types.gen';
 import { ProductDirectory } from '../shared/product-directory';
-import { explain, ReceiptClient } from './receipt-client';
+import { storeReasonLabel } from '../shared/store-text';
+import { ApiClient } from '../shared/api-client';
+import { explain } from './receipt-problems';
 import { lineExtras, proposalExtras, proposalStatusLabels } from './receipt-extras';
 
 export interface AcceptEvent { lineIdentityId: string; productId: string; formatId: string | null; }
@@ -46,12 +48,6 @@ const reasonLabels: Record<string, string> = {
   ClassifierFailed: 'La classificazione automatica non è riuscita.',
   ResolutionBudgetExhausted: 'Limite di analisi raggiunto: riga non analizzata.',
   ResolutionTimeout: 'Tempo di analisi scaduto: riga non analizzata.',
-  ResolutionUnavailable: 'Riconoscimento automatico non disponibile.',
-  UnknownChain: 'Insegna non riconosciuta.',
-  AmbiguousChain: 'Più insegne corrispondono al nome dell’esercente.',
-  NoMerchantName: 'Manca il nome dell’esercente.',
-  NoStoreMatch: 'Nessun negozio corrisponde ai dati stampati.',
-  StoreConflict: 'I dati stampati indicano negozi diversi.',
 };
 const provenanceLabels: Record<string, string> = {
   VerifiedAlias: 'Alias verificato', Manual: 'Scelto da te', AiProposal: 'Proposta AI, non verificata',
@@ -66,7 +62,7 @@ const provenanceLabels: Record<string, string> = {
   styleUrl: './receipts.css',
 })
 export class ReceiptResolution {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   protected readonly directory = inject(ProductDirectory);
   readonly resolution = input.required<ReceiptResolutionReview | null | undefined>();
   readonly lines = input.required<ReceiptLineView[]>();
@@ -78,7 +74,6 @@ export class ReceiptResolution {
   readonly clear = output<string>();
   readonly recompute = output<void>();
   readonly sendBundle = output<string>();
-  readonly useStore = output<string>();
   protected readonly ignored = signal<ReadonlySet<string>>(new Set());
 
   // Modulo «Proponi manualmente al catalogo».
@@ -122,10 +117,6 @@ export class ReceiptResolution {
   });
   protected readonly attention = computed(() => this.rows().filter(row => row.attention));
   protected readonly settled = computed(() => this.rows().filter(row => !row.attention));
-  protected readonly storeCandidates = computed(() => {
-    const store = this.resolution()?.store;
-    return store?.kind === 'Candidates' ? store.candidates : [];
-  });
   // Righe senza prodotto né proposta con un nome suggerito: candidate alla creazione multipla.
   protected readonly batchRows = computed(() => this.rows().filter(row => !row.line.productId && !lineExtras(row.line).proposalId
     && !!this.suggestedName(row)));
@@ -151,7 +142,8 @@ export class ReceiptResolution {
     });
   }
 
-  protected reason(code: string): string { return reasonLabels[code] ?? 'Richiede una verifica.'; }
+  /** Motivi delle righe; quelli condivisi con il punto vendita (insegna, riconoscimento non disponibile) hanno un'unica fonte. */
+  protected reason(code: string): string { return reasonLabels[code] ?? storeReasonLabel(code) ?? 'Richiede una verifica.'; }
   protected provenance(line: ReceiptLineView): string { return provenanceLabels[line.resolutionSource ?? 'Unknown'] ?? ''; }
   protected ignore(key: string): void { this.ignored.update(current => new Set(current).add(key)); }
 

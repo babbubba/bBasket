@@ -85,6 +85,9 @@
               </section>
             }
           </div>
+          @if (storeApproved(bundle) && origin(bundle)) {
+            <p class="muted">Il punto vendita è nel catalogo: apri lo scontrino e usa «Ricalcola riconoscimento» (bozza) o «Associa punto vendita» (scontrino già confermato).</p>
+          }
           @if (bundle.decisionReason) { <p class="muted">Motivo del curatore: {{ bundle.decisionReason }}</p> }
           <div class="toolbar">
             @if (origin(bundle); as receiptId) {
@@ -110,7 +113,7 @@
                 <ul class="cat-sub">
                   @for (receipt of done.receipts; track receipt.receiptId) {
                     <li>Scontrino {{ receipt.receiptId.slice(0, 8) }} · revisione {{ receipt.revisionNumber }} ·
-                      {{ receipt.noOp ? 'già aggiornato' : receipt.relinkedLineIdentityIds.length + ' righe collegate' }}</li>
+                      {{ receipt.noOp ? 'già aggiornato' : plural(receipt.relinkedLineIdentityIds.length, 'riga collegata', 'righe collegate') }}</li>
                   }
                 </ul>
               } @else if (preview(); as data) {
@@ -138,7 +141,7 @@
                     </li>
                   }
                 </ul>
-                <button class="btn btn-primary" type="button" [disabled]="busy() || !picked().size" (click)="relink()">Collega {{ picked().size }} righe</button>
+                <button class="btn btn-primary" type="button" [disabled]="busy() || !picked().size" (click)="relink()">Collega {{ plural(picked().size, 'riga', 'righe') }}</button>
               }
               <button class="btn btn-tertiary" type="button" (click)="relinkBundle.set(null); preview.set(null); result.set(null)">Chiudi</button>
             </section>

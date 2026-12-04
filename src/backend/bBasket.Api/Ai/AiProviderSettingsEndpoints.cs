@@ -111,15 +111,12 @@ internal static class AiProviderSettingsEndpoints
         throw new AiConfigurationException(400, "invalid_provider");
     }
 
-    private static long ReadIfMatch(HttpContext http)
+    private static long ReadIfMatch(HttpContext http) => IfMatchHeader.Read(http.Request, out var version) switch
     {
-        var values = http.Request.Headers.IfMatch;
-        if (values.Count == 0) throw new AiConfigurationException(428, "if_match_required");
-        if (values.Count != 1 || values[0] is not { Length: >= 3 } value || value[0] != '"' || value[^1] != '"' ||
-            !long.TryParse(value.AsSpan(1, value.Length - 2), NumberStyles.None, CultureInfo.InvariantCulture, out var version))
-            throw new AiConfigurationException(400, "invalid_if_match");
-        return version;
-    }
+        IfMatchState.Missing => throw new AiConfigurationException(428, "if_match_required"),
+        IfMatchState.Invalid => throw new AiConfigurationException(400, "invalid_if_match"),
+        _ => version
+    };
 
     private static async ValueTask<object?> HandleErrorAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {

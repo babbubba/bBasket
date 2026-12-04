@@ -1,6 +1,20 @@
-import { RequestFailed } from '../receipts/receipt-client';
+import { RequestFailed } from './api-client';
 
+/**
+ * Unico catalogo dei messaggi italiani per codice problem e per stato HTTP. Le pagine non hanno tabelle proprie: per un testo
+ * più preciso nel loro contesto passano a {@link explainProblem} un {@link ProblemContext} con override espliciti.
+ */
 const byCode: Record<string, string> = {
+  // Scontrini, bozze e immagini.
+  invalid_receipt_decimal: 'Controlla quantità e importi. Il totale ammette due cifre decimali.',
+  invalid_receipt_header: 'Controlla l’intestazione: la valuta va indicata con 3 lettere (per esempio EUR) e il fuso orario deve essere valido.',
+  confirmation_requires_review: 'La bozza richiede una verifica prima della conferma.',
+  extraction_required: 'Serve un’estrazione dalle immagini per ricalcolare i suggerimenti.',
+  recompute_in_progress: 'Un ricalcolo dei suggerimenti è già in corso. Attendi il termine.',
+  invalid_page_manifest: 'Le pagine caricate sono cambiate. Controlla l’ordine delle immagini.',
+  // Catalogo.
+  invalid_gtin: 'Il GTIN non è valido: controlla le cifre e la cifra di controllo.',
+  category_cycle: 'Lo spostamento creerebbe un ciclo nella tassonomia.',
   authorization_required: 'Per inviare questa proposta serve la tua autorizzazione. Concedila in Impostazioni › Condivisione contributi.',
   authorization_revoked: 'L’autorizzazione del proprietario è stata revocata: la proposta non può essere approvata.',
   authorization_decision_required: 'Indica se autorizzare o revocare.',
@@ -25,7 +39,6 @@ const byCode: Record<string, string> = {
   reference_required: 'Manca un riferimento obbligatorio (per esempio il prodotto del formato).',
   unknown_catalog_reference: 'Un riferimento al catalogo non esiste.',
   reference_not_verified: 'Un riferimento al catalogo non è ancora verificato.',
-  unknown_retail_chain: 'Scegli l’insegna dell’alias.',
   unknown_category: 'La categoria scelta non esiste.',
   unknown_product: 'Il prodotto scelto non esiste.',
   invalid_quantity: 'Indica almeno una quantità valida per il formato.',
@@ -46,7 +59,7 @@ const byCode: Record<string, string> = {
   invalid_product_link: 'Il prodotto o il formato scelto non è verificato.',
   invalid_resolution: 'Scelta non valida.',
   record_state_changed: 'Il record è cambiato nel frattempo. Ricarica e riprova.',
-  unknown_receipt_line: 'La riga non esiste più.',
+  unknown_receipt_line: 'La riga non esiste più. Ricarica lo scontrino.',
   forbidden: 'Non hai i permessi per questa operazione.',
   basis_required: 'Aggiungi almeno una colonna (per 100 g, per 100 ml o per porzione).',
   values_required: 'Inserisci almeno un valore nutrizionale in ogni colonna.',
@@ -77,6 +90,39 @@ const byCode: Record<string, string> = {
   format_product_mismatch: 'Il formato scelto non appartiene a questo prodotto.',
   validity_before_current: 'La data di validità è precedente alla versione già approvata.',
   nutrition_not_found: 'Tabella non disponibile.',
+  invalid_receipt_store: 'Il punto vendita scelto non esiste o non è utilizzabile: il punto vendita e la sua insegna devono essere verificati. Aggiorna l’elenco e riprova.',
+  store_chain_mismatch: 'Il punto vendita appartiene a un’altra insegna.',
+  retailer_match_ambiguous: 'Nel catalogo esistono già record che potrebbero corrispondere: scegli quale riusare.',
+  retail_chain_alias_match: 'Il nome proposto coincide solo con l’alias di un’insegna esistente: scegli esplicitamente se riusarla.',
+  store_address_conflict: 'Esiste già un punto vendita allo stesso indirizzo senza codice: scegli se riusarlo.',
+  legal_entity_country_mismatch: 'La società scelta è di un altro paese rispetto al punto vendita: scegline una dello stesso paese o toglila.',
+  // Prezzi, spesa e diagnostica delle fonti (X4).
+  invalid_price_filter: 'Filtro dei prezzi non valido. Aggiorna la pagina e riprova.',
+  invalid_period: 'Il periodo non è valido: la data iniziale deve precedere quella finale.',
+  invalid_currency: 'Valuta non valida: usa un codice di tre lettere (es. EUR).',
+  invalid_filter: 'Un filtro non è valido.',
+  invalid_status: 'Lo stato scelto non è valido.',
+  invalid_reason: 'Il motivo scelto non è valido.',
+  invalid_limit: 'Numero di risultati per pagina non valido.',
+  invalid_cursor: 'La pagina richiesta non è più valida: ricarica l’elenco.',
+  invalid_price_cursor: 'La pagina richiesta non è più valida: ricarica l’elenco dei prezzi.',
+  invalid_store_filter: 'Combinazione di filtri sul punto vendita non valida.',
+  invalid_printed_group: 'Il gruppo del punto vendita stampato non è più valido: ricarica il riepilogo delle spese.',
+  invalid_receipt_selection: 'Selezione di scontrini non valida: da 1 a 100 scontrini.',
+  invalid_body: 'Richiesta non valida: aggiorna la pagina e riprova.',
+  payload_too_large: 'La richiesta è troppo grande: riduci il testo o la selezione e riprova.',
+  market_scope_required: 'Scegli un prodotto prima di cercare i prezzi del mercato.',
+  retail_chain_exists: 'Esiste già un’insegna con questo nome o alias.',
+  legal_entity_exists: 'Esiste già una società con questi dati.',
+  store_already_exists: 'Esiste già un punto vendita con lo stesso codice o indirizzo.',
+  retail_chain_alias_in_use: 'Questo alias è già usato da un’altra insegna.',
+  store_requires_code_or_address: 'Indica almeno il codice del punto vendita o l’indirizzo.',
+  invalid_time_zone: 'Il fuso orario non è valido.',
+  unknown_legal_entity: 'La società scelta non esiste.',
+  unknown_retail_chain: 'Scegli l’insegna.',
+  if_match_required: 'Versione mancante: ricarica e riprova.',
+  invalid_if_match: 'Versione non valida: ricarica e riprova.',
+  invalid_evidence: 'Il riferimento allo scontrino non è valido.',
 };
 const byStatus: Record<number, string> = {
   0: 'Connessione interrotta. Puoi riprovare.',
@@ -85,13 +131,29 @@ const byStatus: Record<number, string> = {
   404: 'Elemento non disponibile.',
   409: 'Operazione in conflitto con lo stato corrente. Ricarica e riprova.',
   412: 'Le informazioni sono cambiate nel frattempo. Ricarica e riprova.',
+  413: 'La richiesta è troppo grande. Riduci la selezione e riprova.',
+  415: 'Formato della richiesta non supportato.',
   422: 'Controlla i dati inseriti e riprova.',
+  428: 'Versione mancante: ricarica e riprova.',
+  // Il limitatore di frequenza risponde senza corpo: si riconosce solo dallo stato.
+  429: 'Troppe richieste, riprova tra un minuto.',
   503: 'Servizio temporaneamente non disponibile. Puoi riprovare.',
 };
 
-export function explainProblem(error: unknown): string {
-  if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
-  return byCode[error.code] ?? byStatus[error.status] ?? 'Operazione non riuscita. Puoi riprovare.';
+const fallback = 'Operazione non riuscita. Puoi riprovare.';
+
+/**
+ * Override di un contesto (pagina o operazione). Ordine: codice del contesto, codice comune, stato del contesto, stato comune.
+ * Uno stato del contesto non copre quindi un codice noto: serve solo quando il server non dà un codice riconosciuto.
+ */
+export interface ProblemContext {
+  readonly codes?: Readonly<Record<string, string>>;
+  readonly statuses?: Readonly<Record<number, string>>;
+}
+
+export function explainProblem(error: unknown, context: ProblemContext = {}): string {
+  if (!(error instanceof RequestFailed)) return fallback;
+  return context.codes?.[error.code] ?? byCode[error.code] ?? context.statuses?.[error.status] ?? byStatus[error.status] ?? fallback;
 }
 
 export const bundleStatus: Record<string, string> = {
@@ -102,4 +164,5 @@ export const bundleStatus: Record<string, string> = {
 export const itemTypes: Record<string, string> = {
   Brand: 'Marca', MerchandiseProduct: 'Famiglia di prodotto', CommercialProduct: 'Prodotto', ProductFormat: 'Formato',
   ProductIdentifier: 'GTIN', GlobalReceiptAlias: 'Alias scontrino', NutritionProfile: 'Valori nutrizionali',
+  RetailChain: 'Insegna', RetailerLegalEntity: 'Società', Store: 'Punto vendita',
 };

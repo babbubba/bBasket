@@ -1,5 +1,6 @@
 using System.Data;
 using bBasket.Api.Security;
+using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Storage;
@@ -236,10 +237,22 @@ internal sealed class ReceiptWorkflow(
     {
         if (input.Header is { } header)
         {
-            if (header.StoreId is { } store &&
-                !await db.Stores.AnyAsync(row => row.Id == store && row.IsVerified, ct))
+            if (header.StoreId is { } store && store != draft.StoreId)
             {
-                throw new ReceiptApiException(422, "invalid_receipt_store");
+                // A new store must be usable now: store and chain Verified.
+                var chain = await db.VerifiedStores().Where(row => row.Id == store).Select(row => (Guid?)row.ChainId)
+                    .SingleOrDefaultAsync(ct) ?? throw new ReceiptApiException(422, "invalid_receipt_store");
+                // The same rule as the store relink of a published receipt: never a store of another known chain.
+                if (await bBasket.Api.Catalog.StoreChainRule.MismatchAsync(db, chain, draft.StoreId, header.MerchantName, ct))
+                    throw new ReceiptApiException(422, bBasket.Api.Catalog.StoreChainRule.MismatchCode);
+            }
+            else if (header.StoreId is { } kept && RetailerNormalizer.NameKey(header.MerchantName) != RetailerNormalizer.NameKey(draft.MerchantName))
+            {
+                // The store stays but the printed merchant name changes: the new name may belong to another known chain (R8-I2), which
+                // would attach the kept store to the wrong chain. The kept store is checked with the chain it has, whatever its status.
+                var chain = await db.Stores.AsNoTracking().Where(row => row.Id == kept).Select(row => (Guid?)row.ChainId).SingleOrDefaultAsync(ct);
+                if (chain is { } storeChain && await bBasket.Api.Catalog.StoreChainRule.MismatchAsync(db, storeChain, kept, header.MerchantName, ct))
+                    throw new ReceiptApiException(422, bBasket.Api.Catalog.StoreChainRule.MismatchCode);
             }
 
             draft.StoreId = header.StoreId;
@@ -302,7 +315,13 @@ internal sealed class ReceiptWorkflow(
             decision?.Resolution.ToString(), decision?.CandidateReceiptId);
     }
 
-    private IQueryable<Receipt> Candidates(Guid receiptId, string fingerprint)
+    private IQueryable<Receipt> Candidates(Guid receiptId, string fingerprint) => DuplicateCandidates(db, receiptId, fingerprint);
+
+    /// <summary>
+    /// The duplicate rule, shared with every flow that changes a fingerprint (store relink preview): another non-voided receipt of the
+    /// workspace whose working draft or published revision has the same fiscal fingerprint.
+    /// </summary>
+    internal static IQueryable<Receipt> DuplicateCandidates(BasketDbContext db, Guid receiptId, string fingerprint)
         => db.Receipts.AsNoTracking().Where(row => row.Id != receiptId && row.Status != ReceiptStatus.Voided &&
             (db.ReceiptDrafts.Any(draft => draft.Id == row.WorkingDraftId && draft.FiscalFingerprint == fingerprint) ||
              db.ReceiptRevisions.Any(revision => revision.Id == row.PublishedRevisionId && revision.FiscalFingerprint == fingerprint)));

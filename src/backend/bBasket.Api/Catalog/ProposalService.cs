@@ -252,8 +252,10 @@ internal sealed class ProposalService(BasketDbContext db, PrivateWriter writer, 
                     throw new CatalogApiException(422, "format_product_mismatch");
                 break;
             case AliasPayload alias:
-                if (!await db.RetailChains.AnyAsync(row => row.Id == alias.ChainId, ct)) throw new CatalogApiException(422, "unknown_retail_chain");
-                if (alias.StoreId is { } storeId && !await db.Stores.AnyAsync(row => row.Id == storeId && row.ChainId == alias.ChainId, ct))
+                // A suspended chain or store takes no new aliases until a curator reinstates it.
+                if (!await db.RetailChains.AnyAsync(row => row.Id == alias.ChainId && row.Status == CatalogStatus.Verified, ct))
+                    throw new CatalogApiException(422, "unknown_retail_chain");
+                if (alias.StoreId is { } storeId && !await db.VerifiedStores().AnyAsync(row => row.Id == storeId && row.ChainId == alias.ChainId, ct))
                     throw new CatalogApiException(422, "store_chain_mismatch");
                 if (alias is { Product.Id: { } aliasProduct, Format.Id: { } aliasFormat } &&
                     !await db.ProductFormats.AnyAsync(row => row.Id == aliasFormat && row.ProductId == aliasProduct, ct))

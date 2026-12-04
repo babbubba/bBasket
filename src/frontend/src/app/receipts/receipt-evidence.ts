@@ -1,7 +1,8 @@
 import { Component, computed, DestroyRef, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import type { ElementRef } from '@angular/core';
 import type { AiBoundingBox, ExtractionFragment, ExtractionView, ReceiptImageView } from '../api/generated/types.gen';
-import { explain, ReceiptClient } from './receipt-client';
+import { ApiClient } from '../shared/api-client';
+import { explain } from './receipt-problems';
 
 export interface LineEvidence {
   lineIdentityId: string;
@@ -57,7 +58,7 @@ function displayBox(box: AiBoundingBox, orientation: number): Box {
   styleUrl: './receipts.css',
 })
 export class ReceiptEvidence {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly destroy = inject(DestroyRef);
   private readonly viewport = viewChild<ElementRef<HTMLElement>>('viewport');
   private readonly picture = viewChild<ElementRef<HTMLImageElement>>('picture');

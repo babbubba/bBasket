@@ -1,195 +1,227 @@
-import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, effect, inject, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
-import {
-  listMarketPrices, listMerchandiseProducts, listRetailChains, listStores, searchCommercialProducts,
-} from '../api/generated/sdk.gen';
+import { NgTemplateOutlet } from '@angular/common';
+import { Component, computed, effect, inject, linkedSignal, signal, untracked } from '@angular/core';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, ParamMap, Router, RouterLink } from '@angular/router';
+import { distinctUntilChanged, map } from 'rxjs';
+import { listMarketPrices, listPriceSources } from '../api/generated/sdk.gen';
 import type {
-  ListMarketPricesData, MarketPricesView, MarketPriceView, RetailChainView, StoreView,
+  ListMarketPricesData, MarketPricesView, MarketPriceView, PriceNotComparable, PriceSeriesBasis, PriceSourcesSummaryView,
 } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
+import { describeStore } from '../shared/store-text';
 import { EmptyState } from '../shared/ui/empty-state';
-import { PageHeader } from '../shared/ui/page-header';
 import { StatusBadge } from '../shared/ui/status-badge';
-import { basisUnit, decimal, historicFormat, price, storeLabel } from './price-display';
+import { latestRequest, withTicket } from '../shared/latest-request';
+import { day } from '../shared/dates';
+import { basisUnit, decimal, historicFormat, normalizedPrice, saleUnitLabel } from './price-display';
+import { marketSeries } from './price-series';
+import { PriceTrend } from './price-trend';
+import { bases, basisLabels, promotionLabels, sourceReasonLabel } from './price-text';
+import { ProductChoice, ProductSearch } from './product-search';
+import {
+  applyQuery, currencyParam, currencyQuery, dayParam, defaultCurrency, formValue, idParam, invertedPeriod, invertedPeriodMessage,
+  oneOf, sameQuery, textParam,
+} from './query-filters';
+import { RetailerFilter } from './retailer-filter';
 
 type MarketFilters = NonNullable<ListMarketPricesData['query']>;
-type Choice = { id: string; name: string };
-type Candidate = { id: string; label: string; hints: string[] };
-const catalogStatuses: Record<string, string> = {
-  Verified: 'verificato', Proposed: 'proposta', Conflicting: 'in conflitto', Rejected: 'rifiutato', Deprecated: 'obsoleto',
-};
-const promotions: Record<string, string> = {
-  Regular: 'Prezzo ordinario', GeneralPromotion: 'Promozione generale', Personal: 'Prezzo ordinario, sconto personale escluso',
-};
-const comparisonReasons: Record<string, string> = {
-  'Incompatible basis': 'Scegli una sola base di confronto.',
-  'Incompatible currency': 'Scegli una sola valuta.',
-  'Different merchandise': 'Le osservazioni si riferiscono a prodotti non confrontabili.',
-  'Pack prices comparable only for the same format': 'Per confrontare i prezzi a confezione serve lo stesso formato verificato.',
-  'Promotion kind outside the comparison policy': 'Scegli una sola condizione di promozione.',
+
+const promotions = ['Regular', 'GeneralPromotion', 'Any'] as const;
+/** Condizione senza parametro nell'indirizzo: il prezzo ordinario, come la prima voce del form. */
+const defaultPromotion = 'Regular';
+const qualities = ['Normalized', 'PackPrice'] as const;
+
+/** Filtri applicati, letti dall'indirizzo (`?ambito=mercato&prodotto=…`): unica fonte di verità di risultati e form. */
+interface MarketQuery {
+  product: ProductChoice | null;
+  from?: string;
+  to?: string;
+  chainId?: string;
+  storeId?: string;
+  currency: string;
+  basis?: PriceSeriesBasis;
+  /** Senza parametro: prezzo ordinario, come la prima voce del form. */
+  promo: typeof promotions[number];
+  quality?: typeof qualities[number];
+  formatId?: string;
+  order: 'date' | 'price';
+}
+
+function readQuery(params: ParamMap): MarketQuery {
+  const id = idParam(params, 'prodotto');
+  const kind = params.get('tipo') === 'famiglia' ? 'family' : 'product';
+  const chainId = idParam(params, 'insegna');
+  return {
+    product: id ? { kind, id, label: textParam(params, 'nome') ?? '' } : null,
+    from: dayParam(params, 'dal'), to: dayParam(params, 'al'), chainId, storeId: chainId ? idParam(params, 'negozio') : undefined,
+    currency: currencyParam(params) ?? defaultCurrency, basis: oneOf(params, 'base', bases),
+    promo: oneOf(params, 'promo', promotions) ?? defaultPromotion,
+    quality: oneOf(params, 'qualita', qualities), formatId: idParam(params, 'formato'),
+    order: params.get('ordine') === 'prezzo' ? 'price' : 'date',
+  };
+}
+
+function toFilters(query: MarketQuery, product: ProductChoice): MarketFilters {
+  const scope = product.kind === 'family' ? { merchandiseProductId: product.id } : { productId: product.id };
+  return {
+    ...scope, from: query.from, to: query.to, chainId: query.chainId, storeId: query.storeId, currency: query.currency,
+    basis: query.basis, promo: query.promo, quality: query.quality, formatId: query.formatId, order: query.order, limit: 25,
+  };
+}
+
+/** Motivo per cui il server non ordina le osservazioni per prezzo: mappa esaustiva dell'enum del contratto. */
+const comparisonReasons: Record<PriceNotComparable, string> = {
+  NoObservations: 'Non ci sono osservazioni da confrontare.',
+  PriceUnknown: 'Alcune osservazioni non hanno un prezzo normalizzato: scegli una base di confronto o la qualità «prezzo normalizzato».',
+  PromotionOutsidePolicy: 'Scegli una sola condizione di promozione.',
+  DifferentMerchandise: 'Le osservazioni si riferiscono a prodotti non confrontabili.',
+  IncompatibleCurrency: 'Scegli una sola valuta.',
+  IncompatibleBasis: 'Scegli una sola base di confronto.',
+  PackFormatDiffers: 'Per confrontare i prezzi a confezione serve lo stesso formato verificato.',
 };
 
+/** «Mercato condiviso»: osservazioni pubblicate da tutti, solo per prodotti verificati; mai righe o scontrini privati. */
 @Component({
-  imports: [DatePipe, NgTemplateOutlet, RouterLink, EmptyState, PageHeader, StatusBadge],
-  providers: [ReceiptClient],
+  selector: 'bb-market-prices',
+  imports: [NgTemplateOutlet, RouterLink, EmptyState, StatusBadge, PriceTrend, ProductSearch, RetailerFilter],
+  providers: [ApiClient],
   templateUrl: './market.html',
   styleUrl: './prices.css',
 })
 export class Market {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly session = inject(Session);
-  private storeRequest = 0;
-  private readonly applied = signal<MarketFilters | null>(null);
-  protected readonly chains = signal<RetailChainView[]>([]);
-  protected readonly stores = signal<StoreView[]>([]);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly requests = latestRequest();
+  private readonly sourceRequests = latestRequest();
+  protected readonly applied = toSignal(this.route.queryParamMap.pipe(map(readQuery), distinctUntilChanged(sameQuery)),
+    { requireSync: true });
+  /** Prodotto scelto nella ricerca e non ancora applicato con «Mostra prezzi». */
+  protected readonly pendingProduct = linkedSignal<MarketQuery, ProductChoice | null>({
+    source: () => this.applied(), computation: () => null,
+  });
+  protected readonly product = computed(() => this.pendingProduct() ?? this.applied().product);
+  protected readonly chain = linkedSignal(() => this.applied().chainId ?? '');
+  protected readonly store = linkedSignal(() => this.applied().storeId ?? '');
   protected readonly results = signal<MarketPricesView | null>(null);
-  protected readonly productType = signal('merchandise');
-  protected readonly choices = signal<Choice[]>([]);
-  protected readonly selected = signal('');
-  protected readonly selectedChain = signal('');
-  protected readonly searched = signal(false);
-  protected readonly lookingUp = signal(false);
   protected readonly busy = signal(false);
   protected readonly feedback = signal('');
-  protected readonly locationFeedback = signal('');
-  protected readonly price = price;
+  /** Errore di validazione del periodo: legato ai campi data, non è un errore del server e non offre «Riprova». */
+  protected readonly periodError = signal('');
+  protected readonly periodErrorId = 'market-period-error';
+  protected readonly sources = signal<PriceSourcesSummaryView | null>(null);
+  protected readonly sourcesFailed = signal(false);
+  protected readonly normalizedPrice = normalizedPrice;
+  protected readonly saleUnit = saleUnitLabel;
   protected readonly decimal = decimal;
+  protected readonly day = day;
   protected readonly basisUnit = basisUnit;
-  protected readonly storeLabel = storeLabel;
-  protected readonly promotions = promotions;
-  protected readonly sortingByPrice = () => this.applied()?.order === 'price';
-  protected readonly comparingFormat = () => this.applied()?.formatId;
+  protected readonly bases = bases;
+  protected readonly basisLabels = basisLabels;
+  protected readonly series = computed(() => marketSeries(this.results()?.items ?? []));
+  protected readonly sortingByPrice = computed(() => this.applied().order === 'price');
+  protected readonly comparingFormat = computed(() => this.applied().formatId);
+  /** Nome del prodotto applicato: quello del server quando ci sono osservazioni, altrimenti quello salvato nell'indirizzo. */
+  protected readonly appliedLabel = computed(() => {
+    const product = this.applied().product;
+    if (!product) return '';
+    const first = this.results()?.items[0];
+    const fromServer = product.kind === 'family' ? first?.merchandiseName : first?.productName;
+    return fromServer || product.label || (product.kind === 'family' ? 'Famiglia selezionata' : 'Prodotto selezionato');
+  });
+  /** Filtri che restringono davvero il risultato: l'ordinaria condizione di default conta, perché esclude le promozioni. */
+  protected readonly restrictive = computed(() => {
+    const filters = this.applied();
+    const rows: string[] = [];
+    if (filters.from || filters.to) rows.push('il periodo');
+    if (filters.chainId || filters.storeId) rows.push('l’insegna o il punto vendita');
+    if (filters.basis || filters.quality) rows.push('la base o la qualità del dato');
+    if (filters.formatId) rows.push('il formato');
+    if (filters.promo !== 'Any') rows.push('la condizione di promozione');
+    return rows;
+  });
+  protected readonly ownSources = computed(() => {
+    const summary = this.sources();
+    if (!summary) return null;
+    const count = (status: string) => Number(summary.byStatus.find(row => row.status === status)?.count ?? 0);
+    const waiting = Number(summary.total) - count('Published');
+    const main = [...summary.byReason].filter(row => row.status !== 'Published')
+      .sort((a, b) => Number(b.count) - Number(a.count))[0];
+    return { total: Number(summary.total), published: count('Published'), waiting, sharing: summary.sharingEnabled,
+      main: main ? sourceReasonLabel(main.reason, main.status) : '' };
+  });
 
   constructor() {
     effect(() => {
-      if (this.session.principal()?.workspaceId) untracked(() => void this.loadChains());
+      const query = this.applied();
+      const owner = this.session.principal()?.workspaceId;
+      untracked(() => this.reload(query, owner));
     });
   }
 
-  protected changeProductType(type: string): void {
-    this.productType.set(type);
-    this.choices.set([]);
-    this.searched.set(false);
-    this.changeProduct('');
-  }
-
-  protected changeProduct(id: string): void {
-    this.selected.set(id);
-    this.results.set(null);
-    this.feedback.set('');
-  }
-
-  /**
-   * Due famiglie o due prodotti possono avere lo stesso nome canonico: senza un dettaglio
-   * aggiuntivo le voci dell'elenco sarebbero indistinguibili e la scelta impossibile.
-   * Il dettaglio è aggiunto solo alle etichette ambigue, usando il primo suggerimento
-   * che distingue davvero le voci in conflitto e, in mancanza, un prefisso dell'id.
-   */
-  private disambiguate(candidates: Candidate[]): Choice[] {
-    const groups = new Map<string, Candidate[]>();
-    for (const candidate of candidates) {
-      const group = groups.get(candidate.label) ?? [];
-      group.push(candidate);
-      groups.set(candidate.label, group);
-    }
-    return candidates.map(candidate => {
-      const group = groups.get(candidate.label) ?? [];
-      if (group.length < 2) return { id: candidate.id, name: candidate.label };
-      for (let index = 0; index < candidate.hints.length; index += 1) {
-        const values = group.map(item => item.hints[index] ?? '');
-        if (values.every(Boolean) && new Set(values).size === group.length) {
-          return { id: candidate.id, name: `${candidate.label} · ${candidate.hints[index]}` };
-        }
-      }
-      return { id: candidate.id, name: `${candidate.label} · #${candidate.id.slice(0, 8)}` };
-    });
-  }
-
-  protected async searchProducts(event: SubmitEvent): Promise<void> {
-    event.preventDefault();
-    if (this.lookingUp() || this.busy()) return;
-    const q = this.formText(new FormData(event.target as HTMLFormElement), 'q');
-    if (!q) {
-      this.feedback.set('Inserisci il nome da cercare.');
-      return;
-    }
-    this.changeProduct('');
-    this.choices.set([]);
-    this.lookingUp.set(true);
-    this.searched.set(false);
-    try {
-      const { data } = this.productType() === 'merchandise'
-        ? await this.client.read(listMerchandiseProducts({ ...this.client.options(), query: { q, limit: 30 } }))
-        : await this.client.read(searchCommercialProducts({ ...this.client.options(), query: { q, limit: 30 } }));
-      const candidates: Candidate[] = data.map(row => ({
-        id: row.id,
-        label: 'variant' in row && row.variant ? `${row.canonicalName} · ${row.variant}` : row.canonicalName,
-        hints: 'preferredComparisonBasis' in row
-          ? [`al ${basisUnit(row.preferredComparisonBasis)}`, catalogStatuses[row.status] ?? row.status]
-          : [catalogStatuses[row.status] ?? row.status],
-      }));
-      const choices = this.disambiguate(candidates);
-      this.choices.set(choices);
-      this.changeProduct(choices.length === 1 ? choices[0]?.id ?? '' : '');
-      this.searched.set(true);
-    } catch (error) {
-      this.feedback.set(explainProblem(error));
-    } finally { this.lookingUp.set(false); }
-  }
-
-  protected async changeChain(chainId: string): Promise<void> {
-    const version = ++this.storeRequest;
-    this.selectedChain.set(chainId);
-    this.stores.set([]);
-    this.locationFeedback.set('');
-    if (!chainId) return;
-    try {
-      const { data } = await this.client.read(listStores({ ...this.client.options(), query: { chainId, limit: 100 } }));
-      if (version === this.storeRequest) this.stores.set(data);
-    } catch (error) {
-      if (version === this.storeRequest) this.locationFeedback.set(explainProblem(error));
-    }
+  protected pick(choice: ProductChoice | null): void {
+    this.pendingProduct.set(choice);
   }
 
   protected async searchPrices(event: SubmitEvent): Promise<void> {
     event.preventDefault();
-    const id = this.selected();
-    if (!id || this.busy()) return;
-    const form = new FormData(event.target as HTMLFormElement);
-    const from = this.formText(form, 'from');
-    const to = this.formText(form, 'to');
-    if (from && to && from > to) {
-      this.feedback.set('La data finale deve coincidere o seguire quella iniziale.');
+    const product = this.product();
+    if (!product || !(event.target instanceof HTMLFormElement)) return;
+    const form = new FormData(event.target);
+    const from = formValue(form, 'from');
+    const to = formValue(form, 'to');
+    if (invertedPeriod(from ?? undefined, to ?? undefined)) {
+      this.periodError.set(invertedPeriodMessage);
       return;
     }
-    const scope = this.productType() === 'merchandise' ? { merchandiseProductId: id } : { productId: id };
-    await this.loadPrices({ ...scope, from, to, chainId: this.selectedChain() || undefined, storeId: this.formText(form, 'store'),
-      currency: this.formText(form, 'currency')?.toUpperCase(), basis: this.formText(form, 'basis'),
-      quality: this.formText(form, 'quality'), promo: this.formText(form, 'promo'), order: 'date', limit: 25 });
+    this.periodError.set('');
+    const promo = formValue(form, 'promo');
+    // Una nuova ricerca riparte dall'ordine per data e da tutti i formati, come la prima interrogazione. I valori di default
+    // non si scrivono: l'indirizzo cambia solo per un filtro reale.
+    await this.navigate({
+      prodotto: product.id, tipo: product.kind === 'family' ? 'famiglia' : null, nome: product.label || null,
+      dal: from, al: to, insegna: this.chain() || null, negozio: (this.chain() && this.store()) || null,
+      valuta: currencyQuery(formValue(form, 'currency')), base: formValue(form, 'basis'),
+      promo: promo === defaultPromotion ? null : promo, qualita: formValue(form, 'quality'), formato: null, ordine: null,
+    });
   }
 
   protected async sort(): Promise<void> {
-    const filters = this.applied();
-    if (filters && this.results()?.comparison.comparable)
-      await this.loadPrices({ ...filters, order: this.sortingByPrice() ? 'date' : 'price' });
-  }
-
-  protected async more(): Promise<void> {
-    const filters = this.applied();
-    const cursor = this.results()?.nextCursor;
-    if (filters && cursor) await this.loadPrices(filters, cursor);
+    await this.navigate({ ordine: this.sortingByPrice() ? null : 'prezzo' });
   }
 
   protected async compareFormat(formatId?: string): Promise<void> {
-    const filters = this.applied();
-    if (filters) await this.loadPrices({ ...filters, formatId, order: 'date' });
+    await this.navigate({ formato: formatId ?? null, ordine: null });
   }
 
-  protected reason(reason: string | null): string {
-    return (reason && comparisonReasons[reason]) || 'Le osservazioni disponibili hanno condizioni di confronto diverse.';
+  protected async more(): Promise<void> {
+    const product = this.applied().product;
+    const cursor = this.results()?.nextCursor;
+    // Il pulsante è disattivato durante un caricamento: il cursore in mano sarebbe di una pagina che sta per essere sostituita.
+    if (!product || !cursor || this.busy()) return;
+    await this.fetch(this.applied(), product, cursor);
+  }
+
+  protected retry(): void {
+    this.reload(this.applied(), this.session.principal()?.workspaceId);
+  }
+
+  protected reason(reason: PriceNotComparable | null): string {
+    // La mappa è esaustiva sull'enum generato; il fallback copre un valore aggiunto dal server prima della rigenerazione del client.
+    return (reason && comparisonReasons[reason]) ?? 'Le osservazioni disponibili hanno condizioni di confronto diverse.';
+  }
+
+  /** Il contesto di ng-template non è tipizzato: il metodo riporta l'enum del contratto. */
+  protected promotionLabel(row: MarketPriceView): string {
+    return promotionLabels[row.promotion];
+  }
+
+  /** Il nome dell'insegna è già il titolo della rilevazione: qui solo il punto vendita. */
+  protected place(row: MarketPriceView): string {
+    return describeStore({ address: row.storeAddress, city: row.storeCity });
   }
 
   protected format(row: MarketPriceView): string {
@@ -197,28 +229,65 @@ export class Market {
       row.formatDrainedUnit, row.formatPackCount, row.formatQuantityPerPiece, row.formatPerPieceUnit);
   }
 
-  private async loadChains(): Promise<void> {
-    try {
-      const { data } = await this.client.read(listRetailChains({ ...this.client.options(), query: { limit: 100 } }));
-      this.chains.set(data);
-    } catch (error) { this.locationFeedback.set(explainProblem(error)); }
+  /** «Rimuovi» sul filtro insegna o punto vendita applicato: tolto subito dai risultati, come il filtro formato. */
+  protected async clearRetailer(chain: boolean): Promise<void> {
+    await this.navigate(chain ? { insegna: null, negozio: null } : { negozio: null });
   }
 
-  private async loadPrices(filters: MarketFilters, cursor?: string): Promise<void> {
-    if (this.busy()) return;
+  private navigate(params: Record<string, string | null>): Promise<void> {
+    return applyQuery(this.router, this.route, params, readQuery, () => this.retry());
+  }
+
+  /** Nuovi filtri: annulla le richieste in volo e riparte con quelli più recenti; i risultati precedenti non restano visibili. */
+  private reload(query: MarketQuery, owner: string | null | undefined): void {
+    this.results.set(null);
+    this.feedback.set('');
+    this.periodError.set('');
+    this.sourceRequests.cancel();
+    this.sources.set(null);
+    this.sourcesFailed.set(false);
+    if (!owner || !query.product || invertedPeriod(query.from, query.to)) {
+      this.requests.cancel();
+      this.busy.set(false);
+      // Periodo invertito arrivato dall'indirizzo: è un errore dei campi data, il server non viene interrogato.
+      if (owner && query.product) this.periodError.set(invertedPeriodMessage);
+      return;
+    }
+    void this.fetch(query, query.product);
+  }
+
+  private async fetch(query: MarketQuery, product: ProductChoice, cursor?: string): Promise<void> {
+    const ticket = this.requests.begin();
     this.busy.set(true);
     this.feedback.set('');
     try {
-      const { data } = await this.client.read(listMarketPrices({ ...this.client.options(), query: { ...filters, cursor } }));
-      if (cursor) data.items = [...(this.results()?.items ?? []), ...data.items];
-      this.results.set(data);
-      this.applied.set(filters);
+      const { data } = await this.client.read(listMarketPrices({
+        ...withTicket(this.client.options(), ticket), query: { ...toFilters(query, product), cursor },
+      }));
+      if (!ticket.current()) return;
+      const previous = cursor ? this.results()?.items ?? [] : [];
+      this.results.set({ ...data, items: [...previous, ...data.items] });
+      if (!data.items.length && !cursor) void this.loadSources();
     } catch (error) {
-      this.feedback.set(explainProblem(error));
-    } finally { this.busy.set(false); }
+      if (ticket.current()) this.feedback.set(explainProblem(error));
+    } finally {
+      if (ticket.current()) this.busy.set(false);
+    }
   }
 
-  private formText(form: FormData, name: string): string | undefined {
-    return String(form.get(name) ?? '').trim() || undefined;
+  /** Diagnostica leggera per lo stato vuoto: solo il riepilogo delle proprie fonti, mai dati di altri. */
+  private async loadSources(): Promise<void> {
+    const ticket = this.sourceRequests.begin();
+    this.sourcesFailed.set(false);
+    try {
+      const { data } = await this.client.read(listPriceSources({
+        ...withTicket(this.client.options(), ticket), query: { current: true, limit: 1 },
+      }));
+      if (ticket.current()) this.sources.set(data.summary);
+    } catch {
+      if (!ticket.current()) return;
+      this.sources.set(null);
+      this.sourcesFailed.set(true);
+    }
   }
 }

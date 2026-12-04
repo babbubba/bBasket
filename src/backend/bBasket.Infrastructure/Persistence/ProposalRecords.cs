@@ -3,7 +3,11 @@ namespace bBasket.Infrastructure.Persistence;
 public enum ProposalStatus { Draft, Submitted, Approved, Rejected, Conflicting, Withdrawn }
 
 /// <summary>The global record a proposal item would create (or reuse). Order matters for dependencies, not for storage.</summary>
-public enum ProposalTargetType { Brand, MerchandiseProduct, CommercialProduct, ProductFormat, ProductIdentifier, GlobalReceiptAlias, NutritionProfile }
+public enum ProposalTargetType
+{
+    Brand, MerchandiseProduct, CommercialProduct, ProductFormat, ProductIdentifier, GlobalReceiptAlias, NutritionProfile,
+    RetailChain, RetailerLegalEntity, Store
+}
 
 public enum ContributionSourceStatus { Active, Revoked }
 
@@ -177,6 +181,8 @@ public sealed class CatalogOperation
     public required string PayloadHash { get; set; }
     public int StatusCode { get; set; }
     public string? Location { get; set; }
+    /// <summary>The ETag header of the stored result (replayed with it), or null.</summary>
+    public string? ETag { get; set; }
     public required string ResultJson { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset ExpiresAt { get; set; }

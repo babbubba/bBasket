@@ -1,52 +1,58 @@
 @if (sessionActive()) {
   <bb-page-header heading="La mia spesa" description="Importi dichiarati e pagamenti degli scontrini confermati e attivi." />
+  @let query = applied();
+  @let periodInvalid = !!periodError();
   <form class="card price-filters" aria-label="Filtri della spesa" (submit)="load($event)">
-    <label class="field">Dal <input name="from" type="date"></label>
-    <label class="field">Al <input name="to" type="date"></label>
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    @if (periodInvalid) { <p class="field-error full-row" role="alert" [id]="periodErrorId">{{ periodError() }}</p> }
     <label class="field">Valuta
       <select #currencyChoice [value]="currency()" (change)="changeCurrency(currencyChoice.value)">
-        @for (code of availableCurrencies(); track code) { <option [value]="code">{{ code }}</option> }
+        @for (code of availableCurrencies(); track code) { <option [value]="code" [selected]="code === currency()">{{ code }}</option> }
       </select>
     </label>
     <label class="field">Insegna
       <select #chainChoice [value]="chosenChain()" (change)="changeChain(chainChoice.value)">
         <option value="">Tutte le insegne</option>
         @for (row of current()?.chains ?? []; track row.chainId) {
-          <option [value]="row.chainId ?? 'unknown'">{{ row.chainName ?? 'Punto vendita ignoto' }}</option>
+          <option [value]="row.chainId ?? 'unknown'" [selected]="(row.chainId ?? 'unknown') === chosenChain()">{{ chainName(row) }}</option>
         }
       </select>
     </label>
-    @if (chain(); as selectedChain) {
-      @if (selectedChain.chainId) {
-        <label class="field">Punto vendita
-          <select #storeChoice [value]="chosenStore()" (change)="chosenStore.set(storeChoice.value)">
-            <option value="">Tutti i punti vendita</option>
-            @for (row of selectedChain.stores; track row.storeId) {
-              <option [value]="row.storeId">{{ storeLabel(row) }}</option>
-            }
-          </select>
-        </label>
-      }
+    @if (chain()?.chainId && storeChoices().length) {
+      <label class="field">Punto vendita
+        <select #storeChoice [value]="chosenStore()" (change)="changeStore(storeChoice.value)">
+          <option value="">Tutti i punti vendita</option>
+          @for (row of storeChoices(); track row.storeId) {
+            <option [value]="row.storeId" [selected]="row.storeId === chosenStore()">{{ describeStore(row) }}</option>
+          }
+        </select>
+      </label>
     }
-    <button class="btn btn-primary" type="submit" [disabled]="busy()">Aggiorna periodo</button>
+    <button class="btn btn-primary" type="submit">Aggiorna periodo</button>
   </form>
+
+  @if (notice()) { <p class="price-notice" role="status">{{ notice() }}</p> }
 
   @if (busy()) {
     <bb-empty-state kind="loading" heading="Caricamento spesa…" />
   } @else {
     @if (feedback()) {
-      <bb-empty-state class="results-state" kind="error" heading="Aggiornamento della spesa non riuscito" [description]="feedback()" />
+      <bb-empty-state class="results-state" kind="error" heading="Aggiornamento della spesa non riuscito" [description]="feedback()">
+        <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button>
+      </bb-empty-state>
     }
     @if (totals(); as total) {
       <section aria-labelledby="spending-total">
         <div class="price-section-head">
-          <h2 id="spending-total">Riepilogo in {{ currency() }}</h2>
+          <h2 id="spending-total" #summaryHeading tabindex="-1">Riepilogo in {{ currency() }}</h2>
           <p class="muted results-period">
-            @let range = period();
-            @if (range.from) {
-              Dal {{ range.from | date:'d MMM y' }}@if (range.to) { al {{ range.to | date:'d MMM y' }} }
-            } @else if (range.to) {
-              Fino al {{ range.to | date:'d MMM y' }}
+            @if (query.from) {
+              Dal {{ day(query.from) }}@if (query.to) { al {{ day(query.to) }} }
+            } @else if (query.to) {
+              Fino al {{ day(query.to) }}
             } @else { Tutti i periodi }
           </p>
         </div>
@@ -57,38 +63,81 @@
           <div class="card"><dt>Pagamenti registrati</dt><dd>{{ total.appliedPayments === null ? 'Assenti' : price(total.appliedPayments, currency()) }}</dd></div>
         </dl>
         @if (+total.discrepancyCount > 0) {
-          <p class="price-notice warning">Eccezioni di quadratura su {{ total.discrepancyCount }} scontrini.
+          <p class="price-notice warning">Eccezioni di quadratura su {{ plural(total.discrepancyCount, 'scontrino', 'scontrini') }}.
             Differenza tra calcolato e dichiarato: <strong class="tabular">{{ price(total.difference, currency()) }}</strong>.</p>
         }
-        <p class="price-notice tabular">Copertura pagamenti: {{ total.coveredPaymentCount }} completi ·
-          {{ total.partialPaymentCount }} parziali o discordanti · {{ total.missingPaymentCount }} senza pagamenti registrati.</p>
+        <p class="price-notice tabular">Copertura pagamenti: {{ total.coveredPaymentCount }} {{ noun(total.coveredPaymentCount, 'completo', 'completi') }} ·
+          {{ total.partialPaymentCount }} {{ noun(total.partialPaymentCount, 'parziale o discordante', 'parziali o discordanti') }} · {{ total.missingPaymentCount }} senza pagamenti registrati.</p>
       </section>
-      @if (!store()) {
+      @if (storeReceipts(); as filters) {
+        <section class="card spending-breakdown" aria-labelledby="store-receipts">
+          <h2 id="store-receipts">Scontrini del punto vendita</h2>
+          <bb-spending-receipts [filters]="filters" />
+        </section>
+      } @else if (!store()) {
         <section class="card spending-breakdown" aria-labelledby="spending-by-store">
           <h2 id="spending-by-store">Spesa per insegna e punto vendita</h2>
-          @for (group of spendingGroups(); track group.chainId) {
-            <section class="spending-group">
+          @for (group of spendingGroups(); track group.chainId; let groupIndex = $index) {
+            @let chainKey = 'c:' + (group.chainId ?? 'unverified');
+            @let chainPanel = 'spending-group-' + groupIndex;
+            @let chainOpen = openGroup()?.key === chainKey;
+            <section class="spending-group" [attr.aria-label]="chainName(group)">
               <div class="price-section-head">
-                <h3>{{ group.chainName ?? 'Punto vendita ignoto' }}</h3>
+                <h3>
+                  {{ chainName(group) }}
+                  @if (group.identity !== 'Verified') { <bb-status-badge label="Non verificato" /> }
+                </h3>
                 <strong class="tabular">{{ price(group.totals.declaredDue, currency()) }}</strong>
               </div>
-              @if (group.chainId) {
-                <ul class="price-list">
-                  @for (row of group.stores; track row.storeId) {
-                    <li>
-                      <span>{{ storeLabel(row) }} <small class="muted tabular">· {{ row.totals.receiptCount }} scontrini</small></span>
-                      <span class="tabular">{{ price(row.totals.declaredDue, currency()) }}</span>
-                    </li>
+              @if (group.identity !== 'Verified') {
+                <p class="muted group-note">
+                  Raggruppati dal testo stampato sugli scontrini: non sono punti vendita verificati e un nome simile non è una prova di identità.
+                  {{ plural(group.totals.receiptCount, 'scontrino', 'scontrini') }} in totale.
+                </p>
+              }
+              <ul class="price-list">
+                @for (row of group.stores; track rowKey(row); let rowIndex = $index) {
+                  @let info = storeRow(row);
+                  @let key = 's:' + rowKey(row);
+                  @let panel = chainPanel + '-' + rowIndex;
+                  @let open = openGroup()?.key === key;
+                  @let action = open ? 'Nascondi scontrini' : 'Mostra scontrini';
+                  <li>
+                    <span class="group-label">
+                      {{ info.title }}
+                      @if (info.kind === 'printed') { <bb-status-badge label="Non verificato" /> }
+                      @if (info.detail) { <small class="muted"> · {{ info.detail }}</small> }
+                      <small class="muted tabular"> · {{ plural(row.totals.receiptCount, 'scontrino', 'scontrini') }}</small>
+                    </span>
+                    <span class="tabular">{{ price(row.totals.declaredDue, currency()) }}</span>
+                    <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="open" [attr.aria-controls]="panel"
+                      [attr.aria-label]="action + ' di ' + info.title" (click)="toggleGroup(key, rowFilters(row))">
+                      {{ action }}
+                    </button>
+                    <div class="group-panel" [id]="panel" [hidden]="!open">
+                      @if (openGroup(); as opened) {
+                        @if (opened.key === key) { <bb-spending-receipts [filters]="opened.filters" (staleGroup)="groupExpired()" /> }
+                      }
+                    </div>
+                  </li>
+                }
+              </ul>
+              @if (group.stores.length > 1 || group.identity === 'Verified') {
+                <button class="btn btn-tertiary group-toggle" type="button" [attr.aria-expanded]="chainOpen" [attr.aria-controls]="chainPanel"
+                  (click)="toggleGroup(chainKey, groupFilters(group))">
+                  {{ chainOpen ? 'Nascondi gli scontrini del gruppo' : 'Tutti gli scontrini del gruppo' }}
+                </button>
+                <div class="group-panel" [id]="chainPanel" [hidden]="!chainOpen">
+                  @if (openGroup(); as opened) {
+                    @if (opened.key === chainKey) { <bb-spending-receipts [filters]="opened.filters" (staleGroup)="groupExpired()" /> }
                   }
-                </ul>
-              } @else {
-                <p class="muted tabular">{{ group.totals.receiptCount }} scontrini</p>
+                </div>
               }
             </section>
           }
         </section>
       }
-    } @else if (!feedback()) {
+    } @else if (loaded() && !feedback()) {
       <bb-empty-state heading="Nessuno scontrino confermato" description="Prova a cambiare il periodo o la valuta." />
     }
   }

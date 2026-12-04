@@ -4,7 +4,7 @@ import {
   postApiV1AdminAiModelsRefresh, putApiV1AdminAiSpecialistsBySpecialist,
 } from '../api/generated/sdk.gen';
 import type { CompatibilityDto, ConfigurationDto, ModelDto, ProviderDto, SelectionDto } from '../api/generated/types.gen';
-import { ReceiptClient, RequestFailed } from '../receipts/receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
 import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { AiAdminTabs } from './ai-admin-tabs';
@@ -52,12 +52,12 @@ function providerReason(reason: string | null): string {
 @Component({
   selector: 'basket-ai-admin',
   imports: [EmptyState, PageHeader, AiAdminTabs],
-  providers: [ReceiptClient],
+  providers: [ApiClient],
   templateUrl: './ai-admin.html',
   styleUrls: ['../catalog/catalog-ui.css', './ai-admin.css'],
 })
 export class AiAdmin {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private etag = '';
   protected readonly cloud = CLOUD;
   protected readonly providers = signal<ProviderDto[]>([]);

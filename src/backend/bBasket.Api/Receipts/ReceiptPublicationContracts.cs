@@ -23,7 +23,11 @@ internal sealed record ReceiptHistoryResponse(Guid ReceiptId, string ReceiptStat
     Guid? PublishedRevisionId, ReceiptRevisionSummary[] Items, int? NextBefore);
 internal sealed record ReceiptPublishedLine(ReceiptLineView Line, string? NetAmount, string? CalculatedUnitPrice);
 internal sealed record ReceiptPaymentView(string Kind, string AppliedAmount, string? Tendered, string? Change);
+/// <summary>
+/// A published revision. <c>PrintedKey</c> is the opaque handle of the printed merchant key stored on it (null without a printed name; the key itself never leaves the server): the
+/// <c>printedGroup</c> of <c>GET /spending/receipts</c> to list the other receipts printed by the same merchant.
+/// </summary>
 internal sealed record ReceiptRevisionView(Guid ReceiptId, string ReceiptStatus, bool IsCurrent, Guid RevisionId,
     int RevisionNumber, Guid? PreviousRevisionId, string ReconciliationStatus, DateTimeOffset PublishedAt, string? Reason,
     ReceiptHeaderInput Header, string ComputedDue, string DeclaredTotalDifference, ReceiptPublishedLine[] Lines,
-    ReceiptImageView[] Images, ReceiptPaymentView[] Payments, ReceiptLineageInput[] Lineage);
+    ReceiptImageView[] Images, ReceiptPaymentView[] Payments, ReceiptLineageInput[] Lineage, string? PrintedKey);

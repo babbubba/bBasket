@@ -12,7 +12,7 @@ import {
 import type {
   CommercialProductDetailView, CommercialProductView, NutritionCaptureView, NutritionDraftInput, NutritionWarning,
 } from '../api/generated/types.gen';
-import { ReceiptClient } from '../receipts/receipt-client';
+import { ApiClient } from '../shared/api-client';
 import { bundleStatus, explainProblem } from '../shared/problems';
 import { ProductDirectory } from '../shared/product-directory';
 import {
@@ -48,13 +48,13 @@ const decimal = (text: string): number | null => {
 @Component({
   selector: 'basket-nutrition',
   imports: [DatePipe, PageHeader, StatusBadge, RouterLink, NutritionTable],
-  providers: [ReceiptClient, ProductDirectory],
+  providers: [ApiClient, ProductDirectory],
   templateUrl: './nutrition.html',
   styleUrls: ['../catalog/catalog-ui.css', './nutrition.css'],
 })
 export class Nutrition {
   private readonly session = inject(Session);
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   protected readonly directory = inject(ProductDirectory);
   protected readonly nutrients = NUTRIENTS;
   protected readonly qualifiers = QUALIFIERS;

@@ -1,3 +1,4 @@
+using System.Globalization;
 using bBasket.Domain.Nutrition;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -55,10 +56,15 @@ internal static class NutritionApproval
         profile.Status = CatalogStatus.Verified;
     }
 
-    /// <summary>Curator-facing one-liner: columns and value counts only.</summary>
+    /// <summary>Curator-facing one-liner in Italian: columns and value counts only (the client shows the type label before it).</summary>
     public static string Describe(NutritionPayload payload)
-        => "Nutrition table: " + string.Join(", ", payload.Profile.Bases.Select(basis =>
-            $"{NutritionValidator.BasisKey(basis).Split('|')[0]}" +
-            (basis is { Kind: NutritionBasisKind.Portion, BaseQuantity: { } quantity } ? $" {quantity:0.######} {basis.BaseUnit}" : "") +
-            $" ({basis.Values.Length} values)"));
+        => string.Join(", ", payload.Profile.Bases.Select(basis =>
+            basis.Kind switch
+            {
+                NutritionBasisKind.Per100g => "per 100 g",
+                NutritionBasisKind.Per100ml => "per 100 ml",
+                NutritionBasisKind.Per100gDrained => "per 100 g sgocciolati",
+                _ => "porzione" + (basis.BaseQuantity is { } quantity ? $" {ProposalReview.Quantity(quantity)} {basis.BaseUnit}" : basis.Label is null ? "" : $" {basis.Label}")
+            } +
+            (basis.Values.Length == 1 ? " (1 valore)" : $" ({basis.Values.Length.ToString(CultureInfo.InvariantCulture)} valori)")));
 }

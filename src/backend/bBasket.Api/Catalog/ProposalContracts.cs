@@ -21,12 +21,14 @@ internal sealed record ContributionSourceView(Guid ProposalId, Guid BundleId, st
 internal sealed record ProposalEvidenceInput(string? Kind, Guid? Id);
 
 /// <summary>
-/// One typed proposal item. <c>Type</c> is Brand, MerchandiseProduct, CommercialProduct, ProductFormat, ProductIdentifier
-/// or GlobalReceiptAlias; only the fields of that type are accepted. Dependencies point at other items of the bundle by
+/// One typed proposal item. <c>Type</c> is Brand, MerchandiseProduct, CommercialProduct, ProductFormat, ProductIdentifier,
+/// GlobalReceiptAlias or, for retailers (X4), RetailChain (Name, Country, Aliases), RetailerLegalEntity (Name = legal name, Country,
+/// VatNumber) or Store (ChainKey or ChainId, LegalEntityKey or LegalEntityId, StoreCode, Address, City, PostalCode, Country, TimeZone);
+/// only the fields of that type are accepted. Dependencies point at other items of the bundle by
 /// local key (<c>BrandKey</c>, <c>ProductKey</c>...) or at an existing Verified global record by id.
 /// </summary>
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-internal sealed record ProposalItemInput(string? Key, string? Type, string? Name = null, string? Country = null, string[]? Aliases = null, string[]? Synonyms = null, string? PreferredComparisonBasis = null, Guid? CategoryId = null, string? Variant = null, string? BrandKey = null, Guid? BrandId = null, string? MerchandiseKey = null, Guid? MerchandiseProductId = null, string? ProductKey = null, Guid? ProductId = null, string? FormatKey = null, Guid? FormatId = null, decimal? NetQuantity = null, string? NetUnit = null, decimal? DrainedQuantity = null, string? DrainedUnit = null, int? PackCount = null, decimal? QuantityPerPiece = null, string? SaleUnit = null, DateOnly? ValidFrom = null, DateOnly? ValidTo = null, Guid? SupersedesFormatId = null, string? Gtin = null, Guid? ChainId = null, Guid? StoreId = null, string? PrintedCode = null, string? RawExample = null, Guid? TargetCanonicalId = null, long? ExpectedGlobalVersion = null, ProposalEvidenceInput? Evidence = null);
+internal sealed record ProposalItemInput(string? Key, string? Type, string? Name = null, string? Country = null, string[]? Aliases = null, string[]? Synonyms = null, string? PreferredComparisonBasis = null, Guid? CategoryId = null, string? Variant = null, string? BrandKey = null, Guid? BrandId = null, string? MerchandiseKey = null, Guid? MerchandiseProductId = null, string? ProductKey = null, Guid? ProductId = null, string? FormatKey = null, Guid? FormatId = null, decimal? NetQuantity = null, string? NetUnit = null, decimal? DrainedQuantity = null, string? DrainedUnit = null, int? PackCount = null, decimal? QuantityPerPiece = null, string? SaleUnit = null, DateOnly? ValidFrom = null, DateOnly? ValidTo = null, Guid? SupersedesFormatId = null, string? Gtin = null, Guid? ChainId = null, Guid? StoreId = null, string? PrintedCode = null, string? RawExample = null, Guid? TargetCanonicalId = null, long? ExpectedGlobalVersion = null, ProposalEvidenceInput? Evidence = null, string? ChainKey = null, string? LegalEntityKey = null, Guid? LegalEntityId = null, string? VatNumber = null, string? StoreCode = null, string? Address = null, string? City = null, string? PostalCode = null, string? TimeZone = null);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ProposalBundleInput(ProposalItemInput[]? Items);
@@ -75,8 +77,14 @@ internal sealed record BundleApprovalView(Guid BundleId, string Status, long Ver
 
 internal sealed record BundleDecisionView(Guid BundleId, string Status, long Version);
 
+/// <summary>
+/// A global record parked for curator review. <c>RecordLabel</c> names the record whatever its state (product: name, variant and
+/// brand; brand: name; chain and legal entity: name and country; store: chain, address, postal code and city, code), read on the
+/// server because the public reads return verified records only; null for the other record types or a record that no longer exists.
+/// Global catalog data only, curator-only endpoint.
+/// </summary>
 internal sealed record CatalogReviewItemView(Guid Id, string EntityType, Guid EntityId, string Reason, string Status,
-    string? CurrentRecordStatus, DateOnly CreatedOn);
+    string? CurrentRecordStatus, DateOnly CreatedOn, string? RecordLabel);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ReviewResolveInput(string? Resolution);

@@ -48,11 +48,12 @@ internal sealed class MarketQuery(BasketDbContext db)
         var gramToKg = PriceUnits.ToBase(1m, PriceUnit.Gram);
         var query = from o in db.PriceObservations.AsNoTracking()
                     join p in db.CommercialProducts.AsNoTracking() on o.ProductId equals p.Id
-                    join s in db.Stores.AsNoTracking() on o.StoreId equals s.Id
+                    // One "verified store" rule (store and chain Verified), as everywhere else.
+                    join s in db.VerifiedStores() on o.StoreId equals s.Id
                     join c in db.RetailChains.AsNoTracking() on s.ChainId equals c.Id
                     join m in db.MerchandiseProducts.AsNoTracking() on p.MerchandiseProductId equals m.Id into merchandise
                     from m in merchandise.DefaultIfEmpty()
-                    where o.IsActive && p.Status == CatalogStatus.Verified && s.IsVerified && kinds.Contains(o.PromotionKind) &&
+                    where o.IsActive && p.Status == CatalogStatus.Verified && kinds.Contains(o.PromotionKind) &&
                         (o.FormatId == null || db.ProductFormats.Any(f => f.Id == o.FormatId && f.Status == CatalogStatus.Verified)) &&
                         db.PriceObservationSources.IgnoreQueryFilters().Any(source => source.ObservationId == o.Id &&
                             source.Status == PriceSourceStatus.Published && db.ContributionAuthorizations.IgnoreQueryFilters().Any(auth =>
@@ -85,7 +86,7 @@ internal sealed class MarketQuery(BasketDbContext db)
         // The count, comparison and page use the same snapshot even during publication or withdrawal.
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var total = await query.CountAsync(ct);
-        var comparison = total == 0 ? new MarketComparisonView(false, "No observations") : await CompareAsync(query, policy, ct);
+        var comparison = total == 0 ? new MarketComparisonView(false, PriceNotComparable.NoObservations) : await CompareAsync(query, policy, ct);
         if (byPrice && total > 0 && !comparison.Comparable) throw new CatalogApiException(422, "not_comparable");
 
         if (byPrice)
@@ -116,7 +117,8 @@ internal sealed class MarketQuery(BasketDbContext db)
 
     private static async Task<MarketComparisonView> CompareAsync(IQueryable<Row> query, PromotionPolicy policy, CancellationToken ct)
     {
-        // Rows with the same comparison keys are interchangeable. A second distinct key always means incompatibility.
+        // Rows with the same comparison keys are interchangeable. A second distinct key always means incompatibility. These are the
+        // components of PriceSeries.Key (comparison identity, currency, basis and, for Pack, format): comparable means one series.
         var keys = await query.Select(row => new
         {
             Merchandise = row.Product.MerchandiseProductId ?? row.Product.Id, row.Observation.Currency, row.Basis,
@@ -138,10 +140,12 @@ internal sealed class MarketQuery(BasketDbContext db)
         return new MarketPriceView(o.LocalDay, o.ProductId, row.Product.CanonicalName, o.FormatId, row.Product.MerchandiseProductId,
             row.Merchandise?.CanonicalName, o.StoreId, row.Store.ChainId, row.Chain.CanonicalName, row.Store.City, row.Store.Address,
             o.Currency, Number(o.SaleQuantity, 6), SaleUnitText(o.SaleUnit), Price(o.UnitSalePrice), Number(o.MarketComparableAmount, 4),
-            Price(row.Value), row.Basis.ToString(), DenominatorText(row.Basis), o.PromotionKind.ToString(),
+            Price(row.Value), row.Basis.ToString(), PriceSeries.Unit(row.Basis), PriceContracts.Promotion(o.PromotionKind),
             o.QualityStatus.ToString(), o.DerivationRuleVersion, OptionalQuantity(o.FormatNetQuantity), OptionalUnit(o.FormatNetUnit),
             OptionalQuantity(o.FormatDrainedQuantity), OptionalUnit(o.FormatDrainedUnit), o.FormatPackCount,
-            OptionalQuantity(o.FormatQuantityPerPiece), OptionalUnit(o.FormatPerPieceUnit));
+            OptionalQuantity(o.FormatQuantityPerPiece), OptionalUnit(o.FormatPerPieceUnit),
+            PriceSeries.Key(PriceSeries.ComparisonIdentity(o.ProductId, row.Product.MerchandiseProductId), row.Basis, o.Currency, o.FormatId),
+            PriceContracts.Series(row.Basis));
     }
 
     private sealed class Row
@@ -165,37 +169,6 @@ internal sealed class MarketQuery(BasketDbContext db)
         PriceUnit.Gram => "g", PriceUnit.Kilogram => "kg", PriceUnit.Milliliter => "ml", PriceUnit.Centiliter => "cl",
         PriceUnit.Liter => "l", _ => "pz"
     };
-
-    private static string DenominatorText(PriceBasis basis) => basis switch
-    {
-        PriceBasis.NetMass or PriceBasis.DrainedMass => "kg", PriceBasis.Volume => "l", PriceBasis.Item => "pz", _ => "pack"
-    };
-
-    // ---- Owner: status of the workspace's own price sources -------------------------------------------------------
-
-    public async Task<PriceSourcesView> SourcesAsync(string? status, int? limit, string? cursor, CancellationToken ct)
-    {
-        var take = limit ?? DefaultLimit;
-        if (take is < 1 or > 200) throw new CatalogApiException(422, "invalid_limit");
-        PriceSourceStatus? wanted = null;
-        if (status is not null)
-            wanted = Enum.TryParse<PriceSourceStatus>(status, false, out var parsed) && Enum.IsDefined(parsed) ? parsed : throw new CatalogApiException(422, "invalid_status");
-        Guid? after = null;
-        if (cursor is not null) after = Guid.TryParse(cursor, out var id) ? id : throw new CatalogApiException(422, "invalid_cursor");
-
-        // The persistence filter scopes the query to the caller's workspace: a workspace never sees another one's sources.
-        var query = db.PriceObservationSources.AsNoTracking().AsQueryable();
-        if (wanted is { } statusValue) query = query.Where(row => row.Status == statusValue);
-        if (after is { } afterId) query = query.Where(row => row.Id.CompareTo(afterId) > 0);
-        var rows = await query.OrderBy(row => row.Id).Take(take + 1).Select(row => new
-        {
-            row.Id, row.ReceiptId, row.RevisionId, row.LineIdentityId, row.Status, row.Reason, row.RuleVersion, row.UpdatedAt,
-            AuthorizationVersion = db.ContributionAuthorizations.Where(auth => auth.Id == row.AuthorizationId).Select(auth => (long?)auth.Version).FirstOrDefault()
-        }).ToListAsync(ct);
-        var page = rows.Take(take).Select(row => new PriceSourceView(row.Id, row.ReceiptId, row.RevisionId, row.LineIdentityId, row.Status.ToString(),
-            row.Reason, row.RuleVersion, row.AuthorizationVersion, row.Status == PriceSourceStatus.Published, row.UpdatedAt)).ToArray();
-        return new PriceSourcesView(page, rows.Count > take ? page[^1].Id.ToString() : null);
-    }
 
     private static class Cursor
     {

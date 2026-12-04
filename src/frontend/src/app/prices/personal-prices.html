@@ -1,23 +1,96 @@
 @if (principal()?.workspaceId) {
-  <bb-page-header heading="Storico acquisti"
-    description="Prezzi dei tuoi scontrini confermati, con quantità e formati registrati all’acquisto." />
-  <form class="card price-filters" aria-label="Filtri dello storico" (submit)="search($event)">
-    <label class="field search-field">Prodotto o testo stampato <input name="q" type="search" maxlength="120"></label>
-    <label class="field">Dal <input name="from" type="date"></label>
-    <label class="field">Al <input name="to" type="date"></label>
-    <label class="field">Valuta <input name="currency" value="EUR" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off"></label>
-    <button class="btn btn-primary" type="submit" [disabled]="busy()">Mostra acquisti</button>
-  </form>
+  <p class="scope-intro">
+    I prezzi dei tuoi scontrini confermati, come realmente pagati. Sono privati: li vedi anche senza condividerli, senza punto vendita verificato
+    e senza prodotto di catalogo. Il netto della riga è sempre mostrato; il prezzo al kg o al litro solo quando la quantità è documentata.
+    <a class="text-link inline" routerLink="/prezzi/fonti">Perché i miei prezzi non sono condivisi?</a>
+  </p>
 
-  @if (busy()) {
+  @let query = applied();
+  @let periodInvalid = !!periodError();
+  <form class="card price-filters" aria-label="Filtri dei miei prezzi" (submit)="search($event)">
+    <label class="field search-field">Prodotto o testo stampato
+      <input name="q" type="search" maxlength="120" placeholder="Es. coca cola zero" [value]="searchText() ?? ''">
+    </label>
+    <label class="field">Dal <input name="from" type="date" [value]="query.from ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    <label class="field">Al <input name="to" type="date" [value]="query.to ?? ''" [attr.aria-invalid]="periodInvalid || null"
+      [attr.aria-describedby]="periodInvalid ? periodErrorId : null"></label>
+    @if (periodInvalid) { <p class="field-error full-row" role="alert" [id]="periodErrorId">{{ periodError() }}</p> }
+    <label class="field">Valuta
+      <input name="currency" required maxlength="3" pattern="[A-Za-z]{3}" autocomplete="off" [value]="query.currency">
+    </label>
+    <label class="field">Identificazione
+      <select name="identity" [value]="query.identity ?? ''">
+        <option value="">Tutte le righe</option>
+        <option value="Verified">Identificato (prodotto verificato)</option>
+        <option value="Unresolved">Non identificato (testo stampato)</option>
+      </select>
+    </label>
+    <label class="field">Promozione
+      <select name="promo" [value]="query.promo ?? ''">
+        <option value="">Tutte</option>
+        @for (code of promotionFilters; track code) {
+          <option [value]="code" [selected]="code === query.promo">{{ promotionFilterLabels[code] }}</option>
+        }
+      </select>
+    </label>
+    <label class="field">Base di confronto
+      <select name="basis" [value]="query.basis ?? ''">
+        <option value="">Tutte le basi</option>
+        @for (code of bases; track code) { <option [value]="code" [selected]="code === query.basis">{{ basisLabels[code] }}</option> }
+      </select>
+    </label>
+    <bb-retailer-filter [(chainId)]="chain" [(storeId)]="store" (chainRemoved)="clearRetailer(true)" (storeRemoved)="clearRetailer(false)" />
+    <bb-product-search label="Prodotto verificato (facoltativo)" (chosen)="chooseProduct($event)" />
+    <button class="btn btn-primary" type="submit">Mostra acquisti</button>
+  </form>
+  @if (appliedProduct(); as label) {
+    <p class="muted filter-chip">
+      Filtro prodotto applicato: <strong>{{ label }}</strong>
+      <button class="btn btn-tertiary" type="button" (click)="clearProduct()">Rimuovi il filtro prodotto</button>
+    </p>
+  }
+  @if (appliedFormat(); as label) {
+    <p class="muted filter-chip">
+      Filtro formato applicato: <strong>{{ label }}</strong>
+      <button class="btn btn-tertiary" type="button" (click)="clearFormat()">Rimuovi il filtro formato</button>
+    </p>
+  }
+  @if (pendingProduct(); as pending) {
+    @if (pending.id !== query.productId) {
+      <p class="muted filter-chip" role="status">Prodotto scelto: <strong>{{ pending.label }}</strong>. Premi «Mostra acquisti» per applicarlo.</p>
+    }
+  }
+
+  @if (loaded() && !rows().length && next()) {
+    <!-- Il server esamina gli acquisti a blocchi: una pagina vuota con cursore non vuol dire che non ce ne siano altri. Lo stato
+         resta in pagina anche durante il caricamento e dopo un errore, così il pulsante non perde il focus. -->
+    <bb-empty-state class="results-state" heading="Nessun acquisto trovato finora"
+      description="Nessun acquisto con questi filtri nella parte di storico esaminata. Puoi continuare la ricerca negli acquisti più vecchi o cambiare i filtri.">
+      <div stateActions>
+        @if (feedback()) { <p class="field-error" role="alert">{{ feedback() }}</p> }
+        <button class="btn btn-secondary" type="button" [attr.aria-disabled]="busy() || null" (click)="more()">
+          {{ busy() ? 'Caricamento…' : 'Continua la ricerca' }}
+        </button>
+      </div>
+    </bb-empty-state>
+  } @else if (busy() && !rows().length) {
     <bb-empty-state class="results-state" kind="loading" heading="Caricamento acquisti…" />
   } @else if (feedback()) {
-    <bb-empty-state class="results-state" kind="error" heading="Aggiornamento degli acquisti non riuscito" [description]="feedback()" />
-  } @else if (!rows().length) {
-    <bb-empty-state heading="Nessun acquisto confermato" description="Prova a cambiare il testo, il periodo o la valuta." />
+    <bb-empty-state class="results-state" kind="error" heading="Aggiornamento degli acquisti non riuscito" [description]="feedback()">
+      <button stateActions class="btn btn-secondary" type="button" (click)="retry()">Riprova</button>
+    </bb-empty-state>
+  } @else if (loaded() && !rows().length) {
+    <bb-empty-state heading="Nessun acquisto trovato"
+      description="Non ci sono acquisti confermati con questi filtri. Prova a cambiare testo, periodo o valuta, o a rimuovere i filtri su identificazione, promozione, base o formato." />
   }
 
   @if (rows().length) {
+    @if (series().length) {
+      <bb-price-trend [series]="series()" scope="personal" [partial]="!!next()" />
+    } @else {
+      <p class="price-notice">Nessun andamento: servono acquisti di un prodotto verificato con quantità documentata e prezzi confrontabili. I netti di riga restano nell’elenco.</p>
+    }
     <section aria-labelledby="purchase-lines">
       <div class="price-section-head"><h2 id="purchase-lines">Acquisti registrati</h2></div>
       <div class="card price-table">
@@ -28,7 +101,7 @@
           <tbody>
             @for (row of rows(); track row.lineId) {
               <tr>
-                <th scope="row"><ng-container *ngTemplateOutlet="product; context: { $implicit: row }" /></th>
+                <th scope="row"><ng-container *ngTemplateOutlet="article; context: { $implicit: row }" /></th>
                 <td><ng-container *ngTemplateOutlet="purchase; context: { $implicit: row }" /></td>
                 <td class="num"><ng-container *ngTemplateOutlet="values; context: { $implicit: row }" /></td>
               </tr>
@@ -39,40 +112,66 @@
       <ul class="price-cards">
         @for (row of rows(); track row.lineId) {
           <li class="card price-card">
-            <div><ng-container *ngTemplateOutlet="product; context: { $implicit: row }" /></div>
+            <div><ng-container *ngTemplateOutlet="article; context: { $implicit: row }" /></div>
             <div><ng-container *ngTemplateOutlet="purchase; context: { $implicit: row }" /></div>
             <div class="price-card-values"><ng-container *ngTemplateOutlet="values; context: { $implicit: row }" /></div>
           </li>
         }
       </ul>
       @if (next()) {
-        <button class="btn btn-secondary results-more" type="button" [disabled]="busy()" (click)="load(true)">Carica altri acquisti</button>
+        <button class="btn btn-secondary results-more" type="button" [attr.aria-disabled]="busy() || null" (click)="more()">
+          {{ busy() ? 'Caricamento…' : 'Carica altri acquisti' }}
+        </button>
       }
     </section>
   }
+  <!-- Sempre presente: annuncia l'esito di «Carica altri» e delle pagine vuote seguite in automatico; riceve il focus quando il
+       pulsante che l'ha chiesto sparisce. -->
+  <p #roundStatusNote class="live-note" role="status" tabindex="-1">@if (roundStatus()) { {{ roundStatus() }} }</p>
 }
 
-<ng-template #product let-row>
+<ng-template #article let-row>
   <div class="result-title">
     <strong>{{ row.name ?? 'Articolo senza descrizione' }}</strong>
     @if (row.kind === 'Return') { <bb-status-badge label="Reso" /> }
   </div>
+  <p class="result-meta">
+    <bb-status-badge [tone]="identified(row) ? 'success' : 'warning'" [label]="identityLabel(row)" />
+    @if (row.promotion !== 'Regular') {
+      <bb-status-badge [tone]="row.promotion === 'Unknown' ? 'neutral' : 'info'" [label]="promotionLabel(row)" />
+    }
+  </p>
+  @if (shownPrinted(row); as printed) { <p class="result-meta">Testo stampato: {{ printed }}</p> }
+  @if (row.matchedOn) { <p class="result-meta">{{ matchLabel(row) }}</p> }
   @if (format(row.format); as historic) { <p class="result-meta">Formato all’acquisto: {{ historic }}</p> }
+  @if (row.formatId && row.formatId !== applied().formatId) {
+    <button class="btn btn-tertiary format-filter" type="button" (click)="filterFormat(row.formatId)">Solo questo formato</button>
+  }
 </ng-template>
 
 <ng-template #purchase let-row>
-  <p class="result-meta tabular">{{ row.date | date:'dd/MM/yyyy' }} · {{ location(row) }}</p>
-  <a class="price-link" routerLink="/" [queryParams]="{ scontrino: row.receiptId }">Apri scontrino</a>
+  <p class="result-meta tabular">{{ day(row.date) }} · {{ location(row) }}</p>
+  <a class="text-link" routerLink="/" [queryParams]="{ scontrino: row.receiptId }">Apri scontrino</a>
 </ng-template>
 
 <ng-template #values let-row>
   @if (row.lineNet !== null) {
     <strong class="result-amount">{{ price(row.lineNet, row.currency) }}</strong>
     <p class="result-meta">Netto della riga</p>
+  } @else {
+    <p class="result-meta">Netto della riga non noto</p>
   }
-  @if (row.saleQuantity) { <p class="result-meta tabular">Quantità in acquisto: {{ decimal(row.saleQuantity) }} {{ row.saleUnit }}</p> }
+  @if (row.saleQuantity) {
+    <p class="result-meta tabular">Quantità: {{ decimal(row.saleQuantity) }} {{ saleUnit(row.saleUnit, row.saleQuantity) }} · {{ origins[row.quantityOrigin] ?? row.quantityOrigin }}</p>
+  } @else {
+    <p class="result-meta">Quantità non documentata</p>
+  }
   @if (row.recordedUnitPrice) { <p class="result-meta tabular">Prezzo unitario registrato: {{ price(row.recordedUnitPrice, row.currency) }}</p> }
-  @for (unit of row.prices; track unit.basis) {
-    <p class="result-meta tabular">{{ price(unit.amount, row.currency) }} / {{ basisUnit(unit.basis) }}</p>
+  @if (showUnitPrices(row)) {
+    @for (unit of row.prices; track unit.basis) {
+      <p class="result-meta tabular">{{ normalizedPrice(unit.amount, row.currency) }} / {{ basisUnit(unit.basis) }}</p>
+    }
+  } @else if (row.comparableReason) {
+    <p class="result-meta">{{ reasonLabel(row) }}</p>
   }
 </ng-template>

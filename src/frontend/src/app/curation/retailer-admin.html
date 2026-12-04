@@ -1,0 +1,121 @@
+@if (feedback()) { <p role="alert" class="feature-feedback">{{ feedback() }}</p> }
+@if (notice()) { <p role="status" class="feature-feedback success">{{ notice() }}</p> }
+
+@if (chain(); as current) {
+  <section class="card feature-card" aria-labelledby="chain-title">
+    <button class="btn btn-tertiary" type="button" (click)="closeChain()"><span aria-hidden="true">←</span> Insegne</button>
+    <h2 id="chain-title" #chainHeading tabindex="-1">{{ current.data.canonicalName }} <small class="muted">({{ current.data.country }})</small></h2>
+
+    <h3>Alias dell’insegna</h3>
+    <p class="muted">Gli alias sono i nomi stampati che il riconoscimento associa a questa insegna. Un alias già usato da un’altra insegna del paese viene rifiutato.</p>
+    @if (!current.data.aliases.length) { <p class="muted">Nessun alias.</p> }
+    <ul class="cat-list" aria-label="Alias">
+      @for (alias of current.data.aliases; track alias) {
+        <li><span>{{ alias }}</span>
+          <button class="btn btn-tertiary" type="button" [disabled]="busy()" [attr.aria-label]="'Rimuovi l’alias ' + alias" (click)="removeAlias(alias)">Rimuovi</button></li>
+      }
+    </ul>
+    <form class="cat-form" (submit)="$event.preventDefault(); addAlias()">
+      <label>Nuovo alias<input #aliasInput class="input" maxlength="200" [value]="alias()" (input)="alias.set(aliasInput.value)"></label>
+      <button class="btn btn-primary" type="submit" [disabled]="busy() || !alias().trim()">Aggiungi alias</button>
+    </form>
+
+    <h3>Punti vendita</h3>
+    @if (editing(); as edit) {
+      <section class="feature-inset" aria-labelledby="store-edit-title">
+        <h4 id="store-edit-title" #editHeading tabindex="-1">Modifica: {{ describe(edit.store.data) }}</h4>
+        @if (edit.latest; as latest) {
+          <div class="feature-feedback" role="alert" tabindex="-1" #staleNotice>
+            <p>Il punto vendita è stato modificato da un altro curatore dopo che l’hai aperto. Versione attuale: {{ describe(latest.data) }}.</p>
+            <button class="btn btn-secondary" type="button" [disabled]="busy()" (click)="reloadStore()">Ricarica</button>
+          </div>
+        }
+        <!-- Il modulo si ricrea a ogni versione letta: «Ricarica» mostra davvero i dati attuali. -->
+        @for (version of [edit.store]; track version.etag) {
+        <form class="cat-form" #storeForm (submit)="$event.preventDefault(); saveStore(storeForm)">
+          <label>Codice del punto vendita<input class="input" name="storeCode" maxlength="96" [value]="edit.store.data.storeCode ?? ''"></label>
+          <label>Indirizzo (via e civico)<input class="input" name="address" maxlength="400" [value]="edit.store.data.address ?? ''"></label>
+          <label>Città<input class="input" name="city" maxlength="120" [value]="edit.store.data.city ?? ''"></label>
+          <label>CAP<input class="input" name="postalCode" [attr.maxlength]="rules().postalMax" [attr.inputmode]="rules().postalMode" [value]="edit.store.data.postalCode ?? ''"></label>
+          <label>Fuso orario<input class="input" name="timeZone" maxlength="64" placeholder="Europe/Rome" [value]="edit.store.data.timeZone ?? ''"></label>
+
+          <fieldset class="legal-field">
+            <legend>Società</legend>
+            <p>
+              @if (edit.legal; as legal) { <strong>{{ legal.legalName }}</strong>@if (legal.vatNumber) { · P. IVA {{ legal.vatNumber }} } }
+              @else { <span class="muted">Nessuna società collegata.</span> }
+            </p>
+            <label>Cerca un’altra società ({{ edit.store.data.country }})
+              <input #legalInput class="input" type="search" maxlength="240" [value]="legalQuery()" (input)="legalQuery.set(legalInput.value)"
+                (keydown.enter)="$event.preventDefault(); searchLegal()"></label>
+            <div class="toolbar">
+              <button class="btn btn-secondary" type="button" [disabled]="legalBusy() || !legalQuery().trim()" (click)="searchLegal()">Cerca società</button>
+              @if (edit.legal) { <button class="btn btn-tertiary" type="button" (click)="chooseLegal(null)">Togli la società</button> }
+            </div>
+            @if (legalBusy()) { <p role="status" class="muted">Ricerca…</p> }
+            @if (legalResults(); as found) {
+              @if (!found.length) { <p class="muted">Nessuna società verificata di questo paese corrisponde.</p> }
+              <ul class="cat-sub" aria-label="Società trovate">
+                @for (legal of found; track legal.id) {
+                  <li>{{ legal.legalName }}@if (legal.vatNumber) { <small>P. IVA {{ legal.vatNumber }}</small> }
+                    <button class="btn btn-tertiary" type="button" [attr.aria-label]="'Scegli la società ' + legal.legalName" (click)="chooseLegal(legal)">Scegli</button></li>
+                }
+              </ul>
+            }
+          </fieldset>
+
+          <p class="muted">Insegna e paese non si modificano; la società deve essere dello stesso paese. Serve almeno il codice o l’indirizzo; un codice o un indirizzo già usati da un altro punto vendita della stessa insegna vengono rifiutati.</p>
+          <div class="toolbar">
+            <button class="btn btn-primary" type="submit" [disabled]="busy() || !!edit.latest">Salva</button>
+            <button class="btn btn-tertiary" type="button" [disabled]="busy()" (click)="cancelEdit()">Annulla</button>
+          </div>
+        </form>
+        }
+      </section>
+    }
+    <label class="field">Cerca tra i punti vendita (indirizzo, città, CAP o codice)
+      <input #storeFilterInput class="input" type="search" maxlength="120" [value]="storeFilter()" (input)="filterStores(storeFilterInput.value)"
+        aria-describedby="retailer-store-hint">
+    </label>
+    <p class="live-note" role="status" id="retailer-store-hint">@if (storeTooShort()) { {{ storeSearchHint }} }</p>
+    @if (storesBusy()) { <p role="status" class="muted">Ricerca dei punti vendita…</p> }
+    @if (stores(); as found) {
+      @if (!found.length && !storesBusy()) {
+        <p class="muted">{{ storeFilter().trim() ? 'Nessun punto vendita corrisponde alla ricerca.' : 'Nessun punto vendita verificato per questa insegna.' }}</p>
+      }
+      <ul class="cat-list" aria-label="Punti vendita">
+        @for (store of found; track store.id) {
+          <li><span>{{ describe(store) }}</span>
+            <button class="btn btn-secondary" type="button" [disabled]="busy()" [attr.aria-label]="'Modifica ' + describe(store)" (click)="editStore(store.id)">Modifica</button></li>
+        }
+      </ul>
+      @if (storesNext()) {
+        <button class="btn btn-secondary" type="button" [attr.aria-disabled]="storesBusy() || null" (click)="moreStores()">
+          {{ storesBusy() ? 'Caricamento…' : 'Carica altri punti vendita' }}</button>
+      }
+    }
+  </section>
+} @else {
+  <section class="card feature-card" aria-labelledby="chains-title">
+    <h2 id="chains-title" #chainsHeading tabindex="-1">Insegne</h2>
+    <form class="cat-form" (submit)="$event.preventDefault(); search()">
+      <label>Cerca insegna<input #chainQueryInput class="input" type="search" maxlength="120" [value]="query()" (input)="query.set(chainQueryInput.value)" placeholder="Nome o alias"></label>
+      <button class="btn btn-primary" type="submit" [disabled]="chainsBusy()">Cerca</button>
+    </form>
+    @if (chainsBusy()) { <p role="status" class="muted">Caricamento…</p> }
+    @if (chains(); as found) {
+      @if (!found.length && !chainsBusy()) { <p class="muted">Nessuna insegna trovata. Le insegne entrano nel catalogo approvando le proposte dei punti vendita.</p> }
+      <ul class="cat-list">
+        @for (item of found; track item.id) {
+          <li>
+            <button class="btn btn-tertiary cat-row" type="button" [disabled]="busy()" (click)="openChain(item.id)">
+              <span><strong>{{ item.canonicalName }}</strong>
+                <small>{{ item.country }}@if (item.aliases.length) { · {{ item.aliases.length }} alias }</small></span>
+              <span aria-hidden="true">›</span>
+            </button>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+}

@@ -43,10 +43,63 @@ La migrazione `20261202103805_OrProviderSettings` è additiva: crea soltanto `pr
 - **Key ring e PFX.** Le chiavi salvate dal pannello sono cifrate con il key ring (`data-protection`) protetto dal PFX. Update, Backup e Restore li conservano insieme al database; non rigenerare PFX/volume (le chiavi diventerebbero illeggibili e si dovrebbero reinserire).
 - **Verifica key ring dopo l'aggiornamento** (drill): 1) dal pannello salvare per OpenRouter una chiave di prova (URL predefinito, abilitato) e controllare `hasApiKey=true`; 2) `docker compose restart api` e ricontrollare `hasApiKey=true`, `apiKeyUnreadable=false`; 3) `Backup-BBasket.ps1`, poi `Restore-BBasket.ps1 -Confirm` su un progetto separato e rifare il controllo; 4) `Update-BBasket.ps1 -SkipPull` alla stessa versione e rifare il controllo; 5) chiudere con «Ripristina deploy» (e rimuovere la chiave di prova se non voluta).
 
+### Da 0.1.0-beta.1 a 0.1.0-beta.2 (X4 supermercati e prezzi, OR10)
+
+Si usa la procedura standard (sezioni 0-4), con il bundle `0.1.0-beta.2`: `./Update-BBasket.ps1 -Version 0.1.0-beta.2 -PrivateDirectory <privata> -ProjectName <progetto>`. Rispetto a `0.1.0-beta.1` ci sono **tre migrazioni EF nuove**. Non sono additive: modificano tabelle esistenti. Le estensioni `pg_trgm` e `btree_gist` esistono già dalla migrazione iniziale; queste migrazioni non creano estensioni.
+
+1. **`20261202234549_X4Retailers`** (catalogo dei negozi):
+   - **Nuove colonne:**
+     - `status` su `catalog.retail_chains`, `catalog.retailer_legal_entities` e `catalog.stores`, NOT NULL. Il default `'Verified'` serve solo a riempire le righe esistenti e poi viene rimosso. I punti vendita non verificati (`is_verified = false`) diventano `Proposed`.
+     - `normalized_name` su insegne e società.
+     - `address_normalizer_version` sui punti vendita.
+     - `etag` su `personal.catalog_operations`.
+   - **Indici:**
+     - GIN trigram `ix_stores_address_trgm` su `normalized_address`;
+     - unico parziale `ux_retail_chains_country_normalized_name` (paese, nome normalizzato);
+     - `(country, normalized_name)` sulle società.
+   - **Check constraint:**
+     - stati ammessi per insegne, società e punti vendita;
+     - `is_verified = (status = 'Verified')` sui punti vendita;
+     - il codice punto vendita, riscritto sullo stato;
+     - i tipi ammessi di `review_items`, `record_meta`, `catalog_proposals` e `catalog_contribution_sources`, ricreati con `RetailChain`, `RetailerLegalEntity` e `Store`.
+2. **`20261203042212_X4PrintedMerchantKey`** (scontrini pubblicati):
+   - colonne `printed_merchant_key` e `printed_merchant_key_version` su `personal.receipt_revisions`, con un check constraint di coerenza;
+   - il trigger di immutabilità `ck_receipt_revision_immutable` viene ricreato con la funzione `personal.guard_receipt_revision_update()`. Una revisione pubblicata resta immutabile; l'unica eccezione è la chiave dell'esercente stampato, che si può scrivere solo per una versione di chiave più alta.
+3. **`20261203220747_X4PrintedHandleStoreSearch`** (ricerca e raggruppamento):
+   - **Punti vendita:** colonne `search_text` e `search_text_version` su `catalog.stores`, con l'indice GIN trigram `ix_stores_search_text_trgm`.
+   - **Revisioni:** colonna `printed_merchant_handle` su `personal.receipt_revisions`, con il suo indice. L'indice sulla chiave viene sostituito da quello sull'handle.
+   - **Valorizzazione in SQL:** l'handle delle revisioni che hanno già una chiave viene calcolato direttamente in SQL. Solo per questo `UPDATE` il trigger viene disattivato e subito riattivato.
+   - **Vincoli:** due check constraint (chiave e handle insieme; formato della versione `pmkN`) e la versione finale della funzione guardia.
+
+**Backfill eseguiti da `--migrate`** (servizio `migrate`, ruolo owner) subito dopo le migrazioni, nell'ordine seguente. Tutti lavorano a lotti di 500 righe e toccano solo le righe non ancora aggiornate, quindi una seconda esecuzione non cambia nulla.
+
+| Backfill | Cosa fa | Riga di log |
+|---|---|---|
+| `RetailerKeyBackfill` | Calcola il nome normalizzato delle insegne Verified e delle società; ricalcola `normalized_address` dei punti vendita senza versione del normalizzatore (cioè tutti quelli esistenti) con `address-norm-v1`, lasciando invariato l'indirizzo stampato. Ogni chiave ricalcolata viene registrata nell'audit del catalogo. Due record che con le nuove chiavi diventano indistinguibili non vengono mai uniti: il caso compare al curatore in «Revisione catalogo» → «Record sospesi» (motivo `BackfillKeyCollision`) ed è stampato nel log solo come id. Infine compila `search_text` dei punti vendita senza testo o con una versione diversa della regola. | `Retailer keys recomputed (...)` con i conteggi e le eventuali righe `Retailer key collision` |
+| `PrintedMerchantKeyBackfill` | Calcola chiave, versione (`pmk1`) e handle delle revisioni pubblicate senza versione di chiave. Il contenuto delle revisioni non viene toccato. | `Printed merchant keys and handles computed for N receipt revision(s).` |
+| Rivalutazione delle fonti prezzo | Già presente in beta.1: rivaluta le fonti dei workspace con l'autorizzazione Prezzi attiva, con le regole della beta.2. Insegne e punti vendita esistenti restano verificati (stato `Verified`), ma la lettura degli sconti di riga è cambiata, quindi lo stato o l'osservazione di alcune fonti può cambiare. Nessuna osservazione viene duplicata: la rivalutazione aggiorna quella esistente. | `Price sources re-evaluated for N workspace(s).` |
+
+**Durata.** Per un'installazione personale la durata resta quella indicata in sezione 2 (backup + migrazione + riavvio). Non è stata misurata su dati reali: idempotenza, ripetibilità e il percorso di aggiornamento da uno schema beta.1 con dati sono coperti dai test di migrazione (`RetailerMigrationTests`, `PrintedMerchantKeyMigrationTests`).
+
+**Verifiche specifiche dopo la sezione 3** (`psql` come in sezione 3, punto 2, con `-c '<query>'`):
+- l'ultima migrazione è `20261203220747_X4PrintedHandleStoreSearch`;
+- `select status, count(*) from catalog.stores group by 1`: i `Proposed` sono i punti vendita che prima non erano verificati;
+- `select count(*) from personal.receipt_revisions where printed_merchant_key_version is null` e `select count(*) from catalog.stores where search_text is null`: entrambi `0`;
+- in «La mia spesa», per lo stesso periodo, i totali per valuta sono uguali a quelli annotati prima dell'aggiornamento. Cambia solo il raggruppamento: gli scontrini senza punto vendita verificato sono raggruppati per esercente stampato e non risultano verificati;
+- in «Revisione catalogo» → «Insegne e punti vendita», cercare un punto vendita esistente per indirizzo o città: deve essere trovato;
+- in «Record sospesi», controllare eventuali voci `BackfillKeyCollision` e decidere: «Ripristina» conferma il record così com'è, «Rendi obsoleto» ritira il duplicato.
+
+**Rollback.**
+- Le tre migrazioni vanno solo in avanti. Il rollback è quello automatico di `Update-BBasket.ps1` (exit 1) oppure `Restore-BBasket.ps1` dal backup pre-aggiornamento (sezione 4). I dati creati dopo il backup si perdono.
+- **Non avviare un'immagine `0.1.0-beta.1` sullo schema migrato.**
+  - Il codice beta.1 non conosce le colonne `status`: insegne, società e punti vendita non hanno più un default, quindi la loro creazione fallisce per la violazione del vincolo NOT NULL.
+  - Gli scontrini pubblicati da beta.1 resterebbero senza chiave dell'esercente stampato fino al successivo `--migrate`.
+  - Per tornare a beta.1 si ripristina sempre il backup, che riporta insieme schema, dati e versione delle immagini.
+
 ## 3. Verifica post-aggiornamento
 
 1. `./Get-BBasketStatus.ps1 ...` exit 0; versione installata e immagini = target; `https://<origin>/accedi` e `/api/v1/ready` 200.
-2. Migrazioni: `docker exec <progetto>-postgres-1 psql -U basket_migrator -d basket -t -A -c 'select "MigrationId" from public.__ef_migrations_history order by 1 desc limit 3'` mostra `20261202042759_OrAiUsageLedger`.
+2. Migrazioni: `docker exec <progetto>-postgres-1 psql -U basket_migrator -d basket -t -A -c 'select "MigrationId" from public.__ef_migrations_history order by 1 desc limit 3'` mostra in cima l'ultima migrazione della versione target (`20261202042759_OrAiUsageLedger` per la versione OR, `20261203220747_X4PrintedHandleStoreSearch` per `0.1.0-beta.2`).
 3. Dati: login con un account esistente (senza reinserire password), elenco scontrini e almeno un originale apribile, catalogo e storico presenti; pannello admin AI: selezioni per specialista invariate; nuova pagina uso AI raggiungibile (budget disabilitato, 0 chiamate).
 4. Segreti: `<privata>` invariata (stessi file; `openrouter-api-key` presente), certificato TLS valido (`Get-BBasketStatus.ps1` mostra la scadenza), nessuna reinstallazione della CA sui dispositivi.
 5. Conservare la cartella di backup pre-aggiornamento almeno finché la nuova versione non è stata usata per qualche giorno.

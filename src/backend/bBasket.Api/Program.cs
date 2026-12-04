@@ -57,6 +57,15 @@ if (migrating || backfillingPrices)
         var database = scope.ServiceProvider.GetRequiredService<BasketDbContext>().Database;
         await database.MigrateAsync();
         Console.WriteLine("Database migrations applied.");
+        var keys = await RetailerKeyBackfill.RunAsync(scope.ServiceProvider.GetRequiredService<BasketDbContext>(), CancellationToken.None);
+        Console.WriteLine($"Retailer keys recomputed (correlation {keys.CorrelationId}): {keys.Chains} chain(s), {keys.LegalEntities} legal " +
+            $"entit(ies), {keys.Stores} store(s), {keys.SearchTexts} store search text(s); {keys.Collisions.Count} collision(s) left to curator review.");
+        // Ids only (global catalog records, no private data): the curator finds each one in the review queue.
+        foreach (var collision in keys.Collisions)
+            Console.WriteLine($"Retailer key collision (correlation {keys.CorrelationId}): {collision.EntityType} {collision.EntityId} " +
+                $"has the key of {collision.ExistingId}.");
+        var printed = await PrintedMerchantKeyBackfill.RunAsync(scope.ServiceProvider.GetRequiredService<BasketDbContext>(), CancellationToken.None);
+        Console.WriteLine($"Printed merchant keys and handles computed for {printed} receipt revision(s).");
     }
 
     var workspaces = await scope.ServiceProvider.GetRequiredService<PriceProjection>().BackfillAllAsync(CancellationToken.None);

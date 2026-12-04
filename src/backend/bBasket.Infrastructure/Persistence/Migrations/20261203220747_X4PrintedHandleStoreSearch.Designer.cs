@@ -13,8 +13,8 @@ using bBasket.Infrastructure.Persistence;
 namespace bBasket.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(BasketDbContext))]
-    [Migration("20261204001701_OrDataPolicy")]
-    partial class OrDataPolicy
+    [Migration("20261203220747_X4PrintedHandleStoreSearch")]
+    partial class X4PrintedHandleStoreSearch
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -240,14 +240,6 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(200)")
                         .HasColumnName("base_url");
 
-                    b.Property<string>("DataMode")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasDefaultValue("protected")
-                        .HasColumnName("data_mode");
-
                     b.Property<bool>("Enabled")
                         .HasColumnType("boolean")
                         .HasColumnName("enabled");
@@ -275,8 +267,6 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ai_provider_settings", "processing", t =>
                         {
-                            t.HasCheckConstraint("ck_ai_provider_settings_data_mode", "data_mode IN ('protected', 'permissive') AND (data_mode = 'protected' OR provider = 'OpenRouter')");
-
                             t.HasCheckConstraint("ck_ai_provider_settings_key", "(api_key_mode = 'database') = (api_key_protected IS NOT NULL)");
 
                             t.HasCheckConstraint("ck_ai_provider_settings_key_mode", "api_key_mode IN ('deployment', 'database', 'none')");
@@ -374,11 +364,6 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<decimal?>("CostUsd")
                         .HasColumnType("numeric(28,12)")
                         .HasColumnName("cost_usd");
-
-                    b.Property<string>("DataPolicy")
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("data_policy");
 
                     b.Property<string>("ErrorCode")
                         .HasMaxLength(32)
@@ -505,8 +490,6 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.ToTable("ai_usage_calls", "processing", t =>
                         {
                             t.HasCheckConstraint("ck_ai_usage_calls_cost", "cost_usd IS NULL OR cost_usd >= 0");
-
-                            t.HasCheckConstraint("ck_ai_usage_calls_data_policy", "data_policy IS NULL OR data_policy IN ('protected', 'permissive')");
                         });
                 });
 
@@ -1014,7 +997,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_catalog_sources_status", "status IN ('Active', 'Revoked')");
 
-                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_catalog_sources_type", "canonical_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
 
                             t.HasCheckConstraint("ck_catalog_sources_version", "canonical_version > 0 AND authorization_version > 0");
                         });
@@ -1114,6 +1097,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
+
+                    b.Property<string>("ETag")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("etag");
 
                     b.Property<DateTimeOffset>("ExpiresAt")
                         .HasColumnType("timestamp with time zone")
@@ -1269,7 +1257,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_catalog_proposals_status", "status IN ('Draft', 'Submitted', 'Approved', 'Rejected', 'Conflicting', 'Withdrawn')");
 
-                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_catalog_proposals_type", "target_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
                         });
                 });
 
@@ -1423,7 +1411,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_record_meta_origin", "origin IN ('Curator', 'Contribution')");
 
-                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_record_meta_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
 
                             t.HasCheckConstraint("ck_record_meta_version", "version > 0");
                         });
@@ -1482,7 +1470,7 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_review_items_status", "status IN ('Open', 'Resolved')");
 
-                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile')");
+                            t.HasCheckConstraint("ck_review_items_type", "entity_type IN ('Brand', 'MerchandiseProduct', 'CommercialProduct', 'ProductFormat', 'ProductIdentifier', 'GlobalReceiptAlias', 'NutritionProfile', 'RetailChain', 'RetailerLegalEntity', 'Store')");
                         });
                 });
 
@@ -3835,6 +3823,21 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("previous_revision_id");
 
+                    b.Property<string>("PrintedMerchantHandle")
+                        .HasMaxLength(22)
+                        .HasColumnType("character varying(22)")
+                        .HasColumnName("printed_merchant_handle");
+
+                    b.Property<string>("PrintedMerchantKey")
+                        .HasMaxLength(700)
+                        .HasColumnType("character varying(700)")
+                        .HasColumnName("printed_merchant_key");
+
+                    b.Property<string>("PrintedMerchantKeyVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("printed_merchant_key_version");
+
                     b.Property<DateTimeOffset>("PublishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("published_at");
@@ -3898,6 +3901,9 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkspaceId", "FiscalFingerprint")
                         .HasFilter("fiscal_fingerprint IS NOT NULL");
 
+                    b.HasIndex("WorkspaceId", "PrintedMerchantHandle")
+                        .HasDatabaseName("ix_receipt_revisions_printed_merchant_handle");
+
                     b.HasIndex("WorkspaceId", "PublishedByUserId");
 
                     b.HasIndex("WorkspaceId", "ReceiptId", "PreviousRevisionId");
@@ -3914,6 +3920,12 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_receipt_revisions_number", "revision_number > 0");
 
                             t.HasCheckConstraint("ck_receipt_revisions_previous", "(previous_revision_id IS NOT NULL AND previous_revision_id <> id AND revision_number > 1)\nOR (previous_revision_id IS NULL AND revision_number = 1)");
+
+                            t.HasCheckConstraint("ck_receipt_revisions_printed_merchant_handle", "(printed_merchant_key IS NULL) = (printed_merchant_handle IS NULL) AND (printed_merchant_handle IS NULL OR printed_merchant_handle ~ '^[A-Za-z0-9_-]{22}$')");
+
+                            t.HasCheckConstraint("ck_receipt_revisions_printed_merchant_key", "printed_merchant_key IS NULL OR (printed_merchant_key_version IS NOT NULL AND starts_with(printed_merchant_key, printed_merchant_key_version || ':'))");
+
+                            t.HasCheckConstraint("ck_receipt_revisions_printed_merchant_key_version", "printed_merchant_key_version IS NULL OR printed_merchant_key_version ~ '^pmk[1-9][0-9]{0,3}$'");
 
                             t.HasCheckConstraint("ck_receipt_revisions_reconciliation", "(reconciliation_status = 'Reconciled' AND computed_due = declared_total)\nOR (reconciliation_status = 'Discrepancy' AND reason IS NOT NULL AND btrim(reason) <> '')");
                         });
@@ -4093,13 +4105,31 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2)")
                         .HasColumnName("country");
 
+                    b.Property<string>("NormalizedName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Country", "CanonicalName");
 
+                    b.HasIndex("Country", "NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("ux_retail_chains_country_normalized_name")
+                        .HasFilter("normalized_name IS NOT NULL");
+
                     b.ToTable("retail_chains", "catalog", t =>
                         {
                             t.HasCheckConstraint("ck_retail_chains_country", "country ~ '^[A-Z]{2}$'");
+
+                            t.HasCheckConstraint("ck_retail_chains_status", "status IN ('Verified', 'Conflicting', 'Deprecated')");
                         });
                 });
 
@@ -4122,12 +4152,25 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(240)")
                         .HasColumnName("legal_name");
 
+                    b.Property<string>("NormalizedName")
+                        .HasMaxLength(240)
+                        .HasColumnType("character varying(240)")
+                        .HasColumnName("normalized_name");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
                     b.Property<string>("VatNumber")
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)")
                         .HasColumnName("vat_number");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Country", "NormalizedName");
 
                     b.HasIndex("Country", "VatNumber")
                         .IsUnique()
@@ -4136,6 +4179,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.ToTable("retailer_legal_entities", "catalog", t =>
                         {
                             t.HasCheckConstraint("ck_retailer_legal_entities_country", "country ~ '^[A-Z]{2}$'");
+
+                            t.HasCheckConstraint("ck_retailer_legal_entities_status", "status IN ('Verified', 'Conflicting', 'Deprecated')");
 
                             t.HasCheckConstraint("ck_retailer_legal_entities_vat", "vat_number IS NULL OR vat_number ~ '^[A-Z0-9]{2,20}$'");
                         });
@@ -4215,6 +4260,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("address");
 
+                    b.Property<string>("AddressNormalizerVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("address_normalizer_version");
+
                     b.Property<Guid>("ChainId")
                         .HasColumnType("uuid")
                         .HasColumnName("chain_id");
@@ -4246,6 +4296,22 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("postal_code");
 
+                    b.Property<string>("SearchText")
+                        .HasMaxLength(700)
+                        .HasColumnType("character varying(700)")
+                        .HasColumnName("search_text");
+
+                    b.Property<string>("SearchTextVersion")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("search_text_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
                     b.Property<string>("TimeZone")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
@@ -4260,6 +4326,18 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("LegalEntityId");
 
+                    b.HasIndex("NormalizedAddress")
+                        .HasDatabaseName("ix_stores_address_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedAddress"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedAddress"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("SearchText")
+                        .HasDatabaseName("ix_stores_search_text_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchText"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("SearchText"), new[] { "gin_trgm_ops" });
+
                     b.HasIndex("ChainId", "NormalizedAddress");
 
                     b.HasIndex("ChainId", "VerifiedStoreCode")
@@ -4270,7 +4348,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("ck_stores_country", "country ~ '^[A-Z]{2}$'");
 
-                            t.HasCheckConstraint("ck_stores_verified_code", "verified_store_code IS NULL OR (is_verified AND btrim(verified_store_code) <> '')");
+                            t.HasCheckConstraint("ck_stores_status", "status IN ('Proposed', 'Verified', 'Conflicting', 'Deprecated')");
+
+                            t.HasCheckConstraint("ck_stores_status_verified", "is_verified = (status = 'Verified')");
+
+                            t.HasCheckConstraint("ck_stores_verified_code", "verified_store_code IS NULL OR (status <> 'Proposed' AND btrim(verified_store_code) <> '')");
                         });
                 });
 

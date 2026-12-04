@@ -1,0 +1,37 @@
+:host { display: block; min-width: 0; margin-block: var(--space-4); }
+.trend-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); margin-block-end: var(--space-3); }
+.trend-head h2 { margin: 0; }
+.trend-series { margin: 0 0 var(--space-2); font-weight: 600; }
+.trend-series select { font-weight: 400; }
+.trend-note { margin: var(--space-2) 0; font-size: var(--fs-meta); line-height: 1.45; }
+.price-note-warning { margin: var(--space-2) 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--color-warning-bg); color: var(--color-warning); }
+.trend-check { display: flex; align-items: flex-start; gap: var(--space-2); margin-block: var(--space-2); line-height: 1.4; }
+.trend-check input { margin-block-start: .2rem; inline-size: 1.125rem; block-size: 1.125rem; flex: none; }
+
+.trend-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  gap: var(--space-2);
+  margin: var(--space-3) 0 0;
+}
+.trend-stats > div { padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--color-surface-subtle); min-width: 0; }
+.trend-stats dt { color: var(--color-text-secondary); font-size: var(--fs-meta); font-weight: 600; }
+.trend-stats dd { margin: var(--space-1) 0 0; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.trend-stats small { display: block; color: var(--color-text-secondary); font-weight: 400; font-size: var(--fs-meta); }
+
+.trend-frame { inline-size: 100%; min-width: 0; margin-block-start: var(--space-3); }
+.trend-frame svg { display: block; max-inline-size: 100%; block-size: auto; overflow: visible; }
+.grid { stroke: var(--color-border); stroke-width: 1; }
+.axis { fill: var(--color-text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.line { fill: none; stroke: var(--color-action); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.dot-regular { fill: var(--color-action); stroke: var(--color-surface); stroke-width: 1.5; }
+.dot-promo { fill: var(--color-info); stroke: var(--color-surface); stroke-width: 1.5; }
+.dot-personal { fill: var(--color-surface); stroke: var(--color-info); stroke-width: 2; }
+.dot-unknown { fill: var(--color-surface); stroke: var(--color-text-secondary); stroke-width: 2; }
+
+.trend-legend { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: var(--space-2) 0 0; padding: 0; list-style: none; font-size: var(--fs-meta); color: var(--color-text-secondary); }
+.trend-legend li { display: inline-flex; align-items: center; gap: var(--space-1); }
+
+.trend-table { margin-block-start: var(--space-3); }
+.trend-table summary { cursor: pointer; font-weight: 600; min-block-size: var(--control-height); display: flex; align-items: center; }
+.trend-table .table td { vertical-align: top; overflow-wrap: anywhere; }

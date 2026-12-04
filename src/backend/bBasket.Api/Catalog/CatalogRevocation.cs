@@ -17,7 +17,9 @@ internal sealed class SourceRow
 /// Effect of revoking a Catalog, Alias or Nutrition authorization, in the same transaction as the revocation itself:
 /// the workspace's submitted bundles go back to Draft, its sources become Revoked, and every global record whose only
 /// authorized source was one of them (and that is not curator-originated) leaves Verified (Conflicting, reason
-/// SourceRevoked), is audited and queued for curator review. Identities and historical snapshots are never deleted.
+/// SourceRevoked), is audited and queued for curator review. This holds for every contributed record, retailer records included
+/// (chain, legal entity, store: suspended records leave lookups, resolution and new links until a curator reinstates them; a store
+/// or chain change re-evaluates the prices observed there). Identities and historical snapshots are never deleted.
 /// Lock order (shared with approval): authorization row, then bundle, then sources, then global records.
 /// </summary>
 internal sealed class CatalogRevocation(BasketDbContext db, RequestActor actor, IHttpContextAccessor http, PriceProjection prices, TimeProvider clock)
@@ -77,7 +79,7 @@ internal sealed class CatalogRevocation(BasketDbContext db, RequestActor actor, 
 
             await CatalogRecordSql.SetStatusAsync(db, record.Type, record.CanonicalId, CatalogStatus.Verified, CatalogStatus.Conflicting, ct);
             await CatalogRecordSql.BumpVersionAsync(db, record.Type, record.CanonicalId, null, ct);
-            // Prices derived from the suspended identity are withdrawn until it is verified again.
+            // Prices derived from the suspended identity (product, format, store or chain) are withdrawn until it is verified again.
             await prices.IdentityChangedAsync(record.Type, record.CanonicalId, ct);
             db.CatalogReviewItems.Add(new CatalogReviewItem
             {

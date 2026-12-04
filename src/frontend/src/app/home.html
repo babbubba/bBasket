@@ -3,12 +3,12 @@
     <bb-page-header [heading]="view() === 'overview' ? 'Panoramica' : 'I miei scontrini'" />
     <bb-empty-state heading="Area personale non disponibile" description="Per gestire scontrini e acquisti serve uno spazio personale." />
   } @else if (query().get('scontrino'); as id) {
-    <button class="btn btn-tertiary back-button" type="button" aria-label="← Scontrini" (click)="back()">
+    <button class="btn btn-tertiary back-button" type="button" aria-label="Torna agli scontrini" (click)="back()">
       <ion-icon [icon]="icons.chevronBackOutline" aria-hidden="true" />
       Scontrini
     </button>
     @for (receiptId of [id]; track receiptId) {
-      <receipt-detail [receiptId]="receiptId" [initialJobId]="query().get('job')" />
+      <receipt-detail [receiptId]="receiptId" [initialJobId]="query().get('job')" [section]="query().get('sezione')" />
     }
   } @else if (view() === 'capture') {
     <receipt-capture (completed)="open($event)" (closed)="back()" />

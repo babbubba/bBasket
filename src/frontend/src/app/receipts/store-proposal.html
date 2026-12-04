@@ -1,0 +1,81 @@
+<section class="store-search" aria-labelledby="store-proposal-title">
+  <h3 id="store-proposal-title">Proponi un nuovo punto vendita</h3>
+  <p class="muted">I campi sono precompilati con ciò che è stampato sullo scontrino; quelli non stampati restano vuoti. Un curatore verifica la proposta prima che entri nel catalogo condiviso.</p>
+
+  @if (result(); as done) {
+    <p class="store-note" [class.ok]="done.submitted" [class.info]="!done.submitted" role="status" tabindex="-1" #outcome>
+      {{ done.submitted ? 'Proposta inviata ai curatori.' : 'Proposta salvata in bozza.' }}
+      <a routerLink="/proposte" [queryParams]="{ bundle: done.bundleId }">Apri nelle mie proposte</a>
+      @if (curator() && done.submitted) { · <a routerLink="/revisione-catalogo" [queryParams]="{ bundle: done.bundleId }">Rivedi come curatore</a> }
+    </p>
+    @if (error()) { <p role="alert">{{ error() }}</p> }
+    <div class="store-actions">
+      @if (unsent()) {
+        <ion-button [disabled]="busy()" (click)="retrySubmit()">{{ busy() ? 'Invio…' : 'Riprova invio' }}</ion-button>
+      }
+      <button class="text-button" type="button" [disabled]="busy()" (click)="closed.emit()">Chiudi</button>
+    </div>
+  } @else {
+    <!-- Invio con Invio = «Salva come bozza»: l'invio ai curatori resta un'azione esplicita. -->
+    <form class="store-form" (submit)="$event.preventDefault(); send(false)">
+      <fieldset>
+        <legend>Insegna</legend>
+        @if (chain(); as existing) {
+          <p>Insegna già nel catalogo: <strong>{{ existing.canonicalName }}</strong> ({{ existing.country }}). La proposta riguarda solo il punto vendita.</p>
+        } @else {
+          <div class="store-form">
+            <label class="field">Nome dell’insegna
+              <input maxlength="200" required [value]="chainName()" (input)="edit(chainName, $event)" placeholder="Non stampata">
+            </label>
+          </div>
+        }
+      </fieldset>
+
+      <fieldset>
+        <legend>Società (facoltativa)</legend>
+        @if (legal(); as existing) {
+          <p>Società già nel catalogo: <strong>{{ existing.legalName }}</strong>@if (existing.vatNumber) { · P. IVA {{ existing.vatNumber }} }.</p>
+        } @else {
+          <div class="store-form">
+            <label class="field">Ragione sociale
+              <input maxlength="240" [value]="legalName()" (input)="edit(legalName, $event)" placeholder="Non stampata">
+            </label>
+            <label class="field">Partita IVA
+              <input maxlength="64" [attr.inputmode]="rules().vatMode" [value]="vat()" (input)="edit(vat, $event)" placeholder="Non stampata">
+            </label>
+          </div>
+          @if (vat().trim() && !legalName().trim()) { <p class="muted">Senza ragione sociale la partita IVA non viene proposta.</p> }
+        }
+      </fieldset>
+
+      <fieldset>
+        <legend>Punto vendita</legend>
+        <div class="store-form">
+          <label class="field">Codice del punto vendita
+            <input maxlength="96" [value]="storeCode()" (input)="edit(storeCode, $event)" placeholder="Non stampato">
+          </label>
+          <label class="field">Indirizzo (via e civico)
+            <input maxlength="400" [value]="address()" (input)="edit(address, $event)" placeholder="Non stampato">
+          </label>
+          <label class="field">Città
+            <input maxlength="120" [value]="city()" (input)="edit(city, $event)" placeholder="Non stampata">
+          </label>
+          <label class="field">CAP
+            <input [attr.maxlength]="rules().postalMax" [attr.inputmode]="rules().postalMode" [value]="postalCode()" (input)="edit(postalCode, $event)" placeholder="Non stampato">
+          </label>
+          <label class="field">Paese (2 lettere)
+            <input maxlength="2" required autocapitalize="characters" [value]="country()" (input)="edit(country, $event)">
+          </label>
+        </div>
+        @if (!storeCode().trim() && !address().trim()) { <p class="muted">Indica almeno il codice del punto vendita o l’indirizzo.</p> }
+      </fieldset>
+
+      @if (error()) { <p role="alert" class="full-row">{{ error() }}</p> }
+      <div class="store-actions full">
+        <ion-button type="button" [disabled]="busy() || !valid()" (click)="send(true)">{{ busy() ? 'Invio…' : 'Invia ai curatori' }}</ion-button>
+        <ion-button type="submit" fill="outline" [disabled]="busy() || !valid()">Salva come bozza</ion-button>
+        <button class="text-button" type="button" [disabled]="busy()" (click)="closed.emit()">Annulla</button>
+      </div>
+    </form>
+  }
+</section>

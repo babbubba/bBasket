@@ -184,6 +184,16 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
                 new { productId = factory.SharedProductId });
             Assert.Equal(HttpStatusCode.Created, capture.StatusCode);
             var captureId = (await capture.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+            // A verified store (global): the peer can name it, but never the owner's receipt (X4 prefill, relink preview, relink).
+            var storeId = Guid.NewGuid();
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+                var chainId = Guid.NewGuid();
+                db.RetailChains.Add(new RetailChain { Id = chainId, CanonicalName = $"Matrix chain {chainId:N}", NormalizedName = $"MATRIX CHAIN {chainId:N}".ToUpperInvariant(), Country = "IT" });
+                db.Stores.Add(new Store { Id = storeId, ChainId = chainId, Country = "IT", IsVerified = true });
+                await db.SaveChangesAsync();
+            }
 
             // Control: the owner reads the original; private, no-store, hardened, byte-identical.
             using var ownImage = await owner.Http.GetAsync(imageHref);
@@ -198,7 +208,11 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
             {
                 $"/api/v1/receipts/{receiptId}", draftUrl, draftUrl + "/extraction", draftUrl + "/review",
                 $"/api/v1/receipts/{receiptId}/revisions", $"/api/v1/receipts/{receiptId}/revisions/{revisionId}",
-                imageHref, openStage.Location, openStage.Location + "/pages/0", $"/api/v1/nutrition/captures/{captureId}"
+                imageHref, openStage.Location, openStage.Location + "/pages/0", $"/api/v1/nutrition/captures/{captureId}",
+                $"/api/v1/catalog/retailer-proposals/prefill?receiptId={receiptId}",
+                $"/api/v1/catalog/retailer-proposals/prefill?receiptId={receiptId}&draftId={draftId}",
+                $"/api/v1/catalog/retailer-proposals/prefill?receiptId={openReceipt}&draftId={openDraft}",
+                $"/api/v1/catalog/store-relink-preview?storeId={storeId}&receiptId={receiptId}"
             };
             var writes = new (HttpMethod Method, string Url, object? Body)[]
             {
@@ -213,7 +227,10 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
                 (HttpMethod.Delete, openStage.Location, null),
                 (HttpMethod.Put, $"/api/v1/nutrition/captures/{captureId}", new { expectedVersion = 1 }),
                 (HttpMethod.Post, $"/api/v1/nutrition/captures/{captureId}/submit", new { }),
-                (HttpMethod.Delete, $"/api/v1/nutrition/captures/{captureId}", null)
+                (HttpMethod.Delete, $"/api/v1/nutrition/captures/{captureId}", null),
+                (HttpMethod.Post, "/api/v1/catalog/store-relink",
+                    new { storeId, selections = new[] { new { receiptId, expectedRevisionId = revisionId } } }),
+                (HttpMethod.Post, "/api/v1/contributions/price-sources/reevaluate", new { receiptIds = new[] { receiptId } })
             };
 
             var failures = new List<string>();
@@ -235,8 +252,19 @@ public sealed class AuthorizationMatrixTests(IdentityDatabase factory)
             if (injected.StatusCode != HttpStatusCode.NotFound) failures.Add($"peer PUT page -> {(int)injected.StatusCode}");
             Assert.True(failures.Count == 0, string.Join(Environment.NewLine, failures));
 
-            // Lists and summaries of the peer never include the owner's identifiers.
+            // Lists and summaries of the peer never include the owner's identifiers, even with the owner's printed merchant handle
+            // (an opaque value scoped to the owner's workspace: it selects nothing in another one).
+            var printedKey = (await GetJsonAsync(owner, $"/api/v1/receipts/{receiptId}/revisions/{revisionId}")).GetProperty("printedKey").GetString();
+            Assert.NotNull(printedKey);
+            Assert.Matches("^[A-Za-z0-9_-]{22}$", printedKey);
+            var group = Uri.EscapeDataString(printedKey);
+            using (var peerGroup = await peer.Http.GetAsync($"/api/v1/spending/receipts?printedGroup={group}&linked=any"))
+            {
+                Assert.Equal(HttpStatusCode.OK, peerGroup.StatusCode);
+                Assert.Empty((await peerGroup.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray());
+            }
             foreach (var list in new[] { "/api/v1/receipts", "/api/v1/prices/personal", "/api/v1/spending/summary?from=2026-01-01&to=2026-12-31",
+                         "/api/v1/spending/receipts", $"/api/v1/spending/receipts?printedGroup={group}", $"/api/v1/spending/receipts?printedGroup={group}&linked=any",
                          "/api/v1/contributions/price-sources", "/api/v1/contributions/sources", "/api/v1/nutrition/captures" })
             {
                 using var response = await peer.Http.GetAsync(list);

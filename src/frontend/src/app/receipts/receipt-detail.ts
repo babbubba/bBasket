@@ -1,5 +1,5 @@
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
-import { Component, computed, DestroyRef, effect, ElementRef, inject, input, OnInit, signal } from '@angular/core';
+import { afterNextRender, Component, computed, DestroyRef, effect, ElementRef, inject, Injector, input, OnInit, signal, untracked, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { IonButton, IonIcon, IonProgressBar } from '@ionic/angular';
@@ -11,11 +11,15 @@ import type { DuplicateDecisionInput, ExtractionView, ReceiptAnomaly, ReceiptCon
   ReceiptHistoryResponse, ReceiptJobView, ReceiptLineInput, ReceiptLineView, ReceiptReviewResponse, ReceiptRevisionView,
   ReceiptStatusResponse } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
-import { explain, ReceiptClient, RequestFailed } from './receipt-client';
+import { ApiClient, RequestFailed } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
+import { storeSection } from '../shared/receipt-link';
 import { LineEvidence, ReceiptEvidence } from './receipt-evidence';
 import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, reviewExtras } from './receipt-extras';
+import { explain } from './receipt-problems';
 import { AcceptEvent, ProposeEvent, ProposeOutcome, ReceiptResolution } from './receipt-resolution';
+import { ReceiptStore } from './receipt-store';
+import { ReceiptStoreRelink } from './receipt-store-relink';
 
 interface Versioned<T> { data: T; etag: string; }
 interface EditorLine extends ReceiptLineInput { key: string; source?: ReceiptLineView; }
@@ -23,6 +27,7 @@ interface SimilarSuggestion { description: string; keys: string[]; }
 type Action = 'revision' | 'reprocess' | 'cancel' | 'void';
 type Tab = 'draft' | 'published' | 'history';
 type ReviewSection = 'anomalies' | 'items' | 'data' | 'payments';
+
 
 const reviewSections: ReadonlyArray<{ id: ReviewSection; label: string }> = [
   { id: 'anomalies', label: 'Anomalie' },
@@ -37,6 +42,28 @@ const issueFields: Record<string, string> = {
 const kinds = [ ['Product', 'Prodotto'], ['Service', 'Servizio'], ['Deposit', 'Deposito'],
   ['Return', 'Reso'], ['Unknown', 'Da classificare'] ];
 const editableStatuses = new Set(['Draft', 'NeedsReview', 'Failed']);
+/**
+ * Motivi di revisione scritti dal sistema (revisioni non economiche): il campo `reason` contiene altrimenti il testo scritto
+ * dall'utente alla conferma, mostrato così com'è.
+ */
+const systemRevisionReasons: Readonly<Record<string, string>> = {
+  'store-relink': 'Punto vendita associato o cambiato: importi e righe invariati.',
+  'catalog-relink': 'Prodotti del catalogo collegati alle righe: importi invariati.',
+};
+
+/** Testo del motivo di una revisione: mai un codice grezzo (un codice di sistema non ancora noto ha un testo generico). */
+function revisionReason(reason: string | null | undefined): string {
+  const text = reason?.trim();
+  if (!text) return '';
+  return systemRevisionReasons[text] ?? (/^[a-z]+(?:-[a-z]+)+$/.test(text) ? 'Revisione automatica senza modifiche agli importi.' : text);
+}
+/**
+ * Testi propri della bozza: `store_chain_mismatch` qui nasce dal punto vendita scelto o dal nome dell'esercente cambiato mentre
+ * un punto vendita è associato (il testo comune resta neutro, il codice esce anche da alias e proposte).
+ */
+const draftCodes: Readonly<Record<string, string>> = {
+  store_chain_mismatch: 'Il punto vendita appartiene a un’altra insegna rispetto a quella dello scontrino. Se hai cambiato il nome dell’esercente, togli prima il punto vendita o scegline uno della nuova insegna.',
+};
 const terminalJobs = new Set(['Succeeded', 'Failed', 'Cancelled']);
 const labels: Record<string, string> = {
   MissingDate: 'Inserisci la data dello scontrino.', MissingCurrency: 'Inserisci la valuta.',
@@ -109,13 +136,13 @@ function decimal(value: string | null): string | null {
 
 @Component({
   selector: 'receipt-detail',
-  imports: [DatePipe, FormsModule, IonButton, IonIcon, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, RouterLink],
-  providers: [ReceiptClient],
+  imports: [DatePipe, FormsModule, IonButton, IonIcon, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, ReceiptStore, ReceiptStoreRelink, RouterLink],
+  providers: [ApiClient],
   templateUrl: './receipt-detail.html',
   styleUrls: ['./receipts.css', './receipt-detail.css'],
 })
 export class ReceiptDetail implements OnInit {
-  private readonly client = inject(ReceiptClient);
+  private readonly client = inject(ApiClient);
   private readonly session = inject(Session);
   private readonly destroy = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -125,6 +152,12 @@ export class ReceiptDetail implements OnInit {
   private jobId: string | null = null;
   readonly receiptId = input.required<string>();
   readonly initialJobId = input<string | null>(null);
+  /** Sezione da aprire all'arrivo (parametro `sezione` dell'URL): oggi solo {@link storeSection}. */
+  readonly section = input<string | null>(null);
+  private readonly injector = inject(Injector);
+  private readonly storePanel = viewChild(ReceiptStore);
+  private readonly relinkPanel = viewChild(ReceiptStoreRelink);
+  private sectionHandled = false;
   protected readonly document = signal<Versioned<ReceiptStatusResponse> | null>(null);
   protected readonly draft = signal<Versioned<ReceiptDraftView> | null>(null);
   protected readonly review = signal<ReceiptReviewResponse | null>(null);
@@ -153,6 +186,7 @@ export class ReceiptDetail implements OnInit {
   protected readonly reviewSections = reviewSections;
   protected readonly issueFields = issueFields;
   protected readonly paymentKinds = paymentKinds;
+  protected readonly revisionReason = revisionReason;
   protected readonly icons = { closeOutline, imageOutline };
   protected readonly attested = signal(false);
   protected readonly discrepancyReason = signal('');
@@ -254,6 +288,17 @@ export class ReceiptDetail implements OnInit {
     this.destroy.onDestroy(() => {
       window.clearTimeout(this.timer);
       this.desktopMedia.removeEventListener('change', resizeReview);
+    });
+
+    // Il collegamento diretto si applica una volta per valore del parametro, appena lo scontrino è caricato. Vale come gestito
+    // solo se un pannello si è davvero aperto: dopo un caricamento parziale (bozza o revisione non lette) si riprova al successivo.
+    effect(() => {
+      const wanted = this.section() === storeSection;
+      const ready = !!this.document() && !this.busy();
+      untracked(() => {
+        if (!wanted) this.sectionHandled = false;
+        else if (ready && !this.sectionHandled) this.sectionHandled = this.openStoreSection();
+      });
     });
 
     effect(() => {
@@ -517,7 +562,7 @@ export class ReceiptDetail implements OnInit {
       // Ricarica bozza, quadratura, anomalie ed estrazione: tutto lo stato mostrato viene dal server.
       await this.loadDraft(draft.data.draftId);
       this.notice.set(this.afterSave(draft.data, edits));
-    });
+    }, error => explain(error, draftCodes));
   }
 
   /** Righe di cui l'utente ha cambiato la descrizione in questo salvataggio (sorgenti di una possibile propagazione). */
@@ -583,8 +628,54 @@ export class ReceiptDetail implements OnInit {
     return this.changeProduct({ lineIdentityId, productId: null, formatId: null });
   }
 
-  protected useStore(storeId: string): void {
-    this.setHeader('storeId', storeId);
+  /**
+   * Associa un punto vendita verificato alla bozza: solo l'intestazione cambia, con la versione (ETag) letta. I messaggi dei
+   * codici del punto vendita vengono da `shared/problems` (422 `invalid_receipt_store`), salvo `store_chain_mismatch` che sulla
+   * bozza ha il testo proprio di {@link draftCodes}.
+   */
+  protected async useStore(storeId: string): Promise<void> {
+    const draft = this.draft();
+    if (!draft || this.resolutionLocked()) return;
+    await this.run(async () => {
+      const header = { ...draft.data.header, storeId, declaredTotal: decimal(draft.data.header.declaredTotal) };
+      const path = { receiptId: this.receiptId(), draftId: draft.data.draftId };
+      await this.client.mutate(undefined, draft.etag,
+        headers => editReceiptDraft({ ...this.client.options(), headers, path, body: { header, lines: null } }));
+      await this.loadDraft(draft.data.draftId);
+      this.notice.set('Punto vendita associato alla bozza. Gli importi non cambiano.');
+    }, error => explainProblem(error, { codes: draftCodes }));
+  }
+
+  /** Dopo l'associazione di un punto vendita a scontrini già pubblicati: si rilegge la revisione corrente e si torna al pannello. */
+  protected async storeRelinked(count: number): Promise<void> {
+    await this.run(async () => {
+      await this.load('published');
+      this.notice.set(count === 0 ? 'Nessuna modifica: gli scontrini erano già associati a questo punto vendita.' : count > 1
+        ? `Punto vendita associato a ${count} scontrini con una nuova revisione ciascuno. Importi e totali non cambiano.`
+        : 'Punto vendita associato con una nuova revisione. Importi e totali non cambiano.');
+    });
+    afterNextRender({ write: () => this.relinkPanel()?.reveal(false) }, { injector: this.injector });
+  }
+
+  /**
+   * Collegamento diretto `?scontrino=<id>&sezione=punto-vendita`: con una bozza apre la scheda «Dati scontrino» sul pannello
+   * del punto vendita, altrimenti apre la scelta del punto vendita della revisione pubblicata corrente. In entrambi i casi il
+   * pannello riceve il focus. Restituisce `false` se nessuno dei due pannelli è disponibile (dati non ancora o non letti).
+   */
+  private openStoreSection(): boolean {
+    const draft = this.draft()?.data;
+    if (draft && draft.status !== 'Processing' && this.header()) {
+      this.tab.set('draft');
+      this.selectReviewSection('data');
+      afterNextRender({ write: () => this.storePanel()?.reveal() }, { injector: this.injector });
+      return true;
+    }
+    if (this.publication()?.isCurrent) {
+      this.tab.set('published');
+      afterNextRender({ write: () => this.relinkPanel()?.reveal(true) }, { injector: this.injector });
+      return true;
+    }
+    return false;
   }
 
   protected async proposeLine(event: ProposeEvent): Promise<ProposeOutcome> {
@@ -805,7 +896,7 @@ export class ReceiptDetail implements OnInit {
     }
   }
 
-  private async run(work: () => Promise<void>): Promise<void> {
+  private async run(work: () => Promise<void>, describe: (error: unknown) => string = explain): Promise<void> {
     if (this.busy()) return;
     this.busy.set(true);
     this.feedback.set('');
@@ -814,7 +905,7 @@ export class ReceiptDetail implements OnInit {
     try { await work(); }
     catch (error) {
       if (error instanceof RequestFailed && error.status === 412) this.needsReload.set(true);
-      this.feedback.set(explain(error));
+      this.feedback.set(describe(error));
     } finally { this.busy.set(false); }
   }
 }

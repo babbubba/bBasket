@@ -228,6 +228,7 @@ export type CatalogReviewItemView = {
     status: string;
     currentRecordStatus: null | string;
     createdOn: string;
+    recordLabel: null | string;
 };
 
 export type CategoryInput = {
@@ -250,6 +251,10 @@ export type CategoryNodeView = {
     synonyms: Array<string>;
     status: string;
     children: Array<CategoryNodeView>;
+};
+
+export type ChainAliasInput = {
+    alias: null | string;
 };
 
 export type CommercialProductDetailView = {
@@ -443,7 +448,7 @@ export type LoginRequest = {
 
 export type MarketComparisonView = {
     comparable: boolean;
-    reason: null | string;
+    reason: null | PriceNotComparable;
 };
 
 export type MarketPricesView = {
@@ -473,7 +478,7 @@ export type MarketPriceView = {
     normalizedPrice: string;
     basis: string;
     normalizedUnit: string;
-    promotion: string;
+    promotion: PricePromotion;
     quality: string;
     ruleVersion: string;
     formatNetQuantity: null | string;
@@ -483,6 +488,8 @@ export type MarketPriceView = {
     formatPackCount: null | number | string;
     formatQuantityPerPiece: null | string;
     formatPerPieceUnit: null | string;
+    seriesKey: null | string;
+    seriesBasis: PriceSeriesBasis;
 };
 
 export type MerchandiseProductInput = {
@@ -720,6 +727,12 @@ export type PersonalFormatView = {
     perPieceUnit: null | string;
 };
 
+export type PersonalPriceIdentity = 'Verified' | 'Unresolved';
+
+export type PersonalPriceMatch = 'ProductName' | 'PrintedText';
+
+export type PersonalPriceNotComparable = 'NotAProductLine' | 'IdentityUnresolved' | 'QuantityUnknown' | 'NoNormalizedPrice';
+
 export type PersonalPricesView = {
     items: Array<PersonalPriceView>;
     nextCursor: null | string;
@@ -742,16 +755,68 @@ export type PersonalPriceView = {
     recordedUnitPrice: null | string;
     prices: Array<PersonalUnitPriceView>;
     format: PersonalFormatView;
+    revisionId: string;
+    productId: null | string;
+    productName: null | string;
+    formatId: null | string;
+    storeId: null | string;
+    chainId: null | string;
+    printedDescription: null | string;
+    identity: PersonalPriceIdentity;
+    matchedOn: null | PersonalPriceMatch;
+    promotion: PricePromotion;
+    quantityOrigin: string;
+    comparable: boolean;
+    comparableReason: null | PersonalPriceNotComparable;
 };
 
 export type PersonalUnitPriceView = {
     basis: string;
     amount: string;
+    unit: string;
+    seriesBasis: PriceSeriesBasis;
+    seriesKey: null | string;
+};
+
+export type PriceNotComparable = 'NoObservations' | 'PriceUnknown' | 'PromotionOutsidePolicy' | 'DifferentMerchandise' | 'IncompatibleCurrency' | 'IncompatibleBasis' | 'PackFormatDiffers';
+
+export type PricePromotion = 'Regular' | 'GeneralPromotion' | 'Personal' | 'Unknown';
+
+export type PriceSeriesBasis = 'NetMass' | 'DrainedMass' | 'Volume' | 'Item' | 'Pack';
+
+export type PriceSourceReasonCount = {
+    status: string;
+    reason: string;
+    suggestedAction: string;
+    count: number | string;
+};
+
+export type PriceSourcesReevaluateInput = {
+    receiptIds: null | Array<string>;
+};
+
+export type PriceSourcesReevaluateView = {
+    evaluated: number | string;
+    changed: number | string;
+    summary: PriceSourcesSummaryView;
+};
+
+export type PriceSourcesSummaryView = {
+    sharingEnabled: boolean;
+    total: number | string;
+    byStatus: Array<PriceSourceStatusCount>;
+    byReason: Array<PriceSourceReasonCount>;
+};
+
+export type PriceSourceStatusCount = {
+    status: string;
+    count: number | string;
 };
 
 export type PriceSourcesView = {
     items: Array<PriceSourceView>;
     nextCursor: null | string;
+    summary: null | PriceSourcesSummaryView;
 };
 
 export type PriceSourceView = {
@@ -765,6 +830,16 @@ export type PriceSourceView = {
     authorizationVersion: null | number | string;
     published: boolean;
     updatedAt: string;
+    receiptDate: null | string;
+    printedDescription: null | string;
+    lineKind: null | string;
+    productId: null | string;
+    productName: null | string;
+    storeId: null | string;
+    missingProduct: boolean;
+    missingStore: boolean;
+    suggestedAction: string;
+    suggestedActions: Array<string>;
 };
 
 export type PricingDto = {
@@ -773,6 +848,18 @@ export type PricingDto = {
     inputCacheReadPerMillion: null | number | string;
     imageUsd: null | number | string;
     requestUsd: null | number | string;
+};
+
+export type PrintedMerchantView = {
+    name: null | string;
+    legalName: null | string;
+    vatNumber: null | string;
+    storeCode: null | string;
+    address: null | string;
+    city: null | string;
+    postalCode: null | string;
+    country: null | string;
+    street?: null | string;
 };
 
 export type ProbeRequest = {
@@ -915,6 +1002,15 @@ export type ProposalItemInput = {
     targetCanonicalId?: null | string;
     expectedGlobalVersion?: null | number | string;
     evidence?: null | ProposalEvidenceInput;
+    chainKey?: null | string;
+    legalEntityKey?: null | string;
+    legalEntityId?: null | string;
+    vatNumber?: null | string;
+    storeCode?: null | string;
+    address?: null | string;
+    city?: null | string;
+    postalCode?: null | string;
+    timeZone?: null | string;
 };
 
 export type ProposalItemView = {
@@ -1324,6 +1420,7 @@ export type ReceiptRevisionView = {
     images: Array<ReceiptImageView>;
     payments: Array<ReceiptPaymentView>;
     lineage: Array<ReceiptLineageInput>;
+    printedKey: null | string;
 };
 
 export type ReceiptSegmentGeometry = {
@@ -1356,6 +1453,10 @@ export type ReceiptStoreCandidate = {
     address: null | string;
     city: null | string;
     matches: Array<string>;
+    postalCode?: null | string;
+    chainId?: null | string;
+    similarity?: null | number | string;
+    evidence?: null | StoreEvidence;
 };
 
 export type ReceiptStoreResolution = {
@@ -1435,11 +1536,24 @@ export type RetailChainInput = {
     aliases: null | Array<string>;
 };
 
+export type RetailChainSearchInput = {
+    q?: null | string;
+    country?: null | string;
+    cursor?: null | string;
+    limit?: null | number | string;
+};
+
+export type RetailChainSearchView = {
+    items: Array<RetailChainView>;
+    nextCursor: null | string;
+};
+
 export type RetailChainView = {
     id: string;
     canonicalName: string;
     country: string;
     aliases: Array<string>;
+    version?: null | number | string;
 };
 
 export type RetailerLegalEntityInput = {
@@ -1453,6 +1567,17 @@ export type RetailerLegalEntityView = {
     legalName: string;
     country: string;
     vatNumber: null | string;
+};
+
+export type RetailerPrefillView = {
+    receiptId: string;
+    draftId: null | string;
+    draftVersion: null | number | string;
+    currentStoreId: null | string;
+    printed: PrintedMerchantView;
+    chain: null | RetailChainView;
+    legalEntity: null | RetailerLegalEntityView;
+    resolution: ReceiptStoreResolution;
 };
 
 export type RetailerProductCodeInput = {
@@ -1558,9 +1683,12 @@ export type SpecialistRow = {
     avgKnownCostUsd: null | number | string;
 };
 
+export type SpendingChainIdentity = 'Verified' | 'Unverified';
+
 export type SpendingChainView = {
     chainId: null | string;
     chainName: null | string;
+    identity: SpendingChainIdentity;
     totals: SpendingTotalsView;
     stores: Array<SpendingStoreView>;
 };
@@ -1571,12 +1699,50 @@ export type SpendingCurrencyView = {
     chains: Array<SpendingChainView>;
 };
 
+export type SpendingIdentity = 'Verified' | 'PrintedUnverified' | 'Unknown';
+
+export type SpendingReceiptsView = {
+    items: Array<SpendingReceiptView>;
+    nextCursor: null | string;
+};
+
+export type SpendingReceiptView = {
+    receiptId: string;
+    revisionId: string;
+    revisionNumber: number | string;
+    purchaseDate: string;
+    currency: string;
+    declaredDue: string;
+    computedDue: string;
+    reconciliationStatus: string;
+    identity: SpendingIdentity;
+    storeId: null | string;
+    chainId: null | string;
+    chainName: null | string;
+    storeAddress: null | string;
+    storeCity: null | string;
+    printedKey: null | string;
+    printedMerchant: null | string;
+    printedAddress: null | string;
+    storeLink: SpendingStoreLinkView;
+};
+
+export type SpendingStoreLinkView = {
+    possible: boolean;
+    blockedReason: null | string;
+    workingDraftId: null | string;
+};
+
 export type SpendingStoreView = {
     storeId: null | string;
     address: null | string;
     city: null | string;
     storeCode: null | string;
     totals: SpendingTotalsView;
+    identity: SpendingIdentity;
+    printedKey: null | string;
+    printedName: null | string;
+    printedAddress: null | string;
 };
 
 export type SpendingSummaryView = {
@@ -1614,6 +1780,23 @@ export type StoreCandidateView = {
     matches: Array<string>;
 };
 
+export type StoreEditInput = {
+    legalEntityId: null | string;
+    storeCode: null | string;
+    address: null | string;
+    city: null | string;
+    postalCode: null | string;
+    timeZone: null | string;
+};
+
+export type StoreEvidence = {
+    postalCode: null | boolean;
+    city: null | boolean;
+    civic: null | boolean;
+    storeCode: null | boolean;
+    vat: null | boolean;
+};
+
 export type StoreInput = {
     chainId: string;
     legalEntityId: null | string;
@@ -1623,6 +1806,63 @@ export type StoreInput = {
     postalCode: null | string;
     country: null | string;
     timeZone: null | string;
+};
+
+export type StoreRelinkInput = {
+    storeId: null | string;
+    selections: null | Array<StoreRelinkSelectionInput>;
+};
+
+export type StoreRelinkPreviewItem = {
+    receiptId: string;
+    revisionId: null | string;
+    revisionNumber: null | number | string;
+    purchaseDate: null | string;
+    merchantName: null | string;
+    currentStoreId: null | string;
+    currentChainId: null | string;
+    chainChanges: boolean;
+    productLines: number | string;
+    state: string;
+    pendingReason: null | string;
+    selectable: boolean;
+    possibleDuplicate: boolean;
+    duplicateReceiptIds: Array<string>;
+};
+
+export type StoreRelinkPreviewView = {
+    storeId: string;
+    chainId: string;
+    receipts: Array<StoreRelinkPreviewItem>;
+};
+
+export type StoreRelinkReceiptResult = {
+    receiptId: string;
+    revisionId: string;
+    revisionNumber: number | string;
+    noOp: boolean;
+};
+
+export type StoreRelinkResultView = {
+    storeId: string;
+    receipts: Array<StoreRelinkReceiptResult>;
+};
+
+export type StoreRelinkSelectionInput = {
+    receiptId: null | string;
+    expectedRevisionId: null | string;
+};
+
+export type StoreSearchInput = {
+    q?: null | string;
+    chainId?: null | string;
+    cursor?: null | string;
+    limit?: null | number | string;
+};
+
+export type StoreSearchView = {
+    items: Array<StoreView>;
+    nextCursor: null | string;
 };
 
 export type StoreView = {
@@ -1635,6 +1875,7 @@ export type StoreView = {
     postalCode: null | string;
     country: string;
     timeZone: null | string;
+    version?: null | number | string;
 };
 
 export type SummaryDto = {
@@ -1890,10 +2131,6 @@ export type GetSpendingSummaryData = {
 
 export type GetSpendingSummaryErrors = {
     /**
-     * Bad Request
-     */
-    400: ProblemDetails;
-    /**
      * Unauthorized
      */
     401: ProblemDetails;
@@ -1901,6 +2138,10 @@ export type GetSpendingSummaryErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
 };
 
 export type GetSpendingSummaryError = GetSpendingSummaryErrors[keyof GetSpendingSummaryErrors];
@@ -1914,6 +2155,51 @@ export type GetSpendingSummaryResponses = {
 
 export type GetSpendingSummaryResponse = GetSpendingSummaryResponses[keyof GetSpendingSummaryResponses];
 
+export type ListSpendingReceiptsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        from?: string;
+        to?: string;
+        currency?: string;
+        chainId?: string;
+        storeId?: string;
+        unknownStore?: boolean;
+        printedGroup?: string;
+        unknownGroup?: boolean;
+        linked?: string;
+        limit?: number | string;
+        cursor?: string;
+    };
+    url: '/api/v1/spending/receipts';
+};
+
+export type ListSpendingReceiptsErrors = {
+    /**
+     * Unauthorized
+     */
+    401: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type ListSpendingReceiptsError = ListSpendingReceiptsErrors[keyof ListSpendingReceiptsErrors];
+
+export type ListSpendingReceiptsResponses = {
+    /**
+     * OK
+     */
+    200: SpendingReceiptsView;
+};
+
+export type ListSpendingReceiptsResponse = ListSpendingReceiptsResponses[keyof ListSpendingReceiptsResponses];
+
 export type ListPersonalPricesData = {
     body?: never;
     path?: never;
@@ -1923,19 +2209,19 @@ export type ListPersonalPricesData = {
         currency?: string;
         q?: string;
         productId?: string;
+        formatId?: string;
         storeId?: string;
         chainId?: string;
+        basis?: string;
         limit?: number | string;
         cursor?: string;
+        identity?: string;
+        promo?: string;
     };
     url: '/api/v1/prices/personal';
 };
 
 export type ListPersonalPricesErrors = {
-    /**
-     * Bad Request
-     */
-    400: ProblemDetails;
     /**
      * Unauthorized
      */
@@ -1944,6 +2230,10 @@ export type ListPersonalPricesErrors = {
      * Forbidden
      */
     403: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
 };
 
 export type ListPersonalPricesError = ListPersonalPricesErrors[keyof ListPersonalPricesErrors];
@@ -3499,6 +3789,43 @@ export type CreateRetailChainResponses = {
 
 export type CreateRetailChainResponse = CreateRetailChainResponses[keyof CreateRetailChainResponses];
 
+export type SearchRetailChainsData = {
+    body: RetailChainSearchInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/retail-chains/search';
+};
+
+export type SearchRetailChainsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Payload Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Unsupported Media Type
+     */
+    415: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type SearchRetailChainsError = SearchRetailChainsErrors[keyof SearchRetailChainsErrors];
+
+export type SearchRetailChainsResponses = {
+    /**
+     * OK
+     */
+    200: RetailChainSearchView;
+};
+
+export type SearchRetailChainsResponse = SearchRetailChainsResponses[keyof SearchRetailChainsResponses];
+
 export type GetRetailChainData = {
     body?: never;
     path: {
@@ -3659,6 +3986,43 @@ export type CreateStoreResponses = {
 
 export type CreateStoreResponse = CreateStoreResponses[keyof CreateStoreResponses];
 
+export type SearchStoresData = {
+    body: StoreSearchInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/stores/search';
+};
+
+export type SearchStoresErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Payload Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Unsupported Media Type
+     */
+    415: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type SearchStoresError = SearchStoresErrors[keyof SearchStoresErrors];
+
+export type SearchStoresResponses = {
+    /**
+     * OK
+     */
+    200: StoreSearchView;
+};
+
+export type SearchStoresResponse = SearchStoresResponses[keyof SearchStoresResponses];
+
 export type GetStoreData = {
     body?: never;
     path: {
@@ -3686,6 +4050,56 @@ export type GetStoreResponses = {
 
 export type GetStoreResponse = GetStoreResponses[keyof GetStoreResponses];
 
+export type UpdateStoreData = {
+    body: StoreEditInput;
+    headers: {
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/stores/{id}';
+};
+
+export type UpdateStoreErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type UpdateStoreError = UpdateStoreErrors[keyof UpdateStoreErrors];
+
+export type UpdateStoreResponses = {
+    /**
+     * OK
+     */
+    200: StoreView;
+};
+
+export type UpdateStoreResponse = UpdateStoreResponses[keyof UpdateStoreResponses];
+
 export type FindStoreCandidatesData = {
     body: StoreCandidateInput;
     path?: never;
@@ -3710,6 +4124,104 @@ export type FindStoreCandidatesResponses = {
 };
 
 export type FindStoreCandidatesResponse = FindStoreCandidatesResponses[keyof FindStoreCandidatesResponses];
+
+export type RemoveRetailChainAliasData = {
+    body?: never;
+    headers: {
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: {
+        alias?: string;
+    };
+    url: '/api/v1/catalog/retail-chains/{id}/aliases';
+};
+
+export type RemoveRetailChainAliasErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type RemoveRetailChainAliasError = RemoveRetailChainAliasErrors[keyof RemoveRetailChainAliasErrors];
+
+export type RemoveRetailChainAliasResponses = {
+    /**
+     * OK
+     */
+    200: RetailChainView;
+};
+
+export type RemoveRetailChainAliasResponse = RemoveRetailChainAliasResponses[keyof RemoveRetailChainAliasResponses];
+
+export type AddRetailChainAliasData = {
+    body: ChainAliasInput;
+    headers: {
+        'If-Match': string;
+    };
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/catalog/retail-chains/{id}/aliases';
+};
+
+export type AddRetailChainAliasErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Precondition Required
+     */
+    428: ProblemDetails;
+};
+
+export type AddRetailChainAliasError = AddRetailChainAliasErrors[keyof AddRetailChainAliasErrors];
+
+export type AddRetailChainAliasResponses = {
+    /**
+     * OK
+     */
+    200: RetailChainView;
+};
+
+export type AddRetailChainAliasResponse = AddRetailChainAliasResponses[keyof AddRetailChainAliasResponses];
 
 export type ListBrandsData = {
     body?: never;
@@ -5097,6 +5609,111 @@ export type RelinkPublishedRevisionsResponses = {
 
 export type RelinkPublishedRevisionsResponse = RelinkPublishedRevisionsResponses[keyof RelinkPublishedRevisionsResponses];
 
+export type ReadRetailerProposalPrefillData = {
+    body?: never;
+    path?: never;
+    query: {
+        receiptId: string;
+        draftId?: string;
+    };
+    url: '/api/v1/catalog/retailer-proposals/prefill';
+};
+
+export type ReadRetailerProposalPrefillErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type ReadRetailerProposalPrefillError = ReadRetailerProposalPrefillErrors[keyof ReadRetailerProposalPrefillErrors];
+
+export type ReadRetailerProposalPrefillResponses = {
+    /**
+     * OK
+     */
+    200: RetailerPrefillView;
+};
+
+export type ReadRetailerProposalPrefillResponse = ReadRetailerProposalPrefillResponses[keyof ReadRetailerProposalPrefillResponses];
+
+export type PreviewStoreRelinkData = {
+    body?: never;
+    path?: never;
+    query: {
+        storeId: string;
+        receiptId: Array<string>;
+    };
+    url: '/api/v1/catalog/store-relink-preview';
+};
+
+export type PreviewStoreRelinkErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type PreviewStoreRelinkError = PreviewStoreRelinkErrors[keyof PreviewStoreRelinkErrors];
+
+export type PreviewStoreRelinkResponses = {
+    /**
+     * OK
+     */
+    200: StoreRelinkPreviewView;
+};
+
+export type PreviewStoreRelinkResponse = PreviewStoreRelinkResponses[keyof PreviewStoreRelinkResponses];
+
+export type RelinkPublishedReceiptsToStoreData = {
+    body: StoreRelinkInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/store-relink';
+};
+
+export type RelinkPublishedReceiptsToStoreErrors = {
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+    /**
+     * Precondition Failed
+     */
+    412: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type RelinkPublishedReceiptsToStoreError = RelinkPublishedReceiptsToStoreErrors[keyof RelinkPublishedReceiptsToStoreErrors];
+
+export type RelinkPublishedReceiptsToStoreResponses = {
+    /**
+     * OK
+     */
+    200: StoreRelinkResultView;
+};
+
+export type RelinkPublishedReceiptsToStoreResponse = RelinkPublishedReceiptsToStoreResponses[keyof RelinkPublishedReceiptsToStoreResponses];
+
 export type MergeCommercialProductData = {
     body: ProductMergeInput;
     path: {
@@ -5504,6 +6121,10 @@ export type ListPriceSourcesData = {
     path?: never;
     query?: {
         status?: string;
+        reason?: string;
+        receiptId?: string;
+        lineIdentityId?: string;
+        current?: boolean;
         limit?: number | string;
         cursor?: string;
     };
@@ -5527,3 +6148,52 @@ export type ListPriceSourcesResponses = {
 };
 
 export type ListPriceSourcesResponse = ListPriceSourcesResponses[keyof ListPriceSourcesResponses];
+
+export type ReevaluatePriceSourcesData = {
+    body: PriceSourcesReevaluateInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/contributions/price-sources/reevaluate';
+};
+
+export type ReevaluatePriceSourcesErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Forbidden
+     */
+    403: ProblemDetails;
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Payload Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Unsupported Media Type
+     */
+    415: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+    /**
+     * Too Many Requests
+     */
+    429: ProblemDetails;
+};
+
+export type ReevaluatePriceSourcesError = ReevaluatePriceSourcesErrors[keyof ReevaluatePriceSourcesErrors];
+
+export type ReevaluatePriceSourcesResponses = {
+    /**
+     * OK
+     */
+    200: PriceSourcesReevaluateView;
+};
+
+export type ReevaluatePriceSourcesResponse = ReevaluatePriceSourcesResponses[keyof ReevaluatePriceSourcesResponses];

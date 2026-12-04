@@ -19,8 +19,15 @@ internal static class CatalogRecordSql
         ProposalTargetType.ProductIdentifier => "catalog.product_identifiers",
         ProposalTargetType.GlobalReceiptAlias => "catalog.global_receipt_aliases",
         ProposalTargetType.NutritionProfile => "catalog.nutrition_profiles",
+        ProposalTargetType.RetailChain => "catalog.retail_chains",
+        ProposalTargetType.RetailerLegalEntity => "catalog.retailer_legal_entities",
+        ProposalTargetType.Store => "catalog.stores",
         _ => throw new ArgumentOutOfRangeException(nameof(type))
     };
+
+    /// <summary>True for the retailer records (chain, legal entity, store): their approvals share the retailer-catalog writer lock.</summary>
+    public static bool IsRetailer(ProposalTargetType type)
+        => type is ProposalTargetType.RetailChain or ProposalTargetType.RetailerLegalEntity or ProposalTargetType.Store;
 
     /// <summary>Locks the record row (FOR SHARE to keep it, FOR UPDATE to change it) and returns its status, or null.</summary>
     public static async Task<CatalogStatus?> LockAsync(BasketDbContext db, ProposalTargetType type, Guid id, bool exclusive,
@@ -32,18 +39,27 @@ internal static class CatalogRecordSql
         return status is null ? null : Enum.Parse<CatalogStatus>(status);
     }
 
-    /// <summary>Changes the status of a locked record (aliases also bump their optimistic version).</summary>
+    /// <summary>
+    /// Changes the status of a locked record (aliases also bump their optimistic version; a store keeps its released
+    /// <c>is_verified</c> flag equal to <c>status = 'Verified'</c>).
+    /// </summary>
     public static async Task SetStatusAsync(BasketDbContext db, ProposalTargetType type, Guid id, CatalogStatus from, CatalogStatus to,
         CancellationToken ct)
     {
-        var bump = type == ProposalTargetType.GlobalReceiptAlias ? ", version = version + 1" : "";
+        var bump = type switch
+        {
+            ProposalTargetType.GlobalReceiptAlias => ", version = version + 1",
+            ProposalTargetType.Store => $", is_verified = {(to == CatalogStatus.Verified ? "true" : "false")}",
+            _ => ""
+        };
         await db.Database.ExecuteSqlRawAsync($"UPDATE {Table(type)} SET status = {{0}}{bump} WHERE id = {{1}} AND status = {{2}}",
             [to.ToString(), id, from.ToString()], ct);
     }
 
     /// <summary>Current status of a record without locking it, or null.</summary>
     public static async Task<string?> StatusAsync(BasketDbContext db, ProposalTargetType type, Guid id, CancellationToken ct)
-        => await db.Database.SqlQueryRaw<string>($"SELECT status AS \"Value\" FROM {Table(type)} WHERE id = {{0}}", id).SingleOrDefaultAsync(ct);
+        => await db.Database.SqlQueryRaw<string>($"SELECT status AS \"Value\" FROM {Table(type)} WHERE id = {{0}}", id)
+            .SingleOrDefaultAsync(ct);
 
     /// <summary>Global version of a record: its meta row, or 1 when it was never touched since its creation.</summary>
     public static async Task<long> VersionAsync(BasketDbContext db, ProposalTargetType type, Guid id, CancellationToken ct)

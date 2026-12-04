@@ -22,8 +22,8 @@ public sealed class SpendingSummaryTests(IdentityDatabase factory)
         var chain = new RetailChain { Id = Guid.NewGuid(), Country = "IT", CanonicalName = "Synthetic spending chain" };
         var store = new Store { Id = Guid.NewGuid(), ChainId = chain.Id, Country = "IT", City = "Test City",
             VerifiedStoreCode = "summary-1", IsVerified = true };
-        var peer = factory.PeerWorkspace;
-        var owner = factory.AccountA;
+        var peer = await factory.NewOwnerAsync();
+        var owner = await factory.NewOwnerAsync();
         await using (var scope = WorkspaceScopeFor(owner))
         {
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
@@ -77,7 +77,7 @@ public sealed class SpendingSummaryTests(IdentityDatabase factory)
         AssertTotals(peerResult.GetProperty("totals"), 1, "81.00", "81.00", "0.00", 0, null, 0, 0, 1);
         Assert.Empty((await ReadAsync(b, Period + "&unknownStore=true")).EnumerateArray());
         using var invalid = await a.GetAsync(Summary + "?from=2023-03-01&to=2023-02-28");
-        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invalid.StatusCode);
         Assert.Equal("invalid_period", (await invalid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
     }
 
@@ -92,8 +92,8 @@ public sealed class SpendingSummaryTests(IdentityDatabase factory)
             ValidTo = firstDay.AddDays(1), Status = CatalogStatus.Deprecated };
         var replacement = new ProductFormat { Id = Guid.NewGuid(), ProductId = product.Id, Version = 2, NetQuantity = 420, NetUnit = "g",
             SaleUnit = "pz", ValidFrom = firstDay.AddDays(1), Status = CatalogStatus.Verified };
-        var owner = factory.AccountA;
-        var peer = factory.PeerWorkspace;
+        var owner = await factory.NewOwnerAsync();
+        var peer = await factory.NewOwnerAsync();
         await using (var scope = WorkspaceScopeFor(owner))
         {
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
@@ -146,7 +146,7 @@ public sealed class SpendingSummaryTests(IdentityDatabase factory)
             NormalizedName = "synthetic paging product", Status = CatalogStatus.Verified };
         var format = new ProductFormat { Id = Guid.NewGuid(), ProductId = product.Id, NetQuantity = 500, NetUnit = "g",
             SaleUnit = "pz", ValidFrom = day, Status = CatalogStatus.Verified };
-        var owner = factory.AccountA;
+        var owner = await factory.NewOwnerAsync();
         List<Guid> expected;
         await using (var scope = WorkspaceScopeFor(owner))
         {
@@ -177,7 +177,7 @@ public sealed class SpendingSummaryTests(IdentityDatabase factory)
         foreach (var bad in new[] { "currency=EURO", "limit=0", "limit=101", "from=2024-05-01&to=2024-04-01", "cursor=not-a-cursor" })
         {
             using var response = await client.GetAsync($"{Prices}?{bad}");
-            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         }
     }
 
@@ -193,7 +193,7 @@ public sealed class SpendingSummaryTests(IdentityDatabase factory)
         {
             Id = Guid.NewGuid(), ReceiptId = revision.ReceiptId, WorkspaceId = revision.WorkspaceId,
             SnapshotId = revision.Id, IsPublished = true, LineIdentityId = identity.Id, Kind = ReceiptLineKind.Product,
-            ProductId = productId, FormatId = format.Id, Quantity = 1, SaleUnit = "piece", PrintedUnitPrice = 0.75m,
+            ProductId = productId, FormatId = format.Id, Quantity = 1, QuantitySource = ValueOrigin.Printed, SaleUnit = "piece", PrintedUnitPrice = 0.75m,
             NetAmount = net, Sequence = sequence, FormatNetQuantity = format.NetQuantity, FormatNetUnit = format.NetUnit
         });
         await db.SaveChangesAsync();

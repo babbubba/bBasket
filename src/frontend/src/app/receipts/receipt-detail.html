@@ -211,6 +211,9 @@
               </label>
             </div>
           </fieldset>
+          <receipt-store [receiptId]="receiptId()" [draftId]="version.data.draftId" [version]="version.data.draftVersion"
+            [storeId]="fields.storeId" [resolution]="resolution()?.store" [locked]="resolutionLocked()" [dirty]="dirty()"
+            [curator]="curator()" (useStore)="useStore($event)" />
         </section>
 
         <div class="review-tab-panel review-items" id="review-panel-items" role="tabpanel"
@@ -242,7 +245,7 @@
           @if (editable() && resolution()) {
             <receipt-resolution [resolution]="resolution()" [lines]="version.data.lines" [locked]="resolutionLocked()"
               [curator]="curator()" [create]="createProposal" (accept)="acceptProduct($event)" (clear)="unlinkProduct($event)"
-              (recompute)="recomputeSuggestions()" (sendBundle)="submitProposal($event)" (useStore)="useStore($event)" />
+              (recompute)="recomputeSuggestions()" (sendBundle)="submitProposal($event)" />
           }
         </div>
 
@@ -341,7 +344,7 @@
       </div>
       <p class="muted">{{ revision.isCurrent ? 'Versione pubblicata' : 'Versione precedente' }} · {{ revision.publishedAt | date:'d MMM y, HH:mm' }}</p>
       @if (revision.images.length) { <ng-container *ngTemplateOutlet="photoTrigger" /> }
-      @if (revision.reason) { <p>{{ revision.reason }}</p> }
+      @if (revisionReason(revision.reason); as reason) { <p>{{ reason }}</p> }
       <dl class="amount-grid">
         <div><dt>Stampato</dt><dd>{{ amount(revision.header.declaredTotal, revision.header.currency) }}</dd></div>
         <div><dt>Calcolato</dt><dd>{{ amount(revision.computedDue, revision.header.currency) }}</dd></div>
@@ -360,6 +363,8 @@
           <li><span>{{ row.line.description || row.line.rawText || 'Voce' }}</span><strong>{{ amount(row.netAmount, revision.header.currency) }}</strong></li>
         }
       </ul>
+      <receipt-store-relink [receiptId]="receiptId()" [revision]="revision" [blockedByDraft]="!!document()?.data?.workingDraftId"
+        [curator]="curator()" (relinked)="storeRelinked($event)" />
       @if (revision.payments.length) {
         <section class="published-payments" aria-label="Pagamenti della revisione">
           <h3>Pagamenti</h3>
@@ -383,7 +388,7 @@
       @for (entry of all.items; track entry.revisionId) {
         <li><button class="history-entry" type="button" [disabled]="busy()" (click)="openRevision(entry.revisionId)">
           <strong>Revisione {{ entry.revisionNumber }}</strong><span>{{ entry.publishedAt | date:'d MMM y, HH:mm' }}</span>
-          @if (entry.reason) { <small>{{ entry.reason }}</small> }
+          @if (revisionReason(entry.reason); as reason) { <small>{{ reason }}</small> }
         </button></li>
       }
     </ul>

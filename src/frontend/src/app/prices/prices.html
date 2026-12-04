@@ -1,0 +1,13 @@
+<bb-page-header heading="Prezzi"
+  description="Scegli quali prezzi consultare. I prezzi dei tuoi acquisti e quelli del mercato condiviso non vengono mai mescolati." />
+
+<nav class="scope-tabs" aria-label="Ambito dei prezzi">
+  <a routerLink="/prezzi" [queryParams]="{ ambito: 'personali' }" [attr.aria-current]="personal() ? 'page' : null">I miei prezzi</a>
+  <a routerLink="/prezzi" [queryParams]="{ ambito: 'mercato' }" [attr.aria-current]="personal() ? null : 'page'">Mercato condiviso</a>
+</nav>
+
+@if (personal()) {
+  <bb-personal-prices />
+} @else {
+  <bb-market-prices />
+}
