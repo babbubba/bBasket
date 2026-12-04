@@ -583,7 +583,7 @@ public sealed class ReceiptSpatialAssociationTests(ITestOutputHelper output)
         var evidence = sheet.Evidence;
         var v5 = Encoding.UTF8.GetByteCount(ReceiptReferenceAssembler.Prompt(evidence));
         var v6 = Encoding.UTF8.GetByteCount(ReceiptReferenceAssembler.PromptV6(evidence));
-        output.WriteLine($"400 fragments, 400 tokens: v5 {v5} bytes, v6 {v6} bytes, limit {ReceiptReferenceAssembler.MaxPromptBytes}");
+        output.WriteLine($"400 fragments, 400 tokens: v5 {v5} bytes, v6 {v6} bytes, limit {AiHarness.MaxPromptBytes}");
         Assert.True(v6 > v5);
         // The spatial references stay compact: no coordinates, at most ~15 bytes per fragment over v5.
         Assert.True(v6 - v5 <= 400 * 15, $"v6 adds {v6 - v5} bytes");

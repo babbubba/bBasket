@@ -42,9 +42,6 @@ internal static class ReceiptReferenceAssembler
         string text, PromptToken[] tokens);
     private sealed record PromptToken(string id, string printed, string form);
 
-    /// <summary>Input limit of the AI harness (UTF-8 bytes of the text input): a larger prompt is refused before dispatch.</summary>
-    public const int MaxPromptBytes = 32 * 1024;
-
     /// <summary>
     /// The interpreter input for a contract version: receipt-interpret-v6 adds compact spatial references (see
     /// <see cref="PromptV6"/>); every other version gets the v5 presentation, byte for byte.
