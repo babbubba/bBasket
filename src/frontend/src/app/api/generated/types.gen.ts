@@ -227,6 +227,7 @@ export type CatalogReviewItemView = {
     status: string;
     currentRecordStatus: null | string;
     createdOn: string;
+    recordLabel: null | string;
 };
 
 export type CategoryInput = {

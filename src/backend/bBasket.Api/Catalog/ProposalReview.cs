@@ -370,15 +370,64 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         var take = limit switch { null => 50, >= 1 and <= 100 => limit.Value, _ => throw new CatalogApiException(422, "invalid_limit") };
         var rows = db.CatalogReviewItems.AsNoTracking().Where(row => includeResolved || row.Status == ReviewItemStatus.Open);
         var items = await rows.OrderBy(row => row.CreatedAt).ThenBy(row => row.Id).Take(take).ToArrayAsync(ct);
+        var labels = await RecordLabelsAsync(items, ct);
         var views = new List<CatalogReviewItemView>();
         foreach (var item in items)
         {
             var status = await CatalogRecordSql.StatusAsync(db, item.EntityType, item.EntityId, ct);
             views.Add(new CatalogReviewItemView(item.Id, item.EntityType.ToString(), item.EntityId, item.Reason, item.Status.ToString(), status,
-                DateOnly.FromDateTime(item.CreatedAt.UtcDateTime)));
+                DateOnly.FromDateTime(item.CreatedAt.UtcDateTime), labels.GetValueOrDefault((item.EntityType, item.EntityId))));
         }
         return views.ToArray();
     }
+
+    /// <summary>
+    /// Display labels of the records behind review items, read whatever their status (a parked record is usually not Verified, so
+    /// the public reads cannot name it). One query per record type; global catalog records only.
+    /// </summary>
+    private async Task<Dictionary<(ProposalTargetType Type, Guid Id), string>> RecordLabelsAsync(IReadOnlyCollection<CatalogReviewItem> items,
+        CancellationToken ct)
+    {
+        Guid[] Ids(ProposalTargetType type) => items.Where(item => item.EntityType == type).Select(item => item.EntityId).Distinct().ToArray();
+        var labels = new Dictionary<(ProposalTargetType Type, Guid Id), string>();
+        void Add(ProposalTargetType type, Guid id, params string?[] parts)
+        {
+            var label = Label(parts);
+            if (label.Length > 0) labels[(type, id)] = label;
+        }
+
+        if (Ids(ProposalTargetType.CommercialProduct) is { Length: > 0 } products)
+            foreach (var row in await (from product in db.CommercialProducts.AsNoTracking().Where(row => products.Contains(row.Id))
+                                       join b in db.Brands.AsNoTracking() on product.BrandId equals b.Id into brands
+                                       from brand in brands.DefaultIfEmpty()
+                                       select new { product.Id, product.CanonicalName, product.Variant, Brand = brand == null ? null : brand.Name })
+                         .ToArrayAsync(ct))
+                Add(ProposalTargetType.CommercialProduct, row.Id, row.CanonicalName, row.Variant, row.Brand);
+        if (Ids(ProposalTargetType.Brand) is { Length: > 0 } brandIds)
+            foreach (var row in await db.Brands.AsNoTracking().Where(row => brandIds.Contains(row.Id)).Select(row => new { row.Id, row.Name }).ToArrayAsync(ct))
+                Add(ProposalTargetType.Brand, row.Id, row.Name);
+        if (Ids(ProposalTargetType.RetailChain) is { Length: > 0 } chains)
+            foreach (var row in await db.RetailChains.AsNoTracking().Where(row => chains.Contains(row.Id))
+                         .Select(row => new { row.Id, row.CanonicalName, row.Country }).ToArrayAsync(ct))
+                Add(ProposalTargetType.RetailChain, row.Id, $"{row.CanonicalName} ({row.Country})");
+        if (Ids(ProposalTargetType.RetailerLegalEntity) is { Length: > 0 } legals)
+            foreach (var row in await db.RetailerLegalEntities.AsNoTracking().Where(row => legals.Contains(row.Id))
+                         .Select(row => new { row.Id, row.LegalName, row.Country }).ToArrayAsync(ct))
+                Add(ProposalTargetType.RetailerLegalEntity, row.Id, $"{row.LegalName} ({row.Country})");
+        if (Ids(ProposalTargetType.Store) is { Length: > 0 } stores)
+            foreach (var row in await (from store in db.Stores.AsNoTracking().Where(row => stores.Contains(row.Id))
+                                       join chain in db.RetailChains.AsNoTracking() on store.ChainId equals chain.Id
+                                       select new { store.Id, Chain = chain.CanonicalName, store.Address, store.PostalCode, store.City, store.VerifiedStoreCode })
+                         .ToArrayAsync(ct))
+            {
+                var place = string.Join(", ", new[] { row.Address, Label([row.PostalCode, row.City], " ") }.Where(part => !string.IsNullOrWhiteSpace(part)));
+                Add(ProposalTargetType.Store, row.Id, row.Chain, place, row.VerifiedStoreCode is { } code ? $"({code})" : null);
+            }
+        return labels;
+    }
+
+    private static string Label(string?[] parts, string separator = " · ")
+        => string.Join(separator, parts.Where(part => !string.IsNullOrWhiteSpace(part)).Select(part => part!.Trim()));
 
     /// <summary>Reinstate (the curator vouches for the record: it becomes curator-origin and Verified again) or Deprecate.</summary>
     public Task<CatalogReviewItemView> ResolveReviewItemAsync(Guid id, ReviewResolveInput input, CancellationToken ct)
@@ -443,8 +492,9 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
     private async Task<CatalogReviewItemView> ViewAsync(CatalogReviewItem item, CancellationToken ct)
     {
         var status = await CatalogRecordSql.StatusAsync(db, item.EntityType, item.EntityId, ct);
+        var labels = await RecordLabelsAsync([item], ct);
         return new CatalogReviewItemView(item.Id, item.EntityType.ToString(), item.EntityId, item.Reason, item.Status.ToString(), status,
-            DateOnly.FromDateTime(item.CreatedAt.UtcDateTime));
+            DateOnly.FromDateTime(item.CreatedAt.UtcDateTime), labels.GetValueOrDefault((item.EntityType, item.EntityId)));
     }
 
     // ---- Helpers -----------------------------------------------------------------------------------------------

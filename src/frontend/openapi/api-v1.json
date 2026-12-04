@@ -9718,7 +9718,8 @@
           "reason",
           "status",
           "currentRecordStatus",
-          "createdOn"
+          "createdOn",
+          "recordLabel"
         ],
         "type": "object",
         "properties": {
@@ -9748,6 +9749,12 @@
           "createdOn": {
             "type": "string",
             "format": "date"
+          },
+          "recordLabel": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

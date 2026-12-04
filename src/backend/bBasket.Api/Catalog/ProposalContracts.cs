@@ -77,8 +77,14 @@ internal sealed record BundleApprovalView(Guid BundleId, string Status, long Ver
 
 internal sealed record BundleDecisionView(Guid BundleId, string Status, long Version);
 
+/// <summary>
+/// A global record parked for curator review. <c>RecordLabel</c> names the record whatever its state (product: name, variant and
+/// brand; brand: name; chain and legal entity: name and country; store: chain, address, postal code and city, code), read on the
+/// server because the public reads return verified records only; null for the other record types or a record that no longer exists.
+/// Global catalog data only, curator-only endpoint.
+/// </summary>
 internal sealed record CatalogReviewItemView(Guid Id, string EntityType, Guid EntityId, string Reason, string Status,
-    string? CurrentRecordStatus, DateOnly CreatedOn);
+    string? CurrentRecordStatus, DateOnly CreatedOn, string? RecordLabel);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 internal sealed record ReviewResolveInput(string? Resolution);
