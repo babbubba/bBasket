@@ -419,10 +419,7 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                                        join chain in db.RetailChains.AsNoTracking() on store.ChainId equals chain.Id
                                        select new { store.Id, Chain = chain.CanonicalName, store.Address, store.PostalCode, store.City, store.VerifiedStoreCode })
                          .ToArrayAsync(ct))
-            {
-                var place = string.Join(", ", new[] { row.Address, Label([row.PostalCode, row.City], " ") }.Where(part => !string.IsNullOrWhiteSpace(part)));
-                Add(ProposalTargetType.Store, row.Id, row.Chain, place, row.VerifiedStoreCode is { } code ? $"({code})" : null);
-            }
+                Add(ProposalTargetType.Store, row.Id, row.Chain, StorePlace(row.Address, row.PostalCode, row.City, row.VerifiedStoreCode));
         return labels;
     }
 
@@ -519,34 +516,50 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             new ApprovedMappingView(item.LocalKey, item.TargetType.ToString(), item.ApprovedCanonicalId!.Value,
                 item.ApprovedCanonicalVersion!.Value, item.ApprovedAsReuse)).ToArray());
 
-    private static string Label(LegalEntityPayload legal) => $"{legal.LegalName} ({legal.Country})" + (legal.VatNumber is null ? "" : $", VAT {legal.VatNumber}");
+    private static string Label(LegalEntityPayload legal) => Label([$"{legal.LegalName} ({legal.Country})", legal.VatNumber is { } vat ? $"P. IVA {vat}" : null]);
+
+    /// <summary>
+    /// The one store format of the curator texts, as the client's <c>describeStore</c>: «address, postal code city (codice X)».
+    /// Never invents a missing part; without an address the code stands alone.
+    /// </summary>
+    private static string StorePlace(string? address, string? postalCode, string? city, string? code)
+    {
+        var place = Label([address, Label([postalCode, city], " ")], ", ");
+        return string.IsNullOrWhiteSpace(code) ? place : place.Length == 0 ? $"codice {code.Trim()}" : $"{place} (codice {code.Trim()})";
+    }
 
     private static string LegalLabel(PayloadRef reference, IReadOnlyDictionary<string, string> legalEntities)
         => legalEntities.TryGetValue(reference.Id is { } id ? "id:" + id : "key:" + reference.Key, out var label) ? label
-            : reference.Id is { } unknown ? $"legal entity {unknown}" : $"legal entity item {reference.Key}";
+            : reference.Id is { } unknown ? $"società {unknown}" : $"società della voce {reference.Key}";
 
+    /// <summary>
+    /// Curator-facing one-liner in Italian. The client shows the item type label before it, so the text never repeats the type
+    /// word (no «Marca …», «Prodotto …»): it starts with the record's own name or data.
+    /// </summary>
     private static string Describe(object payload, IReadOnlyDictionary<string, string> legalEntities) => payload switch
     {
-        BrandPayload brand => $"Brand {brand.Name}" + (brand.Country is null ? "" : $" ({brand.Country})"),
-        MerchandisePayload merchandise => $"Merchandise {merchandise.CanonicalName}",
-        ProductPayload product => $"Product {product.CanonicalName}" + (product.Variant is null ? "" : $" - {product.Variant}"),
-        FormatPayload format => "Format " + string.Join(", ", new[]
-        {
-            format.NetQuantity is { } net ? $"net {net:0.######} {format.NetUnit}" : null,
-            format.DrainedQuantity is { } drained ? $"drained {drained:0.######} {format.DrainedUnit}" : null,
-            format.PackCount is { } count ? $"{count} pieces" : null,
-            format.QuantityPerPiece is { } piece ? $"{piece:0.######} per piece" : null,
-            $"sold per {format.SaleUnit}"
-        }.Where(part => part is not null)),
-        IdentifierPayload identifier => $"GTIN {identifier.Gtin}",
+        BrandPayload brand => brand.Name + (brand.Country is null ? "" : $" ({brand.Country})"),
+        MerchandisePayload merchandise => merchandise.CanonicalName,
+        ProductPayload product => Label([product.CanonicalName, product.Variant]),
+        FormatPayload format => Label(
+        [
+            format.NetQuantity is { } net ? $"netto {net:0.######} {format.NetUnit}" : null,
+            format.DrainedQuantity is { } drained ? $"sgocciolato {drained:0.######} {format.DrainedUnit}" : null,
+            format.PackCount is { } count ? $"{count} pezzi" : null,
+            format.QuantityPerPiece is { } piece ? $"{piece:0.######} a pezzo" : null,
+            $"unità di vendita {format.SaleUnit}"
+        ], ", "),
+        IdentifierPayload identifier => identifier.Gtin,
         NutritionPayload nutrition => NutritionApproval.Describe(nutrition),
-        ChainPayload chain => $"Retail chain {chain.Name} ({chain.Country})" + (chain.Aliases.Length == 0 ? "" : $", aliases: {string.Join(", ", chain.Aliases)}"),
-        LegalEntityPayload legal => $"Legal entity {legal.LegalName} ({legal.Country})" + (legal.VatNumber is null ? "" : $", VAT {legal.VatNumber}"),
-        StorePayload store => "Store" + (store.StoreCode is null ? "" : $" code {store.StoreCode}") + (store.Address is null ? "" : $" at {store.Address}") +
-            (store.City is null ? "" : $", {store.City}") + (store.PostalCode is null ? "" : $" {store.PostalCode}") +
-            (store.Country is null ? "" : $" ({store.Country})") +
-            (store.LegalEntity is null ? "" : $", operated by {LegalLabel(store.LegalEntity, legalEntities)}"),
-        AliasPayload alias => $"Receipt text \"{alias.RawExample}\"" + (alias.PrintedCode is null ? "" : $" (code {alias.PrintedCode})"),
+        ChainPayload chain => Label([$"{chain.Name} ({chain.Country})", chain.Aliases.Length == 0 ? null : $"alias: {string.Join(", ", chain.Aliases)}"]),
+        LegalEntityPayload legal => Label(legal),
+        StorePayload store => Label(
+        [
+            StorePlace(store.Address, store.PostalCode, store.City, store.StoreCode) is { Length: > 0 } place ? place : "indirizzo non indicato",
+            store.Country is null ? null : $"paese {store.Country}",
+            store.LegalEntity is null ? null : $"gestito da {LegalLabel(store.LegalEntity, legalEntities)}"
+        ]),
+        AliasPayload alias => $"«{alias.RawExample}»" + (alias.PrintedCode is null ? "" : $" (codice {alias.PrintedCode})"),
         _ => payload.GetType().Name
     };
 }
