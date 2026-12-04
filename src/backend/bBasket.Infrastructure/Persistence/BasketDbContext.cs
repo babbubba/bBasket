@@ -157,6 +157,10 @@ public sealed class BasketDbContext(DbContextOptions<BasketDbContext> options, W
         foreach (var revision in ChangeTracker.Entries<ReceiptRevision>())
             if (revision.State == EntityState.Added && revision.Entity.PrintedMerchantKeyVersion is null)
                 revision.Entity.StampPrintedMerchantKey();
+        // The store search column follows every write of a store, whatever the path (curator, approval, backfill).
+        foreach (var store in ChangeTracker.Entries<Store>())
+            if (store.State is EntityState.Added or EntityState.Modified)
+                store.Entity.RefreshSearchText();
 
         foreach (var row in ChangeTracker.Entries<IWorkspaceOwned>())
         {

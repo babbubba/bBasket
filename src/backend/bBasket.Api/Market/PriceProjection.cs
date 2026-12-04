@@ -352,6 +352,7 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
                      FROM catalog.product_formats WHERE id = ANY({formats}) ORDER BY id FOR SHARE
                      """).ToListAsync(ct))
             state.Formats[row.Id] = row;
+        // VerifiedStoreQuery in SQL (store and chain Verified), read under the row locks this evaluation holds.
         foreach (var row in await db.Database.SqlQuery<StoreRow>($"""
                      SELECT s.id AS "Id", (s.is_verified AND c.status = 'Verified') AS "IsVerified"
                      FROM catalog.stores s JOIN catalog.retail_chains c ON c.id = s.chain_id

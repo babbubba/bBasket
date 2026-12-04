@@ -102,6 +102,10 @@ internal static class IdentityCatalogModel
             // Fuzzy store candidates (suggestions only, never an automatic match) use pg_trgm similarity on the normalized address.
             store.HasIndex(row => row.NormalizedAddress).HasMethod("gin").HasOperators("gin_trgm_ops")
                 .HasDatabaseName("ix_stores_address_trgm");
+            // Store search: one normalized column (address key, city, postal code, code words), filtered directly with LIKE '%word%'.
+            store.Property(row => row.SearchText).HasMaxLength(700);
+            store.HasIndex(row => row.SearchText).HasMethod("gin").HasOperators("gin_trgm_ops")
+                .HasDatabaseName("ix_stores_search_text_trgm");
         });
 
         CatalogProductModel.Configure(model);

@@ -30,7 +30,8 @@ internal static class NonEconomicRevision
         if (header is not null)
         {
             header(revision);
-            revision.FiscalFingerprint = Fingerprint(revision) ?? prior.FiscalFingerprint;
+            // The fingerprint follows the new header, null included (a header that no longer identifies a document has none).
+            revision.FiscalFingerprint = Fingerprint(revision, revision.StoreId);
         }
         db.ReceiptRevisions.Add(revision);
         await db.SaveChangesAsync(ct);
@@ -48,8 +49,8 @@ internal static class NonEconomicRevision
         return new Published(revision, copied);
     }
 
-    /// <summary>The duplicate fingerprint of a revision header (the same rule as a draft's).</summary>
-    public static string? Fingerprint(ReceiptRevision revision)
-        => ReceiptFingerprint.For(revision.StoreId, revision.MerchantName, revision.MerchantAddress, revision.PurchaseDate, revision.ReceiptNumber,
+    /// <summary>The duplicate fingerprint of a revision header with the given store (the same rule as a draft's).</summary>
+    public static string? Fingerprint(ReceiptRevision revision, Guid? storeId)
+        => ReceiptFingerprint.For(storeId, revision.MerchantName, revision.MerchantAddress, revision.PurchaseDate, revision.ReceiptNumber,
             revision.DeclaredTotal, revision.Currency);
 }

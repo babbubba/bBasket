@@ -41,9 +41,15 @@ public static partial class AddressNormalizer
         return Tokens(raw, out var province) is null ? null : province;
     }
 
-    private static List<string>? Tokens(string? raw, out string? province)
+    /// <summary>
+    /// Every word of a text folded exactly like an address key (NFKC, no diacritics, upper case, street type expanded, punctuation
+    /// folded, civic marker dropped, civic letter joined), without cutting the postal code, city or province. Search only (the store
+    /// search column and its query words); never a lookup key. Empty when the text has no letters or digits.
+    /// </summary>
+    public static string[] SearchWords(string? raw) => Words(raw)?.ToArray() ?? [];
+
+    private static List<string>? Words(string? raw)
     {
-        province = null;
         var text = Fold(raw);
         if (text is null) return null;
         // The street type is expanded on the dotted raw form ("V.ROMA", "P.ZZA GARIBALDI"), before punctuation is folded.
@@ -60,7 +66,14 @@ public static partial class AddressNormalizer
         key = NoCivicNumber().Replace(key, "SNC");
         key = CivicMarker().Replace(key, "");
         key = CivicLetter().Replace(key, "$1$2");
-        var tokens = key.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+        return key.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+    }
+
+    private static List<string>? Tokens(string? raw, out string? province)
+    {
+        province = null;
+        var tokens = Words(raw);
+        if (tokens is null) return null;
         // The postal code starts the locality part of the line (city, province): the key is what comes before it.
         var postal = tokens.Count < 2 ? -1 : tokens.FindIndex(1, token => token.Length == 5 && token.All(char.IsAsciiDigit));
         if (postal > 0) tokens.RemoveRange(postal, tokens.Count - postal);

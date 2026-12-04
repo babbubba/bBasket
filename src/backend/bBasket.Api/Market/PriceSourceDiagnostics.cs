@@ -89,10 +89,7 @@ internal sealed class PriceSourceDiagnostics(BasketDbContext db, PrivateWriter w
                     from product in products.DefaultIfEmpty()
                     join f in db.ProductFormats.AsNoTracking() on line.FormatId equals f.Id into formats
                     from format in formats.DefaultIfEmpty()
-                    join s in db.Stores.AsNoTracking() on revision.StoreId equals s.Id into stores
-                    from store in stores.DefaultIfEmpty()
-                    join c in db.RetailChains.AsNoTracking() on store.ChainId equals c.Id into chains
-                    from chain in chains.DefaultIfEmpty()
+                    let storeVerified = db.VerifiedStores().Any(verified => verified.Id == revision.StoreId)
                     select new SourceRow
                     {
                         Source = source, ReceiptDate = revision.PurchaseDate, Printed = line.ManualDescription ?? line.RawText,
@@ -102,7 +99,7 @@ internal sealed class PriceSourceDiagnostics(BasketDbContext db, PrivateWriter w
                         MissingProduct = line.ProductId == null, MissingStore = revision.StoreId == null,
                         // What the projection checks now (PriceProjection.LockCatalogAsync): product, store with its chain, and format if any.
                         IdentityVerified = product != null && product.Status == CatalogStatus.Verified &&
-                            store != null && store.IsVerified && chain != null && chain.Status == CatalogStatus.Verified &&
+                            storeVerified &&
                             (line.FormatId == null || format != null && format.Status == CatalogStatus.Verified)
                     };
         if (receiptIds is not null) query = query.Where(row => receiptIds.Contains(row.Source.ReceiptId));

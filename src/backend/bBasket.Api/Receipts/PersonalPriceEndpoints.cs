@@ -14,6 +14,11 @@ internal static class PersonalPriceEndpoints
 {
     /// <summary>Rows read per round when a filter can only be decided in code (promotion yes/unknown, basis).</summary>
     private const int ScanChunk = 200;
+    /// <summary>
+    /// Rows a single request may read for those filters (R8-L5). When it is spent the page ends where the scan stopped, possibly short or
+    /// empty, with a <c>nextCursor</c> at that position: the client continues from there, and no request reads the whole history.
+    /// </summary>
+    internal const int ScanBudget = 2000;
 
     public static void MapPersonalPrices(this RouteGroupBuilder api)
     {
@@ -107,11 +112,19 @@ internal static class PersonalPriceEndpoints
 
         // Keyset (day, receipt, line identity): stable across pages and across a relink of the receipt (line identities survive it).
         var exactInSql = wantBasis is null && wantPromo is null or [PromotionKind.Regular];
-        var chunk = exactInSql ? take + 1 : ScanChunk;
         var found = new List<(PersonalPriceView View, PersonalCursor Position)>();
         var position = after;
+        var scanned = 0;
+        var exhausted = false;
+        var budgetSpent = false;
         while (found.Count <= take)
         {
+            var chunk = exactInSql ? take + 1 : Math.Min(ScanChunk, ScanBudget - scanned);
+            if (chunk <= 0)
+            {
+                budgetSpent = true;
+                break;
+            }
             var window = query;
             if (position is { } at)
                 window = window.Where(row => row.Revision.PurchaseDate < at.Day || row.Revision.PurchaseDate == at.Day &&
@@ -119,23 +132,36 @@ internal static class PersonalPriceEndpoints
                      row.Revision.ReceiptId == at.ReceiptId && row.Line.LineIdentityId.CompareTo(at.LineId) < 0));
             var rows = await window.OrderByDescending(row => row.Revision.PurchaseDate).ThenByDescending(row => row.Revision.ReceiptId)
                 .ThenByDescending(row => row.Line.LineIdentityId).Take(chunk).ToArrayAsync(ct);
-            if (rows.Length == 0) break;
+            scanned += rows.Length;
+            if (rows.Length == 0)
+            {
+                exhausted = true;
+                break;
+            }
             var components = await DiscountFacts.LoadAsync(db.EconomicComponents, rows.Select(row => row.Revision.ReceiptId).Distinct().ToArray(),
                 rows.Select(row => row.Revision.Id).Distinct().ToArray(), ct);
             foreach (var row in rows)
             {
-                var promotion = row.Discounted ? DiscountFacts.For(components[row.Revision.Id], row.Line.Id).Promotion : PromotionKind.Regular;
+                // Always the shared builder (the SQL predicate only narrows the rows read): the promotion shown never depends on the filter.
+                var promotion = DiscountFacts.For(components[row.Revision.Id], row.Line.Id).Promotion;
                 var view = View(row, promotion, wantBasis, term);
                 if (wantPromo is not null && !wantPromo.Contains(promotion)) continue;
                 if (wantBasis is not null && view.Prices.Length == 0) continue;
                 found.Add((view, new PersonalCursor(row.Revision.PurchaseDate, row.Revision.ReceiptId, row.Line.LineIdentityId)));
                 if (found.Count > take) break;
             }
-            if (rows.Length < chunk) break;
+            if (found.Count > take) break;
             position = new PersonalCursor(rows[^1].Revision.PurchaseDate, rows[^1].Revision.ReceiptId, rows[^1].Line.LineIdentityId);
+            if (rows.Length < chunk)
+            {
+                exhausted = true;
+                break;
+            }
         }
 
-        var next = found.Count > take ? WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(found[take - 1].Position)) : null;
+        // A full page continues after its last item; a page cut by the scan budget continues after the last row read.
+        var resume = found.Count > take ? found[take - 1].Position : budgetSpent && !exhausted ? position : null;
+        var next = resume is null ? null : WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(resume));
         return new PersonalPricesView(found.Take(take).Select(row => row.View).ToArray(), next);
     }
 

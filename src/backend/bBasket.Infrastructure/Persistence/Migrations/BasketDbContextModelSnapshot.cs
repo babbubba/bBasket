@@ -3820,6 +3820,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("previous_revision_id");
 
+                    b.Property<string>("PrintedMerchantHandle")
+                        .HasMaxLength(22)
+                        .HasColumnType("character varying(22)")
+                        .HasColumnName("printed_merchant_handle");
+
                     b.Property<string>("PrintedMerchantKey")
                         .HasMaxLength(700)
                         .HasColumnType("character varying(700)")
@@ -3893,8 +3898,8 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                     b.HasIndex("WorkspaceId", "FiscalFingerprint")
                         .HasFilter("fiscal_fingerprint IS NOT NULL");
 
-                    b.HasIndex("WorkspaceId", "PrintedMerchantKey")
-                        .HasDatabaseName("ix_receipt_revisions_printed_merchant_key");
+                    b.HasIndex("WorkspaceId", "PrintedMerchantHandle")
+                        .HasDatabaseName("ix_receipt_revisions_printed_merchant_handle");
 
                     b.HasIndex("WorkspaceId", "PublishedByUserId");
 
@@ -3913,7 +3918,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("ck_receipt_revisions_previous", "(previous_revision_id IS NOT NULL AND previous_revision_id <> id AND revision_number > 1)\nOR (previous_revision_id IS NULL AND revision_number = 1)");
 
+                            t.HasCheckConstraint("ck_receipt_revisions_printed_merchant_handle", "(printed_merchant_key IS NULL) = (printed_merchant_handle IS NULL) AND (printed_merchant_handle IS NULL OR printed_merchant_handle ~ '^[A-Za-z0-9_-]{22}$')");
+
                             t.HasCheckConstraint("ck_receipt_revisions_printed_merchant_key", "printed_merchant_key IS NULL OR (printed_merchant_key_version IS NOT NULL AND starts_with(printed_merchant_key, printed_merchant_key_version || ':'))");
+
+                            t.HasCheckConstraint("ck_receipt_revisions_printed_merchant_key_version", "printed_merchant_key_version IS NULL OR printed_merchant_key_version ~ '^pmk[1-9][0-9]{0,3}$'");
 
                             t.HasCheckConstraint("ck_receipt_revisions_reconciliation", "(reconciliation_status = 'Reconciled' AND computed_due = declared_total)\nOR (reconciliation_status = 'Discrepancy' AND reason IS NOT NULL AND btrim(reason) <> '')");
                         });
@@ -4284,6 +4293,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("postal_code");
 
+                    b.Property<string>("SearchText")
+                        .HasMaxLength(700)
+                        .HasColumnType("character varying(700)")
+                        .HasColumnName("search_text");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -4309,6 +4323,12 @@ namespace bBasket.Infrastructure.Persistence.Migrations
 
                     NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("NormalizedAddress"), "gin");
                     NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("NormalizedAddress"), new[] { "gin_trgm_ops" });
+
+                    b.HasIndex("SearchText")
+                        .HasDatabaseName("ix_stores_search_text_trgm");
+
+                    NpgsqlIndexBuilderExtensions.HasMethod(b.HasIndex("SearchText"), "gin");
+                    NpgsqlIndexBuilderExtensions.HasOperators(b.HasIndex("SearchText"), new[] { "gin_trgm_ops" });
 
                     b.HasIndex("ChainId", "NormalizedAddress");
 

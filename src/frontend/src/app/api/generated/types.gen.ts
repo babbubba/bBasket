@@ -439,7 +439,7 @@ export type LoginRequest = {
 
 export type MarketComparisonView = {
     comparable: boolean;
-    reason: null | string;
+    reason: null | PriceNotComparable;
 };
 
 export type MarketPricesView = {
@@ -767,6 +767,8 @@ export type PersonalUnitPriceView = {
     seriesBasis: PriceSeriesBasis;
     seriesKey: null | string;
 };
+
+export type PriceNotComparable = 'NoObservations' | 'PriceUnknown' | 'PromotionOutsidePolicy' | 'DifferentMerchandise' | 'IncompatibleCurrency' | 'IncompatibleBasis' | 'PackFormatDiffers';
 
 export type PricePromotion = 'Regular' | 'GeneralPromotion' | 'Personal' | 'Unknown';
 
@@ -1516,6 +1518,18 @@ export type RetailChainInput = {
     aliases: null | Array<string>;
 };
 
+export type RetailChainSearchInput = {
+    q?: null | string;
+    country?: null | string;
+    cursor?: null | string;
+    limit?: null | number | string;
+};
+
+export type RetailChainSearchView = {
+    items: Array<RetailChainView>;
+    nextCursor: null | string;
+};
+
 export type RetailChainView = {
     id: string;
     canonicalName: string;
@@ -1817,6 +1831,13 @@ export type StoreRelinkResultView = {
 export type StoreRelinkSelectionInput = {
     receiptId: null | string;
     expectedRevisionId: null | string;
+};
+
+export type StoreSearchInput = {
+    q?: null | string;
+    chainId?: null | string;
+    cursor?: null | string;
+    limit?: null | number | string;
 };
 
 export type StoreSearchView = {
@@ -3748,6 +3769,43 @@ export type CreateRetailChainResponses = {
 
 export type CreateRetailChainResponse = CreateRetailChainResponses[keyof CreateRetailChainResponses];
 
+export type SearchRetailChainsData = {
+    body: RetailChainSearchInput;
+    path?: never;
+    query?: never;
+    url: '/api/v1/catalog/retail-chains/search';
+};
+
+export type SearchRetailChainsErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Payload Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Unsupported Media Type
+     */
+    415: ProblemDetails;
+    /**
+     * Unprocessable Entity
+     */
+    422: ProblemDetails;
+};
+
+export type SearchRetailChainsError = SearchRetailChainsErrors[keyof SearchRetailChainsErrors];
+
+export type SearchRetailChainsResponses = {
+    /**
+     * OK
+     */
+    200: RetailChainSearchView;
+};
+
+export type SearchRetailChainsResponse = SearchRetailChainsResponses[keyof SearchRetailChainsResponses];
+
 export type GetRetailChainData = {
     body?: never;
     path: {
@@ -3909,18 +3967,25 @@ export type CreateStoreResponses = {
 export type CreateStoreResponse = CreateStoreResponses[keyof CreateStoreResponses];
 
 export type SearchStoresData = {
-    body?: never;
+    body: StoreSearchInput;
     path?: never;
-    query?: {
-        q?: string;
-        chainId?: string;
-        limit?: number | string;
-        cursor?: string;
-    };
+    query?: never;
     url: '/api/v1/catalog/stores/search';
 };
 
 export type SearchStoresErrors = {
+    /**
+     * Bad Request
+     */
+    400: ProblemDetails;
+    /**
+     * Payload Too Large
+     */
+    413: ProblemDetails;
+    /**
+     * Unsupported Media Type
+     */
+    415: ProblemDetails;
     /**
      * Unprocessable Entity
      */

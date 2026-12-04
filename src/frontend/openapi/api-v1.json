@@ -304,7 +304,7 @@
         "tags": [
           "Spending"
         ],
-        "summary": "Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store (no store, or a store or chain that is not Verified now) are split by the printed merchant key stored on their revision (identity PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.",
+        "summary": "Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store (no store, or a store or chain that is not Verified now) are split by the printed merchant group stored on their revision (opaque printedKey handle, identity PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.",
         "operationId": "GetSpendingSummary",
         "parameters": [
           {
@@ -403,7 +403,7 @@
         "tags": [
           "Spending"
         ],
-        "summary": "Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, or the residual unknown group) with the link targets for a store association. printedGroup is the opaque printedKey of a group; linked=any also returns the receipts of that printed merchant that already have a store (default unlinked, as in the summary).",
+        "summary": "Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, or the residual unknown group) with the link targets for a store association. printedGroup is the opaque printedKey handle of a group (22 base64url characters; anything else is 422 invalid_printed_group); linked=any also returns the receipts of that printed merchant that already have a store (default unlinked, as in the summary).",
         "operationId": "ListSpendingReceipts",
         "parameters": [
           {
@@ -3589,7 +3589,7 @@
         "tags": [
           "Retailers"
         ],
-        "summary": "Search global retail chains by name, alias or country.",
+        "summary": "Search global retail chains by name, alias or country (first page only, at most 100; use POST /catalog/retail-chains/search to page).",
         "operationId": "ListRetailChains",
         "parameters": [
           {
@@ -3664,6 +3664,77 @@
           },
           "403": {
             "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/catalog/retail-chains/search": {
+      "post": {
+        "tags": [
+          "Retailers"
+        ],
+        "summary": "Verified retail chains by name or alias text and optional country, keyset paged like the store search. Body {q?, country?, cursor?, limit?}: limit 1..100 (default 50), cursor = nextCursor. Body at most 4 KiB.",
+        "operationId": "SearchRetailChains",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetailChainSearchInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetailChainSearchView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3993,48 +4064,22 @@
       }
     },
     "/api/v1/catalog/stores/search": {
-      "get": {
+      "post": {
         "tags": [
           "Retailers"
         ],
-        "summary": "Server-side search of verified stores (optional chainId): every word of q, normalized like a printed address, must match the address key, city, postal code or store code. Keyset paging: limit 1..100 (default 50), cursor = nextCursor.",
+        "summary": "Server-side search of usable stores (store and chain Verified; optional chainId). Body {q, chainId?, cursor?, limit?}: every word of q of at least 2 characters, folded like a printed address, must appear in the store's search text (address key, city, postal code, store code). Keyset paging: limit 1..100 (default 50), cursor = nextCursor. Body at most 4 KiB.",
         "operationId": "SearchStores",
-        "parameters": [
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreSearchInput"
+              }
             }
           },
-          {
-            "name": "chainId",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "pattern": "^-?(?:0|[1-9]\\d*)$",
-              "type": [
-                "integer",
-                "string"
-              ],
-              "format": "int32"
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "OK",
@@ -4042,6 +4087,36 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/StoreSearchView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -10761,9 +10836,13 @@
             "type": "boolean"
           },
           "reason": {
-            "type": [
-              "null",
-              "string"
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/PriceNotComparable"
+              }
             ]
           }
         }
@@ -12539,6 +12618,18 @@
             ]
           }
         }
+      },
+      "PriceNotComparable": {
+        "enum": [
+          "NoObservations",
+          "PriceUnknown",
+          "PromotionOutsidePolicy",
+          "DifferentMerchandise",
+          "IncompatibleCurrency",
+          "IncompatibleBasis",
+          "PackFormatDiffers",
+          null
+        ]
       },
       "PricePromotion": {
         "enum": [
@@ -16608,6 +16699,60 @@
         },
         "additionalProperties": false
       },
+      "RetailChainSearchInput": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "country": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RetailChainSearchView": {
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RetailChainView"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "RetailChainView": {
         "required": [
           "id",
@@ -18154,6 +18299,40 @@
               "string"
             ],
             "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StoreSearchInput": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "chainId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "limit": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         },
         "additionalProperties": false

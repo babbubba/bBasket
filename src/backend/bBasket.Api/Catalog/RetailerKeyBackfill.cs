@@ -8,7 +8,8 @@ namespace bBasket.Api.Catalog;
 public sealed record RetailerKeyCollision(string EntityType, Guid EntityId, Guid ExistingId, string Key);
 
 /// <summary>What one backfill run changed and which collisions it reported; <c>CorrelationId</c> ties the audit rows and the log together.</summary>
-public sealed record RetailerKeyBackfillReport(string CorrelationId, int Chains, int LegalEntities, int Stores, IReadOnlyList<RetailerKeyCollision> Collisions);
+public sealed record RetailerKeyBackfillReport(string CorrelationId, int Chains, int LegalEntities, int Stores, IReadOnlyList<RetailerKeyCollision> Collisions,
+    int SearchTexts = 0);
 
 /// <summary>
 /// Computes the persisted lookup keys that SQL cannot compute, right after the migrations (<c>--migrate</c>, every deploy path): the
@@ -16,7 +17,9 @@ public sealed record RetailerKeyBackfillReport(string CorrelationId, int Chains,
 /// no) normalizer version. Idempotent: rows whose keys are current are not visited. Each change is audited (system actor, one
 /// correlation id). A key that would make two records indistinguishable is a collision: nothing is merged; for a chain the second
 /// name key is left empty (unique per country), for a store the new key is kept; the record gets an open curator review item
-/// (<see cref="CollisionReason"/>) and the collision is reported to the caller, which logs it.
+/// (<see cref="CollisionReason"/>) and the collision is reported to the caller, which logs it. The curator's decision is final: a chain
+/// that is no longer Verified, or whose collision item was resolved (acknowledged or deprecated), is not looked at again, so a later
+/// run neither reopens nor re-reports it. Last, the store search column is filled where it was never computed (no audit: derived index text).
 /// </summary>
 public static class RetailerKeyBackfill
 {
@@ -32,8 +35,12 @@ public static class RetailerKeyBackfill
         var reviewed = (await db.CatalogReviewItems.AsNoTracking().Where(row => row.Reason == CollisionReason && row.Status == ReviewItemStatus.Open)
             .Select(row => row.EntityId).ToArrayAsync(ct)).ToHashSet();
 
-        // 1. Chain names: unique per country. The oldest record (by id) keeps a contested key.
-        var chains = await db.RetailChains.Where(row => row.NormalizedName == null).OrderBy(row => row.Id).ToListAsync(ct);
+        // 1. Chain names: unique per country. The oldest record (by id) keeps a contested key. Only Verified chains without a resolved
+        // collision: the curator's acknowledgement or deprecation closes the case for good.
+        var settled = db.CatalogReviewItems.Where(item => item.Reason == CollisionReason && item.Status == ReviewItemStatus.Resolved &&
+            item.EntityType == ProposalTargetType.RetailChain);
+        var chains = await db.RetailChains.Where(row => row.NormalizedName == null && row.Status == CatalogStatus.Verified &&
+            !settled.Any(item => item.EntityId == row.Id)).OrderBy(row => row.Id).ToListAsync(ct);
         var chainCount = 0;
         foreach (var chain in chains)
         {
@@ -104,7 +111,19 @@ public static class RetailerKeyBackfill
             db.ChangeTracker.Clear();
         }
 
-        return new RetailerKeyBackfillReport(correlation, chainCount, legalCount, storeCount, collisions);
+        // 4. The store search column of rows written before it existed (stores saved above already got it from SaveChanges).
+        var searchCount = 0;
+        while (true)
+        {
+            var batch = await db.Stores.Where(row => row.SearchText == null).OrderBy(row => row.Id).Take(500).ToArrayAsync(ct);
+            if (batch.Length == 0) break;
+            foreach (var store in batch) store.RefreshSearchText();
+            searchCount += batch.Length;
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+        }
+
+        return new RetailerKeyBackfillReport(correlation, chainCount, legalCount, storeCount, collisions, searchCount);
 
         void Audit(ProposalTargetType type, Guid id, string[] changed)
             => CatalogAudit.Record(db, type.ToString(), id, "KeyRecomputed", null, correlation, new { source = Source, changed });

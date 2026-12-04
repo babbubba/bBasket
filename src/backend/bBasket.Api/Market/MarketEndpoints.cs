@@ -88,28 +88,9 @@ internal sealed class PriceSourcesReevaluateRequestInput
 
     public static async ValueTask<PriceSourcesReevaluateRequestInput> BindAsync(HttpContext http)
     {
-        if (http.Request.ContentLength > MaxBodyBytes) return Fail(StatusCodes.Status413PayloadTooLarge, "payload_too_large");
-        if (!http.Request.HasJsonContentType()) return Fail(StatusCodes.Status400BadRequest, "invalid_body");
-        using var buffer = new MemoryStream();
-        var chunk = new byte[4096];
-        int read;
-        while ((read = await http.Request.Body.ReadAsync(chunk, http.RequestAborted)) > 0)
-        {
-            if (buffer.Length + read > MaxBodyBytes) return Fail(StatusCodes.Status413PayloadTooLarge, "payload_too_large");
-            buffer.Write(chunk, 0, read);
-        }
-        if (buffer.Length == 0) return Fail(StatusCodes.Status400BadRequest, "invalid_body");
-        try
-        {
-            var options = http.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
-            var input = JsonSerializer.Deserialize<PriceSourcesReevaluateInput>(buffer.ToArray(), options);
-            return input is null ? Fail(StatusCodes.Status400BadRequest, "invalid_body") : new PriceSourcesReevaluateRequestInput { ReceiptIds = input.ReceiptIds };
-        }
-        catch (JsonException)
-        {
-            return Fail(StatusCodes.Status400BadRequest, "invalid_body");
-        }
+        var (input, status, code) = await BoundedJsonBody.ReadAsync<PriceSourcesReevaluateInput>(http, MaxBodyBytes);
+        return code is null
+            ? new PriceSourcesReevaluateRequestInput { ReceiptIds = input!.ReceiptIds }
+            : new PriceSourcesReevaluateRequestInput { ErrorStatus = status, ErrorCode = code };
     }
-
-    private static PriceSourcesReevaluateRequestInput Fail(int status, string code) => new() { ErrorStatus = status, ErrorCode = code };
 }

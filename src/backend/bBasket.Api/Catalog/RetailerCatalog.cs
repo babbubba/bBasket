@@ -17,15 +17,7 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
 
     public async Task<RetailChainView[]> ListChainsAsync(string? query, string? country, int? limit, CancellationToken ct)
     {
-        var rows = VerifiedChains();
-        if (country is not null) { var code = RetailerText.Country(country); rows = rows.Where(row => row.Country == code); }
-        if (RetailerText.Optional(query, 200) is { } text)
-        {
-            var pattern = RetailerText.LikePattern(text);
-            var alias = RetailerText.Key(text, 200);
-            rows = rows.Where(row => EF.Functions.ILike(row.CanonicalName, pattern, "\\") ||
-                (alias != null && (row.Aliases.Contains(alias) || row.NormalizedName == alias)));
-        }
+        var rows = FilterChains(VerifiedChains(), query, country);
         return await rows.OrderBy(row => row.CanonicalName).ThenBy(row => row.Id).Take(Limit(limit))
             .Select(row => new RetailChainView(row.Id, row.CanonicalName, row.Country, row.Aliases, null)).ToArrayAsync(ct);
     }
@@ -150,47 +142,67 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
             .Take(Limit(limit)).Select(Project()).ToArrayAsync(ct);
 
     /// <summary>
-    /// Server-side store search (verified stores only, optionally inside one chain). Every word of <paramref name="query"/>, normalized
-    /// with the address normalizer (street types expanded, accents and punctuation folded), must appear in the address key, the city,
-    /// the postal code or the store code (substring; the address part uses the trigram index). Keyset paging on (address key, id).
+    /// Server-side store search (stores whose record and chain are Verified, optionally inside one chain). Every usable word of the query
+    /// (folded like an address, at least 2 characters, at most 8) must be a substring of the store's single search column
+    /// (<see cref="StoreSearchText"/>: address key, city, postal code and code words), filtered directly with LIKE on its trigram GIN
+    /// index. A query with text but no usable word is a 422. Keyset paging on (address key, id).
     /// </summary>
-    public async Task<StoreSearchView> SearchStoresAsync(string? query, Guid? chainId, int? limit, string? cursor, CancellationToken ct)
+    public async Task<StoreSearchView> SearchStoresAsync(StoreSearchInput input, CancellationToken ct)
     {
-        var take = Limit(limit);
-        var text = RetailerText.Optional(query, 200);
-        var words = text is null ? [] : (AddressNormalizer.Normalize(text) ?? RetailerNormalizer.NameKey(text) ?? "")
-            .Split(' ', StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal).Take(8).ToArray();
+        var take = Limit(input.Limit);
+        var text = RetailerText.Optional(input.Q, 200);
+        var words = StoreSearchText.QueryWords(text);
         if (text is not null && words.Length == 0) throw new CatalogApiException(422, "invalid_catalog_text");
+        if (input.ChainId == Guid.Empty) throw new CatalogApiException(422, "unknown_retail_chain");
         var rows = Verified();
-        if (chainId is { } chain) rows = rows.Where(row => row.ChainId == chain);
+        if (input.ChainId is { } chain) rows = rows.Where(row => row.ChainId == chain);
         foreach (var word in words)
         {
             var pattern = RetailerText.LikePattern(word);
-            rows = rows.Where(row => EF.Functions.ILike(row.NormalizedAddress ?? "", pattern, "\\") || EF.Functions.ILike(row.City ?? "", pattern, "\\") ||
-                EF.Functions.ILike(row.PostalCode ?? "", pattern, "\\") || EF.Functions.ILike(row.VerifiedStoreCode ?? "", pattern, "\\"));
+            rows = rows.Where(row => EF.Functions.Like(row.SearchText!, pattern, "\\"));
         }
-        if (cursor is not null)
+        if (input.Cursor is { } cursor)
         {
             var after = ReadCursor(cursor) ?? throw new CatalogApiException(422, "invalid_cursor");
-            rows = rows.Where(row => string.Compare(row.NormalizedAddress ?? "", after.Address) > 0 ||
-                ((row.NormalizedAddress ?? "") == after.Address && row.Id.CompareTo(after.Id) > 0));
+            rows = rows.Where(row => string.Compare(row.NormalizedAddress ?? "", after.Key) > 0 ||
+                ((row.NormalizedAddress ?? "") == after.Key && row.Id.CompareTo(after.Id) > 0));
         }
         var page = await rows.OrderBy(row => row.NormalizedAddress ?? "").ThenBy(row => row.Id).Take(take + 1)
             .Select(row => new { View = new StoreView(row.Id, row.ChainId, row.LegalEntityId, row.VerifiedStoreCode, row.Address, row.City,
                 row.PostalCode, row.Country, row.TimeZone, null), Key = row.NormalizedAddress ?? "" }).ToArrayAsync(ct);
-        var next = page.Length > take
-            ? WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(new StoreCursor(page[take - 1].Key, page[take - 1].View.Id)))
-            : null;
+        var next = page.Length > take ? WriteCursor(new KeysetCursor(page[take - 1].Key, page[take - 1].View.Id)) : null;
         return new StoreSearchView(page.Take(take).Select(row => row.View).ToArray(), next);
     }
 
-    private sealed record StoreCursor(string Address, Guid Id);
+    /// <summary>
+    /// Verified retail chains by name (substring of the canonical name) or exact normalized name/alias, optionally of one country, with
+    /// keyset paging on (canonical name, id): every chain is reachable whatever the page size.
+    /// </summary>
+    public async Task<RetailChainSearchView> SearchChainsAsync(RetailChainSearchInput input, CancellationToken ct)
+    {
+        var take = Limit(input.Limit);
+        var rows = FilterChains(VerifiedChains(), input.Q, input.Country);
+        if (input.Cursor is { } cursor)
+        {
+            var after = ReadCursor(cursor) ?? throw new CatalogApiException(422, "invalid_cursor");
+            rows = rows.Where(row => string.Compare(row.CanonicalName, after.Key) > 0 ||
+                (row.CanonicalName == after.Key && row.Id.CompareTo(after.Id) > 0));
+        }
+        var page = await rows.OrderBy(row => row.CanonicalName).ThenBy(row => row.Id).Take(take + 1)
+            .Select(row => new RetailChainView(row.Id, row.CanonicalName, row.Country, row.Aliases, null)).ToArrayAsync(ct);
+        var next = page.Length > take ? WriteCursor(new KeysetCursor(page[take - 1].CanonicalName, page[take - 1].Id)) : null;
+        return new RetailChainSearchView(page.Take(take).ToArray(), next);
+    }
 
-    private static StoreCursor? ReadCursor(string value)
+    private sealed record KeysetCursor(string Key, Guid Id);
+
+    private static string WriteCursor(KeysetCursor cursor) => WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(cursor));
+
+    private static KeysetCursor? ReadCursor(string value)
     {
         try
         {
-            return value.Length <= 1024 && JsonSerializer.Deserialize<StoreCursor>(WebEncoders.Base64UrlDecode(value)) is { Address: not null } cursor &&
+            return value.Length <= 1024 && JsonSerializer.Deserialize<KeysetCursor>(WebEncoders.Base64UrlDecode(value)) is { Key: not null } cursor &&
                 cursor.Id != Guid.Empty ? cursor : null;
         }
         catch (Exception exception) when (exception is FormatException or JsonException) { return null; }
@@ -325,7 +337,21 @@ internal sealed class RetailerCatalog(BasketDbContext db, CatalogWriter writer)
         }
     }
 
-    private IQueryable<Store> Verified() => db.Stores.AsNoTracking().Where(row => row.IsVerified);
+    /// <summary>Usable stores: store and chain Verified (<see cref="VerifiedStoreQuery"/>), for every read, search and candidate list.</summary>
+    private IQueryable<Store> Verified() => db.VerifiedStores();
+
+    private static IQueryable<RetailChain> FilterChains(IQueryable<RetailChain> rows, string? query, string? country)
+    {
+        if (country is not null) { var code = RetailerText.Country(country); rows = rows.Where(row => row.Country == code); }
+        if (RetailerText.Optional(query, 200) is { } text)
+        {
+            var pattern = RetailerText.LikePattern(text);
+            var alias = RetailerText.Key(text, 200);
+            rows = rows.Where(row => EF.Functions.ILike(row.CanonicalName, pattern, "\\") ||
+                (alias != null && (row.Aliases.Contains(alias) || row.NormalizedName == alias)));
+        }
+        return rows;
+    }
 
     private IQueryable<RetailChain> VerifiedChains() => db.RetailChains.AsNoTracking().Where(row => row.Status == CatalogStatus.Verified);
 

@@ -42,10 +42,18 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         var rows = await db.CatalogProposals.IgnoreQueryFilters().AsNoTracking().Where(row => row.BundleId == id)
             .Select(row => new { row.LocalKey, row.TargetType, row.PayloadJson, row.DependsOn, row.TargetCanonicalId, row.ExpectedGlobalVersion })
             .ToArrayAsync(ct);
+        // A store shows which legal entity operates it: one proposed in the bundle (by key) or an existing record (by id).
+        var payloads = rows.ToDictionary(row => row.LocalKey, row => ProposalPayloads.Deserialize(row.TargetType, row.PayloadJson), StringComparer.Ordinal);
+        var legalEntities = payloads.Where(entry => entry.Value is LegalEntityPayload)
+            .ToDictionary(entry => "key:" + entry.Key, entry => Label((LegalEntityPayload)entry.Value), StringComparer.Ordinal);
+        var legalIds = payloads.Values.OfType<StorePayload>().Select(store => store.LegalEntity?.Id).OfType<Guid>().Distinct().ToArray();
+        foreach (var legal in await db.RetailerLegalEntities.AsNoTracking().Where(row => legalIds.Contains(row.Id))
+                     .Select(row => new { row.Id, row.LegalName, row.Country, row.VatNumber }).ToArrayAsync(ct))
+            legalEntities["id:" + legal.Id] = Label(new LegalEntityPayload(legal.LegalName, "", legal.Country, legal.VatNumber));
         return new ReviewBundleView(bundle.Id, bundle.Version, DateOnly.FromDateTime((bundle.SubmittedAt ?? default).UtcDateTime),
             rows.OrderBy(row => ProposalPayloads.Rank(row.TargetType)).ThenBy(row => row.LocalKey, StringComparer.Ordinal)
                 .Select(row => new ReviewItemView(row.LocalKey, row.TargetType.ToString(),
-                    Describe(ProposalPayloads.Deserialize(row.TargetType, row.PayloadJson)), row.DependsOn,
+                    Describe(ProposalPayloads.Deserialize(row.TargetType, row.PayloadJson), legalEntities), row.DependsOn,
                     JsonSerializer.Deserialize<JsonElement>(row.PayloadJson), row.TargetCanonicalId, row.ExpectedGlobalVersion)).ToArray());
     }
 
@@ -235,6 +243,14 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                     var storeChain = Resolve(store.Chain)!.Value;
                     var chainCountry = db.RetailChains.Local.FirstOrDefault(row => row.Id == storeChain)?.Country
                         ?? await db.RetailChains.AsNoTracking().Where(row => row.Id == storeChain).Select(row => row.Country).SingleAsync(ct);
+                    // The same rule as the curator paths: a store's legal entity operates in the store's country.
+                    if (Resolve(store.LegalEntity) is { } storeLegal)
+                    {
+                        var legalCountry = db.RetailerLegalEntities.Local.FirstOrDefault(row => row.Id == storeLegal)?.Country
+                            ?? await db.RetailerLegalEntities.AsNoTracking().Where(row => row.Id == storeLegal).Select(row => row.Country).SingleAsync(ct);
+                        if (legalCountry != (store.Country ?? chainCountry)) throw new CatalogApiException(422, "legal_entity_country_mismatch",
+                            new Dictionary<string, object?> { ["key"] = item.LocalKey });
+                    }
                     var createdStore = new Store
                     {
                         Id = id, ChainId = storeChain, LegalEntityId = Resolve(store.LegalEntity), VerifiedStoreCode = store.StoreCode, City = store.City,
@@ -391,6 +407,17 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
                     actor.UserId, curator.CorrelationId, new { reason = item.Reason });
                 return await ViewAsync(item, ct);
             }
+            if (item.Reason == RetailerKeyBackfill.CollisionReason && current == CatalogStatus.Deprecated)
+            {
+                // The record was retired another way (for example through another review item): the collision is moot. Either answer
+                // closes the item without changing the record, so it never stays open and unresolvable.
+                item.Status = ReviewItemStatus.Resolved;
+                item.ResolvedAt = clock.GetUtcNow();
+                item.Resolution = input.Resolution;
+                CatalogAudit.Record(db, item.EntityType.ToString(), item.EntityId, "CollisionClosed", actor.UserId, curator.CorrelationId,
+                    new { reason = item.Reason, status = current.ToString() });
+                return await ViewAsync(item, ct);
+            }
             if (current != CatalogStatus.Conflicting) throw new CatalogApiException(409, "record_state_changed");
             var target = input.Resolution == "Reinstate" ? CatalogStatus.Verified : CatalogStatus.Deprecated;
             try
@@ -442,7 +469,13 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
             new ApprovedMappingView(item.LocalKey, item.TargetType.ToString(), item.ApprovedCanonicalId!.Value,
                 item.ApprovedCanonicalVersion!.Value, item.ApprovedAsReuse)).ToArray());
 
-    private static string Describe(object payload) => payload switch
+    private static string Label(LegalEntityPayload legal) => $"{legal.LegalName} ({legal.Country})" + (legal.VatNumber is null ? "" : $", VAT {legal.VatNumber}");
+
+    private static string LegalLabel(PayloadRef reference, IReadOnlyDictionary<string, string> legalEntities)
+        => legalEntities.TryGetValue(reference.Id is { } id ? "id:" + id : "key:" + reference.Key, out var label) ? label
+            : reference.Id is { } unknown ? $"legal entity {unknown}" : $"legal entity item {reference.Key}";
+
+    private static string Describe(object payload, IReadOnlyDictionary<string, string> legalEntities) => payload switch
     {
         BrandPayload brand => $"Brand {brand.Name}" + (brand.Country is null ? "" : $" ({brand.Country})"),
         MerchandisePayload merchandise => $"Merchandise {merchandise.CanonicalName}",
@@ -460,7 +493,9 @@ internal sealed class ProposalReview(BasketDbContext db, CatalogWriter curator, 
         ChainPayload chain => $"Retail chain {chain.Name} ({chain.Country})" + (chain.Aliases.Length == 0 ? "" : $", aliases: {string.Join(", ", chain.Aliases)}"),
         LegalEntityPayload legal => $"Legal entity {legal.LegalName} ({legal.Country})" + (legal.VatNumber is null ? "" : $", VAT {legal.VatNumber}"),
         StorePayload store => "Store" + (store.StoreCode is null ? "" : $" code {store.StoreCode}") + (store.Address is null ? "" : $" at {store.Address}") +
-            (store.City is null ? "" : $", {store.City}") + (store.PostalCode is null ? "" : $" {store.PostalCode}"),
+            (store.City is null ? "" : $", {store.City}") + (store.PostalCode is null ? "" : $" {store.PostalCode}") +
+            (store.Country is null ? "" : $" ({store.Country})") +
+            (store.LegalEntity is null ? "" : $", operated by {LegalLabel(store.LegalEntity, legalEntities)}"),
         AliasPayload alias => $"Receipt text \"{alias.RawExample}\"" + (alias.PrintedCode is null ? "" : $" (code {alias.PrintedCode})"),
         _ => payload.GetType().Name
     };

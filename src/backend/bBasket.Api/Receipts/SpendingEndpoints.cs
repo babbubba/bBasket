@@ -18,7 +18,7 @@ internal static class SpendingEndpoints
             .WithTags("Spending")
             .WithName("GetSpendingSummary")
             .WithSummary("Private spending totals for active published receipts, split by currency, chain and store. Receipts without a verified store " +
-                "(no store, or a store or chain that is not Verified now) are split by the printed merchant key stored on their revision (identity " +
+                "(no store, or a store or chain that is not Verified now) are split by the printed merchant group stored on their revision (opaque printedKey handle, identity " +
                 "PrintedUnverified, a text grouping and never a verified identity) plus a residual Unknown group. Dates are inclusive purchase days.")
             .Produces<SpendingSummaryView>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(422);
         api.MapGet("/spending/receipts", ListReceiptsAsync)
@@ -26,7 +26,7 @@ internal static class SpendingEndpoints
             .WithTags("Spending")
             .WithName("ListSpendingReceipts")
             .WithSummary("Drill-down of the spending summary: the active published receipts of one group (verified store or chain, printed merchant group, " +
-                "or the residual unknown group) with the link targets for a store association. printedGroup is the opaque printedKey of a group; " +
+                "or the residual unknown group) with the link targets for a store association. printedGroup is the opaque printedKey handle of a group (22 base64url characters; anything else is 422 invalid_printed_group); " +
                 "linked=any also returns the receipts of that printed merchant that already have a store (default unlinked, as in the summary).")
             .Produces<SpendingReceiptsView>().ProducesProblem(401).ProducesProblem(403).ProducesProblem(422);
     }
@@ -133,8 +133,8 @@ internal static class SpendingEndpoints
         if (currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper)))
             return Invalid("invalid_currency");
         var printed = string.IsNullOrWhiteSpace(printedGroup) ? null : printedGroup.Trim();
-        // The key is opaque to clients, but only a key of the current version can match a stored one.
-        if (printed is not null && !PrintedMerchantKey.IsCurrent(printed)) return Invalid("invalid_printed_group");
+        // Clients only ever see the opaque handle of a printed merchant key; anything else (a raw key, another format) is refused.
+        if (printed is not null && !PrintedMerchantKey.IsHandle(printed)) return Invalid("invalid_printed_group");
         var residual = unknownGroup == true;
         bool? anyLink = linked?.Trim().ToLowerInvariant() switch
         {
@@ -157,6 +157,9 @@ internal static class SpendingEndpoints
 
         var rows = Classify(db, from, to, currency, storeId, chainId);
         if (unverifiedOnly) rows = rows.Where(row => !row.VerifiedStore);
+        // A store or chain drill-down lists what the summary counts in that verified group: a receipt whose store or chain is no longer
+        // Verified is counted in its printed group and is listed there, not here.
+        if (storeId.HasValue || chainId.HasValue) rows = rows.Where(row => row.VerifiedStore);
         if (printed is not null) rows = rows.Where(row => row.PrintedKey == printed);
         if (residual) rows = rows.Where(row => row.PrintedKey == null);
         if (after is { } position)
@@ -175,8 +178,9 @@ internal static class SpendingEndpoints
     }
 
     /// <summary>
-    /// The active published revisions of the workspace with their store, chain and printed key. A store counts as verified only while the
-    /// store and its chain are Verified (as for prices): a suspended or never verified store groups by the printed merchant like no store.
+    /// The active published revisions of the workspace with their store, chain and printed merchant handle (the opaque form of the
+    /// server-side key). A store counts as verified only while the store and its chain are Verified (<see cref="VerifiedStoreQuery"/>, as
+    /// for prices): a suspended or never verified store groups by the printed merchant like no store.
     /// All three receipt tables use the request's workspace filter; the published pointer picks one revision per receipt.
     /// </summary>
     private static IQueryable<ClassifiedRow> Classify(BasketDbContext db, DateOnly? from, DateOnly? to, string? currency, Guid? storeId, Guid? chainId)
@@ -192,6 +196,7 @@ internal static class SpendingEndpoints
                    from store in stores.DefaultIfEmpty()
                    join c in db.RetailChains.AsNoTracking() on store.ChainId equals c.Id into chains
                    from chain in chains.DefaultIfEmpty()
+                   let verifiedStore = db.VerifiedStores().Any(verified => verified.Id == revision.StoreId)
                    select new ClassifiedRow
                    {
                        ReceiptId = revision.ReceiptId, RevisionId = revision.Id, RevisionNumber = revision.RevisionNumber,
@@ -199,8 +204,8 @@ internal static class SpendingEndpoints
                        ComputedDue = revision.ComputedDue, Reconciliation = revision.ReconciliationStatus, StoreId = revision.StoreId,
                        ChainId = (Guid?)store.ChainId, ChainName = chain.CanonicalName, StoreAddress = store.Address, StoreCity = store.City,
                        StoreCode = store.VerifiedStoreCode,
-                       VerifiedStore = store != null && store.IsVerified && chain != null && chain.Status == CatalogStatus.Verified,
-                       PrintedKey = revision.PrintedMerchantKey, MerchantName = revision.MerchantName, MerchantAddress = revision.MerchantAddress,
+                       VerifiedStore = verifiedStore,
+                       PrintedKey = revision.PrintedMerchantHandle, MerchantName = revision.MerchantName, MerchantAddress = revision.MerchantAddress,
                        WorkingDraftId = receipt.WorkingDraftId
                    };
         if (chainId is { } chainFilter) rows = rows.Where(row => row.ChainId == chainFilter);
@@ -294,7 +299,7 @@ internal sealed record SpendingChainView(Guid? ChainId, string? ChainName, Spend
 
 /// <summary>
 /// One spending group. <c>Identity</c>: <c>Verified</c> (a catalog store, <c>StoreId</c> set), <c>PrintedUnverified</c> (receipts whose revision
-/// has the same opaque <c>PrintedKey</c>: same printed name, street and postal code; a text grouping, never a verified identity; <c>PrintedName</c>/
+/// has the same <c>PrintedKey</c>, an opaque per-workspace handle of the server-side printed merchant key (same printed name, street and postal code); a text grouping, never a verified identity; <c>PrintedName</c>/
 /// <c>PrintedAddress</c> are the most frequent printed spellings) or <c>Unknown</c> (no printed merchant at all). Drill-down: <c>storeId</c>,
 /// <c>printedGroup=PrintedKey</c> or <c>unknownGroup=true</c>.
 /// </summary>
@@ -308,7 +313,7 @@ internal sealed record SpendingReceiptsView(SpendingReceiptView[] Items, string?
 
 /// <summary>
 /// One receipt of a spending group. <c>RevisionId</c> is the active published revision (the <c>expectedRevisionId</c> of a store relink);
-/// <c>PrintedKey</c> is the printed merchant key of that revision (also on receipts with a store); <c>StoreLink</c> says whether an
+/// <c>PrintedKey</c> is the opaque printed merchant handle of that revision (also on receipts with a store); <c>StoreLink</c> says whether an
 /// association can start now. Identity is as in <see cref="SpendingStoreView"/>.
 /// </summary>
 internal sealed record SpendingReceiptView(Guid ReceiptId, Guid RevisionId, int RevisionNumber, DateOnly PurchaseDate, string Currency,

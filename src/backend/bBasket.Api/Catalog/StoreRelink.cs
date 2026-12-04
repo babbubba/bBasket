@@ -49,7 +49,7 @@ internal sealed class StoreRelink(BasketDbContext db, PrivateWriter writer, Pric
         // The receipts are read first: a receipt of another workspace is 404 whatever store is asked for.
         var rows = await db.Receipts.AsNoTracking().Where(row => receipts.Contains(row.Id)).ToArrayAsync(ct);
         if (rows.Length != receipts.Length) throw new CatalogApiException(404, "not_found");
-        var store = await db.Stores.AsNoTracking().Where(row => row.Id == storeId && row.IsVerified)
+        var store = await db.VerifiedStores().Where(row => row.Id == storeId)
             .Select(row => new { row.Id, row.ChainId }).SingleOrDefaultAsync(ct) ?? throw new CatalogApiException(422, "invalid_receipt_store");
         var items = new List<StoreRelinkPreviewItem>();
         foreach (var receipt in rows.OrderBy(row => row.Id))
@@ -70,7 +70,7 @@ internal sealed class StoreRelink(BasketDbContext db, PrivateWriter writer, Pric
                 : revision.StoreId == storeId ? ("AlreadyLinked", null)
                 : mismatch ? ("Pending", "StoreChainMismatch") : ("Ready", (string?)null);
             // The fingerprint the new revision would have, checked with the duplicate rule of the receipt workflow (nothing is merged).
-            var duplicates = state == "Ready" && Fingerprint(revision, storeId) is { } print
+            var duplicates = state == "Ready" && NonEconomicRevision.Fingerprint(revision, storeId) is { } print
                 ? await ReceiptWorkflow.DuplicateCandidates(db, receipt.Id, print).OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)
                     .Select(row => row.Id).Take(10).ToArrayAsync(ct)
                 : [];
@@ -92,10 +92,12 @@ internal sealed class StoreRelink(BasketDbContext db, PrivateWriter writer, Pric
         return writer.RunAsync(async () =>
         {
             await prices.LockReceiptPublicationAsync(writer.Workspace, ct);
-            // The store row is locked so it cannot be suspended while we link it.
+            // The store and chain rows are locked so neither can be suspended while we link: both must be Verified (VerifiedStoreQuery).
             if (await CatalogRecordSql.LockAsync(db, ProposalTargetType.Store, storeId, exclusive: false, ct) != CatalogStatus.Verified)
                 throw new CatalogApiException(422, "invalid_receipt_store");
             var chainId = await db.Stores.AsNoTracking().Where(row => row.Id == storeId).Select(row => row.ChainId).SingleAsync(ct);
+            if (await CatalogRecordSql.LockAsync(db, ProposalTargetType.RetailChain, chainId, exclusive: false, ct) != CatalogStatus.Verified)
+                throw new CatalogApiException(422, "invalid_receipt_store");
             var results = new List<StoreRelinkReceiptResult>();
             foreach (var selection in selections.OrderBy(row => row.ReceiptId))
                 results.Add(await RelinkReceiptAsync(storeId, chainId, selection.ReceiptId!.Value, selection.ExpectedRevisionId!.Value, ct));
@@ -130,10 +132,6 @@ internal sealed class StoreRelink(BasketDbContext db, PrivateWriter writer, Pric
             header: revision => revision.StoreId = storeId, lines: null, ct);
         return new StoreRelinkReceiptResult(receiptId, published.Revision.Id, published.Revision.RevisionNumber, false);
     }
-
-    private static string? Fingerprint(ReceiptRevision revision, Guid storeId)
-        => ReceiptFingerprint.For(storeId, revision.MerchantName, revision.MerchantAddress, revision.PurchaseDate, revision.ReceiptNumber,
-            revision.DeclaredTotal, revision.Currency);
 
     private static Guid[] Selection(Guid[] ids)
     {

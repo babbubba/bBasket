@@ -58,7 +58,7 @@ public sealed class StoreResolver(BasketDbContext db, IOptions<StoreResolverOpti
         var address = AddressNormalizer.Normalize(printed.Address);
         var postalCode = RetailerNormalizer.PostalCode(printed.PostalCode);
         var limit = Limit;
-        var verified = db.Stores.AsNoTracking().Where(row => row.IsVerified && row.ChainId == chainId);
+        var verified = db.VerifiedStores().Where(row => row.ChainId == chainId);
         var byCode = code is not null
             ? await verified.Where(row => row.VerifiedStoreCode == code).OrderBy(row => row.Id).Take(limit).ToArrayAsync(ct) : [];
         var exactAddress = address is not null

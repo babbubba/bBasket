@@ -85,7 +85,7 @@ internal sealed class MarketQuery(BasketDbContext db)
         // The count, comparison and page use the same snapshot even during publication or withdrawal.
         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var total = await query.CountAsync(ct);
-        var comparison = total == 0 ? new MarketComparisonView(false, "No observations") : await CompareAsync(query, policy, ct);
+        var comparison = total == 0 ? new MarketComparisonView(false, PriceNotComparable.NoObservations) : await CompareAsync(query, policy, ct);
         if (byPrice && total > 0 && !comparison.Comparable) throw new CatalogApiException(422, "not_comparable");
 
         if (byPrice)

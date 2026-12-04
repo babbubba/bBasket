@@ -84,7 +84,7 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
 
         // The printed line text becomes an alias when the receipt's store tells the chain and the text does not contradict the pack.
         var chain = draft.StoreId is { } store
-            ? await db.Stores.AsNoTracking().Where(row => row.Id == store && row.IsVerified).Select(row => (Guid?)row.ChainId).SingleOrDefaultAsync(ct) : null;
+            ? await db.VerifiedStores().Where(row => row.Id == store).Select(row => (Guid?)row.ChainId).SingleOrDefaultAsync(ct) : null;
         if (chain is { } chainId && description is not null)
         {
             var normalized = AliasNormalizer.Normalize(description);
@@ -270,7 +270,7 @@ internal sealed class CatalogRelink(BasketDbContext db, PrivateWriter writer, Pr
         var revisionIds = receipts.Select(row => row.PublishedRevisionId!.Value).ToArray();
         var revisions = await db.ReceiptRevisions.AsNoTracking().Where(row => revisionIds.Contains(row.Id)).ToDictionaryAsync(row => row.ReceiptId, ct);
         var storeIds = revisions.Values.Where(row => row.StoreId != null).Select(row => row.StoreId!.Value).Distinct().ToArray();
-        var chains = await db.Stores.AsNoTracking().Where(row => storeIds.Contains(row.Id) && row.IsVerified).ToDictionaryAsync(row => row.Id, row => row.ChainId, ct);
+        var chains = await db.VerifiedStores().Where(row => storeIds.Contains(row.Id)).ToDictionaryAsync(row => row.Id, row => row.ChainId, ct);
         var lines = await db.ReceiptLineVersions.AsNoTracking().Where(row => row.IsPublished && revisionIds.Contains(row.SnapshotId) &&
             row.Kind == ReceiptLineKind.Product).OrderBy(row => row.Sequence).ToArrayAsync(ct);
 

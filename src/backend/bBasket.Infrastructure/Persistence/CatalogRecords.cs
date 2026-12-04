@@ -42,6 +42,15 @@ public sealed class Store
     public string? PostalCode { get; set; }
     public required string Country { get; set; }
     public string? TimeZone { get; set; }
+    /// <summary>
+    /// <see cref="bBasket.Domain.Catalog.StoreSearchText"/> of address key, city, postal code and store code: the one trigram-indexed
+    /// column of the store search. Recomputed on every insert and update (<see cref="RefreshSearchText"/>, called by SaveChanges);
+    /// null only on rows written before it existed (filled by the --migrate backfill).
+    /// </summary>
+    public string? SearchText { get; set; }
+
+    /// <summary>Recomputes <see cref="SearchText"/> from the current fields.</summary>
+    public void RefreshSearchText() => SearchText = bBasket.Domain.Catalog.StoreSearchText.Of(NormalizedAddress, City, PostalCode, VerifiedStoreCode);
 
     /// <summary>
     /// Record status: Proposed (never verified), Verified, Conflicting (suspended for curator review) or Deprecated. The released

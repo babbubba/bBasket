@@ -35,6 +35,20 @@ internal sealed record StoreView(Guid Id, Guid ChainId, Guid? LegalEntityId, str
 /// <summary>A page of the store search; <c>NextCursor</c> is passed back as <c>cursor</c> for the next page (null on the last one).</summary>
 internal sealed record StoreSearchView(StoreView[] Items, string? NextCursor);
 
+/// <summary>
+/// Store search body (POST: a query may hold a printed address, kept out of URLs and logs). <c>Q</c> words shorter than 2 characters
+/// are ignored; <c>Limit</c> 1..100 (default 50); <c>Cursor</c> is the previous page's <c>nextCursor</c>.
+/// </summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record StoreSearchInput(string? Q = null, Guid? ChainId = null, string? Cursor = null, int? Limit = null);
+
+/// <summary>Retail chain search body (POST, like the store search): name or alias text, optional country, keyset paging.</summary>
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+internal sealed record RetailChainSearchInput(string? Q = null, string? Country = null, string? Cursor = null, int? Limit = null);
+
+/// <summary>A page of the chain search; <c>NextCursor</c> is passed back as <c>cursor</c> (null on the last page).</summary>
+internal sealed record RetailChainSearchView(RetailChainView[] Items, string? NextCursor);
+
 /// <summary>A possible store with the deterministic facts that matched (StoreCode, Address). Never auto-assigned.</summary>
 internal sealed record StoreCandidateView(StoreView Store, string[] Matches);
 

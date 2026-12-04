@@ -66,12 +66,18 @@ public sealed class ReceiptRevision : IWorkspaceOwned
     public string? PrintedMerchantKey { get; set; }
     /// <summary>Version of the rule that computed <see cref="PrintedMerchantKey"/> (null: not computed yet, see the backfill).</summary>
     public string? PrintedMerchantKeyVersion { get; set; }
+    /// <summary>
+    /// Opaque client-facing handle of <see cref="PrintedMerchantKey"/> (<see cref="bBasket.Domain.Catalog.PrintedMerchantKey.Handle"/>,
+    /// scoped by workspace; null when the key is null). Written with the key, never alone.
+    /// </summary>
+    public string? PrintedMerchantHandle { get; set; }
 
-    /// <summary>Computes the printed merchant key of the current rule (called once, when the revision is inserted).</summary>
+    /// <summary>Computes the printed merchant key of the current rule and its handle (called once, when the revision is inserted).</summary>
     public void StampPrintedMerchantKey()
     {
         PrintedMerchantKey = bBasket.Domain.Catalog.PrintedMerchantKey.Of(MerchantName, MerchantAddress);
         PrintedMerchantKeyVersion = bBasket.Domain.Catalog.PrintedMerchantKey.Version;
+        PrintedMerchantHandle = bBasket.Domain.Catalog.PrintedMerchantKey.Handle(WorkspaceId, PrintedMerchantKey);
     }
 }
 

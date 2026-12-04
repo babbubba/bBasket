@@ -32,7 +32,8 @@ internal sealed record MarketPriceView(
     string? FormatDrainedQuantity, string? FormatDrainedUnit, int? FormatPackCount, string? FormatQuantityPerPiece, string? FormatPerPieceUnit,
     string? SeriesKey, PriceSeriesBasis SeriesBasis);
 
-internal sealed record MarketComparisonView(bool Comparable, string? Reason);
+/// <summary><c>Reason</c> (null when comparable) is a stable enum: see <see cref="PriceNotComparable"/>.</summary>
+internal sealed record MarketComparisonView(bool Comparable, PriceNotComparable? Reason);
 
 /// <summary>A page of market prices: <c>ObservationCount</c> is the total of matching observations (not users).</summary>
 internal sealed record MarketPricesView(MarketPriceView[] Items, int ObservationCount, MarketComparisonView Comparison, string? NextCursor);

@@ -1,5 +1,6 @@
 using System.Data;
 using bBasket.Api.Security;
+using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Storage;
@@ -238,10 +239,19 @@ internal sealed class ReceiptWorkflow(
         {
             if (header.StoreId is { } store && store != draft.StoreId)
             {
-                var chain = await db.Stores.AsNoTracking().Where(row => row.Id == store && row.IsVerified).Select(row => (Guid?)row.ChainId)
+                // A new store must be usable now: store and chain Verified.
+                var chain = await db.VerifiedStores().Where(row => row.Id == store).Select(row => (Guid?)row.ChainId)
                     .SingleOrDefaultAsync(ct) ?? throw new ReceiptApiException(422, "invalid_receipt_store");
                 // The same rule as the store relink of a published receipt: never a store of another known chain.
                 if (await bBasket.Api.Catalog.StoreChainRule.MismatchAsync(db, chain, draft.StoreId, header.MerchantName, ct))
+                    throw new ReceiptApiException(422, bBasket.Api.Catalog.StoreChainRule.MismatchCode);
+            }
+            else if (header.StoreId is { } kept && RetailerNormalizer.NameKey(header.MerchantName) != RetailerNormalizer.NameKey(draft.MerchantName))
+            {
+                // The store stays but the printed merchant name changes: the new name may belong to another known chain (R8-I2), which
+                // would attach the kept store to the wrong chain. The kept store is checked with the chain it has, whatever its status.
+                var chain = await db.Stores.AsNoTracking().Where(row => row.Id == kept).Select(row => (Guid?)row.ChainId).SingleOrDefaultAsync(ct);
+                if (chain is { } storeChain && await bBasket.Api.Catalog.StoreChainRule.MismatchAsync(db, storeChain, kept, header.MerchantName, ct))
                     throw new ReceiptApiException(422, bBasket.Api.Catalog.StoreChainRule.MismatchCode);
             }
 

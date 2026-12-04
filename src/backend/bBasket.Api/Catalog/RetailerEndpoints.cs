@@ -32,7 +32,13 @@ internal static class RetailerEndpoints
 
         read.MapGet("/retail-chains", (string? q, string? country, int? limit, RetailerCatalog service, CancellationToken ct)
                 => service.ListChainsAsync(q, country, limit, ct))
-            .WithName("ListRetailChains").WithSummary("Search global retail chains by name, alias or country.");
+            .WithName("ListRetailChains").WithSummary("Search global retail chains by name, alias or country (first page only, at most 100; use POST /catalog/retail-chains/search to page).");
+        read.MapPost("/retail-chains/search", (SearchBody<RetailChainSearchInput> request, RetailerCatalog service, CancellationToken ct)
+                => service.SearchChainsAsync(request.Body(), ct))
+            .Accepts<RetailChainSearchInput>("application/json")
+            .WithName("SearchRetailChains")
+            .WithSummary("Verified retail chains by name or alias text and optional country, keyset paged like the store search. Body {q?, country?, cursor?, limit?}: limit 1..100 (default 50), cursor = nextCursor. Body at most 4 KiB.")
+            .Produces<RetailChainSearchView>().ProducesProblem(400).ProducesProblem(413).ProducesProblem(415).ProducesProblem(422);
         read.MapGet("/retail-chains/{id:guid}", async (Guid id, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
             {
                 if (await service.GetChainAsync(id, ct) is not { } chain) return Results.NotFound();
@@ -86,11 +92,13 @@ internal static class RetailerEndpoints
         read.MapGet("/stores", (Guid chainId, int? limit, RetailerCatalog service, CancellationToken ct)
                 => service.ListStoresAsync(chainId, limit, ct))
             .WithName("ListStores").WithSummary("List verified stores of a chain.");
-        read.MapGet("/stores/search", (string? q, Guid? chainId, int? limit, string? cursor, RetailerCatalog service, CancellationToken ct)
-                => service.SearchStoresAsync(q, chainId, limit, cursor, ct))
+        // POST keeps the query (it may be a printed address) out of URLs and logs; it reads only. Body at most 4 KiB.
+        read.MapPost("/stores/search", (SearchBody<StoreSearchInput> request, RetailerCatalog service, CancellationToken ct)
+                => service.SearchStoresAsync(request.Body(), ct))
+            .Accepts<StoreSearchInput>("application/json")
             .WithName("SearchStores")
-            .WithSummary("Server-side search of verified stores (optional chainId): every word of q, normalized like a printed address, must match the address key, city, postal code or store code. Keyset paging: limit 1..100 (default 50), cursor = nextCursor.")
-            .ProducesProblem(422);
+            .WithSummary("Server-side search of usable stores (store and chain Verified; optional chainId). Body {q, chainId?, cursor?, limit?}: every word of q of at least 2 characters, folded like a printed address, must appear in the store's search text (address key, city, postal code, store code). Keyset paging: limit 1..100 (default 50), cursor = nextCursor. Body at most 4 KiB.")
+            .Produces<StoreSearchView>().ProducesProblem(400).ProducesProblem(413).ProducesProblem(415).ProducesProblem(422);
         read.MapGet("/stores/{id:guid}", async (Guid id, HttpContext http, RetailerCatalog service, CancellationToken ct) =>
             {
                 if (await service.GetStoreAsync(id, ct) is not { } store) return Results.NotFound();

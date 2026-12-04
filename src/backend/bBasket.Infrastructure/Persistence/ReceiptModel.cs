@@ -86,6 +86,11 @@ internal static class ReceiptModel
                     """);
                 table.HasCheckConstraint("ck_receipt_revisions_printed_merchant_key",
                     "printed_merchant_key IS NULL OR (printed_merchant_key_version IS NOT NULL AND starts_with(printed_merchant_key, printed_merchant_key_version || ':'))");
+                table.HasCheckConstraint("ck_receipt_revisions_printed_merchant_key_version",
+                    "printed_merchant_key_version IS NULL OR printed_merchant_key_version ~ '^pmk[1-9][0-9]{0,3}$'");
+                // The handle exists exactly when the key does, and is 128 bits in unpadded base64url.
+                table.HasCheckConstraint("ck_receipt_revisions_printed_merchant_handle",
+                    "(printed_merchant_key IS NULL) = (printed_merchant_handle IS NULL) AND (printed_merchant_handle IS NULL OR printed_merchant_handle ~ '^[A-Za-z0-9_-]{22}$')");
             });
             revision.Property(row => row.ReconciliationStatus).HasConversion<string>().HasMaxLength(24);
             revision.Property(row => row.Currency).HasMaxLength(3);
@@ -94,10 +99,11 @@ internal static class ReceiptModel
             revision.Property(row => row.TimeZone).HasMaxLength(64);
             revision.Property(row => row.PrintedMerchantKey).HasMaxLength(700);
             revision.Property(row => row.PrintedMerchantKeyVersion).HasMaxLength(16);
+            revision.Property(row => row.PrintedMerchantHandle).HasMaxLength(22);
             revision.HasAlternateKey(row => new { row.WorkspaceId, row.ReceiptId, row.Id });
             revision.HasIndex(row => new { row.WorkspaceId, row.ReceiptId, row.RevisionNumber }).IsUnique();
-            // Spending groups and drill-down of a printed merchant, per workspace.
-            revision.HasIndex(row => new { row.WorkspaceId, row.PrintedMerchantKey }).HasDatabaseName("ix_receipt_revisions_printed_merchant_key");
+            // Spending drill-down of a printed merchant group, per workspace: clients send the opaque handle, never the key.
+            revision.HasIndex(row => new { row.WorkspaceId, row.PrintedMerchantHandle }).HasDatabaseName("ix_receipt_revisions_printed_merchant_handle");
             revision.HasOne<Receipt>().WithMany()
                 .HasForeignKey(row => new { row.WorkspaceId, row.ReceiptId })
                 .HasPrincipalKey(row => new { row.WorkspaceId, row.Id })
