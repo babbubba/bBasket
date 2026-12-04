@@ -1,6 +1,10 @@
-# Ultimo checkpoint — X4 in corso (issue #1), sessione chiusa a checkpoint B1
+# Ultimo checkpoint — X4 (issue #1) integrato su dev e accettato; release v0.1.0-beta.2
 
-**X4 (IN_PROGRESS, 2026-12-02):** branch `feature/x4-stores-prices` (da `dev` `36009fa`, pushato, NON mergiato su dev). Ripresa: leggere [handoff coordinatore X4](20261202-X4-coordinator.md) → [packet con decisioni](20261202-X4-packet.md) → [B1](20261202-X4-B1-backend.md). Diagnosi [X4.01](20261202-X4.01-diagnosis.md) fatta (non ripetere): catalogo retailer vuoto → `UnknownChain`; «Prezzi osservati» solo mercato e catalog-first; nessun difetto di proiezione. Prossimo task: completare/verificare B1, poi B2.
+**X4 (DONE, 2026-12-04):** tutto su `dev` (fast-forward da `feature/x4-stores-prices`, che include il merge di OR10). Pacchetti B1–B6, F1–F5 con review finali [R7/R8 backend](../reviews/20261203-X4-final-backend-review.md), [R9 frontend](../reviews/20261203-X4-final-frontend-review.md), [verifica B3](../reviews/20261204-X4-B3-verification.md), [review F3 fase 2](../reviews/20261204-X4-F3-phase2-review.md). Handoff: [backend](20261203-X4-B3-fix.md), [frontend](20261203-X4-F3-fix.md), [accettazione X4.09](20261204-X4.09-acceptance.md) con [evidenza](../evidence/20261204-X4.09-acceptance.md): 10 scenari + upgrade da beta.1 PASS su stack isolato sintetico, browser 1366/375 chiaro/scuro; difetti D1–D7 corretti e riaccettati. Suite backend 729/729; frontend lint (con `routes:check` nginx↔routes) / typecheck / build verdi. Migrazioni nuove: `X4Retailers`, `X4PrintedMerchantKey`, `X4PrintedHandleStoreSearch` (non reversibili: rollback solo da backup, vedi RUNBOOK «Da 0.1.0-beta.1 a 0.1.0-beta.2»).
+
+**Non verificato:** screen reader reale, telefono fisico/PWA install, righe promozionali reali, scontrini reali (accettazione solo sintetica). Stack di prova `bbasket-x4acc` fermo con volumi e cartella privata `%LOCALAPPDATA%\bBasket\x4acc-20261204` conservati (rimuovere quando non servono).
+
+**Prossimi passi:** release `v0.1.0-beta.2` (prerelease da `main` = `dev`), aggiornamento ambiente personale con `Update-BBasket.ps1` (backup + rollback automatico). OR11 (issue #2 punto 3, `feature/or11-data-policy`) è di un'altra sessione, non integrato.
 
 ---
 
