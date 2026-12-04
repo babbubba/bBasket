@@ -181,7 +181,23 @@ public sealed class PrintedMerchantKeyMigrationTests
         }
         await using (var db = database.Context())
         {
-            Assert.Equal(StoreSearchText.Of(address, "Roma", "00100", null), (await db.Stores.AsNoTracking().SingleAsync(row => row.Id == storeId)).SearchText);
+            var filled = await db.Stores.AsNoTracking().SingleAsync(row => row.Id == storeId);
+            Assert.Equal((StoreSearchText.Of(address, "Roma", "00100", null), StoreSearchText.Version), (filled.SearchText, filled.SearchTextVersion));
+            Assert.Equal(0, (await RetailerKeyBackfill.RunAsync(db, default)).SearchTexts);
+        }
+        // B3 N2: a row computed by another version of the search rule (here a stale text) is recomputed once, then left alone.
+        await using (var db = database.Context())
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE catalog.stores SET search_text = 'STALE', search_text_version = 'search-v0/address-norm-v1' WHERE id = {storeId}");
+        await using (var db = database.Context())
+        {
+            var report = await RetailerKeyBackfill.RunAsync(db, default);
+            Assert.Equal((0, 0, 0, 1), (report.Chains, report.LegalEntities, report.Stores, report.SearchTexts));
+        }
+        await using (var db = database.Context())
+        {
+            var refreshed = await db.Stores.AsNoTracking().SingleAsync(row => row.Id == storeId);
+            Assert.Equal((StoreSearchText.Of(address, "Roma", "00100", null), StoreSearchText.Version), (refreshed.SearchText, refreshed.SearchTextVersion));
             Assert.Equal(0, (await RetailerKeyBackfill.RunAsync(db, default)).SearchTexts);
         }
         await using (var db = database.Context())

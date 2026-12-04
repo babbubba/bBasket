@@ -126,6 +126,59 @@ public sealed partial class RetailerProposalTests
         }
     }
 
+    // ---- B3 residual R7-L1: curator aliases, private overrides and retailer codes take only a verified store --------------
+
+    [PostgresFact]
+    public async Task Aliases_overrides_and_retailer_codes_refuse_a_suspended_store_or_chain()
+    {
+        var owner = await Fixture.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
+        using var b = await LoginAsync(Fixture.AccountB);
+        var sfx = Suffix();
+        var chain = await CreatedIdAsync(b, "/api/v1/catalog/retail-chains", new { canonicalName = $"Catena Alias Ferma {sfx}", country = "IT" });
+        var store = await CreatedIdAsync(b, "/api/v1/catalog/stores", new { chainId = chain, storeCode = "AF" + sfx[..4], address = $"Via Alias {sfx[..4]} 2" });
+        var product = await CreatedIdAsync(b, "/api/v1/catalog/products", new { canonicalName = $"Passata Alias {sfx}" });
+        var round = 0;
+        async Task<HttpResponseMessage[]> PostAllAsync()
+        {
+            round++;
+            return
+            [
+                await SendAsync(b, HttpMethod.Post, "/api/v1/catalog/aliases",
+                    new { chainId = chain, storeId = store, rawExample = $"PASSATA ALIAS {sfx} R{round}", productId = product }),
+                await SendAsync(a, HttpMethod.Post, "/api/v1/catalog/aliases/overrides",
+                    new { chainId = chain, storeId = store, rawText = $"PASSATA OVERRIDE {sfx} R{round}", productId = product }),
+                await SendAsync(b, HttpMethod.Post, "/api/v1/catalog/retailer-product-codes",
+                    new { chainId = chain, storeId = store, printedCode = $"AF{sfx[..4]}-{round}", productId = product })
+            ];
+        }
+        async Task AssertAllAsync(HttpStatusCode status, string? code)
+        {
+            foreach (var response in await PostAllAsync())
+                using (response)
+                {
+                    var body = await response.Content.ReadAsStringAsync();
+                    Assert.True(response.StatusCode == status, $"{response.RequestMessage!.RequestUri}: {body}");
+                    if (code is not null) Assert.Equal(code, JsonDocument.Parse(body).RootElement.GetProperty("code").GetString());
+                }
+        }
+        async Task SqlAsync(FormattableString sql)
+        {
+            await using var scope = Fixture.Services.CreateAsyncScope();
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<BasketDbContext>().Database.ExecuteSqlAsync(sql));
+        }
+
+        // A suspended store of a verified chain: same 422 as a store of another chain (the proposal path already answers so).
+        await SqlAsync($"UPDATE catalog.stores SET status = 'Conflicting', is_verified = FALSE WHERE id = {store}");
+        await AssertAllAsync(HttpStatusCode.UnprocessableEntity, "store_chain_mismatch");
+        // Reinstated, the same requests are accepted.
+        await SqlAsync($"UPDATE catalog.stores SET status = 'Verified', is_verified = TRUE WHERE id = {store}");
+        await AssertAllAsync(HttpStatusCode.Created, null);
+        // A verified store of a suspended chain: the chain itself is refused first.
+        await SqlAsync($"UPDATE catalog.retail_chains SET status = 'Conflicting' WHERE id = {chain}");
+        await AssertAllAsync(HttpStatusCode.UnprocessableEntity, "unknown_retail_chain");
+    }
+
     // ---- R8-L3: the legal entity of a proposed store operates in the store's country ------------------------------------
 
     [PostgresFact]
@@ -254,23 +307,91 @@ public sealed partial class RetailerProposalTests
         Assert.Equal(3, (await GetAsync(a, $"/api/v1/catalog/retail-chains?q={Uri.EscapeDataString($"Catena Pagina {sfx}")}&country=IT")).GetArrayLength());
     }
 
-    // ---- R8-L4: the store search predicate is served by the trigram index of the single search column -------------------
+    // ---- R8-L4 / B3 N1: the command the store search endpoint emits is served by the trigram index of the search column ---
 
     [PostgresFact]
-    public async Task The_store_search_predicate_can_use_the_trigram_index()
+    public async Task The_store_search_endpoint_emits_a_search_text_predicate_served_by_the_trigram_index()
     {
-        // The test table is tiny, so the planner would scan it anyway: sequential scans are disabled for this transaction only, to
-        // show that the predicate the search emits (LIKE '%word%' with an escape) is answerable from ix_stores_search_text_trgm.
+        var owner = await Fixture.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
+        // Two 3+ letter words, letters only (no civic folding), unique to this test so its command is told apart from any other.
+        var marker = string.Concat(Suffix().Select(c => (char)('k' + Convert.ToInt32(c.ToString(), 16))));
+        using var capture = new SearchCommandCapture(marker);
+        Npgsql.NpgsqlCommand? command = null;
+        // EF re-reads whether a diagnostic listener is enabled at most once per second: retry until the command is seen.
+        for (var attempt = 0; attempt < 5 && command is null; attempt++)
+        {
+            if (attempt > 0) await Task.Delay(TimeSpan.FromMilliseconds(1100));
+            Assert.Empty(await StoreSearchIdsAsync(a, $"cerca {marker}", null));
+            command = capture.Last;
+        }
+        Assert.NotNull(command);
+
+        // The predicate is on the single search column, once per query word ...
+        Assert.Equal(2, System.Text.RegularExpressions.Regex.Matches(command.CommandText, @"\bsearch_text\b""?\s+LIKE\s",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase).Count);
+        // ... and the command, as sent with its parameters, is answerable from ix_stores_search_text_trgm. The test table is tiny, so
+        // every way to read the stores except a bitmap index scan with an index condition is disabled for this transaction only: the
+        // plan then reads the stores through the search index or not at all (a disabled scan, and the assertion fails).
         await using var connection = new Npgsql.NpgsqlConnection(Fixture.Connection);
         await connection.OpenAsync();
         await using var transaction = await connection.BeginTransactionAsync();
-        await using (var off = new Npgsql.NpgsqlCommand("SET LOCAL enable_seqscan = off", connection, transaction)) await off.ExecuteNonQueryAsync();
-        await using var explain = new Npgsql.NpgsqlCommand(
-            "EXPLAIN SELECT id FROM catalog.stores WHERE search_text LIKE '%cerca%' ESCAPE '\\' AND search_text LIKE '%00100%' ESCAPE '\\'", connection, transaction);
+        foreach (var setting in new[] { "enable_seqscan", "enable_indexscan", "enable_indexonlyscan" })
+            await using (var off = new Npgsql.NpgsqlCommand($"SET LOCAL {setting} = off", connection, transaction)) await off.ExecuteNonQueryAsync();
+        await using var explain = new Npgsql.NpgsqlCommand("EXPLAIN " + command.CommandText, connection, transaction);
+        foreach (Npgsql.NpgsqlParameter parameter in command.Parameters) explain.Parameters.Add(parameter.Clone());
         var plan = new List<string>();
         await using (var reader = await explain.ExecuteReaderAsync())
             while (await reader.ReadAsync()) plan.Add(reader.GetString(0));
-        Assert.Contains(plan, line => line.Contains("ix_stores_search_text_trgm", StringComparison.Ordinal));
+        var text = string.Join('\n', plan);
+        Assert.Contains("ix_stores_search_text_trgm", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Seq Scan on stores", text, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// Copies the store search commands EF executes (DiagnosticListener "Microsoft.EntityFrameworkCore", CommandExecuting event) whose
+    /// parameters carry <c>marker</c>: the SQL text and parameters exactly as the endpoint sends them.
+    /// </summary>
+    private sealed class SearchCommandCapture : IObserver<System.Diagnostics.DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private static readonly string Executing = Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuting.Name!;
+        private readonly string marker;
+        private readonly List<IDisposable> subscriptions = [];
+        private readonly object gate = new();
+        private Npgsql.NpgsqlCommand? last;
+
+        public SearchCommandCapture(string marker)
+        {
+            this.marker = marker;
+            subscriptions.Add(System.Diagnostics.DiagnosticListener.AllListeners.Subscribe(this));
+        }
+
+        public Npgsql.NpgsqlCommand? Last { get { lock (gate) return last; } }
+
+        public void OnNext(System.Diagnostics.DiagnosticListener listener)
+        {
+            if (listener.Name != Microsoft.EntityFrameworkCore.DbLoggerCategory.Name) return;
+            lock (gate) subscriptions.Add(listener.Subscribe(this, name => name == Executing));
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Key != Executing || value.Value is not Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData { Command: Npgsql.NpgsqlCommand sent } ||
+                !sent.CommandText.Contains("search_text", StringComparison.Ordinal) ||
+                !sent.Parameters.Cast<Npgsql.NpgsqlParameter>().Any(row => row.Value is string pattern && pattern.Contains(marker, StringComparison.OrdinalIgnoreCase)))
+                return;
+            var copy = new Npgsql.NpgsqlCommand(sent.CommandText);
+            foreach (Npgsql.NpgsqlParameter parameter in sent.Parameters) copy.Parameters.Add(parameter.Clone());
+            lock (gate) last = copy;
+        }
+
+        public void OnCompleted() { }
+        public void OnError(Exception error) { }
+
+        public void Dispose()
+        {
+            lock (gate) foreach (var subscription in subscriptions) subscription.Dispose();
+        }
     }
 
     // ---- Helpers ------------------------------------------------------------------------------------------------

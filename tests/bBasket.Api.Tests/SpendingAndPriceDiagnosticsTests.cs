@@ -559,6 +559,80 @@ public sealed class SpendingAndPriceDiagnosticsTests(IdentityDatabase factory)
         await MarketPriceTests.AssertPriceInvariantsAsync(factory);
     }
 
+    // ---- B3 residual R7-L1 / N3: a verified store of a suspended chain is not a verified store anywhere ------------------
+
+    [PostgresFact]
+    public async Task A_verified_store_of_a_suspended_chain_is_unverified_for_spending_price_diagnostics_and_market_reads()
+    {
+        var owner = await factory.NewOwnerAsync();
+        var other = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
+        using var curator = await LoginAsync(factory.CuratorMember);
+        using var peer = await LoginAsync(other);
+        var sfx = Suffix();
+        var (chain, store) = await ChainAndStoreAsync(curator, sfx);
+        var (product, format) = await ProductAsync(curator, $"Pelati Catena Ferma {sfx}");
+        await DecideAsync(a, "Price", true);
+        const string period = "from=2031-09-01&to=2031-09-30";
+        var made = await MakeAsync(a, store, "Negozio Catena Ferma", "Via Ferma 5", "2031-09-02", "EUR", "3.00",
+            new Line($"PELATI {sfx}", "3.00", Product: product, Format: format));
+        var handle = PrintedMerchantKey.Handle(owner.WorkspaceId!.Value, PrintedMerchantKey.Of("Negozio Catena Ferma", "Via Ferma 5"))!;
+        JsonElement EurChains(JsonElement summary) => Currency(summary, "EUR").GetProperty("chains");
+        async Task<JsonElement> SourceAsync() => Assert.Single((await GetAsync(a, $"/api/v1/contributions/price-sources?receiptId={made.Receipt}&current=true"))
+            .GetProperty("items").EnumerateArray());
+        async Task<int> MarketCountAsync() => (await GetAsync(peer, $"/api/v1/market/prices?productId={product}")).GetProperty("observationCount").GetInt32();
+
+        // Before: a verified store of a verified chain, a published price that the market shows.
+        var before = await GetAsync(a, "/api/v1/spending/summary?" + period);
+        var verifiedChain = Assert.Single(EurChains(before).EnumerateArray());
+        Assert.Equal((chain, "Verified"), (verifiedChain.GetProperty("chainId").GetGuid(), verifiedChain.GetProperty("identity").GetString()));
+        Assert.Equal(new[] { made.Receipt }, Ids(await GetAsync(a, $"/api/v1/spending/receipts?{period}&chainId={chain}")));
+        var source = await SourceAsync();
+        Assert.Equal("Published", source.GetProperty("status").GetString());
+        Assert.Equal(1, await MarketCountAsync());
+
+        // The chain is suspended; the store record itself stays Verified.
+        await ExecuteAsync("UPDATE catalog.retail_chains SET status = 'Conflicting' WHERE id = @id", ("id", chain));
+
+        // Spending: the receipt falls back to its printed merchant group and leaves the chain and store drill-downs.
+        var during = await GetAsync(a, "/api/v1/spending/summary?" + period);
+        AssertGroupsAddUp(during);
+        var bucket = Assert.Single(EurChains(during).EnumerateArray());
+        Assert.Equal((JsonValueKind.Null, "Unverified"), (bucket.GetProperty("chainId").ValueKind, bucket.GetProperty("identity").GetString()));
+        var group = Assert.Single(bucket.GetProperty("stores").EnumerateArray());
+        Assert.Equal(("PrintedUnverified", handle, JsonValueKind.Null), (group.GetProperty("identity").GetString(), group.GetProperty("printedKey").GetString(),
+            group.GetProperty("storeId").ValueKind));
+        Assert.Equal(Currency(before, "EUR").GetProperty("totals").GetRawText(), Currency(during, "EUR").GetProperty("totals").GetRawText());
+        Assert.Empty(Ids(await GetAsync(a, $"/api/v1/spending/receipts?{period}&chainId={chain}")));
+        Assert.Empty(Ids(await GetAsync(a, $"/api/v1/spending/receipts?{period}&storeId={store}")));
+        var row = Assert.Single((await GetAsync(a, $"/api/v1/spending/receipts?{period}&printedGroup={Uri.EscapeDataString(handle)}")).GetProperty("items").EnumerateArray());
+        Assert.Equal((made.Receipt, "PrintedUnverified", store), (row.GetProperty("receiptId").GetGuid(), row.GetProperty("identity").GetString(), row.GetProperty("storeId").GetGuid()));
+        Assert.Equal(new[] { made.Receipt }, Ids(await GetAsync(a, $"/api/v1/spending/receipts?{period}&unknownStore=true")));
+
+        // Market (N3): the still-active observation of that store is not read while its chain is suspended.
+        Assert.Equal(0, await MarketCountAsync());
+
+        // Diagnostics: a source waiting on identity, with product and store present, waits for the curator (nothing to re-evaluate).
+        await ExecuteAsync("UPDATE personal.price_observation_sources SET status = 'PendingIdentity', reason = 'VerifiedIdentityRequired' WHERE id = @id",
+            ("id", source.GetProperty("id").GetGuid()));
+        var waiting = await SourceAsync();
+        Assert.Equal(("WaitForCuratorReview", false, false), (waiting.GetProperty("suggestedAction").GetString(),
+            waiting.GetProperty("missingProduct").GetBoolean(), waiting.GetProperty("missingStore").GetBoolean()));
+        Assert.Contains((await GetAsync(a, $"/api/v1/contributions/price-sources?receiptId={made.Receipt}")).GetProperty("summary").GetProperty("byReason").EnumerateArray(),
+            reason => reason.GetProperty("reason").GetString() == "VerifiedIdentityRequired" && reason.GetProperty("suggestedAction").GetString() == "WaitForCuratorReview");
+
+        // Reinstated: the source can be re-evaluated, is published again on the same observation, and every read is back.
+        await ExecuteAsync("UPDATE catalog.retail_chains SET status = 'Verified' WHERE id = @id", ("id", chain));
+        Assert.Equal("Reevaluate", (await SourceAsync()).GetProperty("suggestedAction").GetString());
+        var observations = (await ObservationsAsync(product)).Select(item => item.Id).Order().ToArray();
+        Assert.Equal(1, (await ReevaluateAsync(a, new { receiptIds = new[] { made.Receipt } })).GetProperty("changed").GetInt32());
+        Assert.Equal("Published", (await SourceAsync()).GetProperty("status").GetString());
+        Assert.Equal(observations, (await ObservationsAsync(product)).Select(item => item.Id).Order().ToArray());
+        Assert.Equal(1, await MarketCountAsync());
+        Assert.Equal(new[] { made.Receipt }, Ids(await GetAsync(a, $"/api/v1/spending/receipts?{period}&chainId={chain}")));
+        await MarketPriceTests.AssertPriceInvariantsAsync(factory);
+    }
+
     [PostgresFact]
     public async Task Reevaluation_racing_a_revocation_never_leaves_a_shared_price_without_consent()
     {
