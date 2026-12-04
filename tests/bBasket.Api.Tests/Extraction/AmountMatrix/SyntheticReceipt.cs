@@ -38,7 +38,7 @@ internal static class SyntheticReceipt
     [
         new(RowKind.Text, ["BOTTEGA LUNARIA S.R.L."]),
         new(RowKind.Text, ["VIA DEI PLATANI 12 - 40100 BOLOGNA"]),
-        new(RowKind.Text, ["P.IVA 09876543217"]),
+        new(RowKind.Text, ["P.IVA 09876543210"]),
         new(RowKind.Text, ["DOCUMENTO COMMERCIALE"]),
         new(RowKind.Text, ["di vendita o prestazione"]),
         new(RowKind.Header, ["DESCRIZIONE", "IVA", "Prezzo(€)"]),
@@ -68,7 +68,7 @@ internal static class SyntheticReceipt
             .Select(item => new TruthItem(item.row.Cells[0], item.row.Cells[1].Length == 0 ? null : item.row.Cells[1], item.row.Cells[2],
                 item.row.Cells[2].StartsWith('-') ? "Discount" : "Item", item.index)).ToArray();
         TruthAmount Pair(string label) => new(label, Rows[RowOf(label)].Cells[1], RowOf(label));
-        return new Truth(Rows[0].Cells[0], Rows[1].Cells[0], "09876543217", "21-11-2026", "09:37", "0178-0033", items,
+        return new Truth(Rows[0].Cells[0], Rows[1].Cells[0], "09876543210", "21-11-2026", "09:37", "0178-0033", items,
             Pair("TOTALE COMPLESSIVO"), [Pair("DI CUI IVA")], Pair("PAGAMENTO CARTA"), "Card");
 
         static int RowOf(string label) => Array.FindIndex(Rows, row => row.Kind == RowKind.Pair && row.Cells[0] == label);

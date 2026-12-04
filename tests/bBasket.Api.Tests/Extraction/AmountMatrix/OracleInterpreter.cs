@@ -22,6 +22,16 @@ internal enum OracleQuirk
     DiscountAsNote = 1,
     /// <summary>Every Item answers amount = null (the model sees the price in the shown text but no token lists it).</summary>
     NullItemAmounts = 2,
+    /// <summary>EVR1: the first Item row is skipped (no event at all).</summary>
+    SkipFirstItem = 4,
+    /// <summary>EVR1: the table header is cited as an Item with the first money token after it (the first item's price).</summary>
+    HeaderAsItem = 8,
+    /// <summary>EVR1: the first Item row is cited as an Info event (no amount) instead of an Item.</summary>
+    FirstItemAsInfo = 16,
+    /// <summary>EVR1: the second Item repeats the first Item's citation (same fragments, same amount token).</summary>
+    DoubleCitation = 32,
+    /// <summary>EVR1: the first Item takes the amount token printed on the second Item's row ("both" also cites that row).</summary>
+    NeighbourAmount = 64,
 }
 
 /// <summary>
@@ -75,8 +85,27 @@ internal static class OracleInterpreter
             return null;
         }
 
+        var firstItem = truth.Items.First(item => item.Kind == "Item");
+        var secondItem = truth.Items.Where(item => item.Kind == "Item").Skip(1).First();
+        (List<string> Refs, string? Amount)? firstCitation = null;
+        if (quirks.HasFlag(OracleQuirk.HeaderAsItem) &&
+            fragments.FirstOrDefault(fragment => fragment.Role == "header" || Norm(fragment.Text).StartsWith("DESCRIZIONE", StringComparison.Ordinal)) is { } header)
+        {
+            var stolen = FindToken(firstItem.Price, ["money"], header.Index);
+            if (stolen is { } s) usedTokens.Add(s.Token.Id);
+            var refs = new List<string> { header.Id };
+            if (both && stolen is { } other && other.Fragment.Id != header.Id) refs.Add(other.Fragment.Id);
+            decisions.Add(new("HEADER", header.Id, stolen?.Token.Id, stolen?.Fragment.Id, "table header cited as an Item (quirk)"));
+            events.Add(Event("Item", refs, stolen?.Token.Id, null, null));
+        }
+
         foreach (var item in truth.Items)
         {
+            if (item == firstItem && quirks.HasFlag(OracleQuirk.SkipFirstItem))
+            {
+                decisions.Add(new(item.Desc, null, null, null, "row skipped (quirk)"));
+                continue;
+            }
             var desc = FindLabel(item.Desc);
             if (desc is null)
             {
@@ -90,8 +119,21 @@ internal static class OracleInterpreter
                 events.Add(Event("Note", [desc.Id], null, null, null));
                 continue;
             }
+            if (item == firstItem && quirks.HasFlag(OracleQuirk.FirstItemAsInfo))
+            {
+                decisions.Add(new(item.Desc, desc.Id, null, null, "item row cited as Info (quirk)"));
+                events.Add(Event("Info", [desc.Id], null, null, null));
+                continue;
+            }
+            if (item == secondItem && quirks.HasFlag(OracleQuirk.DoubleCitation) && firstCitation is { } repeated)
+            {
+                decisions.Add(new(item.Desc, repeated.Refs[0], repeated.Amount, null, "repeats the first item's citation (quirk)"));
+                events.Add(Event("Item", repeated.Refs, repeated.Amount, null, null));
+                continue;
+            }
             var nullAmount = item.Kind == "Item" && quirks.HasFlag(OracleQuirk.NullItemAmounts);
-            var amount = nullAmount ? null : FindToken(item.Price, ["money"], desc.Index);
+            var price = item == firstItem && quirks.HasFlag(OracleQuirk.NeighbourAmount) ? secondItem.Price : item.Price;
+            var amount = nullAmount ? null : FindToken(price, ["money"], desc.Index);
             if (amount is { } a) usedTokens.Add(a.Token.Id);
             var vat = item.Vat is null ? null : FindToken(item.Vat, ["rate"], desc.Index);
             if (vat is { } v) usedTokens.Add(v.Token.Id);
@@ -105,6 +147,7 @@ internal static class OracleInterpreter
                 amount is null ? nullAmount ? "amount answered null (quirk)" : "no listed token with this price: amount null"
                     : amount.Value.Fragment.Id == desc.Id ? "amount token in the description fragment" : $"amount token in another fragment ({amount.Value.Fragment.Id})"));
             events.Add(Event(item.Kind, refs, amount?.Token.Id, vat?.Token.Id, null));
+            if (item == firstItem) firstCitation = (refs, amount?.Token.Id);
         }
 
         JsonObject? AmountFact(TruthAmount fact, string subject, string kind, string? method)

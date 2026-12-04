@@ -35,7 +35,7 @@ internal static class ReceiptExtractionWireMapper
                 row.Amount, row.Kind, row.Inclusion, row.PromotionKind, [])).ToArray(),
             value.Payments.Select(row => new AiReceiptPayment(row.FragmentIds, row.Method, row.Amount, row.Tendered,
                 row.Change, row.RawText, [])).ToArray(),
-            value.Warnings, value.Anomalies);
+            value.Warnings, value.Anomalies, value.SpatialRule);
     }
 
     private static Dictionary<string, string> DeriveKinds(AiReceiptWireExtraction value,

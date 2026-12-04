@@ -445,7 +445,9 @@
     }
   ],
   "Payments": [],
-  "Warnings": [],
+  "Warnings": [
+    "UncitedTextOnAmountRow"
+  ],
   "Anomalies": [
     {
       "Code": "UncoveredAmount",
@@ -459,5 +461,6 @@
       ],
       "Reason": "UncoveredPrintedAmount"
     }
-  ]
+  ],
+  "SpatialRule": "spatial-v2"
 }

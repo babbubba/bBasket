@@ -22,7 +22,7 @@ internal sealed record RowResult(string Subject, string Printed, string Group, R
 /// <summary>Everything one experiment (scenario x oracle mode) produced.</summary>
 internal sealed record RunResult(string Scenario, string Mode, string Description, int TranscriberCalls, int Segments, IReadOnlyList<RowResult> Rows,
     string LedgerStatus, decimal? ComputedDue, decimal? DeclaredTotal, IReadOnlyList<string> Anomalies, IReadOnlyList<string> Warnings,
-    bool Incomplete, string? Failure)
+    bool Incomplete, string? Failure, IReadOnlyList<string>? ForeignVerified = null)
 {
     public string Id => $"{Scenario}/{Mode}";
     public int Count(RowOutcome outcome) => Rows.Count(row => row.Outcome == outcome);
@@ -70,7 +70,7 @@ internal static class AmountMatrixPipeline
         var fragments = new List<AiReceiptWireFragment>();
         var anomalies = new List<ReceiptAnomaly>();
         var warnings = new SortedSet<string>(StringComparer.Ordinal);
-        string? total = null, failure = null;
+        string? total = null, totalFragment = null, failure = null;
         var incomplete = false;
         AiReceiptExtraction? checkpoint = null;
         var segments = ReceiptExtractionTiles.Plan(page);
@@ -94,15 +94,37 @@ internal static class AmountMatrixPipeline
             anomalies.AddRange(wire.Anomalies ?? []);
             warnings.UnionWith(wire.Warnings);
             incomplete |= wire.Coverage.Incomplete;
-            total ??= wire.Document.Total;
+            if (total is null && wire.Document.Total is not null) (total, totalFragment) = (wire.Document.Total, wire.Document.Evidence.Total);
         }
 
-        var assembled = new Assembled(lines, adjustments, payments, fragments, anomalies, total, height, SyntheticReceipt.Size(scenario.Tall).Pitch);
+        var assembled = new Assembled(lines, adjustments, payments, fragments, anomalies, total, height, SyntheticReceipt.Size(scenario.Tall).Pitch,
+            totalFragment);
         var rows = failure is not null && checkpoint is null ? LostRows(truth, failure) : Classify(truth, assembled);
         var ledger = checkpoint is null ? null : Ledger(checkpoint, total);
         return new RunResult(scenario.Name, mode, scenario.Description, transcriberCalls, segments.Count, rows,
             ledger?.Result.Status.ToString() ?? "n/a", ledger?.Result.ComputedDue, ledger?.Declared,
-            anomalies.Select(anomaly => $"{anomaly.Code}/{anomaly.Reason}").ToArray(), warnings.ToArray(), incomplete, failure);
+            anomalies.Select(anomaly => $"{anomaly.Code}/{anomaly.Reason}").ToArray(), warnings.ToArray(), incomplete, failure,
+            ForeignVerified(truth, assembled));
+    }
+
+    /// <summary>
+    /// EVR1 invariant: every Verified line amount is printed on the line's own printed row. Lists the Verified lines whose amount
+    /// fragment lies on another printed row, or that match no row of the truth (a header cited as an Item).
+    /// </summary>
+    private static List<string> ForeignVerified(Truth truth, Assembled result)
+    {
+        var violations = new List<string>();
+        foreach (var line in result.Lines.Where(line => line.AmountAssociation == nameof(AiAmountAssociation.Verified) && line.LineAmount is not null))
+        {
+            var item = truth.Items.FirstOrDefault(item => StartsWith(line.RawText, item.Desc));
+            var value = Parse(line.LineAmount);
+            var source = result.Fragments.FirstOrDefault(fragment => line.FragmentIds.Contains(fragment.FragmentId) &&
+                ReceiptEvidence.Read(fragment.RawText).Any(token => token.Form == "money" && token.Value == value));
+            if (item is null) violations.Add($"line {line.Sequence} '{line.RawText}' matches no printed item and is Verified");
+            else if (source?.Bbox is { } box && IsForeign(box, item.Row, result))
+                violations.Add($"{item.Desc}: Verified amount {line.LineAmount} printed on another row ({source.FragmentId})");
+        }
+        return violations;
     }
 
     private static (int Width, int Height) Size(byte[] jpeg)
@@ -116,7 +138,7 @@ internal static class AmountMatrixPipeline
 
     private sealed record Assembled(IReadOnlyList<AiReceiptWireLine> Lines, IReadOnlyList<AiReceiptWireAdjustment> Adjustments,
         IReadOnlyList<AiReceiptWirePayment> Payments, IReadOnlyList<AiReceiptWireFragment> Fragments, IReadOnlyList<ReceiptAnomaly> Anomalies,
-        string? Total, int PageHeight, int Pitch);
+        string? Total, int PageHeight, int Pitch, string? TotalFragment);
 
     private static List<RowResult> LostRows(Truth truth, string failure)
         => [.. truth.Items.Select(item => new RowResult(item.Desc, item.Price, "Items", RowOutcome.Lost, "n/a", null, failure)),
@@ -162,7 +184,14 @@ internal static class AmountMatrixPipeline
             var anomalyName = anomaly is null ? null : $"{anomaly.Code}/{anomaly.Reason}";
             RowResult Row(RowOutcome outcome, string association, string detail) => new(item.Desc, item.Price, "Items", outcome, association, anomalyName, detail);
 
-            if (matches.Count > 1) { rows.Add(Row(RowOutcome.Duplicated, "n/a", $"{matches.Count} accepted events")); continue; }
+            if (matches.Count > 1)
+            {
+                // The same row accepted twice is explicit only when an anomaly names it and no copy is Verified (EVR1 B1 c).
+                rows.Add(anomaly is not null && matches.All(match => match.Association != nameof(AiAmountAssociation.Verified))
+                    ? Row(RowOutcome.Flagged, "n/a", $"{matches.Count} accepted events, anomaly, none verified")
+                    : Row(RowOutcome.Duplicated, "n/a", $"{matches.Count} accepted events"));
+                continue;
+            }
             if (matches.Count == 0)
             {
                 var attached = result.Lines.Any(line => line.AnnotationFragmentIds?.Intersect(descIds).Any() == true);
@@ -178,7 +207,16 @@ internal static class AmountMatrixPipeline
                     : Row(RowOutcome.Lost, shown, "event without amount, no anomaly"));
                 continue;
             }
-            if (Parse(amount) != value) { rows.Add(Row(RowOutcome.Mis, shown, $"wrong value {amount}")); continue; }
+            if (Parse(amount) != value)
+            {
+                // A wrong value is silent only without a mark: Unverified/Conflict or a naming anomaly keeps it out of the market and the
+                // ledger (EVR1: an interpreter taking the neighbour row's amount).
+                rows.Add(shown is nameof(AiAmountAssociation.Unverified) or nameof(AiAmountAssociation.Conflict)
+                    ? Row(RowOutcome.ForeignUnverified, shown, $"wrong value {amount}, flagged")
+                    : anomaly is not null ? Row(RowOutcome.Flagged, shown, $"wrong value {amount}; anomaly")
+                    : Row(RowOutcome.Mis, shown, $"wrong value {amount}"));
+                continue;
+            }
             // The amount's source fragment is the one of the event that prints the price. Foreign = its box is nearer to another printed row.
             var source = result.Fragments.Where(fragment => fragmentIds.Contains(fragment.FragmentId) &&
                 OracleInterpreter.PrintedIn(fragment.RawText, item.Price)).FirstOrDefault();
@@ -194,7 +232,13 @@ internal static class AmountMatrixPipeline
         var totalAnomaly = Naming(totalIds, null, "Total");
         var totalName = totalAnomaly is null ? null : $"{totalAnomaly.Code}/{totalAnomaly.Reason}";
         var documentTotal = Parse(result.Total);
-        rows.Add(documentTotal == totalValue ? new("TOTAL", truth.Total.Amount, "Footer", RowOutcome.Assembled, "n/a", totalName, "declared total")
+        // EVR1: the total and the payment are checked for their source row too (the payment prints the same amount as the total).
+        var totalSource = result.Fragments.FirstOrDefault(fragment => fragment.FragmentId == result.TotalFragment &&
+            OracleInterpreter.PrintedIn(fragment.RawText, truth.Total.Amount));
+        var totalForeign = totalSource?.Bbox is { } totalBox && IsForeign(totalBox, truth.Total.Row, result);
+        rows.Add(documentTotal == totalValue && totalForeign
+                ? new("TOTAL", truth.Total.Amount, "Footer", RowOutcome.Mis, "n/a", totalName, $"total taken from another row ({totalSource!.FragmentId})")
+            : documentTotal == totalValue ? new("TOTAL", truth.Total.Amount, "Footer", RowOutcome.Assembled, "n/a", totalName, "declared total")
             : documentTotal is not null ? new("TOTAL", truth.Total.Amount, "Footer", RowOutcome.Mis, "n/a", totalName, $"wrong total {result.Total}")
             : totalAnomaly is not null ? new("TOTAL", truth.Total.Amount, "Footer", RowOutcome.Flagged, "n/a", totalName, "no total; anomaly")
             : new("TOTAL", truth.Total.Amount, "Footer", RowOutcome.Lost, "n/a", null, "no total, no anomaly"));
@@ -203,8 +247,12 @@ internal static class AmountMatrixPipeline
         var paymentIds = RowFragments(truth.Payment.Label, null);
         var paymentAnomaly = Naming(paymentIds, null, "AppliedPayment");
         var paymentName = paymentAnomaly is null ? null : $"{paymentAnomaly.Code}/{paymentAnomaly.Reason}";
-        rows.Add(result.Payments.Any(payment => Parse(payment.Amount) == paymentValue)
-            ? new("PAYMENT", truth.Payment.Amount, "Footer", RowOutcome.Assembled, "n/a", paymentName, "applied payment")
+        bool OwnRow(AiReceiptWirePayment payment) => !result.Fragments.Any(fragment => payment.FragmentIds.Contains(fragment.FragmentId) &&
+            OracleInterpreter.PrintedIn(fragment.RawText, truth.Payment.Amount) && fragment.Bbox is { } box && IsForeign(box, truth.Payment.Row, result));
+        var paid = result.Payments.Where(payment => Parse(payment.Amount) == paymentValue).ToArray();
+        rows.Add(paid.Length > 0 && !paid.Any(OwnRow)
+                ? new("PAYMENT", truth.Payment.Amount, "Footer", RowOutcome.Mis, "n/a", paymentName, "payment taken from another row")
+            : paid.Length > 0 ? new("PAYMENT", truth.Payment.Amount, "Footer", RowOutcome.Assembled, "n/a", paymentName, "applied payment")
             : result.Payments.Count > 0 ? new("PAYMENT", truth.Payment.Amount, "Footer", RowOutcome.Mis, "n/a", paymentName, "wrong payment amount")
             : paymentAnomaly is not null ? new("PAYMENT", truth.Payment.Amount, "Footer", RowOutcome.Flagged, "n/a", paymentName, "no payment; anomaly")
             : new("PAYMENT", truth.Payment.Amount, "Footer", RowOutcome.Lost, "n/a", null, "no payment, no anomaly"));

@@ -11,8 +11,9 @@ internal sealed record Scenario(string Name, string Description, bool Tall, bool
     OracleQuirk Quirks = OracleQuirk.None);
 
 /// <summary>
-/// The 16 scenarios of the offline diagnostic (each run with both oracle modes = 32 experiments) plus three custom cases:
-/// ROT (prices paired with the wrong row), DNOTE (discount read as a Note), NULLAMT (amount null with split cells).
+/// The 16 scenarios of the offline diagnostic (each run with both oracle modes = 32 experiments) plus custom cases:
+/// ROT (prices paired with the wrong row), DNOTE (discount read as a Note), NULLAMT (amount null with split cells), and the EVR1
+/// interpreter mistakes SKIP, HDR, INFO, DUP/DUPS, NEIGH/NEIGHS.
 /// </summary>
 internal static class TranscriberAnswers
 {
@@ -93,7 +94,22 @@ internal static class TranscriberAnswers
         new("DNOTE", "H1 layout; the interpreter cites the discount row as a Note", false, false, false, Json("H1", true, false), OracleQuirk.DiscountAsNote),
         new("NULLAMT", "split cells with boxes; the interpreter answers amount = null for every Item", false, false, false, Json("H2", true, false),
             OracleQuirk.NullItemAmounts),
+        // EVR1: an interpreter that errs (the assembler must name or contain every mistake, never accept it silently).
+        new("SKIP", "H0; the interpreter skips the first item row", false, false, false, Json("H0", true, false), OracleQuirk.SkipFirstItem),
+        new("HDR", "split cells; the interpreter cites the table header as an Item with the first price", false, false, false, Json("H2", true, false),
+            OracleQuirk.HeaderAsItem),
+        new("INFO", "H0; the interpreter cites the first item row as Info", false, false, false, Json("H0", true, false), OracleQuirk.FirstItemAsInfo),
+        new("DUP", "H0; the second item repeats the first item's citation", false, false, false, Json("H0", true, false), OracleQuirk.DoubleCitation),
+        new("DUPS", "split cells; the second item repeats the first item's citation", false, false, false, Json("H2", true, false),
+            OracleQuirk.DoubleCitation),
+        new("NEIGH", "H0; the first item takes the amount printed on the next row", false, false, false, Json("H0", true, false),
+            OracleQuirk.NeighbourAmount),
+        new("NEIGHS", "split cells; the first item takes the amount printed on the next row", false, false, false, Json("H2", true, false),
+            OracleQuirk.NeighbourAmount),
     ];
+
+    /// <summary>Names of the custom cases (not part of the 16 scenarios of the offline diagnostic).</summary>
+    public static readonly string[] Custom = ["ROT", "DNOTE", "NULLAMT", "SKIP", "HDR", "INFO", "DUP", "DUPS", "NEIGH", "NEIGHS"];
 
     public static Scenario Get(string name) => All.Single(scenario => scenario.Name == name);
 }

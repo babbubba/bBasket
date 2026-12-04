@@ -58,6 +58,21 @@ internal static class Expectations
             // D3: amount null on a verified visual row holding one unused money token: recovered.
             E("NULLAMT", "both", why: "amount null, price on the verified visual row"),
             E("NULLAMT", "desc", why: "amount null, price on the verified visual row"),
+            // EVR1: interpreter mistakes. The row it gets wrong is named (anomaly) or kept out of the market (Unverified/Conflict).
+            E("SKIP", "both", OrFlagged, why: "skipped row: its amount must be named"),
+            E("SKIP", "desc", OrFlagged, why: "skipped row: its amount must be named"),
+            E("HDR", "both", OrFlaggedOrForeign, why: "header cited as an Item"),
+            E("HDR", "desc", OrFlaggedOrForeign, why: "header cited as an Item"),
+            E("INFO", "both", OrFlagged, why: "item row absorbed by an Info event"),
+            E("INFO", "desc", OrFlagged, why: "item row absorbed by an Info event"),
+            E("DUP", "both", OrFlagged, why: "one row cited by two items"),
+            E("DUP", "desc", OrFlagged, why: "one row cited by two items"),
+            E("DUPS", "both", OrFlagged, why: "one row cited by two items"),
+            E("DUPS", "desc", OrFlagged, why: "one row cited by two items"),
+            E("NEIGH", "both", OrFlaggedOrForeign, why: "amount taken from the next row"),
+            E("NEIGH", "desc", OrFlaggedOrForeign, why: "amount taken from the next row"),
+            E("NEIGHS", "both", OrFlaggedOrForeign, why: "amount taken from the next row"),
+            E("NEIGHS", "desc", OrFlaggedOrForeign, why: "amount taken from the next row"),
         };
         return [.. TranscriberAnswers.All.SelectMany(scenario => OracleModes.All.Select(mode =>
             overrides.SingleOrDefault(item => item.Scenario == scenario.Name && item.Mode == mode) ?? E(scenario.Name, mode)))];
