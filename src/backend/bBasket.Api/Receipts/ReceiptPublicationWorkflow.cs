@@ -88,6 +88,7 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
                     Relation = Enum.Parse<LineageRelation>(row.Relation!), Reason = row.Reason!
                 });
             }
+            await LinkAmountAttestationsAsync(draft.Id, revision.Id, publishedLines, token);
             await prices.RevisionPublishedAsync(revision, publishedLines, now, token);
             fenced = await ProcessingJobStore.FenceReceiptAsync(db, receipt.Id, draft.Id, now, token);
             FinishDraft(draft, ReceiptDraftStatus.Published, now);
@@ -291,6 +292,21 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
                 Reason = ReceiptInput.Text(row.Reason, 400) ?? throw new ReceiptApiException(422, "lineage_reason_required")
             };
         }).OrderBy(row => row.OldLineIdentityId).ThenBy(row => row.NewLineIdentityId).ToArray();
+    }
+
+    /// <summary>
+    /// ADR-36 audit: the amount attestations of the confirmed draft whose line is published still Attested (the owner did not change
+    /// the amount afterwards) are linked, once, to the revision that publishes them. Rows of other drafts and rows already linked
+    /// are never touched; the rest of the row is immutable (database trigger).
+    /// </summary>
+    private async Task LinkAmountAttestationsAsync(Guid draftId, Guid revisionId, ReceiptLineVersion[] publishedLines, CancellationToken ct)
+    {
+        var attested = publishedLines.Where(line => line.AmountAssociation == bBasket.Domain.Pricing.LineAmountAssociation.Attested)
+            .Select(line => line.LineIdentityId).ToHashSet();
+        if (attested.Count == 0) return;
+        var rows = await db.ReceiptAmountAttestationAudits.Where(row => row.DraftId == draftId && row.RevisionId == null).ToListAsync(ct);
+        foreach (var row in rows.Where(row => attested.Contains(row.LineIdentityId))) row.RevisionId = revisionId;
+        await db.SaveChangesAsync(ct);
     }
 
     private void AddAudit(Receipt receipt, ReceiptDraft? draft, Guid? revisionId, ReceiptLifecycleAction action,

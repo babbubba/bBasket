@@ -3043,6 +3043,69 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptAmountAttestationAudit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("ActorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("actor_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Decision")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("decision");
+
+                    b.Property<Guid>("DraftId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("draft_id");
+
+                    b.Property<long>("DraftVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("draft_version");
+
+                    b.Property<Guid>("LineIdentityId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("line_identity_id");
+
+                    b.Property<Guid>("ReceiptId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("receipt_id");
+
+                    b.Property<Guid?>("RevisionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("revision_id");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "ActorId");
+
+                    b.HasIndex("WorkspaceId", "ReceiptId", "RevisionId");
+
+                    b.HasIndex("WorkspaceId", "ReceiptId", "DraftId", "DraftVersion")
+                        .IsUnique();
+
+                    b.ToTable("receipt_amount_attestation_audit", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_receipt_amount_attestation_audit_decision", "decision IN ('Attested')");
+
+                            t.HasCheckConstraint("ck_receipt_amount_attestation_audit_version", "draft_version > 0");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptDraft", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5178,6 +5241,31 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasPrincipalKey("WorkspaceId", "ReceiptId", "Id")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_receipts_working_draft");
+                });
+
+            modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptAmountAttestationAudit", b =>
+                {
+                    b.HasOne("bBasket.Infrastructure.Persistence.WorkspaceAccess", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ActorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_receipt_amount_attestation_audit_actor");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ReceiptDraft", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReceiptId", "DraftId")
+                        .HasPrincipalKey("WorkspaceId", "ReceiptId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_receipt_amount_attestation_audit_draft");
+
+                    b.HasOne("bBasket.Infrastructure.Persistence.ReceiptRevision", null)
+                        .WithMany()
+                        .HasForeignKey("WorkspaceId", "ReceiptId", "RevisionId")
+                        .HasPrincipalKey("WorkspaceId", "ReceiptId", "Id")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_receipt_amount_attestation_audit_revision");
                 });
 
             modelBuilder.Entity("bBasket.Infrastructure.Persistence.ReceiptDraft", b =>

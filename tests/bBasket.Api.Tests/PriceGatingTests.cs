@@ -320,6 +320,198 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
         finally { await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync(); }
     }
 
+    // ---- Persisted audit of the manual amount confirmations (ADR-36) ---------------------------------------------
+
+    [PostgresFact]
+    public async Task An_attestation_writes_one_audit_row_once_and_the_confirmation_links_it_to_its_revision_only_once()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        try
+        {
+            var first = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(first, LineAmountAssociation.Unverified);
+            var (revision, receiptVersion) = await ConfirmAsync(a, first);
+            var next = await ReviseAsync(a, first, receiptVersion);
+            Assert.Empty(await AuditAsync(first.Receipt));
+
+            var key = Guid.NewGuid().ToString("N");
+            var before = DateTimeOffset.UtcNow;
+            using (var attested = await AttestAsync(a, next, next.Version, key)) Assert.Equal(HttpStatusCode.OK, attested.StatusCode);
+            var after = DateTimeOffset.UtcNow;
+
+            var row = Assert.Single(await AuditAsync(first.Receipt));
+            Assert.Equal((factory.AccountA.WorkspaceId, factory.AccountA.Id, next.Id, next.Version + 1, next.Line, AmountAttestationDecision.Attested, (Guid?)null),
+                ((Guid?)row.WorkspaceId, row.ActorId, row.DraftId, row.DraftVersion, row.LineIdentityId, row.Decision, row.RevisionId));
+            Assert.InRange(row.CreatedAt, before.AddSeconds(-1), after.AddSeconds(1));
+
+            // Replay with the same key and a new attestation of the attested line add nothing.
+            using (var replay = await AttestAsync(a, next, next.Version, key)) Assert.Equal(HttpStatusCode.OK, replay.StatusCode);
+            using (var again = await AttestAsync(a, next, next.Version + 1)) Assert.False((await BodyAsync(again)).GetProperty("changed").GetBoolean());
+            Assert.Equal(row.Id, Assert.Single(await AuditAsync(first.Receipt)).Id);
+
+            // The structured log keeps its event, with ids and time only: no amount, no description.
+            var logged = Assert.Single(factory.AttestationLog.For(first.Receipt));
+            Assert.Equal(new[] { "ActorId", "At", "DraftId", "LineIdentityId", "ReceiptId" },
+                logged.State.Keys.Where(name => name != "{OriginalFormat}").Order(StringComparer.Ordinal).ToArray());
+            Assert.DoesNotContain(catalog.Name, logged.Message, StringComparison.Ordinal);
+
+            // Confirming the draft links the row, once, to the revision that publishes the attested line.
+            var (second, receiptVersion2) = await ConfirmAsync(a, next with { Version = next.Version + 1 }, basePublishedRevisionId: revision);
+            Assert.NotEqual(revision, second);
+            Assert.Equal(second, Assert.Single(await AuditAsync(first.Receipt)).RevisionId);
+
+            // The next revision draft inherits the Attested line without a new attestation: no new row, the old link stays.
+            var third = await ReviseAsync(a, next, receiptVersion2);
+            await ConfirmAsync(a, third, basePublishedRevisionId: second);
+            var linked = Assert.Single(await AuditAsync(first.Receipt));
+            Assert.Equal((row.Id, (Guid?)second), (linked.Id, linked.RevisionId));
+
+            // The database keeps the row append-only: nothing changes, not even the link once it is set.
+            foreach (var change in new[] { "SET actor_id = workspace_id", "SET draft_version = draft_version + 1", "SET revision_id = NULL", "SET created_at = now()" })
+            {
+                var refused = await Assert.ThrowsAsync<PostgresException>(() =>
+                    ExecuteAsync($"UPDATE personal.receipt_amount_attestation_audit {change} WHERE id = @id", ("id", row.Id)));
+                Assert.Equal("ck_receipt_amount_attestation_audit_immutable", refused.ConstraintName);
+            }
+        }
+        finally { await WithdrawLeftoversAsync(); }
+    }
+
+    [PostgresFact]
+    public async Task Refused_and_no_op_attestations_write_no_audit_row()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        using var peer = await LoginAsync(factory.PeerWorkspace);
+        var catalog = await SetupCatalogAsync(b);
+        try
+        {
+            var draft = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Unverified);
+            using (var foreign = await AttestAsync(peer, draft, draft.Version)) Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+            using (var stale = await AttestAsync(a, draft, draft.Version + 7)) Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+            using (var unversioned = await AttestAsync(a, draft, null)) Assert.Equal((HttpStatusCode)428, unversioned.StatusCode);
+            using (var unknownLine = await AttestAsync(a, draft with { Line = Guid.NewGuid() }, draft.Version)) Assert.Equal(HttpStatusCode.NotFound, unknownLine.StatusCode);
+
+            // amount_attestation_not_required (Verified) and amount_required (Conflict without an amount).
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Verified);
+            using (var notRequired = await AttestAsync(a, draft, draft.Version)) Assert.Equal(HttpStatusCode.Conflict, notRequired.StatusCode);
+            await ExecuteAsync("""
+                UPDATE personal.receipt_line_versions SET amount_association = 'Conflict', manual_line_amount = NULL, printed_amount = NULL
+                WHERE snapshot_id = @draft AND NOT is_published
+                """, ("draft", draft.Id));
+            using (var missing = await AttestAsync(a, draft, draft.Version)) Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+
+            // An attestation of an already eligible (Manual) line is a no-op as well.
+            var manual = await NewReceiptAsync(a, catalog);
+            using (var noOp = await AttestAsync(a, manual, manual.Version)) Assert.False((await BodyAsync(noOp)).GetProperty("changed").GetBoolean());
+
+            Assert.Empty(await AuditAsync(draft.Receipt));
+            Assert.Empty(await AuditAsync(manual.Receipt));
+            Assert.Empty(factory.AttestationLog.For(draft.Receipt));
+            Assert.Empty(factory.AttestationLog.For(manual.Receipt));
+        }
+        finally { await WithdrawLeftoversAsync(); }
+    }
+
+    [PostgresFact]
+    public async Task A_cancelled_draft_or_a_changed_amount_keeps_the_audit_row_without_a_revision()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        try
+        {
+            // Cancelled draft: the row stays, never linked.
+            var first = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(first, LineAmountAssociation.Unverified);
+            var (revision, receiptVersion) = await ConfirmAsync(a, first);
+            var cancelled = await ReviseAsync(a, first, receiptVersion);
+            using (var attested = await AttestAsync(a, cancelled, cancelled.Version)) Assert.Equal(HttpStatusCode.OK, attested.StatusCode);
+            long afterCancel;
+            using (var cancel = await SendAsync(a, HttpMethod.Post, $"/api/v1/receipts/{first.Receipt}/drafts/{cancelled.Id}/cancel",
+                       new { reason = "Synthetic cancel" }, cancelled.Version + 1))
+            {
+                Assert.True(cancel.StatusCode == HttpStatusCode.OK, await cancel.Content.ReadAsStringAsync());
+                afterCancel = (await BodyAsync(cancel)).GetProperty("receiptVersion").GetInt64();
+            }
+            var kept = Assert.Single(await AuditAsync(first.Receipt));
+            Assert.Equal((cancelled.Id, (Guid?)null), (kept.DraftId, kept.RevisionId));
+
+            // Attested, then the owner changes the amount (Manual): the published line is no longer Attested, so no link.
+            var edited = await ReviseAsync(a, first, afterCancel);
+            using (var attested = await AttestAsync(a, edited, edited.Version)) Assert.Equal(HttpStatusCode.OK, attested.StatusCode);
+            edited = await ResaveAsync(a, catalog, edited with { Version = edited.Version + 1 }, "3.50");
+            Assert.Equal("Manual", (await LineAsync(a, edited)).GetProperty("amountAssociation").GetString());
+            await ConfirmAsync(a, edited, basePublishedRevisionId: revision);
+            var rows = await AuditAsync(first.Receipt);
+            Assert.Equal(2, rows.Count);
+            Assert.All(rows, row => Assert.Null(row.RevisionId));
+        }
+        finally { await WithdrawLeftoversAsync(); }
+    }
+
+    [PostgresFact]
+    public async Task Audit_rows_are_private_to_their_workspace_in_the_model_and_in_the_database()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        try
+        {
+            var draft = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Unverified);
+            using (var attested = await AttestAsync(a, draft, draft.Version)) Assert.Equal(HttpStatusCode.OK, attested.StatusCode);
+            var owner = factory.AccountA.WorkspaceId!.Value;
+            var peer = factory.PeerWorkspace;
+
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                scope.ServiceProvider.GetRequiredService<WorkspaceScope>().Bind(peer.WorkspaceId!.Value);
+                var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+                Assert.Empty(await db.ReceiptAmountAttestationAudits.Where(row => row.ReceiptId == draft.Receipt).ToListAsync());
+                db.ReceiptAmountAttestationAudits.Add(new ReceiptAmountAttestationAudit
+                {
+                    Id = Guid.NewGuid(), WorkspaceId = owner, ReceiptId = draft.Receipt, DraftId = draft.Id, DraftVersion = 99,
+                    LineIdentityId = draft.Line, ActorId = factory.AccountA.Id, Decision = AmountAttestationDecision.Attested, CreatedAt = DateTimeOffset.UtcNow
+                });
+                await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
+            }
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                scope.ServiceProvider.GetRequiredService<WorkspaceScope>().Bind(owner);
+                var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+                Assert.Single(await db.ReceiptAmountAttestationAudits.Where(row => row.ReceiptId == draft.Receipt).ToListAsync());
+            }
+
+            // Even a direct insert cannot attach a row of another workspace to this draft or another workspace's actor to this one.
+            const string insert = """
+                INSERT INTO personal.receipt_amount_attestation_audit
+                    (id, workspace_id, receipt_id, draft_id, draft_version, line_identity_id, actor_id, decision, created_at)
+                VALUES (gen_random_uuid(), @workspace, @receipt, @draft, @version, @line, @actor, @decision, now())
+                """;
+            async Task<string?> InsertAsync(Guid workspace, Guid actor, long version, string decision)
+                => (await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(insert, ("workspace", workspace), ("receipt", draft.Receipt),
+                    ("draft", draft.Id), ("version", version), ("line", draft.Line), ("actor", actor), ("decision", decision)))).ConstraintName;
+            Assert.Equal("fk_receipt_amount_attestation_audit_draft", await InsertAsync(peer.WorkspaceId!.Value, peer.Id, 98, "Attested"));
+            Assert.Equal("fk_receipt_amount_attestation_audit_actor", await InsertAsync(owner, peer.Id, 97, "Attested"));
+            Assert.Equal("ck_receipt_amount_attestation_audit_decision", await InsertAsync(owner, factory.AccountA.Id, 96, "Rejected"));
+            Assert.Equal("ck_receipt_amount_attestation_audit_version", await InsertAsync(owner, factory.AccountA.Id, 0, "Attested"));
+            Assert.Single(await AuditAsync(draft.Receipt));
+        }
+        finally { await WithdrawLeftoversAsync(); }
+    }
+
+    private async Task<List<ReceiptAmountAttestationAudit>> AuditAsync(Guid receipt)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        return await db.ReceiptAmountAttestationAudits.IgnoreQueryFilters().AsNoTracking().Where(row => row.ReceiptId == receipt)
+            .OrderBy(row => row.CreatedAt).ToListAsync();
+    }
+
     // ---- Helpers -----------------------------------------------------------------------------------------------
 
     private static (PriceSourceStatus, string?) Pair(PriceObservationSource source) => (source.Status, source.Reason);
