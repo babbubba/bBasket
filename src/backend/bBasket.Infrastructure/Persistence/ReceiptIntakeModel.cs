@@ -66,5 +66,27 @@ internal static class ReceiptIntakeModel
                 .HasForeignKey(row => new { row.WorkspaceId, UserId = row.ActorId })
                 .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_receipt_duplicate_audit_actor");
         });
+        model.Entity<ReceiptAmountAttestationAudit>(audit =>
+        {
+            audit.ToTable("receipt_amount_attestation_audit", Personal, table =>
+            {
+                table.HasCheckConstraint("ck_receipt_amount_attestation_audit_version", "draft_version > 0");
+                table.HasCheckConstraint("ck_receipt_amount_attestation_audit_decision", "decision IN ('Attested')");
+            });
+            audit.Property(row => row.Decision).HasConversion<string>().HasMaxLength(24);
+            // Every attestation bumps the draft version, so one row per draft version: a replay can never add a second one.
+            audit.HasIndex(row => new { row.WorkspaceId, row.ReceiptId, row.DraftId, row.DraftVersion }).IsUnique();
+            audit.HasOne<ReceiptDraft>().WithMany()
+                .HasForeignKey(row => new { row.WorkspaceId, row.ReceiptId, row.DraftId })
+                .HasPrincipalKey(row => new { row.WorkspaceId, row.ReceiptId, row.Id })
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_receipt_amount_attestation_audit_draft");
+            audit.HasOne<ReceiptRevision>().WithMany()
+                .HasForeignKey(row => new { row.WorkspaceId, row.ReceiptId, row.RevisionId })
+                .HasPrincipalKey(row => new { row.WorkspaceId, row.ReceiptId, row.Id })
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_receipt_amount_attestation_audit_revision");
+            audit.HasOne<WorkspaceAccess>().WithMany()
+                .HasForeignKey(row => new { row.WorkspaceId, UserId = row.ActorId })
+                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("fk_receipt_amount_attestation_audit_actor");
+        });
     }
 }

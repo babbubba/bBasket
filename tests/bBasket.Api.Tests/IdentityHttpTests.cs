@@ -383,7 +383,11 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
             services.AddSingleton<ResolutionFixtures>();
             services.AddScoped<IProductModelRunner, FixtureProductRunner>();
             services.AddScoped<IMerchandiseModelRunner, FixtureMerchandiseRunner>();
+            services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(AttestationLog);
         });
+
+    /// <summary>Captures the structured amount-attestation audit log events (ADR-36) of the host under test.</summary>
+    internal AttestationLogCapture AttestationLog { get; } = new();
 
     internal HttpClient CreateBrowser(Uri? address = null)
     {

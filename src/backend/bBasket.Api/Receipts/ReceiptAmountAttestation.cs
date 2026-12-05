@@ -10,16 +10,17 @@ namespace bBasket.Api.Receipts;
 /// ADR-36 (decision D2): the owner's explicit attestation that the amount an Unverified or Conflict line shows is the amount printed
 /// for that line. It changes no amount: the draft line becomes Attested, which the shared price policy treats like an owner-entered
 /// amount once the draft is confirmed. Scoped to the actor's workspace (receipt and draft are locked with the workspace filter),
-/// guarded by If-Match on the draft version and by Idempotency-Key, and audited in the next revision: the published line keeps
-/// Attested next to the revision's publisher and time. Already eligible lines are an idempotent no-op that does not bump the version.
+/// guarded by If-Match on the draft version and by Idempotency-Key, and audited: one persisted
+/// <see cref="ReceiptAmountAttestationAudit"/> row (actor, time, draft version, line, decision; ids only) written in the same
+/// transaction as the draft change and linked to the revision when the draft is confirmed (<see cref="ReceiptPublicationWorkflow"/>),
+/// plus the structured log event. Already eligible lines are an idempotent no-op that does not bump the version nor write a row.
 /// </summary>
 internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkflow intake, ReceiptIdempotency idempotency,
     TimeProvider clock, RequestActor actor, ILogger<ReceiptAmountAttestation> logger)
 {
     /// <summary>
-    /// Audit trail of an attestation: actor, receipt, draft, line and time, ids only, never content (no amount, no text). Written
-    /// after the commit, under a stable event id, to the application audit log; the published line keeps Attested next to the
-    /// revision's publisher and time. A dedicated persisted audit row needs a schema change (see the EVR2 handoff).
+    /// Application audit log line of an attestation: actor, receipt, draft, line and time, ids only, never content (no amount, no
+    /// text), under a stable event id, written next to the persisted audit row.
     /// </summary>
     internal static readonly EventId AttestedEvent = new(3601, "ReceiptAmountAttested");
     internal Task<ReceiptOperationResult<ReceiptAmountAttestationResponse>> AttestAsync(Guid receiptId, Guid draftId,
@@ -41,6 +42,13 @@ internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkfl
                     line.AmountAssociation = LineAmountAssociations.OwnerAttestedAmount();
                     draft.Version++;
                     draft.UpdatedAt = clock.GetUtcNow();
+                    // Persisted audit (ADR-36): same transaction as the draft change, so a replay or a failure never leaves one without the other.
+                    db.ReceiptAmountAttestationAudits.Add(new ReceiptAmountAttestationAudit
+                    {
+                        Id = Guid.NewGuid(), WorkspaceId = receipt.WorkspaceId, ReceiptId = receipt.Id, DraftId = draft.Id,
+                        DraftVersion = draft.Version, LineIdentityId = line.LineIdentityId, ActorId = actor.UserId,
+                        Decision = AmountAttestationDecision.Attested, CreatedAt = draft.UpdatedAt
+                    });
                     await db.SaveChangesAsync(token);
                     logger.LogInformation(AttestedEvent, "Amount attested by {ActorId} on receipt {ReceiptId} draft {DraftId} line {LineIdentityId} at {At:O}.",
                         actor.UserId, receipt.Id, draft.Id, line.LineIdentityId, draft.UpdatedAt);
