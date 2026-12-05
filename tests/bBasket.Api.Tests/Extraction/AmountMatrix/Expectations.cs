@@ -3,13 +3,15 @@ namespace bBasket.Api.Tests.Extraction.AmountMatrix;
 /// <summary>
 /// TARGET behaviour of one experiment after the whole EV epic (ADR-36): every printed amount is assembled on its own printed row, or
 /// explicitly flagged (anomaly, Unverified, Conflict); never silently lost, mis-associated or double counted. Items / Footer are the
-/// outcomes allowed for the purchase and discount rows / for the total and the payment. Pending names the work package that fixes a
-/// gap the current code still has (null = the target already holds and the test is active); EV06c removes the Pending entries.
+/// outcomes allowed for the purchase and discount rows / for the total and the payment.
+/// EV06c (final matrix, after WP-A, C, B, D): every expectation is active. The pending markers of EV06b were all closed by
+/// EV01/EV02/EV03 and the review rounds (the last ones by EV02, including H5D/both of the EV03 addendum: the tile merge keeps one
+/// read of the disagreeing row and the assembler drops a field printed on another row with SpatialConflict), so a regression fails
+/// the active theory instead of hiding in a skipped one.
 /// </summary>
-internal sealed record Expectation(string Scenario, string Mode, RowOutcome[] Items, RowOutcome[] Footer, string? Pending, string Why)
+internal sealed record Expectation(string Scenario, string Mode, RowOutcome[] Items, RowOutcome[] Footer, string Why)
 {
     public string Id => $"{Scenario}/{Mode}";
-    public bool IsPending => Pending is not null;
 }
 
 internal static class Expectations
@@ -19,8 +21,8 @@ internal static class Expectations
     private static readonly RowOutcome[] OrFlaggedOrForeign = [RowOutcome.Assembled, RowOutcome.Flagged, RowOutcome.ForeignUnverified];
     private static readonly RowOutcome[] NeverClean = [RowOutcome.Flagged, RowOutcome.ForeignUnverified];
 
-    private static Expectation E(string scenario, string mode, RowOutcome[]? items = null, RowOutcome[]? footer = null, string? pending = null,
-        string why = "every amount on its own row") => new(scenario, mode, items ?? Exact, footer ?? Exact, pending, why);
+    private static Expectation E(string scenario, string mode, RowOutcome[]? items = null, RowOutcome[]? footer = null,
+        string why = "every amount on its own row") => new(scenario, mode, items ?? Exact, footer ?? Exact, why);
 
     public static readonly IReadOnlyList<Expectation> All = Build();
 
@@ -82,11 +84,9 @@ internal static class Expectations
     public static bool HasNoBoxes(string scenario) => scenario is "H2N" or "H3N" or "H4CN";
 
     /// <summary>
-    /// Target association status of an assembled purchase line (spatial-v1, WP-B): Verified when boxes confirm the row, Unverified
-    /// without boxes. NotAssessed is the legacy value and is no longer acceptable once WP-B emits the check.
+    /// Target association status of an assembled purchase line (spatial rule, WP-B): Verified when boxes confirm the row, Unverified
+    /// without boxes. NotAssessed is the legacy value and is never acceptable for a freshly assembled line.
     /// </summary>
     public static string[] AllowedAssociations(string scenario)
         => HasNoBoxes(scenario) ? ["Unverified"] : ["Verified", "Unverified"];
-
-    public const string AssociationPending = "WP-B (EV02 emits AmountAssociation on every assembled line)";
 }
