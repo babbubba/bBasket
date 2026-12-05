@@ -96,10 +96,31 @@ Si usa la procedura standard (sezioni 0-4), con il bundle `0.1.0-beta.2`: `./Upd
   - Gli scontrini pubblicati da beta.1 resterebbero senza chiave dell'esercente stampato fino al successivo `--migrate`.
   - Per tornare a beta.1 si ripristina sempre il backup, che riporta insieme schema, dati e versione delle immagini.
 
+### Da 0.1.0-beta.2 a 0.1.0-beta.3 (policy dati OpenRouter ADR-35, evidenza e importi ADR-36)
+
+Procedura standard (sezioni 0-4) con il bundle `0.1.0-beta.3`: `./Update-BBasket.ps1 -Version 0.1.0-beta.3 -PrivateDirectory <privata> -ProjectName <progetto>`. Rispetto a `0.1.0-beta.2` ci sono **quattro migrazioni EF nuove, tutte additive** (nessun `DROP`, nessun `UPDATE` di dati esistenti, nessun backfill nuovo in `--migrate`). La conservazione dell'ambiente personale resta quella delle sezioni 0-4: backup pre-aggiornamento automatico, rollback automatico se un passo dopo il backup fallisce.
+
+1. **`20261204112413_OrDataPolicy`** (ADR-35): colonna `data_mode` NOT NULL in `processing.ai_provider_settings` (le righe esistenti diventano `protected`), colonna `data_policy` nullable in `processing.ai_usage_calls`, due check constraint. Il comportamento di OpenRouter resta quello della beta.2 (`data_collection: "deny"`, `zdr: true`) finché un amministratore AI non sceglie la modalità permissiva dal pannello, con conferma esplicita.
+2. **`20261204120532_EvAmountAssociation`**: colonna `amount_association` NOT NULL su `personal.receipt_line_versions` (default `NotAssessed` per tutto lo storico) e check constraint. Lo storico conserva l'idoneità precedente: i prezzi già pubblicati non cambiano. Dalla beta.3 un importo non verificato sulla riga stampata (`Unverified`/`Conflict`) resta privato finché il proprietario non lo modifica o lo conferma.
+3. **`20261204120630_EvExtractionDiagnostics`**: due tabelle nuove per la diagnostica dell'estrazione. La modalità è **spenta** per default (`Diagnostics:ReceiptExtraction` / `Diagnostics__ReceiptExtraction__*` da configurazione di deploy, mai dal pannello): nessun oggetto né riga viene creato se non la si abilita.
+4. **`20261205011424_AttestationAudit`**: tabella nuova `personal.receipt_amount_attestation_audit` (attore, scontrino, bozza, versione, riga, decisione, revisione, istante; solo identificativi e stati, mai importi o testo) con trigger di immutabilità. Vuota dopo l'aggiornamento: le conferme fatte prima (non esistono nella beta.2: la conferma non aveva interfaccia) non hanno riga.
+
+**Cosa cambia per l'utente:** nelle bozze, le righe con importo da verificare mostrano «Importo da verificare» e il pulsante «Confermo l'importo» (dopo aver controllato la foto); la conferma è registrata nell'audit e, alla conferma dello scontrino, collegata alla revisione pubblicata. Nel pannello Admin AI → Provider → OpenRouter c'è la sezione «Conservazione dei dati». Una ricevuta con importi non verificati non quadra (`NeedsReview`) finché non sono confermati o corretti: è voluto (ADR-36).
+
+**Verifiche specifiche dopo la sezione 3:**
+- l'ultima migrazione è `20261205011424_AttestationAudit`;
+- `select data_mode, count(*) from processing.ai_provider_settings group by 1` mostra solo `protected` (e nessuna riga se il pannello non è mai stato usato);
+- `select count(*) from personal.receipt_amount_attestation_audit` è `0` subito dopo l'aggiornamento;
+- `select amount_association, count(*) from personal.receipt_line_versions group by 1` mostra tutto lo storico come `NotAssessed`;
+- in «La mia spesa» e «Prezzi» i totali e le osservazioni sono uguali a quelli annotati prima dell'aggiornamento;
+- pannello AI → Provider → OpenRouter: «Policy sui dati» protetta, `data_collection: deny`, `zdr: true`.
+
+**Rollback.** Come per la beta.2: le migrazioni vanno solo in avanti, si torna indietro con il backup pre-aggiornamento (`Restore-BBasket.ps1`, sezione 4). **Non avviare un'immagine `0.1.0-beta.2` sullo schema migrato**: il codice precedente non scrive `amount_association` (resterebbe il default `NotAssessed` per le nuove righe, quindi senza il controllo di posizione) né `data_mode`. I dati creati dopo il backup (scontrini, conferme, chiamate AI) si perdono nel ripristino.
+
 ## 3. Verifica post-aggiornamento
 
 1. `./Get-BBasketStatus.ps1 ...` exit 0; versione installata e immagini = target; `https://<origin>/accedi` e `/api/v1/ready` 200.
-2. Migrazioni: `docker exec <progetto>-postgres-1 psql -U basket_migrator -d basket -t -A -c 'select "MigrationId" from public.__ef_migrations_history order by 1 desc limit 3'` mostra in cima l'ultima migrazione della versione target (`20261202042759_OrAiUsageLedger` per la versione OR, `20261203220747_X4PrintedHandleStoreSearch` per `0.1.0-beta.2`).
+2. Migrazioni: `docker exec <progetto>-postgres-1 psql -U basket_migrator -d basket -t -A -c 'select "MigrationId" from public.__ef_migrations_history order by 1 desc limit 3'` mostra in cima l'ultima migrazione della versione target (`20261202042759_OrAiUsageLedger` per la versione OR, `20261203220747_X4PrintedHandleStoreSearch` per `0.1.0-beta.2`, `20261205011424_AttestationAudit` per `0.1.0-beta.3`).
 3. Dati: login con un account esistente (senza reinserire password), elenco scontrini e almeno un originale apribile, catalogo e storico presenti; pannello admin AI: selezioni per specialista invariate; nuova pagina uso AI raggiungibile (budget disabilitato, 0 chiamate).
 4. Segreti: `<privata>` invariata (stessi file; `openrouter-api-key` presente), certificato TLS valido (`Get-BBasketStatus.ps1` mostra la scadenza), nessuna reinstallazione della CA sui dispositivi.
 5. Conservare la cartella di backup pre-aggiornamento almeno finché la nuova versione non è stata usata per qualche giorno.
