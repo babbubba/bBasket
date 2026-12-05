@@ -243,10 +243,10 @@ public sealed class ReceiptAmountIntegrityRound2Tests
         Assert.NotEqual(Verified, Assert.Single(value.Lines).AmountAssociation);
     }
 
-    // ---- mn1 (accepted risk, documented in ADR-36): kept here as the explicit statement of today's behaviour -------------------
+    // ---- mn1 (accepted risk until EVR3; client decision: never Verified on insufficient evidence) ---------------------------------
 
     [Fact]
-    public void Accepted_risk_a_claim_citing_two_complete_article_rows_with_the_amount_on_the_second_is_stacked()
+    public void A_claim_citing_two_complete_article_rows_with_the_amount_on_the_second_is_kept_but_not_verified()
     {
         var s = new Sheet();
         var first = s.Line("ARTICOLO ALFA", Row(0));
@@ -255,8 +255,10 @@ public sealed class ReceiptAmountIntegrityRound2Tests
         var amount = s.Money(price, "3,18");
         var total = s.Article("TOTALE", "3,18", Row(3));
         var value = s.Run([Total(total)], Ev("Item", [first, second, price], amount));
-        // Structurally identical to an article with its detail row ("2 x 0,60" beside the amount): only the text tells them apart.
-        Assert.Equal(Verified, Assert.Single(value.Lines).AmountAssociation);
+        // The amount's row opens with a description of its own (letters before any number), unlike a detail row ("2 x 0,60"):
+        // the amount may be a second article's. Kept (never a conflict), at most Unverified (EVR3, risk A).
+        Assert.Equal(nameof(AiAmountAssociation.Unverified), Assert.Single(value.Lines).AmountAssociation);
+        Assert.Equal("3.18", value.Lines[0].LineAmount);
         Assert.NotEqual(Conflict, value.Lines[0].AmountAssociation);
     }
 }

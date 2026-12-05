@@ -56,10 +56,13 @@ public sealed class ReceiptAmountIntegrityRound3Tests
     }
 
     [Fact]
-    public void A_total_cited_by_its_amount_box_alone_adopts_the_only_label_on_its_row()
+    public void A_total_cited_by_its_amount_box_alone_adopts_the_only_label_on_its_row_when_the_payments_after_it_pay_it()
     {
-        var (s, items, label, amount, token) = Footer("Refined");
-        var value = s.Run([new("Total", [amount], token)], items);
+        var (s, items, _, amount, token) = Footer("Refined");
+        var paidLabel = s.Line("CARTA DI CREDITO", Row(4), LabelX, "Refined");
+        var paid = s.Line("12,34", Row(4), AmountX, "Refined");
+        var paidToken = s.Money(paid, "12,34");
+        var value = s.Run([new("Total", [amount], token)], [.. items, Ev("AppliedPayment", [paidLabel, paid], paidToken, "Card")]);
 
         Assert.Equal("12.34", value.Document.Total);
         Assert.Contains(ReceiptExtractionWarnings.LabelFromVisualRow, value.Warnings);
@@ -69,7 +72,22 @@ public sealed class ReceiptAmountIntegrityRound3Tests
         Assert.False(value.Coverage.Incomplete);
         Assert.DoesNotContain("MissingFact:Total", value.Warnings);
         Assert.Equal(LedgerStatus.Reconciled, Ledger(value));
-        _ = label;
+    }
+
+    [Fact]
+    public void A_total_cited_by_its_amount_box_alone_with_no_payment_confirming_it_is_kept_unverified_and_its_row_reported()
+    {
+        // EVR3 (risk B): without cited payments printed after it that pay it, the label is not adopted (the amount box may be the
+        // last article's): the total is kept, Unverified, and the label row is reported, so the receipt goes to review.
+        var (s, items, label, amount, token) = Footer("Refined");
+        var value = s.Run([new("Total", [amount], token)], items);
+
+        Assert.Equal("12.34", value.Document.Total);
+        Assert.DoesNotContain(ReceiptExtractionWarnings.LabelFromVisualRow, value.Warnings);
+        Assert.Contains(ReceiptExtractionWarnings.AmountAssociationUnverified, value.Warnings);
+        Assert.Contains(value.Anomalies!, anomaly => anomaly.Reason == ReceiptAnomalyReasons.UncitedTextOnAmountRow && anomaly.FragmentIds.Contains(label));
+        Assert.True(value.Coverage.Incomplete);
+        Assert.NotEqual(LedgerStatus.Reconciled, Ledger(value));
     }
 
     [Fact]

@@ -396,8 +396,10 @@ internal static class ReceiptReferenceAssembler
             }
             // A line that lost a field to the spatial check is not confirmed as a whole: Verified becomes Unverified. So is a line
             // whose row is cited by another event, a line whose rows were read with a contested amount (tile merge, transcriber
-            // text) and every line when the total was only guessed from the adjacent row.
-            if ((claim.OptionalConflict || claim.Shared || claim.WidenedAmount || totalGuessed || claim.Refs.Any(EconomicReadConflict)) &&
+            // text), every line when the total was only guessed from the adjacent row, and a stacked amount whose row opens with a
+            // description of its own (EVR3, risk A: see DescribedAmountRow).
+            if ((claim.OptionalConflict || claim.Shared || claim.WidenedAmount || totalGuessed || claim.Refs.Any(EconomicReadConflict) ||
+                 DescribedAmountRow(claim)) &&
                 association == AiAmountAssociation.Verified)
             {
                 association = AiAmountAssociation.Unverified;
@@ -938,6 +940,9 @@ internal static class ReceiptReferenceAssembler
                 : Sum(answer.Events.Where(item => PurchaseKinds.Contains(item.Kind) || item.Kind is "Discount" or "Rounding"), _ => 1m);
             var payers = answer.Events.Where(item => item.Kind is "AppliedPayment" or "Tendered" or "Change").ToArray();
             var paid = payers.Length == 0 ? null : Sum(payers, item => item.Kind == "Change" ? -1m : 1m);
+            // EVR3 (risk B): the printed total the answer names, when it names a readable money token.
+            var statedTotal = answer.Facts.Where(fact => fact.Kind == "Total").Select(fact => fact.Token is { } id &&
+                evidence.Tokens.TryGetValue(Canonical(id), out var printed) && printed.Form == "money" ? printed.Value : null).FirstOrDefault();
             foreach (var (source, kind, cited, tokenId) in economic.Where(entry => entry.Kind is "Total" or "AppliedPayment" or "Tendered" or "Change"))
             {
                 if (AdoptableLabel(source, kind, cited, tokenId) is not { } label) continue;
@@ -951,6 +956,8 @@ internal static class ReceiptReferenceAssembler
             //   rows of the printed total; a total with no amount nothing cites between it and the next payment row (or the end),
             //   unless the answer confirms it twice (round 5, see above): an article's amount box cited as a payment or as the total
             //   is never given the article's description;
+            // - confirmation (EVR3, risk B): the cited payments (printed after the total) pay exactly the cited total. Otherwise the
+            //   amount stays Unverified and the label row is reported: the receipt goes to review, never a silent reconciliation;
             // - exactly one text box nothing in the answer cites is surely on the amount's visual row and prints no amount, and
             //   nothing else may share that row (no row of another fact or event, no other uncited text, no uncertain position).
             EvidenceLine? AdoptableLabel(object source, string kind, IReadOnlyList<string> cited, string? tokenId)
@@ -962,15 +969,19 @@ internal static class ReceiptReferenceAssembler
                 if (!ReceiptSpatialRules.HasPosition(line) || AmountOnly(line) is null || line.Order <= purchaseEnd) return null;
                 if (kind == "Total")
                 {
+                    // EVR3 (risk B): a total cited by its amount box alone may be the last article's amount (a receipt cropped above
+                    // its total): it takes the label only when cited payments, all printed after it, pay exactly that amount.
+                    if (token.Value is not { } stated || paid != stated || paymentRows.Any(order => order <= line.Order)) return null;
                     var next = paymentRows.Where(order => order > line.Order).DefaultIfEmpty(int.MaxValue).Min();
                     // Round 5: an uncited amount there (a payment summary row the answer skipped) does not block a total confirmed twice
-                    // by the answer: equal to its purchase lines and adjustments and, when it cites payments, to what they pay.
-                    var confirmed = token.Value is { } stated && linesDue == stated && (payers.Length == 0 || paid == stated);
-                    if (!confirmed && evidence.Fragments.Values.Any(fragment => fragment.Order > line.Order && fragment.Order < next &&
+                    // by the answer: equal to its purchase lines and adjustments and to what its payments pay (checked above).
+                    if (linesDue != stated && evidence.Fragments.Values.Any(fragment => fragment.Order > line.Order && fragment.Order < next &&
                             !citedByAnswer.Contains(fragment.Id) && tokensByFragment[fragment.Id].Any(printed => printed.Form == "money")))
                         return null;
                 }
-                else if (totalRows.Length > 0 && line.Order <= totalRows.Max()) return null;
+                // A payment, tender or change: printed after the rows of a cited total (round 4) whose amount the cited payments pay
+                // exactly (EVR3, risk B: without a cited total, an article's amount box read as a payment is never given its label).
+                else if (totalRows.Length == 0 || line.Order <= totalRows.Max() || statedTotal is not { } due || paid != due) return null;
                 var otherRows = economic.Where(entry => !ReferenceEquals(entry.Source, source))
                     .SelectMany(entry => entry.Refs.Select(Canonical).Concat(Cited(entry.Source, []))).Where(evidence.Fragments.ContainsKey)
                     .Distinct(StringComparer.Ordinal).Select(id => evidence.Fragments[id]);
@@ -993,6 +1004,24 @@ internal static class ReceiptReferenceAssembler
             var (low, high) = (Math.Min(stranger.Order, line.Order), Math.Max(stranger.Order, line.Order));
             return !evidence.Fragments.Values.Any(fragment => fragment.Order > low && fragment.Order < high && ReceiptSpatialRules.HasPosition(fragment));
         }
+
+        // EVR3 (risk A, client decision): an amount verified only by stacking (not on the row of the claim's first row) is ambiguous
+        // when the claim cites two described rows: one on the amount's visual row and one off it, each opening with letters before
+        // its first digit (an article's description). Either article may own the amount. A detail row opens with its numbers
+        // ("2 x 0,60 1,20", "0,350 kg x 12,00 EUR/kg 4,20", a quantity row above the article) and keeps the stacking verdict.
+        // Structure only (letters before digits), no vocabulary.
+        bool DescribedAmountRow(Claim claim)
+        {
+            if (claim.Amount is null || claim.Outcome.OnOwnRow) return false;
+            var row = evidence.Fragments[claim.Amount.FragmentId];
+            var described = claim.Refs.Select(id => evidence.Fragments[id]).Where(OpensWithText)
+                .ToLookup(fragment => fragment.Id == row.Id || ReceiptSpatialRules.SameRow(fragment, row) == true);
+            return described[true].Any() && described[false].Any();
+        }
+
+        // The text printed before the first digit of a fragment (its whole text without one) holds a letter.
+        static bool OpensWithText(EvidenceLine fragment)
+            => fragment.Text.TakeWhile(character => !char.IsAsciiDigit(character)).Any(char.IsLetter);
 
         // A printed line has text of its own when something other than its numbers, dates and currency signs is a letter.
         bool HasOwnText(EvidenceLine fragment)
