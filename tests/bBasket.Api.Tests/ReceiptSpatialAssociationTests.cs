@@ -180,7 +180,10 @@ public sealed class ReceiptSpatialAssociationTests(ITestOutputHelper output)
             Item([stackedDescription, stackedPrice], stackedAmount), Item([next.Description, next.Price], next.Amount));
 
         Assert.Equal(["5.00", "3.00", "1.00"], value.Lines.Select(line => line.LineAmount));
-        Assert.All(value.Lines, line => Assert.Equal(nameof(AiAmountAssociation.Verified), line.AmountAssociation));
+        // EVR3 (risk A, client decision): a description over two rows is indistinguishable from two complete article rows with the
+        // amount on the second: kept, never a conflict, but not Verified. The stacked amount under a single description stays Verified.
+        Assert.Equal([nameof(AiAmountAssociation.Unverified), nameof(AiAmountAssociation.Verified), nameof(AiAmountAssociation.Verified)],
+            value.Lines.Select(line => line.AmountAssociation));
         Assert.Empty(value.Anomalies!);
     }
 
