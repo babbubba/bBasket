@@ -54,7 +54,7 @@
 .review-tabs .badge { margin-inline-start: var(--space-1); padding-inline: var(--space-2); }
 .review-tab-panel[hidden] { display: none; }
 .review-tab-panel, .review-tab-panel :is(input, select, textarea),
-.review-items .editable-line, .confirm-panel :is(input, textarea) { scroll-margin-block: 13rem 7rem; }
+.review-items .editable-line, .review-anomalies li, .confirm-panel :is(input, textarea) { scroll-margin-block: 13rem 7rem; }
 .review-items { display: grid; gap: var(--space-3); }
 .review-tab-panel h2 { margin-block: 0 var(--space-3); }
 .review-anomalies + .panel { margin-block-start: var(--space-3); }
@@ -66,6 +66,18 @@
 .review-workspace .field textarea { border-color: var(--color-control-border); }
 .review-workspace .editable-line.active-line { box-shadow: inset 3px 0 var(--color-action); }
 .review-workspace .editable-line summary strong, .payment-total, .published-payments { font-variant-numeric: tabular-nums; }
+.amount-tag { margin-inline: var(--space-2); vertical-align: middle; white-space: normal; }
+.amount-check {
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: 4px solid var(--color-warning);
+  border-radius: var(--radius-sm);
+  background: var(--color-warning-bg);
+}
+.amount-check p { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.amount-check .amount-check-title { font-weight: 700; }
+.amount-check .btn { margin-block: var(--space-1); }
+.amount-check .text-button { margin-block-end: var(--space-1); padding-inline-start: 0; }
 .published-payments li { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block: var(--space-2); }
 .payment-total dt { color: var(--color-text-secondary); }
 .payment-total dd { margin: var(--space-1) 0 0; font-weight: 700; }

@@ -12,6 +12,9 @@ const byCode: Record<string, string> = {
   extraction_required: 'Serve un’estrazione dalle immagini per ricalcolare i suggerimenti.',
   recompute_in_progress: 'Un ricalcolo dei suggerimenti è già in corso. Attendi il termine.',
   invalid_page_manifest: 'Le pagine caricate sono cambiate. Controlla l’ordine delle immagini.',
+  // Conferma dell'importo di una riga (ADR-36).
+  amount_attestation_not_required: 'L’importo di questa riga non richiede più conferma: è già verificato oppure è stato modificato.',
+  amount_required: 'La riga non ha un importo da confermare: inserisci l’importo stampato sulla foto e salva la bozza.',
   // Catalogo.
   invalid_gtin: 'Il GTIN non è valido: controlla le cifre e la cifra di controllo.',
   category_cycle: 'Lo spostamento creerebbe un ciclo nella tassonomia.',

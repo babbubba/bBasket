@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { IonButton, IonIcon, IonProgressBar } from '@ionic/angular';
 import { closeOutline, imageOutline } from 'ionicons/icons';
-import { cancelReceiptDraft, confirmReceiptDraft, createProposalFromLine, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
+import { attestReceiptLineAmount, cancelReceiptDraft, confirmReceiptDraft, createProposalFromLine, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
   listProposalBundles, listReceiptRevisions, readReceiptDraft, recomputeReceiptResolution, readReceiptExtraction, readReceiptJob, readReceiptRevision,
   reprocessReceipt, reviseReceipt, reviewReceiptDraft, submitProposalBundle, voidReceipt } from '../api/generated/sdk.gen';
 import type { DuplicateDecisionInput, ExtractionView, ReceiptAnomaly, ReceiptConfirmationInput, ReceiptDraftView, ReceiptHeaderInput,
@@ -98,7 +98,18 @@ const labels: Record<string, string> = {
   'MissingFact:Total': 'Il totale non è stato letto dalla foto: inseriscilo a mano.',
   'MissingFact:Date': 'La data non è stata letta dalla foto: inseriscila a mano.',
   'MissingFact:Merchant': 'L’esercente non è stato letto dalla foto.',
+  // ADR-36: avvisi del controllo di posizione degli importi (`ReceiptExtractionWarnings`).
+  AmountAssociationUnverified: 'Per alcune righe non è stato possibile verificare sulla foto che l’importo sia stampato accanto alla voce: controlla le righe «Importo da verificare».',
+  AmountFromVisualRow: 'Per alcune righe l’importo è stato preso dall’unico importo stampato sulla stessa riga: verificalo.',
+  TotalFromAdjacentRow: 'Il totale è stato preso dalla riga accanto alla sua etichetta: verificalo sulla foto.',
+  TileReadDisagreement: 'Due letture della stessa riga differivano solo nel testo: è stata tenuta la più completa.',
+  TextCellsDisagree: 'Il testo letto di una riga differisce dalle sue colonne solo nelle parole: valgono le colonne.',
+  UncitedTextOnAmountRow: 'Sulla riga di un importo c’è testo non registrato: controlla che l’importo sia della voce giusta.',
 };
+/** Testo generico per un codice di avviso, anomalia o motivo non ancora tradotto: mai il codice grezzo. */
+const unknownLabel = 'Verifica da fare: confronta la bozza con la foto.';
+const unknownReason = 'confronta la riga con la foto';
+const unknownKind = 'Voce';
 const paymentKinds: Record<string, string> = {
   Cash: 'Contanti', Card: 'Carta o pagamento elettronico', Voucher: 'Buono pasto', Other: 'Altro pagamento', Unknown: 'Pagamento',
 };
@@ -107,7 +118,7 @@ const anomalyKinds: Record<string, string> = {
   AppliedPayment: 'Pagamento', Tendered: 'Contanti consegnati', Change: 'Resto', Unknown: 'Voce', Total: 'Totale',
   Date: 'Data', Time: 'Ora', Number: 'Numero documento', Currency: 'Valuta', Merchant: 'Esercente', Address: 'Indirizzo',
   Quantity: 'quantità', UnitPrice: 'prezzo unitario', VatRate: 'aliquota', LegalName: 'Ragione sociale', VatNumber: 'Partita IVA',
-  Note: 'Annotazione',
+  Note: 'Annotazione', Info: 'Informazione', Payment: 'Pagamento', Segment: 'Sezione',
 };
 const anomalyReasons: Record<string, string> = {
   InvalidFragmentReference: 'riferimento alla riga stampata non valido', UnknownToken: 'valore non presente sullo scontrino',
@@ -119,11 +130,37 @@ const anomalyReasons: Record<string, string> = {
   UnusedAmountInCitedRows: 'importo stampato nelle righe dell’articolo ma non usato',
   DiscountAmountNotNegative: 'sconto con importo non negativo',
   UnreadAmountInPrintedRow: 'riga di tabella senza importo leggibile',
+  ChangeWithoutTender: 'resto stampato senza contanti consegnati',
+  // ADR-36: posizione dell'importo sulla foto (`ReceiptSpatialRules`, `ReceiptAnomalyReasons`, `AiEvidenceConflictCodes`).
+  AmountOnForeignRow: 'l’importo è stampato sulla riga di un’altra voce: è stato scartato',
+  AmountBeyondForeignRow: 'l’importo è stampato oltre la riga di un’altra voce: è stato scartato',
+  CrossedAmountOrder: 'gli importi sono in un ordine diverso da quello delle descrizioni: è stato scartato',
+  RowCitedByTwoEvents: 'la stessa riga stampata è attribuita a due voci: indica tu a quale appartiene l’importo',
+  SpatialConflict: 'valore stampato fuori dalla riga della voce',
+  EconomicRowAsNote: 'riga con un importo letta come annotazione',
+  EconomicRowAsInfo: 'riga con un importo letta come informazione',
+  UncitedTextOnAmountRow: 'sulla riga di un importo c’è testo non registrato: l’importo potrebbe appartenere a quella riga',
+  TextCellsDisagree: 'il testo letto e le colonne della riga non coincidono',
+  AmountOnlyInText: 'un importo compare nel testo letto ma non nelle colonne della riga',
+  TileEconomicDisagreement: 'due letture della stessa riga riportano importi diversi',
+  TileRowDuplicated: 'la stessa riga è stata letta due volte',
 };
 
 const anomalyStatusLabels: Record<string, string> = {
   Open: 'Da controllare', NeedsVerification: 'Da verificare', ResolvedManual: 'Risolta manualmente', ResolvedAuto: 'Risolta automaticamente',
 };
+/** Stati di `ReceiptLineView.amountAssociation` per cui l'importo della riga attende la parola del proprietario (ADR-36, D2). */
+const amountCheckStates: ReadonlySet<string> = new Set(['Unverified', 'Conflict']);
+const amountCheckHints: Readonly<Record<string, string>> = {
+  Unverified: 'Sulla foto non è stato possibile verificare che questo importo sia stampato accanto alla voce.',
+  Conflict: 'Sulla foto questo importo risulta stampato in una posizione che non corrisponde alla voce.',
+};
+/** Testi propri della conferma dell'importo di una riga; gli altri codici vengono dal catalogo comune di `shared/problems`. */
+const attestationCodes: Readonly<Record<string, string>> = {
+  not_found: 'La riga non esiste più in questa bozza. Ricarica lo scontrino.',
+};
+/** Errori dopo i quali lo stato mostrato è vecchio: la bozza si rilegge prima di mostrare il messaggio. */
+const staleAttestationCodes: ReadonlySet<string> = new Set(['amount_attestation_not_required', 'amount_required', 'not_found']);
 
 function editableLine(row: ReceiptLineView): EditorLine {
   const { lineIdentityId, description, kind, quantity, saleUnit, unitPrice, lineAmount } = row;
@@ -314,7 +351,10 @@ export class ReceiptDetail implements OnInit {
     void this.reload();
   }
 
-  protected label(value: string): string { return labels[value] ?? value; }
+  protected label(value: string): string { return labels[value] ?? unknownLabel; }
+
+  /** Testi distinti di un elenco di codici: più codici non ancora tradotti non ripetono lo stesso testo generico. */
+  protected labelsOf(codes: readonly string[]): string[] { return [...new Set(codes.map(code => this.label(code)))]; }
 
 
   protected paymentKind(kind: string): string { return paymentKinds[kind] ?? kind; }
@@ -360,8 +400,10 @@ export class ReceiptDetail implements OnInit {
 
   protected anomalyTitle(anomaly: ReceiptAnomaly): string {
     const [kind = '', field] = anomaly.eventKind.split('.');
-    const subject = `${anomalyKinds[kind] ?? kind}${field ? ` · ${anomalyKinds[field] ?? field}` : ''}`;
+    const subject = `${anomalyKinds[kind] ?? unknownKind}${field ? ` · ${anomalyKinds[field] ?? unknownKind}` : ''}`;
     switch (anomaly.code) {
+      case 'AmountAssociationConflict': return `Importo da verificare: ${subject}`;
+      case 'TileMergeConflict': return 'Due letture della stessa riga non coincidono';
       case 'DroppedEvent': return `Riga non registrata: ${subject}`;
       case 'DroppedField': return `Dato non registrato: ${subject}`;
       case 'UncoveredAmount': return 'Importo stampato non associato a una voce';
@@ -369,7 +411,7 @@ export class ReceiptDetail implements OnInit {
       case 'UncitedRow': return 'Riga stampata non registrata';
       case 'BudgetExhaustedSegment':
         return `Parte non letta: pagina ${Number(anomaly.pageIndex) + 1}, sezione ${Number(anomaly.segmentIndex) + 1}`;
-      default: return anomaly.code;
+      default: return unknownLabel;
     }
   }
 
@@ -384,8 +426,39 @@ export class ReceiptDetail implements OnInit {
   }
 
   protected anomalyDetail(anomaly: ReceiptAnomaly): string {
-    const reason = anomalyReasons[anomaly.reason] ?? anomaly.reason;
+    const reason = anomalyReasons[anomaly.reason] ?? unknownReason;
     return anomaly.amountText ? `Importo stampato ${anomaly.amountText} · ${reason}` : reason;
+  }
+
+  /** La riga attende la parola del proprietario sull'importo (stato letto dal server: mai dedotto dal client). */
+  protected needsAmountCheck(line: EditorLine): boolean {
+    return amountCheckStates.has(line.source?.amountAssociation ?? '');
+  }
+
+  protected amountCheckHint(line: EditorLine): string { return amountCheckHints[line.source?.amountAssociation ?? ''] ?? ''; }
+
+  protected isAmountAttested(line: EditorLine): boolean { return line.source?.amountAssociation === 'Attested'; }
+
+  /** La conferma riguarda l'importo salvato: senza importo letto non c'è nulla da confermare (il server risponderebbe 422). */
+  protected canAttestAmount(line: EditorLine): boolean {
+    return this.editable() && this.needsAmountCheck(line) && !!line.source?.lineAmount;
+  }
+
+  /** L'importo nel modulo è diverso da quello salvato: va salvato prima, la conferma si riferisce a quello già in bozza. */
+  protected amountEdited(line: EditorLine): boolean { return (line.lineAmount ?? '') !== (line.source?.lineAmount ?? ''); }
+
+  /** Anomalie ancora aperte collegate a una riga per identità, con la posizione nell'elenco delle anomalie aperte. */
+  protected readonly lineAnomalies = computed(() => {
+    const result = new Map<string, { index: number; anomaly: ReceiptAnomaly }[]>();
+    this.openAnomalies().forEach((anomaly, index) => {
+      const id = anomalyExtras(anomaly).lineIdentityId;
+      if (id) result.set(id, [...result.get(id) ?? [], { index, anomaly }]);
+    });
+    return result;
+  });
+
+  protected showAnomaly(index: number): void {
+    this.selectReviewSection('anomalies', `anomaly-${index}`);
   }
 
   protected amount(value: string | null | undefined, currency?: string | null): string {
@@ -536,7 +609,7 @@ export class ReceiptDetail implements OnInit {
   protected isFlagged(line: EditorLine): boolean {
     const source = line.source;
     return !source || source.kind === 'Unknown' || !source.lineAmount || !(source.description || source.rawText)
-      || !!this.review()?.issues.some(issue => issue.entityId === source.lineVersionId);
+      || this.needsAmountCheck(line) || !!this.review()?.issues.some(issue => issue.entityId === source.lineVersionId);
   }
 
   protected async save(): Promise<void> {
@@ -618,6 +691,33 @@ export class ReceiptDetail implements OnInit {
       await this.loadDraft(draft.data.draftId);
       this.notice.set(change.productId ? 'Prodotto collegato alla riga.' : 'Collegamento rimosso.');
     });
+  }
+
+  /**
+   * Conferma del proprietario che l'importo di una riga «da verificare» è quello stampato per la voce (ADR-36, D2): non cambia
+   * l'importo né nessun altro dato, la bozza avanza di versione. Stessa versione (If-Match) della bozza letta e chiave di
+   * idempotenza stabile finché l'operazione non riesce. Lo stato della riga viene sempre riletto dal server: se il proprietario
+   * ha cambiato l'importo la riga non è più «da verificare» e la conferma non serve (409). Se il server dice che lo stato
+   * mostrato era vecchio, la bozza si rilegge prima del messaggio.
+   */
+  protected async attestAmount(line: EditorLine): Promise<void> {
+    const draft = this.draft();
+    const source = line.source;
+    if (!draft || !source || this.resolutionLocked() || !this.canAttestAmount(line) || this.amountEdited(line)) return;
+    await this.run(async () => {
+      const path = { receiptId: this.receiptId(), draftId: draft.data.draftId, lineIdentityId: source.lineIdentityId };
+      try {
+        const { data } = await this.client.versioned(['amount-attestation', path, draft.etag], draft.etag,
+          headers => attestReceiptLineAmount({ ...this.client.options(), headers, path }));
+        await this.loadDraft(draft.data.draftId);
+        this.notice.set(data?.changed === false ? 'L’importo era già confermato.' : 'Importo confermato: hai verificato che è quello stampato sulla foto.');
+      } catch (error) {
+        if (error instanceof RequestFailed && staleAttestationCodes.has(error.code)) {
+          try { await this.loadDraft(draft.data.draftId); } catch { /* il messaggio resta valido */ }
+        }
+        throw error;
+      }
+    }, error => explain(error, attestationCodes));
   }
 
   protected acceptProduct(event: AcceptEvent): Promise<void> {

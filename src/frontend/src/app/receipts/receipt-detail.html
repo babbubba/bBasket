@@ -91,7 +91,7 @@
                   (click)="addLine()">Aggiungi riga</button>
                 <ul class="anomaly-list">
                   @for (anomaly of openAnomalies(); track $index) {
-                    <li>
+                    <li [id]="'anomaly-' + $index" tabindex="-1">
                       <strong>{{ anomalyTitle(anomaly) }}</strong>
                       @if (anomalyStatus(anomaly); as status) { <span class="receipt-tag attention">{{ status }}</span> }
                       @if (anomaly.rawText) { <code class="raw-line">{{ anomaly.rawText }}</code> }
@@ -116,7 +116,7 @@
                     }
                   </li>
                 }
-                @for (warning of activeWarnings(); track warning) { <li>{{ label(warning) }}</li> }
+                @for (text of labelsOf(activeWarnings()); track text) { <li>{{ text }}</li> }
               </ul>
             } @else { <p class="muted">Nessuna anomalia registrata.</p> }
           @if (resolvedAnomalies().length) {
@@ -138,7 +138,7 @@
             <details class="issues quiet-issues">
               <summary>Evidenze dell’estrazione originale ({{ originalWarnings().length }})</summary>
               <p class="muted">Avvisi registrati al momento della lettura della foto: possono riferirsi a problemi già corretti.</p>
-              <ul>@for (warning of originalWarnings(); track warning) { <li>{{ label(warning) }}</li> }</ul>
+              <ul>@for (text of labelsOf(originalWarnings()); track text) { <li>{{ text }}</li> }</ul>
             </details>
           }
           </section>
@@ -466,10 +466,33 @@
   <article class="editable-line" [id]="'line-' + line.key" tabindex="-1" [class.active-line]="selection()?.id === line.key" (focusin)="chooseLine(line.key)">
     <details [open]="selection()?.id === line.key">
       <summary (click)="chooseLine(line.key)"><span>{{ shownName(line) || 'Nuova riga' }}</span>
+        @if (needsAmountCheck(line)) { <span class="receipt-tag attention amount-tag">Importo da verificare</span> }
+        @else if (isAmountAttested(line)) { <span class="receipt-tag amount-tag">Importo confermato</span> }
         <strong>{{ amount(line.lineAmount, header()?.currency) }}</strong>
       </summary>
       @if (printed(line); as original) {
         <p class="muted raw-text"><strong>Stampato</strong> {{ original }}</p>
+      }
+      @if (needsAmountCheck(line)) {
+        <div class="amount-check" role="group" [attr.aria-labelledby]="'amount-check-' + line.key">
+          <p class="amount-check-title" [id]="'amount-check-' + line.key">Importo da verificare</p>
+          <p>{{ amountCheckHint(line) }}</p>
+          @for (ref of lineAnomalies().get(line.key) ?? []; track ref.index) {
+            <p class="muted">Motivo: {{ anomalyDetail(ref.anomaly) }}</p>
+            <button class="text-button" type="button" (click)="showAnomaly(ref.index)">Vedi anomalia</button>
+          }
+          @if (editable()) {
+            @if (!line.source?.lineAmount) {
+              <p class="muted">Manca l’importo: inserisci quello stampato sulla foto e salva la bozza.</p>
+            } @else if (amountEdited(line)) {
+              <p class="muted">Hai modificato l’importo: salva la bozza per aggiornare lo stato della riga.</p>
+            } @else {
+              <p class="muted">Hai controllato la foto? Conferma che {{ amount(line.source?.lineAmount, header()?.currency) }} è l’importo stampato per questa voce. Nessun dato della riga cambia.</p>
+              <button class="btn btn-secondary" type="button" [disabled]="resolutionLocked()" (click)="attestAmount(line)">Confermo l’importo</button>
+              @if (dirty()) { <small class="muted block">Salva le modifiche alla bozza prima di confermare.</small> }
+            }
+          }
+        </div>
       }
       <fieldset [disabled]="!editable() || busy() || needsReload()">
         <div class="fields-grid">
