@@ -234,7 +234,8 @@ try {
     }, receiptId);
     result.published = published;
     step('published revision exists', published.hasPublished, published);
-    await page.getByRole('button', { name: '← Scontrini' }).click();
+    await page.getByRole('button', { name: 'Torna agli scontrini' }).click();
+    await page.goto(origin + '/?vista=scontrini');
     await page.getByRole('heading', { name: 'I miei scontrini' }).waitFor();
     const confirmed = page.locator('.receipt-table .badge', { hasText: 'Confermato' });
     await confirmed.first().waitFor({ timeout: 15_000 }).catch(() => {});
@@ -262,7 +263,8 @@ try {
     const tagPub = (await page.locator('#published-title').locator('xpath=..').locator('.receipt-tag').innerText()).trim();
     result.publishedTag = tagPub;
     // History personal list via UI.
-    await page.getByRole('button', { name: '← Scontrini' }).click();
+    await page.getByRole('button', { name: 'Torna agli scontrini' }).click();
+    await page.goto(origin + '/?vista=scontrini');
     await page.getByRole('heading', { name: 'I miei scontrini' }).waitFor();
     const listed = await page.locator('.receipt-table tbody tr').count();
     const confirmedTags = await page.locator('.receipt-table .badge', { hasText: 'Confermato' }).count();
