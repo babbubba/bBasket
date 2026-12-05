@@ -254,3 +254,33 @@ Rischi round 4:
 - **Pagamento stampato prima del totale:** un layout che stampa un pagamento sopra il totale non adotta più l'etichetta. Esito sicuro: importo Unverified con la riga segnalata, mai perso.
 - **Importi non citati dopo il totale** (es. IVA non citata prima dei pagamenti, o fino alla fine se non ci sono pagamenti) bloccano l'adozione del totale. Stesso esito sicuro, solo più revisione. Quelle righe sono comunque già anomalie di copertura.
 - **Residuo P3 senza totale citato:** se la risposta non cita il totale, un box importo di articolo citato come pagamento dopo l'ultima riga di acquisto citata può ancora adottare la descrizione. In quel caso la riga del totale vera resta non citata: se il suo importo non è già regolato, finisce in `UncoveredPrintedAmount`.
+
+## Round 5 (regressione del replay reale dopo il round 4)
+
+Base `ddc399b` (fast-forward da 39759bd), nessun commit. File toccati: `ReceiptReferenceAssembler.cs`, nuovo `tests/bBasket.Api.Tests/Extraction/ReceiptAmountIntegrityRound5Tests.cs`. `prompt.txt` e golden `assemble.json` invariati.
+
+**Causa:** la regola P4 del round 4 ("nessun importo non citato tra il totale e la prima riga di pagamento") bloccava il footer reale. Lì, tra il totale e il buono, c'è una riga riepilogo del pagamento elettronico che l'interprete non cita.
+
+**Criterio (struttura e importi citati, nessun testo):** un importo non citato in quella finestra non blocca l'adozione se la risposta conferma il totale due volte:
+- il totale è uguale alla somma delle righe di acquisto e delle rettifiche citate (token monetari citati; nessuna conferma se un evento non ha importo leggibile o se c'è un evento Unknown);
+- se la risposta cita pagamenti, è uguale anche a quanto pagano (applicati + tender − resto; nessuna conferma se ne manca uno).
+
+Restano tutte le altre condizioni (ordine di stampa, un solo testo sicuro sulla riga, nessuna riga altrui). Serve solo a decidere se adottare l'etichetta: nessuna riga e nessun pagamento viene accettato o promosso. Ho aggiunto la seconda conferma (i pagamenti) perché con le sole righe una variante di P4 adotterebbe in silenzio: un articolo 5,00, il box 5,00 del secondo articolo citato come totale, la vera riga del totale 10,00 non citata e un pagamento 10,00. Il doppio conteggio della sezione dettaglio non porta all'adozione: l'esito è prudente, totale Unverified con l'etichetta segnalata.
+
+| Test (Round5Tests) | Rosso prima | Atteso |
+|---|---|---|
+| Struttura reale: totale citato solo dall'importo, IVA (Info) citata solo dall'importo, riepilogo elettronico non citato, buono citato, sezione dettaglio con carta citata | sì | totale adottato, Verified, `LabelFromVisualRow`, pagamenti 8,00 + 4,34, nessuna anomalia, ledger Reconciled |
+| Stesso footer, pagamenti che non pagano il totale | no (guardia) | nessuna adozione, etichetta del totale segnalata |
+| Box di un articolo come totale, uguale all'altra riga citata, pagamento = vero totale | no (guardia) | nessuna adozione, descrizione segnalata, incompleto |
+
+Le sonde `ZzReviewProbes3` (P1–P5) sono state copiate in via temporanea: 6/6 verdi, poi rimosse.
+
+| Comando | Exit | Esito |
+|---|---|---|
+| test di integrità round 2–5 + AmountMatrix + NativeLayoutGolden | 0 | 204 superati / 1 ignorato / 205 (golden invariati) |
+| Progetto intero senza DB | 0 | 853 superati / 153 ignorati / 1006 |
+| Progetto intero con DB (BBASKET_TEST_POSTGRES solo nel processo, database riservato) | 0 | 1005 superati / 1 ignorato / 1006 |
+
+Rischi round 5:
+- **Coincidenza di importi:** un box importo errato, citato come totale, viene adottato solo se è uguale sia alle righe sia ai pagamenti citati. In quel caso il ledger torna comunque con gli importi stampati.
+- **Riepilogo non citato:** resta senza anomalia quando il suo importo è già regolato da un pagamento. È lo stesso comportamento di prima del round 4.

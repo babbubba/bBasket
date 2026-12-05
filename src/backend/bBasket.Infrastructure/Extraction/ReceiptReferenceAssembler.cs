@@ -919,6 +919,25 @@ internal static class ReceiptReferenceAssembler
             var paymentRows = Orders(answer.Events.Where(item => item.Kind is "AppliedPayment" or "Tendered" or "Change").SelectMany(item => item.Refs));
             var totalRows = Orders(answer.Facts.Where(fact => fact.Kind == "Total").SelectMany(fact => fact.Token is { } id &&
                 evidence.Tokens.TryGetValue(Canonical(id), out var printed) ? fact.Refs.Append(printed.FragmentId) : fact.Refs));
+            // Round 5: what the answer's own events say the total is. The purchase lines and adjustments it cites (null when any lacks
+            // a readable printed amount, or an Unknown event is cited) and what its payments pay (applied and tendered less change;
+            // null when any lacks one). Read from the cited tokens only: no line or payment is accepted or upgraded here.
+            decimal? Sum(IEnumerable<AiReceiptEventRef> events, Func<AiReceiptEventRef, decimal> sign)
+            {
+                var sum = 0m;
+                foreach (var item in events)
+                {
+                    if (item.Amount is not { } id || !evidence.Tokens.TryGetValue(Canonical(id), out var printed) || printed.Form != "money" ||
+                        printed.Value is not { } amount)
+                        return null;
+                    sum += sign(item) * amount;
+                }
+                return sum;
+            }
+            var linesDue = answer.Events.Any(item => item.Kind == "Unknown") ? null
+                : Sum(answer.Events.Where(item => PurchaseKinds.Contains(item.Kind) || item.Kind is "Discount" or "Rounding"), _ => 1m);
+            var payers = answer.Events.Where(item => item.Kind is "AppliedPayment" or "Tendered" or "Change").ToArray();
+            var paid = payers.Length == 0 ? null : Sum(payers, item => item.Kind == "Change" ? -1m : 1m);
             foreach (var (source, kind, cited, tokenId) in economic.Where(entry => entry.Kind is "Total" or "AppliedPayment" or "Tendered" or "Change"))
             {
                 if (AdoptableLabel(source, kind, cited, tokenId) is not { } label) continue;
@@ -929,8 +948,9 @@ internal static class ReceiptReferenceAssembler
 
             // The label of a total or payment cited by its amount box alone (the box prints that amount and nothing else), when:
             // - print order (round 4, m2): the amount is printed after every purchase row the answer cites; a payment after the
-            //   rows of the printed total; a total with no amount nothing cites between it and the next payment row (or the end):
-            //   an article's amount box cited as a payment or as the total is never given the article's description;
+            //   rows of the printed total; a total with no amount nothing cites between it and the next payment row (or the end),
+            //   unless the answer confirms it twice (round 5, see above): an article's amount box cited as a payment or as the total
+            //   is never given the article's description;
             // - exactly one text box nothing in the answer cites is surely on the amount's visual row and prints no amount, and
             //   nothing else may share that row (no row of another fact or event, no other uncited text, no uncertain position).
             EvidenceLine? AdoptableLabel(object source, string kind, IReadOnlyList<string> cited, string? tokenId)
@@ -943,7 +963,10 @@ internal static class ReceiptReferenceAssembler
                 if (kind == "Total")
                 {
                     var next = paymentRows.Where(order => order > line.Order).DefaultIfEmpty(int.MaxValue).Min();
-                    if (evidence.Fragments.Values.Any(fragment => fragment.Order > line.Order && fragment.Order < next &&
+                    // Round 5: an uncited amount there (a payment summary row the answer skipped) does not block a total confirmed twice
+                    // by the answer: equal to its purchase lines and adjustments and, when it cites payments, to what they pay.
+                    var confirmed = token.Value is { } stated && linesDue == stated && (payers.Length == 0 || paid == stated);
+                    if (!confirmed && evidence.Fragments.Values.Any(fragment => fragment.Order > line.Order && fragment.Order < next &&
                             !citedByAnswer.Contains(fragment.Id) && tokensByFragment[fragment.Id].Any(printed => printed.Form == "money")))
                         return null;
                 }
