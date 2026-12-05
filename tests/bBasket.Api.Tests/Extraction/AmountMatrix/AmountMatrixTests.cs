@@ -6,11 +6,10 @@ using Xunit.Abstractions;
 namespace bBasket.Api.Tests.Extraction.AmountMatrix;
 
 /// <summary>
-/// EV06b: amount matrix. Every scenario x oracle mode (16 scenarios + the custom cases, 2 modes each) runs the real extraction code
-/// offline on a synthetic receipt (see <see cref="AmountMatrixPipeline"/>). The active tests assert the TARGET behaviour of
-/// <see cref="Expectations"/> where the current code already meets it; the gaps still open are skipped theories naming the work
-/// package that closes them. Run with <c>dotnet test --filter AmountMatrix</c>; the human-readable matrix goes to the test output
-/// and to <c>amount-matrix.txt</c> in the test output directory.
+/// EV06b/EV06c: amount matrix. Every scenario x oracle mode (16 scenarios + the custom cases, 2 modes each) runs the real extraction
+/// code offline on a synthetic receipt (see <see cref="AmountMatrixPipeline"/>). Final matrix (EV06c): every experiment asserts the
+/// TARGET behaviour of <see cref="Expectations"/>, none is skipped. Run with <c>dotnet test --filter AmountMatrix</c>; the
+/// human-readable matrix goes to the test output and to <c>amount-matrix.txt</c> in the test output directory.
 /// </summary>
 public sealed class AmountMatrixTests(ITestOutputHelper output)
 {
@@ -20,24 +19,14 @@ public sealed class AmountMatrixTests(ITestOutputHelper output)
         => Cache.GetOrAdd($"{scenario}/{mode}", _ => new Lazy<Task<RunResult>>(
             () => AmountMatrixPipeline.RunAsync(TranscriberAnswers.Get(scenario), mode))).Value;
 
-    public static TheoryData<string, string> Active => Data(item => !item.IsPending);
-    public static TheoryData<string, string> Every => Data(_ => true);
-
-    public static TheoryData<string, string, string> Pending
+    public static TheoryData<string, string> Every
     {
         get
         {
-            var data = new TheoryData<string, string, string>();
-            foreach (var item in Expectations.All.Where(item => item.IsPending)) data.Add(item.Scenario, item.Mode, item.Pending!);
+            var data = new TheoryData<string, string>();
+            foreach (var item in Expectations.All) data.Add(item.Scenario, item.Mode);
             return data;
         }
-    }
-
-    private static TheoryData<string, string> Data(Func<Expectation, bool> filter)
-    {
-        var data = new TheoryData<string, string>();
-        foreach (var item in Expectations.All.Where(filter)) data.Add(item.Scenario, item.Mode);
-        return data;
     }
 
     private static string[] Violations(RunResult run, Expectation expectation)
@@ -51,28 +40,30 @@ public sealed class AmountMatrixTests(ITestOutputHelper output)
         Assert.True(violations.Length == 0, $"{run.Id} ({expectation.Why}):\n  {string.Join("\n  ", violations)}");
     }
 
-    /// <summary>The target holds today: no silent loss, mis-association or double counting, only the allowed explicit outcomes.</summary>
+    /// <summary>The target holds in every experiment: no silent loss, mis-association or double counting, only the allowed explicit outcomes.</summary>
     [Theory]
-    [MemberData(nameof(Active))]
+    [MemberData(nameof(Every))]
     public async Task Target_amount_behaviour_holds(string scenario, string mode)
         => AssertTarget(await Run(scenario, mode), Expectations.Get(scenario, mode));
 
     /// <summary>
-    /// Known gaps, expected to fail until the named work package is merged. EV06c removes the Pending entry in Expectations.cs, which
-    /// moves the case to the active theory above. The matrix output shows which of them already pass (PENDING-NOW-PASSES).
+    /// EV06c: a row that is not assembled exactly (flagged, or a wrong value kept Unverified/Conflict) never leaves the ledger Reconciled.
+    /// With the market gate (eligibility-v2: only Verified, edited or attested amounts) this keeps a wrong amount out of both the
+    /// reconciled ledger and the shared prices.
     /// </summary>
-    [Theory(Skip = "Known gap: fails until the work package named in the theory data (WP-A, WP-B or WP-C) is merged; see Expectations.cs. EV06c flips it.")]
-    [MemberData(nameof(Pending))]
-    public async Task Pending_target_amount_behaviour(string scenario, string mode, string fixedBy)
-    {
-        _ = fixedBy;
-        AssertTarget(await Run(scenario, mode), Expectations.Get(scenario, mode));
-    }
-
-    /// <summary>After WP-B (EV02, spatial-v1) every assembled purchase line carries an assessed association (Verified, or Unverified without boxes).</summary>
     [Theory]
     [MemberData(nameof(Every))]
-    public async Task Pending_association_status_is_assessed(string scenario, string mode)
+    public async Task A_row_not_assembled_exactly_never_reconciles_the_ledger(string scenario, string mode)
+    {
+        var run = await Run(scenario, mode);
+        var marked = run.Rows.Where(row => row.Outcome != RowOutcome.Assembled).Select(row => $"{row.Subject}: {row.Outcome}").ToArray();
+        Assert.False(marked.Length > 0 && run.LedgerStatus == "Reconciled", $"{run.Id}: ledger Reconciled with\n  {string.Join("\n  ", marked)}");
+    }
+
+    /// <summary>Every assembled purchase line carries an assessed association (Verified, or Unverified without boxes).</summary>
+    [Theory]
+    [MemberData(nameof(Every))]
+    public async Task Association_status_is_assessed(string scenario, string mode)
     {
         var run = await Run(scenario, mode);
         var allowed = Expectations.AllowedAssociations(scenario);
@@ -158,7 +149,7 @@ public sealed class AmountMatrixTests(ITestOutputHelper output)
         {
             var expectation = Expectations.Get(run.Scenario, run.Mode);
             var meets = Violations(run, expectation).Length == 0;
-            var verdict = expectation.IsPending ? meets ? "PENDING-NOW-PASSES" : "PENDING " + expectation.Pending!.Split(' ')[0] : meets ? "PASS" : "FAIL";
+            var verdict = meets ? "PASS" : "FAIL";
             text.AppendLine($"{run.Id,-14} {run.Count(RowOutcome.Assembled),3} {run.Count(RowOutcome.Flagged),3} {run.Count(RowOutcome.Lost),4} " +
                 $"{run.Count(RowOutcome.Mis),3} {run.Count(RowOutcome.Duplicated),3} {run.Count(RowOutcome.ForeignUnverified),3}  {run.LedgerStatus,-12} " +
                 $"{run.ComputedDue?.ToString() ?? "-",7}/{run.DeclaredTotal?.ToString() ?? "-",-7} {run.Anomalies.Count,4}  {verdict} / {string.Join(",", run.Warnings)}");
