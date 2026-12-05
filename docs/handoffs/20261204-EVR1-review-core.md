@@ -169,3 +169,118 @@ Rischi round 2:
 - **Effetti di MJ1:** un claim che cita prima una riga sopra la descrizione (es. etichetta promozionale stampata sopra) non è più OnOwnRow ma stacked. Resta Verified se nulla di estraneo è nel mezzo; però può essere declassato da un incrocio e il testo non citato sulla sua riga dà anomalia invece di warning.
 - **Effetti di mn4:** con più importi Info la ricerca per sottoinsiemi può segnalare coincidenze (punti fedeltà che per caso eguagliano lo scarto): sono falsi positivi verso la revisione, mai verso il mercato.
 - **Ownership:** rilasciata.
+
+## Round 3 (falso positivo dal replay live: totale con etichetta e importo in box separati)
+
+- Base: fast-forward di `fix/ev-review-core` a ad7f46b (`fix/receipt-evidence-amounts`). Diff NON committato.
+- Il caso è riprodotto solo con dati sintetici (12,34 = 7,34 + 5,00; nessun valore del replay).
+- Causa: Total citato con il solo box dell'importo, con l'etichetta non citata sulla stessa riga visiva. La regola mn2 di round 2 (own vuoto, riga di soli importi, riga occupata da un testo non citato) dava Conflict/AmountOnForeignRow, quindi il totale veniva scartato → MissingFact:Total → ledger MissingTotal.
+
+Correzione (solo struttura, nessuna euristica sul testo):
+- `ReceiptReferenceAssembler.AdoptableLabel`:
+  - Si applica a un totale o a un pagamento (anche tender/change: `!claim.Economic`) citato dal solo frammento dell'importo, con una riga di soli importi e posizionata.
+  - Il frammento viene adottato come etichetta (`Claim.Label`) quando valgono tutte queste condizioni:
+    - nessuna riga di un altro claim può stare sulla riga (`SameRow != false`);
+    - esattamente un testo, non citato da nulla nella risposta, è sicuramente sulla riga (`SameRow == true`);
+    - nessun altro testo ha posizione incerta;
+    - quel testo non stampa importi.
+  - Effetto: l'etichetta diventa una riga propria (`RefsOf`), quindi la regola dell'ancora dà Verified sulla propria riga. Il frammento è marcato covered (nessuna anomalia UncitedRow) e si aggiunge il warning `LabelFromVisualRow`.
+- `ReceiptSpatialRules.Assess`, nuovo parametro `document`: per un totale o un pagamento un testo non citato sulla riga dà Unverified, mai Conflict. La riga di un altro claim resta Conflict.
+- L'elenco degli importi accettati per il controllo del testo non citato ora include anche totale e pagamenti, così con due testi sulla riga (o posizione incerta) il totale resta Unverified e la riga viene riportata.
+- I claim di acquisto e rettifica mantengono il comportamento di round 2 (Conflict).
+- Tipo condiviso, solo additivo: `ReceiptExtractionWarnings.LabelFromVisualRow`.
+
+Test (`tests/bBasket.Api.Tests/Extraction/ReceiptAmountIntegrityRound3Tests.cs`).
+
+Red sul codice ad7f46b: exit 1, 3 falliti / 4 superati / 7. I test Estimated e quelli di regressione erano già verdi e fanno da protezione.
+
+| Caso | Atteso, ora verificato |
+|---|---|
+| Box Refined, Total citato con il solo importo | totale 12.34 tenuto, nessun AmountAssociationUnverified, warning LabelFromVisualRow, nessuna anomalia, ledger Reconciled |
+| Pagamento (carta) citato con il solo importo | pagamento tenuto, LabelFromVisualRow, nessun Conflict |
+| Due testi non citati sulla riga | totale tenuto Unverified, entrambe le righe riportate (UncitedTextOnAmountRow), nessun Conflict |
+| Etichetta sulla riga citata da un altro claim | Conflict AmountOnForeignRow, totale scartato |
+| Item di soli importi con descrizione non citata sulla riga (regressione mn2) | Conflict invariato |
+| Box Estimated, 1 o 2 testi | totale tenuto Unverified, mai scartato, nessuna adozione |
+
+Golden: nessuna modifica (`NativeLayoutGolden` verde senza rigenerazione); `prompt.txt` byte-identico.
+
+| Comando | Exit | Esito |
+|---|---|---|
+| Suite Extraction/PriceGating/PricePublication/ReceiptAnomaly/ReceiptSpatial/ReceiptReferenceAssembler | 0 | 380 / 30 ignorati / 410 |
+| `--filter AmountMatrix` | 0 | 165 / 1 ignorato / 166 |
+| `--filter NativeLayoutGolden` | 0 | 7 / 0 / 7 |
+| Progetto intero senza DB | 0 | 842 superati / 153 ignorati / 995 |
+| Progetto intero con DB (BBASKET_TEST_POSTGRES solo nel processo) | 1 | NON VALIDO: 220 falliti / 774 / 1 ignorato. Tutti i fallimenti sono `SocketException` (connessione rifiutata): il Postgres usa e getta riservato non era in esecuzione (`Test-NetConnection` False, nessun container sulla sua porta). Non ho usato altri database |
+
+Rischi round 3:
+- **Etichetta adottata sbagliata:** un testo non citato che non è l'etichetta (ma è l'unico sulla riga, con box sicuri) viene adottato. Il totale resta comunque quello stampato e il ledger lo verifica.
+- **Rumore dei warning:** includere totale e pagamenti nel controllo del testo non citato può aggiungere warning `UncitedTextOnAmountRow` sulle righe del footer con posizione incerta. Nessun cambio nei golden né nella matrice.
+- **Da rifare:** la suite DB, quando il Postgres riservato è di nuovo attivo. (Fatto dal coordinatore su 70efd25: 994/0.)
+
+## Round 4 (review di 70efd25: m1, m2)
+
+Base `70efd25`, nessun commit. File toccati: `ReceiptReferenceAssembler.cs`, nuovo `tests/bBasket.Api.Tests/Extraction/ReceiptAmountIntegrityRound4Tests.cs`. `prompt.txt` e golden `assemble.json` invariati (nessun diff).
+
+**Red first:** 8 test nuovi, 6 rossi prima della correzione (i 5 equivalenti di P1, P2, P3, P4 e lettura del metodo dall'etichetta, più il caso reale "totale e tender in fondo citati solo dall'importo", che m1 rompeva). I due controlli (etichette citate, riga estranea incerta) erano già verdi. Valori sintetici diversi da quelli delle sonde per P1/P2. Le sonde del reviewer `ZzReviewProbes3` copiate in via temporanea: 6/6 verdi, poi rimosse.
+
+**m1, correzione:** l'adozione dell'etichetta non avviene più dopo il loop. Ora un pre-pass (`AdoptLabels`) gira prima dei loop dei fatti e degli eventi e lavora sulla risposta. L'etichetta adottata entra nei refs citati del fatto o dell'evento (`WithLabel`, in ordine di stampa) e in `citedByAnswer`. Così `LabelOf` (`IsChange`, regola "tender etichettato voucher/carta è un pagamento applicato", metodo dal label), il controllo spaziale (regola dell'àncora), i `FragmentIds` del wire e la copertura la vedono senza casi speciali. Ho rimosso `Claim.Label`, `RefsOf` e la vecchia `AdoptableLabel(Claim)`. Se l'evento viene poi scartato (es. `DuplicateEvent`), l'anomalia nomina anche l'etichetta adottata.
+
+**m2, correzione (solo struttura e ordine di stampa, nessun testo):** si adotta un'etichetta solo se:
+- l'importo è stampato dopo ogni riga di acquisto citata dalla risposta;
+- per un pagamento, tender o resto: dopo le righe del totale (se la risposta lo cita). Blocca P3;
+- per il totale: nessun frammento non citato che stampa denaro tra l'importo e la prima riga di pagamento successiva (o la fine). Blocca P4: lì la vera riga del totale non è citata.
+Restano le condizioni del round 3: un solo testo non citato sicuramente sulla riga, nessun importo in quel testo, nessuna riga di altri fatti o eventi e nessuna posizione incerta. Altrimenti l'importo resta Unverified (regola `document`) e la riga del testo non citato è segnalata (`UncitedRow/UncitedTextOnAmountRow`), come nel caso dei due testi.
+
+| Test (Round4Tests) | Atteso |
+|---|---|
+| Tender e resto citati solo dall'importo | un pagamento Cash 12,34 (dato 20,00, resto 7,66), etichette nei FragmentIds, nessuna anomalia |
+| Tender e resto con etichette citate (controllo) | Cash 12,34, nessuna adozione |
+| Tender voucher citato solo dall'importo + tender contanti | Voucher 8,00 + Cash 22,00, `TenderReadAsPayment`, nessun `DuplicateEvent` |
+| Pagamento citato solo dall'importo, metodo Unknown | metodo Card letto dall'etichetta adottata (`PaymentMethodFromLabel`) |
+| Box importo di un articolo citato come pagamento | nessuna adozione, anomalia sulla descrizione, Unverified, incompleto |
+| Box importo di un articolo citato come totale | nessuna adozione, anomalia sulla descrizione, incompleto |
+| Totale e tender in fondo citati solo dall'importo (caso reale) | etichette adottate, Verified, Cash = totale, nessuna anomalia |
+| Testo di un altro claim in posizione incerta sulla riga del totale | nessuna adozione, totale mantenuto |
+
+| Comando | Exit | Esito |
+|---|---|---|
+| `--filter ReceiptAmountIntegrityRound` (round 2/3/4) | 0 | 29 / 0 / 29 |
+| `--filter AmountMatrix\|NativeLayoutGolden` | 0 | 172 / 1 ignorato / 173 (golden invariati) |
+| Progetto intero senza DB | 0 | 850 superati / 153 ignorati / 1003 |
+| Progetto intero con DB (BBASKET_TEST_POSTGRES solo nel processo, database riservato) | 0 | 1002 superati / 1 ignorato / 1003 |
+
+Rischi round 4:
+- **Pagamento stampato prima del totale:** un layout che stampa un pagamento sopra il totale non adotta più l'etichetta. Esito sicuro: importo Unverified con la riga segnalata, mai perso.
+- **Importi non citati dopo il totale** (es. IVA non citata prima dei pagamenti, o fino alla fine se non ci sono pagamenti) bloccano l'adozione del totale. Stesso esito sicuro, solo più revisione. Quelle righe sono comunque già anomalie di copertura.
+- **Residuo P3 senza totale citato:** se la risposta non cita il totale, un box importo di articolo citato come pagamento dopo l'ultima riga di acquisto citata può ancora adottare la descrizione. In quel caso la riga del totale vera resta non citata: se il suo importo non è già regolato, finisce in `UncoveredPrintedAmount`.
+
+## Round 5 (regressione del replay reale dopo il round 4)
+
+Base `ddc399b` (fast-forward da 39759bd), nessun commit. File toccati: `ReceiptReferenceAssembler.cs`, nuovo `tests/bBasket.Api.Tests/Extraction/ReceiptAmountIntegrityRound5Tests.cs`. `prompt.txt` e golden `assemble.json` invariati.
+
+**Causa:** la regola P4 del round 4 ("nessun importo non citato tra il totale e la prima riga di pagamento") bloccava il footer reale. Lì, tra il totale e il buono, c'è una riga riepilogo del pagamento elettronico che l'interprete non cita.
+
+**Criterio (struttura e importi citati, nessun testo):** un importo non citato in quella finestra non blocca l'adozione se la risposta conferma il totale due volte:
+- il totale è uguale alla somma delle righe di acquisto e delle rettifiche citate (token monetari citati; nessuna conferma se un evento non ha importo leggibile o se c'è un evento Unknown);
+- se la risposta cita pagamenti, è uguale anche a quanto pagano (applicati + tender − resto; nessuna conferma se ne manca uno).
+
+Restano tutte le altre condizioni (ordine di stampa, un solo testo sicuro sulla riga, nessuna riga altrui). Serve solo a decidere se adottare l'etichetta: nessuna riga e nessun pagamento viene accettato o promosso. Ho aggiunto la seconda conferma (i pagamenti) perché con le sole righe una variante di P4 adotterebbe in silenzio: un articolo 5,00, il box 5,00 del secondo articolo citato come totale, la vera riga del totale 10,00 non citata e un pagamento 10,00. Il doppio conteggio della sezione dettaglio non porta all'adozione: l'esito è prudente, totale Unverified con l'etichetta segnalata.
+
+| Test (Round5Tests) | Rosso prima | Atteso |
+|---|---|---|
+| Struttura reale: totale citato solo dall'importo, IVA (Info) citata solo dall'importo, riepilogo elettronico non citato, buono citato, sezione dettaglio con carta citata | sì | totale adottato, Verified, `LabelFromVisualRow`, pagamenti 8,00 + 4,34, nessuna anomalia, ledger Reconciled |
+| Stesso footer, pagamenti che non pagano il totale | no (guardia) | nessuna adozione, etichetta del totale segnalata |
+| Box di un articolo come totale, uguale all'altra riga citata, pagamento = vero totale | no (guardia) | nessuna adozione, descrizione segnalata, incompleto |
+
+Le sonde `ZzReviewProbes3` (P1–P5) sono state copiate in via temporanea: 6/6 verdi, poi rimosse.
+
+| Comando | Exit | Esito |
+|---|---|---|
+| test di integrità round 2–5 + AmountMatrix + NativeLayoutGolden | 0 | 204 superati / 1 ignorato / 205 (golden invariati) |
+| Progetto intero senza DB | 0 | 853 superati / 153 ignorati / 1006 |
+| Progetto intero con DB (BBASKET_TEST_POSTGRES solo nel processo, database riservato) | 0 | 1005 superati / 1 ignorato / 1006 |
+
+Rischi round 5:
+- **Coincidenza di importi:** un box importo errato, citato come totale, viene adottato solo se è uguale sia alle righe sia ai pagamenti citati. In quel caso il ledger torna comunque con gli importi stampati.
+- **Riepilogo non citato:** resta senza anomalia quando il suo importo è già regolato da un pagamento. È lo stesso comportamento di prima del round 4.
