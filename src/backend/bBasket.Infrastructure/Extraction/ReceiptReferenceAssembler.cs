@@ -99,6 +99,8 @@ internal static class ReceiptReferenceAssembler
         public bool Shared { get; set; }
         /// <summary>The amount comes from a row added by widening (print order only) that has its own text and supplies only the amount: never Verified.</summary>
         public bool WidenedAmount { get; init; }
+        /// <summary>The label adopted from the amount's visual row by a total or payment cited by its amount box alone (round 3).</summary>
+        public string? Label { get; set; }
         public ReceiptSpatialRules.Outcome Outcome { get; set; } = new(AiAmountAssociation.Unverified);
         public bool Economic => !Payment && Kind != "Total";
     }
@@ -324,6 +326,16 @@ internal static class ReceiptReferenceAssembler
         // its rows is a conflict, rejected even when the totals reconcile (reconciling is not being right); an association the
         // geometry cannot confirm is kept and flagged. The interpreter's prompt plays no part in this check.
         if (totalRow.Token is { } totalToken) claims.Add(new Claim("Total", totalRow.Refs, totalToken));
+        // Plan requirement 6 (round 3): a total or payment cited by its amount box alone, printed beside its label in a separate box,
+        // takes as its label the only uncited text box surely on the amount's visual row (see AdoptableLabel). Structure only; any
+        // doubt (two texts, an uncertain position) keeps the amount Unverified with the row reported, never dropped.
+        foreach (var claim in claims.Where(claim => !claim.Economic && claim.Amount is not null).ToArray())
+            if (AdoptableLabel(claim) is { } label)
+            {
+                claim.Label = label.Id;
+                covered.Add(label.Id);
+                warnings.Add(ReceiptExtractionWarnings.LabelFromVisualRow);
+            }
         foreach (var claim in claims.Where(claim => claim.Amount is not null)) claim.Outcome = Check(claim, claim.Amount!);
         // Crossed order (pairs including a claim that already conflicts): each claim of the pair whose amount is not printed on a
         // row of its own text (verified only by stacking, or unverified) conflicts too. An amount on its own row is never demoted.
@@ -646,7 +658,8 @@ internal static class ReceiptReferenceAssembler
                 ReceiptAnomalyReasons.EconomicRowAsInfo, false);
 
         // Accepted amounts and whether each is printed beside its own text (for the uncited text on its row, below).
-        var acceptedAmounts = claims.Where(claim => claim.Economic && claim.Amount is not null)
+        // Totals and payments included (round 3): an uncited text on their row is reported too.
+        var acceptedAmounts = claims.Where(claim => claim.Amount is not null)
             .Select(claim => (Row: evidence.Fragments[claim.Amount!.FragmentId], claim.Outcome.OnOwnRow)).ToArray();
         var namedByAnomaly = anomalies.SelectMany(anomaly => anomaly.FragmentIds).ToHashSet(StringComparer.Ordinal);
         foreach (var fragment in evidence.Fragments.Values)
@@ -871,15 +884,40 @@ internal static class ReceiptReferenceAssembler
         // between the token and its own rows, means the amount may be that row's).
         ReceiptSpatialRules.Outcome Check(Claim claim, EvidenceToken token)
         {
-            var own = claim.Refs.Where(id => id != token.FragmentId).Select(id => evidence.Fragments[id]).ToArray();
+            var own = RefsOf(claim).Where(id => id != token.FragmentId).Select(id => evidence.Fragments[id]).ToArray();
             var others = claims.Where(other => !ReferenceEquals(other, claim) && !(claim.Payment && other.Payment))
-                .SelectMany(other => other.Refs).Where(id => id == token.FragmentId || !claim.Refs.Contains(id))
+                .SelectMany(RefsOf).Where(id => id == token.FragmentId || !RefsOf(claim).Contains(id))
                 .Distinct(StringComparer.Ordinal).Select(id => evidence.Fragments[id]).ToArray();
-            var cited = claims.SelectMany(other => other.Refs).ToHashSet(StringComparer.Ordinal);
             var line = evidence.Fragments[token.FragmentId];
-            var strangers = evidence.Fragments.Values.Where(fragment => !cited.Contains(fragment.Id) && fragment.Id != token.FragmentId &&
+            return ReceiptSpatialRules.Assess(line, own, others, Strangers(line, own), AmountOnly(line) is not null || !HasOwnText(line),
+                document: !claim.Economic);
+        }
+
+        // The rows of a claim: those it cites and, for a total or payment, the label it adopted from the amount's visual row.
+        IEnumerable<string> RefsOf(Claim claim) => claim.Label is { } label ? claim.Refs.Append(label) : claim.Refs;
+
+        // Every other printed line with content that no accepted claim cites, placed by position or, without one, by print order.
+        EvidenceLine[] Strangers(EvidenceLine line, IEnumerable<EvidenceLine> own)
+        {
+            var cited = claims.SelectMany(RefsOf).ToHashSet(StringComparer.Ordinal);
+            return evidence.Fragments.Values.Where(fragment => !cited.Contains(fragment.Id) && fragment.Id != line.Id &&
                 fragment.Text.Any(char.IsLetterOrDigit) && (ReceiptSpatialRules.HasPosition(fragment) || NearInPrint(fragment, line, own))).ToArray();
-            return ReceiptSpatialRules.Assess(line, own, others, strangers, AmountOnly(line) is not null || !HasOwnText(line));
+        }
+
+        // Round 3: the label of a total or payment cited by its amount box alone, when exactly one text box nothing in the answer
+        // cites is surely on the amount's visual row, prints no amount of its own, and nothing else may share that row (no other
+        // claim's row, no other uncited text, no uncertain position).
+        EvidenceLine? AdoptableLabel(Claim claim)
+        {
+            var line = evidence.Fragments[claim.Amount!.FragmentId];
+            if (claim.Refs.Any(id => id != line.Id) || !ReceiptSpatialRules.HasPosition(line) || AmountOnly(line) is null) return null;
+            var otherRows = claims.Where(other => !ReferenceEquals(other, claim)).SelectMany(RefsOf).Distinct(StringComparer.Ordinal)
+                .Select(id => evidence.Fragments[id]);
+            if (otherRows.Any(other => ReceiptSpatialRules.SameRow(other, line) != false)) return null;
+            var texts = Strangers(line, []).Where(fragment => !citedByAnswer.Contains(fragment.Id)).ToArray();
+            var onRow = texts.Where(fragment => ReceiptSpatialRules.SameRow(fragment, line) == true).ToArray();
+            if (onRow.Length != 1 || texts.Any(fragment => ReceiptSpatialRules.SameRow(fragment, line) is null)) return null;
+            return tokensByFragment[onRow[0].Id].Any(token => token.Form == "money") ? null : onRow[0];
         }
 
         // A text without a position can only be placed by print order (round 2, mn6): it matters when it is printed between the

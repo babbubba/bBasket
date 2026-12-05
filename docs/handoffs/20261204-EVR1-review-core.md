@@ -169,3 +169,51 @@ Rischi round 2:
 - **Effetti di MJ1:** un claim che cita prima una riga sopra la descrizione (es. etichetta promozionale stampata sopra) non è più OnOwnRow ma stacked. Resta Verified se nulla di estraneo è nel mezzo; però può essere declassato da un incrocio e il testo non citato sulla sua riga dà anomalia invece di warning.
 - **Effetti di mn4:** con più importi Info la ricerca per sottoinsiemi può segnalare coincidenze (punti fedeltà che per caso eguagliano lo scarto): sono falsi positivi verso la revisione, mai verso il mercato.
 - **Ownership:** rilasciata.
+
+## Round 3 (falso positivo dal replay live: totale con etichetta e importo in box separati)
+
+- Base: fast-forward di `fix/ev-review-core` a ad7f46b (`fix/receipt-evidence-amounts`). Diff NON committato.
+- Il caso è riprodotto solo con dati sintetici (12,34 = 7,34 + 5,00; nessun valore del replay).
+- Causa: Total citato con il solo box dell'importo, con l'etichetta non citata sulla stessa riga visiva. La regola mn2 di round 2 (own vuoto, riga di soli importi, riga occupata da un testo non citato) dava Conflict/AmountOnForeignRow, quindi il totale veniva scartato → MissingFact:Total → ledger MissingTotal.
+
+Correzione (solo struttura, nessuna euristica sul testo):
+- `ReceiptReferenceAssembler.AdoptableLabel`:
+  - Si applica a un totale o a un pagamento (anche tender/change: `!claim.Economic`) citato dal solo frammento dell'importo, con una riga di soli importi e posizionata.
+  - Il frammento viene adottato come etichetta (`Claim.Label`) quando valgono tutte queste condizioni:
+    - nessuna riga di un altro claim può stare sulla riga (`SameRow != false`);
+    - esattamente un testo, non citato da nulla nella risposta, è sicuramente sulla riga (`SameRow == true`);
+    - nessun altro testo ha posizione incerta;
+    - quel testo non stampa importi.
+  - Effetto: l'etichetta diventa una riga propria (`RefsOf`), quindi la regola dell'ancora dà Verified sulla propria riga. Il frammento è marcato covered (nessuna anomalia UncitedRow) e si aggiunge il warning `LabelFromVisualRow`.
+- `ReceiptSpatialRules.Assess`, nuovo parametro `document`: per un totale o un pagamento un testo non citato sulla riga dà Unverified, mai Conflict. La riga di un altro claim resta Conflict.
+- L'elenco degli importi accettati per il controllo del testo non citato ora include anche totale e pagamenti, così con due testi sulla riga (o posizione incerta) il totale resta Unverified e la riga viene riportata.
+- I claim di acquisto e rettifica mantengono il comportamento di round 2 (Conflict).
+- Tipo condiviso, solo additivo: `ReceiptExtractionWarnings.LabelFromVisualRow`.
+
+Test (`tests/bBasket.Api.Tests/Extraction/ReceiptAmountIntegrityRound3Tests.cs`).
+
+Red sul codice ad7f46b: exit 1, 3 falliti / 4 superati / 7. I test Estimated e quelli di regressione erano già verdi e fanno da protezione.
+
+| Caso | Atteso, ora verificato |
+|---|---|
+| Box Refined, Total citato con il solo importo | totale 12.34 tenuto, nessun AmountAssociationUnverified, warning LabelFromVisualRow, nessuna anomalia, ledger Reconciled |
+| Pagamento (carta) citato con il solo importo | pagamento tenuto, LabelFromVisualRow, nessun Conflict |
+| Due testi non citati sulla riga | totale tenuto Unverified, entrambe le righe riportate (UncitedTextOnAmountRow), nessun Conflict |
+| Etichetta sulla riga citata da un altro claim | Conflict AmountOnForeignRow, totale scartato |
+| Item di soli importi con descrizione non citata sulla riga (regressione mn2) | Conflict invariato |
+| Box Estimated, 1 o 2 testi | totale tenuto Unverified, mai scartato, nessuna adozione |
+
+Golden: nessuna modifica (`NativeLayoutGolden` verde senza rigenerazione); `prompt.txt` byte-identico.
+
+| Comando | Exit | Esito |
+|---|---|---|
+| Suite Extraction/PriceGating/PricePublication/ReceiptAnomaly/ReceiptSpatial/ReceiptReferenceAssembler | 0 | 380 / 30 ignorati / 410 |
+| `--filter AmountMatrix` | 0 | 165 / 1 ignorato / 166 |
+| `--filter NativeLayoutGolden` | 0 | 7 / 0 / 7 |
+| Progetto intero senza DB | 0 | 842 superati / 153 ignorati / 995 |
+| Progetto intero con DB (BBASKET_TEST_POSTGRES solo nel processo) | 1 | NON VALIDO: 220 falliti / 774 / 1 ignorato. Tutti i fallimenti sono `SocketException` (connessione rifiutata): il Postgres usa e getta riservato non era in esecuzione (`Test-NetConnection` False, nessun container sulla sua porta). Non ho usato altri database |
+
+Rischi round 3:
+- **Etichetta adottata sbagliata:** un testo non citato che non è l'etichetta (ma è l'unico sulla riga, con box sicuri) viene adottato. Il totale resta comunque quello stampato e il ledger lo verifica.
+- **Rumore dei warning:** includere totale e pagamenti nel controllo del testo non citato può aggiungere warning `UncitedTextOnAmountRow` sulle righe del footer con posizione incerta. Nessun cambio nei golden né nella matrice.
+- **Da rifare:** la suite DB, quando il Postgres riservato è di nuovo attivo.

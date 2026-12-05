@@ -202,6 +202,11 @@ public static class ReceiptExtractionWarnings
     public const string TextCellsDisagree = AiEvidenceConflictCodes.TextCellsDisagree;
     /// <summary>Uncited printed text lies on the visual row of an amount printed beside its own text (or may lie there).</summary>
     public const string UncitedTextOnAmountRow = ReceiptAnomalyReasons.UncitedTextOnAmountRow;
+    /// <summary>
+    /// A total or payment cited by its amount box alone took, as its label, the only uncited text box surely on the same visual
+    /// row (label and amount printed in separate boxes).
+    /// </summary>
+    public const string LabelFromVisualRow = "LabelFromVisualRow";
 }
 
 /// <summary>

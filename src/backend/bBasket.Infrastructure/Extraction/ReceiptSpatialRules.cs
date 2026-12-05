@@ -106,12 +106,13 @@ internal static class ReceiptSpatialRules
     /// <item>A claim citing only the token's line: a Conflict when another claim's line is surely on its row; Unverified when an
     /// uncited text is surely on it; otherwise on its own row when that line carries its own text (Verified with a position,
     /// Unverified without boxes: RECEIPT-EVIDENCE-PLAN §5). An amount-only line is never Verified (nothing ties the amount to
-    /// the claim), and a Conflict when an uncited text is surely on its row too.</item>
+    /// the claim), and a Conflict when an uncited text is surely on its row too, unless <paramref name="document"/> (a total or a
+    /// payment, whose label may be that text): then Unverified, never dropped.</item>
     /// </list>
     /// An amount on its own row is never demoted by a crossing.
     /// </summary>
     public static Outcome Assess(EvidenceLine token, IReadOnlyCollection<EvidenceLine> own, IReadOnlyCollection<EvidenceLine> others,
-        IReadOnlyCollection<EvidenceLine>? strangers = null, bool amountOnly = false)
+        IReadOnlyCollection<EvidenceLine>? strangers = null, bool amountOnly = false, bool document = false)
     {
         strangers ??= [];
         var foreignLines = others.Where(line => !string.Equals(line.Id, token.Id, StringComparison.Ordinal)).ToArray();
@@ -124,7 +125,9 @@ internal static class ReceiptSpatialRules
             // Unverified and off its own row (the uncited row is then reported).
             var claimed = Any(foreignLines.Select(line => SameRow(line, token)));
             var occupied = Any(strangers.Select(line => SameRow(line, token)));
-            if (claimed == true || (amountOnly && (tokenCitedElsewhere || occupied == true)))
+            // A document fact or payment (round 3) is never dropped for an uncited text on its row: that text may be its own
+            // label printed in a separate box. Kept Unverified (the row is reported); another claim's row is still a Conflict.
+            if (claimed == true || (amountOnly && (tokenCitedElsewhere || (occupied == true && !document))))
                 return new(AiAmountAssociation.Conflict, AmountOnForeignRow);
             if (amountOnly || occupied == true) return new(AiAmountAssociation.Unverified);
             return new(tokenCitedElsewhere ? AiAmountAssociation.Unverified : AiAmountAssociation.Verified, OnOwnRow: true);
