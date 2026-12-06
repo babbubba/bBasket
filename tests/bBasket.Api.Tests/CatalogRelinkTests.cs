@@ -292,7 +292,7 @@ public sealed class CatalogRelinkTests(IdentityDatabase factory)
         var yFormat = await FormatAsync(y, 400);
         var zFormat = await FormatAsync(z, 400);
         var gtin = Gtin();
-        await CreatedAsync(b, $"/api/v1/catalog/products/{x}/identifiers", new { gtin, formatId = xFormat });
+        await CreatedAsync(b, $"/api/v1/catalog/products/{x}/identifiers", new { gtin, formatId = xFormat, validFrom = "2026-01-01" });
         var text = $"DOPPIONE {sfx} PELATI";
         var aliasX = (await CreatedAsync(b, "/api/v1/catalog/aliases", new { chainId = chain, rawExample = text, productId = x, formatId = xFormat, validFrom = "2026-01-01" })).GetProperty("id").GetGuid();
         Assert.Equal(x, (await ResolveAsync(a, chain, store, "2026-11-30", text)).GetProperty("productId").GetGuid());
