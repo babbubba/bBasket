@@ -1,6 +1,6 @@
 # Piano — geometria degli scontrini e revisione compatta degli articoli
 
-Stato: **PROPOSTO, in attesa di approvazione del committente** (2026-12-07). Nessuna modifica a codice, configurazione AI o dati.
+Stato: **APPROVATO** dal committente il 2026-12-07. Decisioni, contratti condivisi e stime ricalibrate in [GEO-UX-CONTRACTS](GEO-UX-CONTRACTS.md).
 
 Analisi di supporto, tutte senza dati privati:
 - [GEO-A: diagnosi geometria e selezione](../handoffs/20261207-GEO-A-geometry-diagnosis.md)
