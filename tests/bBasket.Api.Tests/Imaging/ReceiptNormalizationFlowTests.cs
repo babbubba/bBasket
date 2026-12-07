@@ -77,7 +77,14 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             Assert.Equal(geometry.NormalizedSha256, Hash(normalizedBytes));
             using (var normalized = SKBitmap.Decode(normalizedBytes))
                 Assert.Equal((geometry.NormalizedWidth, geometry.NormalizedHeight), (normalized.Width, normalized.Height));
-            Assert.Null(geometry.RowDetectorVersion);
+            // G5: the physical rows of the stored normalized image, detected once (contract-A detector, rows-v1), unit coordinates.
+            Assert.Equal(ReceiptRowDetector.Version, geometry.RowDetectorVersion);
+            var rows = JsonSerializer.Deserialize<NormalizedPageRows>(geometry.RowsJson!, JsonSerializerOptions.Web)!;
+            // jsonb reorders keys: compare the round-tripped model with a fresh detection on the stored normalized bytes.
+            Assert.Equal(JsonSerializer.Serialize(NormalizedPageRows.Detect(normalizedBytes), JsonSerializerOptions.Web),
+                JsonSerializer.Serialize(rows, JsonSerializerOptions.Web));
+            Assert.True(rows.Rows.Count >= 60, $"{rows.Rows.Count} rows");
+            Assert.All(rows.Rows.Where(row => row.Confidence > 0), row => Assert.InRange(row.AngleDegrees, -0.5, 0.5));
 
             // The transcriber saw the normalized page, never the current derivative.
             var planned = ReceiptExtractionTiles.Plan(new ReceiptImage
@@ -230,6 +237,8 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             Assert.False(string.IsNullOrEmpty(geometry.Reason));
             Assert.Null(geometry.NormalizedKey);
             Assert.Null(geometry.ToDerivative);
+            Assert.Null(geometry.RowDetectorVersion);
+            Assert.Null(geometry.RowsJson);
 
             // Segments planned and stored exactly as before G4: the geometry of the current derivative.
             var segment = Assert.Single(await db.ReceiptExtractionSegments.AsNoTracking().Where(row => row.JobId == run.JobId).ToArrayAsync());
