@@ -267,10 +267,11 @@ public sealed class AiConfigurationStore
         if (!providers.Models.Any(model => model.Alias == modelAlias && model.Supports(specialist)))
             throw new AiConfigurationException(422, "model_incompatible");
         // Local providers keep the deployment's reasoning behaviour (Sparky DisableThinking): only Off is accepted and nothing is pinned.
-        var (_, budget) = AiReasoningPolicy.ResolveForSave(provider, specialist, reasoning, maxOutputTokens, null);
+        AiReasoningPolicy.ResolveForSave(provider, specialist, reasoning, maxOutputTokens, null);
         var model = (await AvailableAsync(cancellationToken)).SingleOrDefault(model => model.Alias == modelAlias);
         if (model is null) throw new AiConfigurationException(409, "model_unavailable");
-        return model.Pin(specialist, provider) with { MaxOutputTokens = budget };
+        // No budget is pinned for a local provider: it always follows the contract's default.
+        return model.Pin(specialist, provider);
     }
 
     /// <summary>

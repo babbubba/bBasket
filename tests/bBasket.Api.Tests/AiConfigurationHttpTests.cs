@@ -401,11 +401,29 @@ public sealed class AiConfigurationHttpTests(IdentityDatabase factory)
             var unknown = await PutAsync(new { model = "fake-text-v1", reasoning = new { mode = "Maximum" } });
             Assert.Equal((HttpStatusCode.BadRequest, "reasoning_invalid"), (unknown.Status, unknown.Body.GetProperty("code").GetString()));
 
-            var saved = await PutAsync(new { model = "fake-text-v1", reasoning = new { mode = "Off" }, maxOutputTokens = 2048 });
+            // A local provider has no per-model limit to check a custom budget against.
+            var custom = await PutAsync(new { model = "fake-text-v1", maxOutputTokens = 2048 });
+            Assert.Equal((HttpStatusCode.UnprocessableEntity, "max_output_tokens_not_supported"), (custom.Status, custom.Body.GetProperty("code").GetString()));
+
+            // The admin-only billed endpoints stay closed to ordinary users.
+            using var ordinary = factory.CreateBrowser();
+            await IdentityHttpTests.LoginAsync(ordinary, factory.AccountA);
+            var ordinaryCsrf = await IdentityHttpTests.GetCsrfAsync(ordinary);
+            foreach (var path in new[] { "/api/v1/admin/ai/models/verify-contract", "/api/v1/admin/ai/models/probe" })
+            {
+                using var forbidden = new HttpRequestMessage(HttpMethod.Post, path)
+                    { Content = JsonContent.Create(new { specialist = "ReceiptExtractor", model = "acme/think-flash" }) };
+                forbidden.Headers.Add("X-CSRF-TOKEN", ordinaryCsrf);
+                using var denied = await ordinary.SendAsync(forbidden);
+                Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+            }
+
+            var saved = await PutAsync(new { model = "fake-text-v1", reasoning = new { mode = "Off" } });
             Assert.Equal(HttpStatusCode.OK, saved.Status);
             var selection = saved.Body.GetProperty("selections").EnumerateArray().Single(row => row.GetProperty("specialist").GetString() == "ProductResolver");
-            Assert.Equal(2048, selection.GetProperty("maxOutputTokens").GetInt32());
-            Assert.Equal(2048, selection.GetProperty("effectiveMaxOutputTokens").GetInt32());
+            // Nothing is pinned for a local provider: it follows the contract's default.
+            Assert.Equal(JsonValueKind.Null, selection.GetProperty("maxOutputTokens").ValueKind);
+            Assert.Equal(AiContracts.Products.MaxOutputTokens, selection.GetProperty("effectiveMaxOutputTokens").GetInt32());
             // Fake has no reasoning concept; the field set is part of the contract the frontend relies on.
             Assert.Equal(JsonValueKind.Null, selection.GetProperty("reasoning").ValueKind);
             Assert.Equal(JsonValueKind.Null, selection.GetProperty("reasoningCode").ValueKind);

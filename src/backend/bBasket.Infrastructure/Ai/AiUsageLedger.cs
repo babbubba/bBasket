@@ -316,6 +316,14 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
         string? sentDataPolicy = null)
     {
         var providerFailed = response.Failure is not null;
+        // A cloud call that failed without any request leaving (no data policy recorded at send time, no usage or tokens: preflight
+        // refusal, provider not configured) was never dispatched: no cost can exist, so it is not an Unknown-cost call.
+        if (handle.Provider == AiProviderKind.OpenRouter && providerFailed && sentDataPolicy is null && response.Usage is null &&
+            response.InputTokens is null && response.OutputTokens is null)
+        {
+            return FinishAsync(handle, response, AiProviderOutcome.NotDispatched, null, failure?.Code.ToString(), null,
+                dispatched: false, sentDataPolicy);
+        }
         return FinishAsync(handle, response, providerFailed ? AiProviderOutcome.Failed : AiProviderOutcome.Succeeded,
             providerFailed ? null : failure is null ? "Validated" : failure.Code.ToString(),
             failure?.Code.ToString(), latencyMs, dispatched: true, sentDataPolicy);
@@ -480,6 +488,11 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
             var upstreamProvider = Clip(details.UpstreamProvider, 128);
             if (row.CostStatus == AiCostStatus.Unknown && row.CostUsd is null)
             {
+                // The visible share is derived in the same update from whatever output and reasoning figures the row ends up with.
+                var outputTotal = row.OutputTokens ?? outputTokens;
+                var reasoningTotal = row.ReasoningTokens ?? reasoningTokens;
+                long? visible = row.VisibleOutputTokens is null && outputTotal is { } o && reasoningTotal is { } r ? Math.Max(0, o - r) : null;
+                bool? visibleMeasured = visible is null ? null : false;
                 var updated = await db.Set<AiUsageCall>()
                     .Where(item => item.Id == id && item.CostStatus == AiCostStatus.Unknown && item.CostUsd == null)
                     .ExecuteUpdateAsync(update => update
@@ -489,6 +502,8 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
                         .SetProperty(item => item.InputTokens, item => item.InputTokens ?? inputTokens)
                         .SetProperty(item => item.OutputTokens, item => item.OutputTokens ?? outputTokens)
                         .SetProperty(item => item.ReasoningTokens, item => item.ReasoningTokens ?? reasoningTokens)
+                        .SetProperty(item => item.VisibleOutputTokens, item => item.VisibleOutputTokens ?? visible)
+                        .SetProperty(item => item.VisibleOutputMeasured, item => item.VisibleOutputMeasured ?? visibleMeasured)
                         .SetProperty(item => item.CachedTokens, item => item.CachedTokens ?? cachedTokens)
                         .SetProperty(item => item.ActualModel, item => item.ActualModel ?? actualModel)
                         .SetProperty(item => item.UpstreamProvider, item => item.UpstreamProvider ?? upstreamProvider), token);

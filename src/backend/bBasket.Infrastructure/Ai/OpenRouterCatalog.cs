@@ -45,6 +45,21 @@ public sealed record AiDataPolicy(AiDataPolicyStatus Status, string? Reason);
 
 internal static class OpenRouterDataPolicy
 {
+    /// <summary>
+    /// The ZDR list is keyed by permaslug. A list entry belongs to the model when it equals the model id or canonical slug, or is that id
+    /// followed by a date-like suffix ("vendor/model" vs "vendor/model-2026-05-01", "vendor/model-20260501"): a version-pinned permaslug of the same model.
+    /// </summary>
+    internal static bool ModelMatches(string endpointModelId, string baseId, string? canonicalSlug)
+        => IsSame(endpointModelId, baseId) || (canonicalSlug is not null && IsSame(endpointModelId, canonicalSlug));
+
+    private static bool IsSame(string endpointModelId, string id)
+    {
+        if (string.Equals(endpointModelId, id, StringComparison.OrdinalIgnoreCase)) return true;
+        if (endpointModelId.Length <= id.Length + 1 || !endpointModelId.StartsWith(id + "-", StringComparison.OrdinalIgnoreCase)) return false;
+        var suffix = endpointModelId[(id.Length + 1)..];
+        return suffix.Length >= 4 && suffix.All(character => char.IsAsciiDigit(character) || character == '-');
+    }
+
     public static AiDataPolicy Evaluate(OpenRouterModel model, IReadOnlyList<OpenRouterZdrEndpoint>? zdr,
         AiDataMode mode = AiDataMode.Protected)
     {
@@ -57,9 +72,7 @@ internal static class OpenRouterDataPolicy
         var baseId = variant > 0 ? model.Id[..variant] : model.Id;
         var free = variant > 0 && string.Equals(model.Id[(variant + 1)..], "free", StringComparison.OrdinalIgnoreCase);
         // A ":free" variant is served only by the zero-priced endpoints of the model; the other variants route over the paid ones.
-        var endpoints = zdr.Where(endpoint => (string.Equals(endpoint.ModelId, baseId, StringComparison.OrdinalIgnoreCase) ||
-                model.CanonicalSlug is { } slug && string.Equals(endpoint.ModelId, slug, StringComparison.OrdinalIgnoreCase)) &&
-            endpoint.Free == free).ToArray();
+        var endpoints = zdr.Where(endpoint => ModelMatches(endpoint.ModelId, baseId, model.CanonicalSlug) && endpoint.Free == free).ToArray();
         if (endpoints.Length == 0) return new(AiDataPolicyStatus.NoCompliantEndpoint, free ? "no_zdr_endpoint_free_variant" : "no_zdr_endpoint");
         // require_parameters: the endpoint must accept what the adapter sends (response_format, json_schema, temperature).
         var required = new List<string> { "response_format" };
@@ -242,19 +255,27 @@ internal sealed partial class OpenRouterCatalog
     public OpenRouterModel? CachedModel(string modelId) => cache?.Models.FirstOrDefault(model => model.Id == modelId);
 
     /// <summary>
-    /// Protected-mode preflight (ADR-35): false only when the catalog and the public ZDR list are both known and no zero-data-retention
-    /// endpoint serves the model, so the call is refused before anything is sent. Unknown (no cached entry, ZDR list unavailable, timeout)
-    /// and the permissive mode return true: OpenRouter's own routing (require_parameters, no fallback) stays the authority.
+    /// Protected-mode preflight (ADR-35). The public ZDR list is advisory (keyed by permaslug, may lag), and OpenRouter enforces
+    /// zdr:true and data_collection:deny server-side on every request, so this refuses a call (false) only when the answer is definite:
+    /// the catalog is fresh (not stale), the model is positively listed in it, the ZDR list was fetched fresh, and no ZDR endpoint
+    /// matches the model (see <see cref="OpenRouterDataPolicy.ModelMatches"/>). Anything else (no cached entry, stale catalog, ZDR list
+    /// unavailable or timed out, permissive mode) returns true and OpenRouter decides. A timeout is remembered for the minimum
+    /// refresh interval so later calls do not wait again.
     /// </summary>
     public async Task<bool> HasCompliantEndpointAsync(string modelId, AiDataMode mode, CancellationToken cancellationToken)
     {
         if (mode == AiDataMode.Permissive) return true;
+        if (Current is not { Stale: false }) return true;
         if (CachedModel(modelId) is not { } entry) return true;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         IReadOnlyList<OpenRouterZdrEndpoint>? zdr;
         try { zdr = await GetZdrEndpointsAsync(timeout.Token); }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { return true; }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            zdrCache = (null, clock.GetUtcNow());
+            return true;
+        }
         var policy = OpenRouterDataPolicy.Evaluate(entry, zdr, mode);
         return !(policy.Status == AiDataPolicyStatus.NoCompliantEndpoint && policy.Reason is { } reason &&
                  reason.StartsWith("no_zdr_endpoint", StringComparison.Ordinal));

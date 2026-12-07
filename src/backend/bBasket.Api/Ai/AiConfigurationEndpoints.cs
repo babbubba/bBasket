@@ -40,23 +40,30 @@ internal static partial class AiConfigurationEndpoints
             .WithSummary("Replace a specialist's model selection with an expected configuration version.");
     }
 
-    private static async Task<IResult> ProbeAsync(ProbeRequest? request, AiModelProbe probe, CancellationToken token)
+    private static async Task<IResult> ProbeAsync(ProbeRequest? request, AiModelProbe probe, RequestActor actor, ILoggerFactory loggers,
+        CancellationToken token)
     {
         if (request is not { Specialist.Length: > 0, Model.Length: > 0 } ||
             !Enum.GetNames<AiSpecialist>().Contains(request.Specialist, StringComparer.Ordinal) ||
             request.Model.Length > 256 || !SlugCharacters().IsMatch(request.Model))
             throw new AiConfigurationException(400, "invalid_model_selection");
         var provider = ParseProvider(request.Provider ?? nameof(AiProviderKind.OpenRouter))!.Value;
+        // Billed admin action: who asked, for which specialist and model (no secrets, no content).
+        loggers.CreateLogger("bBasket.Api.Ai.Admin").LogInformation("AI reachability probe requested by {ActorId}: {Specialist} on {Model}.",
+            actor.UserId, request.Specialist, request.Model);
         return TypedResults.Ok(await probe.RunAsync(Enum.Parse<AiSpecialist>(request.Specialist), provider, request.Model, token));
     }
 
-    private static async Task<IResult> VerifyContractAsync(VerifyRequest? request, AiContractVerification verification, CancellationToken token)
+    private static async Task<IResult> VerifyContractAsync(VerifyRequest? request, AiContractVerification verification, RequestActor actor,
+        ILoggerFactory loggers, CancellationToken token)
     {
         if (request is not { Specialist.Length: > 0, Model.Length: > 0 } ||
             !Enum.GetNames<AiSpecialist>().Contains(request.Specialist, StringComparer.Ordinal) ||
             request.Model.Length > 256 || !SlugCharacters().IsMatch(request.Model))
             throw new AiConfigurationException(400, "invalid_model_selection");
         var provider = ParseProvider(request.Provider ?? nameof(AiProviderKind.OpenRouter))!.Value;
+        loggers.CreateLogger("bBasket.Api.Ai.Admin").LogInformation("AI contract verification requested by {ActorId}: {Specialist} on {Model}.",
+            actor.UserId, request.Specialist, request.Model);
         return TypedResults.Ok(await verification.RunAsync(Enum.Parse<AiSpecialist>(request.Specialist), provider, request.Model,
             ParseReasoning(request.Reasoning), request.MaxOutputTokens, token));
     }

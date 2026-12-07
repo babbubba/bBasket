@@ -153,6 +153,9 @@ public sealed class OpenRouterReconciliationTests(UsageDatabase db) : IClassFixt
         Assert.Equal((0.003m, 0.003m, AiCostStatus.Reconciled), (filled.CostUsd, filled.ReconciledCostUsd, filled.CostStatus));
         Assert.Equal((100L, 20L, 5L, 10L, "acme/vision-model", "UpstreamCo"),
             (filled.InputTokens, filled.OutputTokens, filled.ReasoningTokens, filled.CachedTokens, filled.ActualModel, filled.UpstreamProvider));
+        // The visible share is derived in the same update (output 20 - reasoning 5); without a reasoning figure it stays unknown.
+        Assert.Equal((15L, false), (filled.VisibleOutputTokens, filled.VisibleOutputMeasured));
+        Assert.Null((await LoadAsync(partial.Id)).VisibleOutputTokens);
         // Existing metering is never replaced by the lookup.
         Assert.Equal((11L, 9L, 0.004m), ((await LoadAsync(partial.Id)).InputTokens, (await LoadAsync(partial.Id)).OutputTokens, (await LoadAsync(partial.Id)).CostUsd));
         var confirmed = await LoadAsync(same.Id);

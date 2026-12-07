@@ -43,6 +43,7 @@ internal static class AiReasoningPolicy
     public const string ReasoningBudgetNoRoom = "reasoning_budget_leaves_no_output_room";
     public const string OutputTokensOutOfRange = "max_output_tokens_out_of_range";
     public const string OutputTokensAboveModelLimit = "max_output_tokens_above_model_limit";
+    public const string OutputTokensNotSupported = "max_output_tokens_not_supported";
 
     public static AiReasoningCapability? CapabilityOf(OpenRouterModel model)
         => new(model.SupportsReasoning, model.Reasoning is { Mandatory: true }, model.Reasoning is { DefaultEnabled: true },
@@ -81,12 +82,15 @@ internal static class AiReasoningPolicy
     public static (AiReasoningSetting? Reasoning, int MaxOutputTokens) ResolveForSave(AiProviderKind provider, AiSpecialist specialist,
         AiReasoningSetting? requested, int? maxOutputTokens, OpenRouterModel? model)
     {
-        var budget = maxOutputTokens ?? AiContracts.DefaultMaxOutputTokens(specialist, provider);
+        var budgetDefault = AiContracts.DefaultMaxOutputTokens(specialist, provider);
+        var budget = maxOutputTokens ?? budgetDefault;
         if (budget is < MinOutputTokens or > MaxOutputTokensCeiling)
             throw new AiConfigurationException(400, OutputTokensOutOfRange);
 
         if (provider != AiProviderKind.OpenRouter)
         {
+            // Local providers have no catalog limit to check a budget against: they keep the contract's default (null, or that same value).
+            if (maxOutputTokens is { } custom && custom != budgetDefault) throw new AiConfigurationException(422, OutputTokensNotSupported);
             if (requested is not null && requested.Mode != AiReasoningMode.Off) throw new AiConfigurationException(422, ReasoningNotSupported);
             if (requested is { Effort: not null } or { MaxTokens: not null }) throw new AiConfigurationException(400, ReasoningInvalid);
             return (null, budget);
