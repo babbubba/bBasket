@@ -62,6 +62,12 @@
               @if (selection.provider) { · {{ selection.provider }} }
               @if (selection.contractVersion) { · Contratto {{ selection.contractVersion }} }
             </p>
+            @if (selection.model) {
+              <p class="muted">
+                Reasoning: {{ currentReasoning(selection) }}
+                @if (currentBudget(selection)) { · Budget di generazione: {{ currentBudget(selection) }} }
+              </p>
+            }
           </div>
           <div class="field model-field">
             <label [attr.for]="'provider-' + selection.specialist">Provider</label>
@@ -97,6 +103,79 @@
           <button class="btn btn-primary" type="button" [disabled]="loading() || !!saving() || !changed(selection)"
             (click)="save(selection)">{{ saving() === selection.specialist ? 'Salvataggio…' : 'Salva' }}</button>
 
+          @if (provider === cloud) {
+            <div class="policy spec-wide" role="note">
+              @if (cloudPolicy(); as policy) {
+                <span class="badge" [class.badge-success]="policy.mode === 'protected'" [class.badge-warning]="policy.mode === 'permissive'">
+                  Policy dati OpenRouter: {{ policy.mode === 'permissive' ? 'permissiva' : 'protetta' }}</span>
+                @if (policy.mode === 'permissive') {
+                  <span class="muted">Gli endpoint possono conservare o usare le richieste (data_collection: allow, zdr: false). Cambia la modalità in Provider → OpenRouter.</span>
+                } @else {
+                  <span class="muted">Solo endpoint a conservazione zero (ZDR): i modelli senza endpoint ZDR falliscono con «Nessun endpoint conforme alla policy dati» (NoCompliantEndpoint).</span>
+                }
+              } @else {
+                <span class="badge">Policy dati OpenRouter: non disponibile</span>
+                <span class="muted">Non riesco a leggere la policy in vigore: controllala in Provider → OpenRouter.</span>
+              }
+            </div>
+          } @else if (provider) {
+            <p class="muted spec-wide">Sparky usa l’impostazione del deploy: reasoning e budget di generazione non sono modificabili da qui.</p>
+          }
+
+          @if (model && provider) {
+            @let draftFields = draftOf(selection);
+            @let fieldsProblem = fieldsError(selection);
+            <fieldset class="reasoning spec-wide" [disabled]="loading() || !!saving()">
+              <legend>Reasoning e budget</legend>
+              <div class="reasoning-grid">
+                <div class="field">
+                  <label [attr.for]="'mode-' + selection.specialist">Reasoning</label>
+                  <select [id]="'mode-' + selection.specialist" [value]="draftFields.mode" #modeChoice (change)="setMode(selection, modeChoice.value)"
+                    [attr.aria-describedby]="'mode-help-' + selection.specialist">
+                    @for (option of modes(selection); track option.mode) {
+                      <option [value]="option.mode" [selected]="option.mode === draftFields.mode" [disabled]="option.disabled">
+                        {{ modeLabel[option.mode] }}{{ option.disabled ? ' (non disponibile: ' + option.reason + ')' : '' }}</option>
+                    }
+                  </select>
+                </div>
+                @if (draftFields.mode === 'Effort') {
+                  <div class="field">
+                    <label [attr.for]="'effort-' + selection.specialist">Livello di effort</label>
+                    <select [id]="'effort-' + selection.specialist" [value]="draftFields.effort" #effortChoice (change)="setEffort(selection, effortChoice.value)">
+                      @for (item of efforts(selection); track item) {
+                        <option [value]="item" [selected]="item === draftFields.effort">{{ item }}</option>
+                      }
+                    </select>
+                  </div>
+                }
+                @if (draftFields.mode === 'Budget') {
+                  <div class="field">
+                    <label [attr.for]="'budget-' + selection.specialist">Budget di reasoning (token)</label>
+                    <input class="input" type="number" inputmode="numeric" [min]="minTokens" step="1" [id]="'budget-' + selection.specialist"
+                      [value]="draftFields.budget" #budgetInput (input)="setBudget(selection, budgetInput.value)">
+                  </div>
+                }
+                @if (provider === cloud) {
+                  <div class="field">
+                    <label [attr.for]="'maxout-' + selection.specialist">Budget di generazione (token)</label>
+                    <input class="input" type="number" inputmode="numeric" [min]="minTokens" [max]="maxOutput" step="1" [id]="'maxout-' + selection.specialist"
+                      [placeholder]="maxOutPlaceholder(selection)" [value]="draftFields.maxOut" #outInput (input)="setMaxOut(selection, outInput.value)"
+                      [attr.aria-describedby]="'maxout-help-' + selection.specialist">
+                  </div>
+                }
+              </div>
+              <p class="muted hint" [id]="'mode-help-' + selection.specialist">
+                @if (provider !== cloud) { Sparky usa l’impostazione del deploy: qui resta solo «Disattivato», nessun valore viene inviato. }
+                @else {
+                  Disattivato è il default di bBasket: il reasoning viene spento esplicitamente. Con Budget i token di reasoning contano nel budget di generazione.
+                  @if (selection.reasoning === null && selection.model) { Revisione precedente senza impostazione: salvando verrà applicato quanto scelto qui. }
+                }
+              </p>
+              @if (provider === cloud) { <p class="muted hint" [id]="'maxout-help-' + selection.specialist">{{ maxOutHint(selection) }}</p> }
+              @if (fieldsProblem) { <p class="field-error" role="alert">{{ fieldsProblem }}</p> }
+            </fieldset>
+          }
+
           @if (provider === cloud && selection.specialist === 'ReceiptTranscriber') {
             <p class="feature-feedback spec-wide" role="note">
               Trascrizione cloud non verificata: la qualità della lettura degli scontrini su OpenRouter non è stata validata.
@@ -110,6 +189,18 @@
             @if (policyWarning(info); as warning) {
               <p class="feature-feedback spec-wide" role="note">{{ warning }}</p>
             }
+            @if (capabilitySummary(info).length) {
+              <p class="muted spec-wide">{{ capabilitySummary(info).join(' · ') }}</p>
+            }
+            @for (warning of warnings(info, selection.specialist); track warning) {
+              <p class="feature-feedback spec-wide" role="note">{{ warning }}</p>
+            }
+          }
+
+          @if (model && provider) {
+            <div class="spec-wide">
+              <basket-ai-contract-check [candidate]="candidate(selection)" [disabled]="loading() || !!saving()" />
+            </div>
           }
 
           @if (pickerFor() === selection.specialist) {
@@ -154,11 +245,17 @@
                         @if (hasVision(item)) { <span class="badge badge-info">Visione</span> }
                         @if (item.structuredOutput) { <span class="badge">JSON strutturato</span> }
                         @if (policyWarning(item)) { <span class="badge badge-warning">Nessun endpoint ZDR</span> }
+                        @if (item.reasoning?.mandatory) { <span class="badge badge-warning">Reasoning obbligatorio</span> }
+                        @else if (item.reasoning?.defaultEnabled) { <span class="badge badge-warning">Ragiona di default</span> }
                       </span>
                       <span class="picker-meta muted">
                         Input {{ price(item.pricing?.promptPerMillion) }} · Output {{ price(item.pricing?.completionPerMillion) }}
                         · Contesto {{ count(item.contextLength) }}
+                        @if (capabilitySummary(item).length) { · {{ capabilitySummary(item).join(' · ') }} }
                       </span>
+                      @for (warning of warnings(item, selection.specialist); track warning) {
+                        <span class="picker-reason muted">{{ warning }}</span>
+                      }
                       @if (blocked) {
                         <span class="picker-reason muted">{{ compat(item, selection.specialist)?.reason ?? 'Non adatto a questo specialista.' }}</span>
                       } @else if (policyWarning(item); as warning) {

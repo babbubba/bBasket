@@ -9,6 +9,7 @@ import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { AiAdminTabs } from './ai-admin-tabs';
 import { addDays, count, dateTime, localToday, millis, TIME_ZONE, toNumber, usd } from './ai-format';
+import { failureLabel, reasoningCodeLabel } from './ai-reasoning';
 import type {
   BudgetDto, CallDto, CallsPage, DayRow, GetApiV1AdminAiUsageCallsData, ModelRow, SpecialistRow, SummaryDto,
 } from '../api/generated/types.gen';
@@ -95,6 +96,8 @@ export class AiUsage {
   protected readonly count = count;
   protected readonly dateTime = dateTime;
   protected readonly millis = millis;
+  protected readonly reasoningLabel = reasoningCodeLabel;
+  protected readonly toNumber = toNumber;
 
   protected readonly maxBar = computed(() => {
     const cost = this.metric() === 'cost';
@@ -310,7 +313,20 @@ export class AiUsage {
     if (call.providerOutcome === 'Pending') return 'In corso';
     if (call.providerOutcome === 'NotDispatched') return 'Non inviata';
     if (call.errorCode === 'NoCompliantEndpoint') return 'Nessun endpoint conforme alla policy dati';
+    if (call.errorCode === 'ReasoningBudgetExhausted' || call.errorCode === 'Truncated') return failureLabel(call.errorCode);
     return call.errorCode ?? [call.providerOutcome, call.validationOutcome].filter(Boolean).join(' / ');
+  }
+
+  protected callBudget(call: CallDto): string {
+    const value = toNumber(call.maxOutputTokensRequested);
+    return value === null ? '—' : count(value);
+  }
+
+  /** Visible (useful) output tokens; a value derived as output minus reasoning is marked, a measured one is not. */
+  protected callVisible(call: CallDto): string {
+    const value = toNumber(call.visibleOutputTokens);
+    if (value === null) return '—';
+    return count(value);
   }
 
   protected callOk(call: CallDto): boolean {
