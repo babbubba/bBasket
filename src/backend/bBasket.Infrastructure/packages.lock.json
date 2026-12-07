@@ -50,6 +50,18 @@
           "System.ClientModel": "1.16.0"
         }
       },
+      "OpenCvSharp4": {
+        "type": "Direct",
+        "requested": "[4.13.0.20261107, )",
+        "resolved": "4.13.0.20261107",
+        "contentHash": "QzWQnOQg7pLYEFqiZuzX0K/UwA1K9OhXmY1X9P4pm6iRFp93UJxLHhU87Q60mGHFM+T4QyBfQr177mUlE2XIIQ=="
+      },
+      "OpenCvSharp4.official.runtime.linux-x64.slim": {
+        "type": "Direct",
+        "requested": "[4.13.0.20261107, )",
+        "resolved": "4.13.0.20261107",
+        "contentHash": "hF+3mjZGrmQQVn7vxEK7ILJR7NYJ/euvVBeLdEAauetvWAimel9ZbIHVa1h8ay2H752GCM0AZ1LyN2YbAbyZIQ=="
+      },
       "Quartz.Extensions.Hosting": {
         "type": "Direct",
         "requested": "[4.8.1, )",

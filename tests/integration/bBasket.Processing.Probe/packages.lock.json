@@ -308,6 +308,8 @@
           "Microsoft.Extensions.AI.OpenAI": "[10.11.1, )",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "[10.0.4, )",
           "OpenAI": "[2.15.0, )",
+          "OpenCvSharp4": "[4.13.0.20261107, )",
+          "OpenCvSharp4.official.runtime.linux-x64.slim": "[4.13.0.20261107, )",
           "Quartz.Extensions.Hosting": "[4.8.1, )",
           "SkiaSharp": "[4.158.0, )",
           "SkiaSharp.NativeAssets.Linux.NoDependencies": "[4.158.0, )",
@@ -362,6 +364,18 @@
         "dependencies": {
           "System.ClientModel": "1.16.0"
         }
+      },
+      "OpenCvSharp4": {
+        "type": "CentralTransitive",
+        "requested": "[4.13.0.20261107, )",
+        "resolved": "4.13.0.20261107",
+        "contentHash": "QzWQnOQg7pLYEFqiZuzX0K/UwA1K9OhXmY1X9P4pm6iRFp93UJxLHhU87Q60mGHFM+T4QyBfQr177mUlE2XIIQ=="
+      },
+      "OpenCvSharp4.official.runtime.linux-x64.slim": {
+        "type": "CentralTransitive",
+        "requested": "[4.13.0.20261107, )",
+        "resolved": "4.13.0.20261107",
+        "contentHash": "hF+3mjZGrmQQVn7vxEK7ILJR7NYJ/euvVBeLdEAauetvWAimel9ZbIHVa1h8ay2H752GCM0AZ1LyN2YbAbyZIQ=="
       },
       "Quartz.Extensions.Hosting": {
         "type": "CentralTransitive",
