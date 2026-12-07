@@ -57,6 +57,8 @@ public sealed class ReceiptGeometryReplayTests
         var bands = new ReceiptTranscriptionOptions().Plan(decoded.DerivedWidth, decoded.DerivedHeight);
         var crops = ReceiptExtractionTiles.CropBands(decoded.Bytes, bands);
         var tiles = new List<TileLayout>();
+        var parsedTiles = new List<TileLayout>();
+        ReportCuts(decoded.Bytes, bands, report);
         var refinedTotal = 0;
         var estimatedTotal = 0;
         for (var tile = 0; tile < bands.Count; tile++)
@@ -69,6 +71,7 @@ public sealed class ReceiptGeometryReplayTests
             var stored = Layout(Path.Combine(job, $"layout-refined-t{tile}.json"));
             var refined = ReceiptBoxRefiner.Refine(crops[tile], parsed);
             tiles.Add(new TileLayout(bands[tile], refined));
+            parsedTiles.Add(new TileLayout(bands[tile], parsed));
             var estimatedBefore = parsed.Lines.Count(line => line.Quality == AiBoxQuality.Estimated);
             var refinedNow = refined.Lines.Count(line => line.Quality == AiBoxQuality.Refined);
             var both = stored.Lines.Zip(refined.Lines).Where(pair => pair.First.Quality == AiBoxQuality.Refined && pair.Second.Quality == AiBoxQuality.Refined).ToArray();
@@ -113,11 +116,39 @@ public sealed class ReceiptGeometryReplayTests
         report.AppendLine(CultureInfo.InvariantCulture, $"refined {refinedTotal} of {estimatedTotal} estimated lines");
         if (tiles.Count == bands.Count && tiles.Count > 1)
         {
+            report.AppendLine("merge parsed: " + MergeSummary(ReceiptTranscription.Merge(parsedTiles, decoded.DerivedHeight)) + " (stored boxes, merge by sequence)");
             var merged = ReceiptTranscription.Merge(tiles, decoded.DerivedHeight);
-            report.AppendLine("merge now:    " + MergeSummary(merged));
+            report.AppendLine("merge now:    " + MergeSummary(merged) + " (refined boxes, merge by sequence)");
             var stored = Path.Combine(job, "layout-merged.json");
             if (File.Exists(stored)) report.AppendLine("merge stored: " + MergeSummary(Layout(stored)));
         }
+    }
+
+    /// <summary>
+    /// G2 cut validation: the planned cut edges against the whitespace cuts of tiles-v2, as the number of printed rows (whole
+    /// segment detector, ink extent widened by tilt) each horizontal edge crosses.
+    /// </summary>
+    private static void ReportCuts(byte[] segment, IReadOnlyList<TranscriptionBand> planned, StringBuilder report)
+    {
+        if (planned.Count < 2) return;
+        using var data = SKData.CreateCopy(segment);
+        using var bitmap = SKBitmap.Decode(data);
+        var gray = GrayImage.FromBitmap(bitmap);
+        var (bands, trace) = ReceiptTileCuts.Place(gray, planned, new ReceiptTranscriptionOptions());
+        var model = ReceiptRowDetector.Detect(gray);
+        int Crossed(double y) => model.Rows.Count(row =>
+        {
+            var drift = Math.Abs(Math.Tan((row.Confidence > 0 ? row.AngleDegrees : 8) * Math.PI / 180)) * (row.Right - row.Left) / 2;
+            return y > row.Top - drift && y < row.Bottom + drift;
+        });
+        string Edges(IReadOnlyList<TranscriptionBand> tiles) => string.Join(' ', Enumerable.Range(0, tiles.Count - 1).Select(index =>
+        {
+            var (bottom, top) = (tiles[index].Top + tiles[index].Height, tiles[index + 1].Top);
+            return $"[{top}..{bottom} overlap {bottom - top}, rows crossed {Crossed(top)}/{Crossed(bottom)}]";
+        }));
+        report.AppendLine(CultureInfo.InvariantCulture, $"cuts planned: {Edges(planned)}");
+        report.AppendLine(CultureInfo.InvariantCulture, $"cuts {trace.Version}: {Edges(bands)} {string.Join(',', trace.Cuts)}; segment rows {model.Rows.Count}, " +
+            $"curled rows {model.Rows.Count(row => row.Confidence == 0)}");
     }
 
     private static double Iou(AiBoundingBox a, AiBoundingBox b)

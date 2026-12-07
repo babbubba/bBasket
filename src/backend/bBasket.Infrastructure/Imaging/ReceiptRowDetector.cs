@@ -383,6 +383,8 @@ public static class ReceiptRowDetector
         public int AmountPixels;
         public int Left = int.MaxValue;
         public int Right = int.MinValue;
+        /// <summary>A dropped band (QR, logo) lies between this band and the previous kept one: no whitespace between them.</summary>
+        public bool AfterDropped;
         public double Center => (Top + Bottom + 1) / 2.0;
         public int Height => Bottom - Top + 1;
     }
@@ -501,8 +503,21 @@ public static class ReceiptRowDetector
         var medianHeight = bands.Select(band => (double)band.Height).Order().ElementAt(bands.Count / 2);
         var densities = bands.Select(band => band.Pixels / ((double)Math.Max(1, band.Right - band.Left) * band.Height)).ToArray();
         var medianDensity = densities.Order().ElementAt(bands.Count / 2);
-        bands = bands.Where((band, index) => !(band.Height > 2.2 * medianHeight ||
-            (band.Height > 1.5 * medianHeight && densities[index] > 2 * medianDensity))).ToList();
+        var kept = new List<Band>(bands.Count);
+        var dropped = false;
+        for (var index = 0; index < bands.Count; index++)
+        {
+            var band = bands[index];
+            if (band.Height > 2.2 * medianHeight || (band.Height > 1.5 * medianHeight && densities[index] > 2 * medianDensity))
+            {
+                dropped = true;
+                continue;
+            }
+            band.AfterDropped = dropped && kept.Count > 0;
+            dropped = false;
+            kept.Add(band);
+        }
+        bands = kept;
         if (bands.Count == 0) return Empty;
 
         for (var index = 0; index < bands.Count; index++)
@@ -523,9 +538,11 @@ public static class ReceiptRowDetector
                 Math.Round(angle, 3), inRange ? Math.Round(Math.Clamp(1 - band.Valley / band.Peak, 0, 1), 3) : 0,
                 band.AmountPixels >= 0.4 * glyphHeight * glyphHeight));
         }
+        // Whitespace between consecutive rows; none across a dropped band (a logo is not paper to cut through blindly).
         var gaps = new List<RowGap>();
         for (var index = 0; index + 1 < bands.Count; index++)
         {
+            if (bands[index + 1].AfterDropped) continue;
             var top = bands[index].Bottom + 1;
             var bottom = Math.Max(top, bands[index + 1].Top);
             gaps.Add(new RowGap(top + origin, bottom + origin, index));

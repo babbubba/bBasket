@@ -352,8 +352,19 @@ public sealed record AiLayoutLine(string Text, AiBoundingBox? Bbox, AiBoxQuality
     AiLayoutRole Role = AiLayoutRole.Text, IReadOnlyList<string>? Cells = null, string? TranscriberText = null,
     AiBoundingBox? RawBbox = null, IReadOnlyList<AiEvidenceConflict>? Conflicts = null, int? TileIndex = null,
     AiMergeOutcome? MergeOutcome = null);
-/// <summary>TileCount: number of tiles the segment was read in (ADR-36 provenance); null = unknown or not recorded.</summary>
-public sealed record AiReceiptLayout(IReadOnlyList<AiLayoutLine> Lines, bool Incomplete, int? TileCount = null);
+/// <summary>
+/// TileCount: number of tiles the segment was read in (ADR-36 provenance); null = unknown or not recorded. Tiling: how a segment
+/// read in several tiles was cut and merged (diagnostics only; null for a segment read in one call).
+/// </summary>
+public sealed record AiReceiptLayout(IReadOnlyList<AiLayoutLine> Lines, bool Incomplete, int? TileCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiTilingTrace? Tiling = null);
+
+/// <summary>
+/// Tiling diagnostics of one segment (GEO G2). Version identifies the cut and merge rules (tiles-v2: cuts in the whitespace between
+/// printed rows, merge by sequence). Cuts: one entry per cut between consecutive tiles, top to bottom: "gap" when both edges of the
+/// overlap lie in whitespace, otherwise "fixed:" and the reason the planned cut was kept (no-rows, no-gap).
+/// </summary>
+public sealed record AiTilingTrace(string Version, IReadOnlyList<string> Cuts);
 
 /// <summary>
 /// Interpreter output: roles assigned by ID to printed fragments and printed tokens, never values. Fact kinds: Merchant (banner),
