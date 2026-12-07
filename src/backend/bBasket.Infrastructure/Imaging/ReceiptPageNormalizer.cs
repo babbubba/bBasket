@@ -21,6 +21,12 @@ public sealed record TranscriptionPage(ReceiptImage Image, ReceiptImageData Sour
     string? GeometryVersion = null, byte[]? SourceBytes = null)
 {
     public bool Normalized => ToDerivative is not null;
+
+    /// <summary>
+    /// The width segments and transcription tiles are planned against: always the current derivative's (G4c, ADR-37). A
+    /// normalized page is narrower (background cropped) but must not cost more segments or calls than the derivative would.
+    /// </summary>
+    public int PlanningWidth => Image.Data.DerivedWidth;
 }
 
 /// <summary>
