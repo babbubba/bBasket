@@ -95,9 +95,16 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
         if (geometry.Status != PageGeometryStatus.Applied || analysis.Normalized is not { } normalized)
             return await InsertAsync(record, null, ct);
 
-        using var encoded = normalized.Encode(SKEncodedImageFormat.Jpeg, JpegQuality)
-                            ?? throw new InvalidDataException("Unable to encode the normalized derivative.");
-        using var pending = await objects.StageAsync(workspaceId, encoded.AsStream(), ReceiptImageLimits.MaxImageBytes, ct);
+        byte[] jpeg;
+        using (var encoded = normalized.Encode(SKEncodedImageFormat.Jpeg, JpegQuality)
+                             ?? throw new InvalidDataException("Unable to encode the normalized derivative."))
+            jpeg = encoded.ToArray();
+        // G5: the physical rows of the stored normalized image (the one the transcriber and the UI see), detected once per page.
+        var rows = DetectRows(jpeg);
+        record.RowDetectorVersion = rows?.Version;
+        record.RowsJson = rows is null ? null : JsonSerializer.Serialize(rows, JsonSerializerOptions.Web);
+        using var pending = await objects.StageAsync(workspaceId, new MemoryStream(jpeg, writable: false),
+            ReceiptImageLimits.MaxImageBytes, ct);
         record.NormalizedKey = pending.Key;
         record.NormalizedSha256 = pending.Sha256;
         record.NormalizedBytes = pending.Bytes;
@@ -107,6 +114,24 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
         record.ToDerivative = geometry.ToDerivative;
         pending.Promote();
         return await InsertAsync(record, pending, ct);
+    }
+
+    /// <summary>Row detection is an addition: a failure leaves the rows unknown (null), never the page geometry.</summary>
+    private NormalizedPageRows? DetectRows(byte[] jpeg)
+    {
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            var rows = NormalizedPageRows.Detect(jpeg);
+            logger.LogInformation("Printed rows {Version} of the normalized page: {Rows} rows in {Elapsed} ms.", rows?.Version ?? "-",
+                rows?.Rows.Count ?? 0, clock.ElapsedMilliseconds);
+            return rows;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning("Printed rows of the normalized page unavailable ({Type}).", exception.GetType().Name);
+            return null;
+        }
     }
 
     private async Task<ReceiptPageGeometryRecord?> InsertAsync(ReceiptPageGeometryRecord record, IPendingObject? stored,

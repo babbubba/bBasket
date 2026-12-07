@@ -29,7 +29,7 @@ public sealed record PageGeometryMetrics(
 /// <summary>
 /// Geometry of one page (contract C, <see cref="Version"/>). Matrices are 3×3 row-major in pixel coordinates:
 /// <see cref="ToNormalized"/> maps the current derivative (EXIF-oriented, scaled) to the normalized image, <see cref="ToDerivative"/>
-/// is its inverse. Both are null unless <see cref="Status"/> is Applied. <see cref="RowDetectorVersion"/> stays null until G5.
+/// is its inverse. Both are null unless <see cref="Status"/> is Applied. <see cref="RowDetectorVersion"/> is not set by the analyzer: the rows are detected on the stored normalized image and recorded on the page geometry record (G5).
 /// </summary>
 public sealed record PageGeometry(string Version, PageGeometryStatus Status, string? Reason, int DerivativeWidth,
     int DerivativeHeight, int? NormalizedWidth, int? NormalizedHeight, double[]? ToNormalized, double[]? ToDerivative,

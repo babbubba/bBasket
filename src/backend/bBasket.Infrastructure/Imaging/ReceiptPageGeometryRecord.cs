@@ -31,7 +31,12 @@ public sealed class ReceiptPageGeometryRecord : IWorkspaceOwned
     public double[]? ToDerivative { get; set; }
     /// <summary>Crop and measurements (<see cref="PageGeometryDetails"/>).</summary>
     public required string DetailsJson { get; set; }
-    /// <summary>G5: version of the physical row detector whose rows are stored in <see cref="RowsJson"/>; null until then.</summary>
+    /// <summary>
+    /// G5: version of the contract-A row detector (<see cref="ReceiptRowDetector.Version"/>) whose rows of the normalized image
+    /// are stored in <see cref="RowsJson"/> (<see cref="NormalizedPageRows"/>, unit coordinates). Only on Applied rows; null for
+    /// pages normalized before G5, when detection failed, and on every non-Applied row. Additive: the geometry version is
+    /// unchanged, the rows carry their own version.
+    /// </summary>
     public string? RowDetectorVersion { get; set; }
     public string? RowsJson { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
