@@ -1855,6 +1855,58 @@
         }
       }
     },
+    "/api/v1/receipts/{receiptId}/reprocess-preview": {
+      "get": {
+        "tags": [
+          "Receipts"
+        ],
+        "summary": "The AI configuration a reprocess started now would pin, and whether it equals the last failed attempt's.",
+        "operationId": "PreviewReceiptReprocess",
+        "parameters": [
+          {
+            "name": "receiptId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReprocessPreviewView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/receipts/{receiptId}/reprocess": {
       "post": {
         "tags": [
@@ -6192,8 +6244,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -6202,8 +6254,8 @@
               }
             }
           },
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -7197,8 +7249,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
@@ -7207,8 +7259,8 @@
               }
             }
           },
-          "201": {
-            "description": "Created",
+          "200": {
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
@@ -14749,6 +14801,35 @@
             "items": {
               "$ref": "#/components/schemas/ReceiptPaymentView"
             }
+          },
+          "extractionJobId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "extractionOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "extractionErrorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "extractionFailure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReceiptExtractionFailureView"
+              }
+            ]
           }
         }
       },
@@ -14781,6 +14862,82 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "ReceiptExtractionFailureView": {
+        "required": [
+          "specialist",
+          "provider",
+          "model",
+          "contractVersion",
+          "failureCode",
+          "finishReason",
+          "outputTokens",
+          "reasoningTokens",
+          "segmentErrors"
+        ],
+        "type": "object",
+        "properties": {
+          "specialist": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "provider": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "contractVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failureCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "finishReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "outputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "reasoningTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "segmentErrors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -15116,6 +15273,22 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "extractionOutcome": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReceiptExtractionFailureView"
+              }
             ]
           }
         }
@@ -15602,6 +15775,12 @@
               "string"
             ],
             "format": "date"
+          },
+          "workingDraftStatus": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -16916,6 +17095,176 @@
               "string"
             ],
             "format": "uuid"
+          }
+        }
+      },
+      "ReprocessFailedJobView": {
+        "required": [
+          "jobId",
+          "draftId",
+          "errorCode",
+          "failedAt",
+          "failure"
+        ],
+        "type": "object",
+        "properties": {
+          "jobId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "draftId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "errorCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "failedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReceiptExtractionFailureView"
+              }
+            ]
+          }
+        }
+      },
+      "ReprocessPreviewView": {
+        "required": [
+          "receiptId",
+          "available",
+          "unavailableReason",
+          "configurationVersion",
+          "specialists",
+          "lastFailedJob",
+          "sameAsLastFailed"
+        ],
+        "type": "object",
+        "properties": {
+          "receiptId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "unavailableReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "configurationVersion": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "specialists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReprocessSpecialistView"
+            }
+          },
+          "lastFailedJob": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReprocessFailedJobView"
+              }
+            ]
+          },
+          "sameAsLastFailed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ReprocessReasoningView": {
+        "required": [
+          "mode",
+          "effort",
+          "maxTokens"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "effort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ReprocessSpecialistView": {
+        "required": [
+          "specialist",
+          "phase",
+          "provider",
+          "model",
+          "contractVersion",
+          "reasoning",
+          "maxOutputTokens"
+        ],
+        "type": "object",
+        "properties": {
+          "specialist": {
+            "type": "string"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "contractVersion": {
+            "type": "string"
+          },
+          "reasoning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReprocessReasoningView"
+              }
+            ]
+          },
+          "maxOutputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },

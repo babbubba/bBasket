@@ -1132,6 +1132,10 @@ export type ReceiptDraftView = {
     basePublishedRevisionId: null | string;
     previousWorkingDraftId: null | string;
     payments?: null | Array<ReceiptPaymentView>;
+    extractionJobId?: null | string;
+    extractionOutcome?: null | string;
+    extractionErrorCode?: null | string;
+    extractionFailure?: null | ReceiptExtractionFailureView;
 };
 
 export type ReceiptDuplicateView = {
@@ -1139,6 +1143,18 @@ export type ReceiptDuplicateView = {
     candidateReceiptIds: Array<string>;
     decision?: null | string;
     candidateReceiptId?: null | string;
+};
+
+export type ReceiptExtractionFailureView = {
+    specialist: null | string;
+    provider: null | string;
+    model: null | string;
+    contractVersion: null | string;
+    failureCode: null | string;
+    finishReason: null | string;
+    outputTokens: null | number | string;
+    reasoningTokens: null | number | string;
+    segmentErrors: Array<string>;
 };
 
 export type ReceiptExtractionLineSource = {
@@ -1203,6 +1219,8 @@ export type ReceiptJobView = {
     attempt: number | string;
     nextAttemptAt: null | string;
     errorCode: null | string;
+    extractionOutcome?: null | string;
+    failure?: null | ReceiptExtractionFailureView;
 };
 
 export type ReceiptLifecycleResponse = {
@@ -1289,6 +1307,7 @@ export type ReceiptListItem = {
     workingDraftId: null | string;
     merchantName: null | string;
     purchaseDate: null | string;
+    workingDraftStatus?: null | string;
 };
 
 export type ReceiptMerchandiseSuggestion = {
@@ -1538,6 +1557,40 @@ export type RelinkTargetView = {
     key: string;
     productId: string;
     formatId: null | string;
+};
+
+export type ReprocessFailedJobView = {
+    jobId: string;
+    draftId: string;
+    errorCode: null | string;
+    failedAt: string;
+    failure: null | ReceiptExtractionFailureView;
+};
+
+export type ReprocessPreviewView = {
+    receiptId: string;
+    available: boolean;
+    unavailableReason: null | string;
+    configurationVersion: number | string;
+    specialists: Array<ReprocessSpecialistView>;
+    lastFailedJob: null | ReprocessFailedJobView;
+    sameAsLastFailed: boolean;
+};
+
+export type ReprocessReasoningView = {
+    mode: string;
+    effort: null | string;
+    maxTokens: null | number | string;
+};
+
+export type ReprocessSpecialistView = {
+    specialist: string;
+    phase: string;
+    provider: string;
+    model: string;
+    contractVersion: string;
+    reasoning: null | ReprocessReasoningView;
+    maxOutputTokens: null | number | string;
 };
 
 export type RetailChainInput = {
@@ -2838,6 +2891,37 @@ export type ReviseReceiptResponses = {
 };
 
 export type ReviseReceiptResponse = ReviseReceiptResponses[keyof ReviseReceiptResponses];
+
+export type PreviewReceiptReprocessData = {
+    body?: never;
+    path: {
+        receiptId: string;
+    };
+    query?: never;
+    url: '/api/v1/receipts/{receiptId}/reprocess-preview';
+};
+
+export type PreviewReceiptReprocessErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type PreviewReceiptReprocessError = PreviewReceiptReprocessErrors[keyof PreviewReceiptReprocessErrors];
+
+export type PreviewReceiptReprocessResponses = {
+    /**
+     * OK
+     */
+    200: ReprocessPreviewView;
+};
+
+export type PreviewReceiptReprocessResponse = PreviewReceiptReprocessResponses[keyof PreviewReceiptReprocessResponses];
 
 export type ReprocessReceiptData = {
     body: ReceiptReasonInput;
