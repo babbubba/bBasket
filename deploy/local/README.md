@@ -47,6 +47,8 @@ Importare il solo `tls-root.pem` come CA attendibile sullo smartphone e aprire l
 
 Il profilo privato usa `.local-dev/sparky.env` e l'override `.local-dev/compose.sparky.yaml`. Mettere la chiave su una sola riga in `.local-dev/sparky-api-key`. L'override passa le impostazioni all'API e monta la chiave come secret. Tenere tutti questi file fuori da Git.
 
+In alternativa, senza override (per esempio uno stack Portainer collegato a Git), mettere le stesse voci `Ai__Mode` e `Ai__Sparky__*` in `ai.env` nella cartella `BBASKET_PRIVATE_DIR`: il compose lo carica se esiste, altrimenti l'API resta sul provider fake. Con `http://` serve `Ai__Sparky__AllowPrivateHttp=true`. La chiave si imposta dal pannello Admin AI (ADR-34), non nel file.
+
 Se `.local-dev` contiene già il profilo, inizializzare i materiali di Compose in una sottocartella privata nuova.
 
 ```powershell
