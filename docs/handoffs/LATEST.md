@@ -43,7 +43,7 @@ Lavoro e verifiche:
 - **Nota deploy:** il redeploy Git di Portainer ricostruisce le immagini `:local` dal compose di `dev`; la nota precedente «la demo non ricostruisce le immagini» è superata. Le immagini `:baseline-20261207` restano intatte.
 - **Spesa:** nessuna nuova chiamata AI. Revisioni 1–9 ed evidenze conservate.
 
-**Da fare (registrato in TASKBOARD):** UX della revisione catalogo come dashboard del revisore; riquadri stimati agganciati alle righe reali; importo del totale perso dal trascrittore nei blocchi titolo; normalizzazione delle proposte di negozio (P.IVA nella ragione sociale, indirizzo duplicato nel campo città). Sessione di sviluppo chiusa: la sperimentazione dei modelli prosegue manualmente dalla demo.
+**Da fare (registrato in TASKBOARD):** UX della revisione catalogo come dashboard del revisore; riquadri stimati agganciati alle righe reali; importo del totale perso dal trascrittore nei blocchi titolo; normalizzazione delle proposte di negozio (P.IVA nella ragione sociale, indirizzo duplicato nel campo città). Sessione di sviluppo chiusa: la sperimentazione dei modelli prosegue manualmente dalla demo. Analisi successiva (senza codice): [piano GEO-UX](../execution/GEO-UX-PLAN.md), con le diagnosi GEO-A/B/C e il [mockup](../design/receipt-review-compact-mockup.html), in attesa di approvazione.
 
 ---
 
