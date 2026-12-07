@@ -11,6 +11,7 @@ using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Storage;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SkiaSharp;
 using Xunit;
@@ -199,6 +200,38 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             var plain = await rollback.GetFromJsonAsync<JsonElement>($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}");
             Assert.False(HasNormalized(Assert.Single(plain.GetProperty("images").EnumerateArray())));
             using (var off = await rollback.GetAsync(href)) Assert.Equal(HttpStatusCode.NotFound, off.StatusCode);
+
+            // G4c (review L6): a corrupt geometry row (singular matrix) hides the normalized page of that image, never a 500.
+            await db.ReceiptPageGeometries.Where(row => row.Id == geometry.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.ToDerivative, new double[9]));
+            using (var corrupt = await client.GetAsync($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}"))
+            {
+                Assert.Equal(HttpStatusCode.OK, corrupt.StatusCode);
+                using var body = JsonDocument.Parse(await corrupt.Content.ReadAsStringAsync());
+                Assert.False(HasNormalized(Assert.Single(body.RootElement.GetProperty("images").EnumerateArray())));
+            }
+
+            // G4c (review L5): the normalizer replaces an unusable Applied row, then one whose object is missing, with a fresh
+            // analysis (same geometry, the object stored again), so the page and its view work again.
+            var normalizer = scope.ServiceProvider.GetRequiredService<ReceiptPageNormalizer>();
+            var repaired = await normalizer.ResolveAsync(workspace, image, default);
+            Assert.True(repaired.Normalized);
+            var replaced = await db.ReceiptPageGeometries.AsNoTracking().SingleAsync(row => row.DerivedSha256 == data.DerivedSha256);
+            Assert.NotEqual(geometry.Id, replaced.Id);
+            Assert.Equal(geometry.ToDerivative, replaced.ToDerivative);
+            Assert.Equal(replaced.NormalizedSha256, Hash(await ReadAsync(storage, workspace, replaced.NormalizedKey!.Value)));
+            Assert.Equal(replaced.NormalizedSha256, Hash(repaired.SourceBytes!));
+            storage.Delete(new StoredObject(workspace, replaced.NormalizedKey!.Value, Temporary: false));
+            var restored = await normalizer.ResolveAsync(workspace, image, default);
+            Assert.True(restored.Normalized);
+            var again = await db.ReceiptPageGeometries.AsNoTracking().SingleAsync(row => row.DerivedSha256 == data.DerivedSha256);
+            Assert.NotEqual(replaced.Id, again.Id);
+            Assert.Equal(again.NormalizedSha256, Hash(await ReadAsync(storage, workspace, again.NormalizedKey!.Value)));
+            using (var shown = await client.GetAsync($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}"))
+            {
+                using var body = JsonDocument.Parse(await shown.Content.ReadAsStringAsync());
+                Assert.True(HasNormalized(Assert.Single(body.RootElement.GetProperty("images").EnumerateArray())));
+            }
         }
         finally
         {
@@ -409,6 +442,33 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             faults.Reset(800, 2400);
         }
     }
+
+    [Theory]
+    [InlineData(null, null, null, true, 1, 6_000_000L)]
+    [InlineData("False", "2", "1000000", false, 2, 1_000_000L)]
+    [InlineData(" true ", "4", "6000000", true, 4, 6_000_000L)]
+    public void Normalization_options_are_parsed_strictly(string? enabled, string? threads, string? maxPixels, bool expectedEnabled,
+        int expectedThreads, long expectedMaxPixels)
+        => Assert.Equal(new ReceiptNormalizationOptions(expectedEnabled, expectedThreads, expectedMaxPixels),
+            ReceiptNormalizationOptions.From(Options(enabled, threads, maxPixels)));
+
+    [Theory]
+    [InlineData("0", null, null)]
+    [InlineData("off", null, null)]
+    [InlineData("yes", null, null)]
+    [InlineData(null, "8", null)]
+    [InlineData(null, "one", null)]
+    [InlineData(null, null, "7000000")]
+    [InlineData(null, null, "-1")]
+    public void Invalid_normalization_options_stop_the_startup(string? enabled, string? threads, string? maxPixels)
+        => Assert.Throws<InvalidOperationException>(() => ReceiptNormalizationOptions.From(Options(enabled, threads, maxPixels)));
+
+    private static Microsoft.Extensions.Configuration.IConfiguration Options(string? enabled, string? threads, string? maxPixels)
+        => new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Imaging:Normalization:Enabled"] = enabled, ["Imaging:Normalization:Threads"] = threads,
+            ["Imaging:Normalization:MaxPixels"] = maxPixels
+        }).Build();
 
     [Fact]
     public void Page_space_pins_round_trip_and_reject_inconsistent_values()
