@@ -2525,7 +2525,7 @@
         "tags": [
           "AI configuration"
         ],
-        "summary": "One minimal billed call to the selected OpenRouter model, checking response_format and image support for the specialist; no retry, no fallback.",
+        "summary": "Reachability check (kind \"reachability\"): one minimal billed call to the selected OpenRouter model, checking response_format and image support; it does not prove the model fits a specialist contract. No retry, no fallback.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -2549,6 +2549,42 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AiProbeResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/ai/models/verify-contract": {
+      "post": {
+        "tags": [
+          "AI configuration"
+        ],
+        "summary": "Contract verification (kind \"contract-verification\"): one billed call with the given reasoning setting and generation budget on a small synthetic input of the specialist's contract (ReceiptExtractor), validated like a production answer; reports finish reason, schema validity, reasoning vs output tokens and headroom. Explicit admin action only.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/VerifyRequest"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiVerificationResult"
                 }
               }
             }
@@ -8865,6 +8901,185 @@
               "null",
               "string"
             ]
+          },
+          "kind": {
+            "type": "string",
+            "default": "reachability"
+          }
+        }
+      },
+      "AiVerificationResult": {
+        "required": [
+          "kind",
+          "passed",
+          "failureCode",
+          "checks",
+          "warnings",
+          "specialist",
+          "contractVersion",
+          "reasoning",
+          "maxOutputTokens",
+          "finishReason",
+          "schemaValid",
+          "actualModel",
+          "upstreamProvider",
+          "inputTokens",
+          "outputTokens",
+          "reasoningTokens",
+          "visibleOutputTokens",
+          "visibleOutputMeasured",
+          "headroomTokens",
+          "headroomPercent",
+          "costUsd",
+          "latencyMs",
+          "generationId"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "failureCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AiProbeCheck"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "specialist": {
+            "type": "string"
+          },
+          "contractVersion": {
+            "type": "string"
+          },
+          "reasoning": {
+            "type": "string"
+          },
+          "maxOutputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "finishReason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "schemaValid": {
+            "type": "boolean"
+          },
+          "actualModel": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "upstreamProvider": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "inputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "outputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "reasoningTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "visibleOutputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "visibleOutputMeasured": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "headroomTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "headroomPercent": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "costUsd": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "latencyMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "generationId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9870,6 +10085,36 @@
               "null",
               "string"
             ]
+          },
+          "maxOutputTokensRequested": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reasoningRequested": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "visibleOutputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "visibleOutputMeasured": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -10231,7 +10476,8 @@
         "required": [
           "specialist",
           "status",
-          "reason"
+          "reason",
+          "warnings"
         ],
         "type": "object",
         "properties": {
@@ -10246,6 +10492,12 @@
               "null",
               "string"
             ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -11370,7 +11622,8 @@
           "maxCompletionTokens",
           "pricing",
           "compatibility",
-          "dataPolicy"
+          "dataPolicy",
+          "reasoning"
         ],
         "type": "object",
         "properties": {
@@ -11451,6 +11704,16 @@
               },
               {
                 "$ref": "#/components/schemas/DataPolicyDto"
+              }
+            ]
+          },
+          "reasoning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReasoningCapabilityDto"
               }
             ]
           }
@@ -14465,6 +14728,94 @@
             ]
           }
         }
+      },
+      "ReasoningCapabilityDto": {
+        "required": [
+          "supported",
+          "mandatory",
+          "defaultEnabled",
+          "supportsMaxTokens",
+          "supportedEfforts"
+        ],
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean"
+          },
+          "mandatory": {
+            "type": "boolean"
+          },
+          "defaultEnabled": {
+            "type": "boolean"
+          },
+          "supportsMaxTokens": {
+            "type": "boolean"
+          },
+          "supportedEfforts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "ReasoningDto": {
+        "required": [
+          "mode",
+          "effort",
+          "maxTokens"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "effort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "ReasoningRequest": {
+        "required": [
+          "mode"
+        ],
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effort": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "maxTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       },
       "ReceiptAmountAttestationResponse": {
         "required": [
@@ -17917,6 +18268,25 @@
               "null",
               "string"
             ]
+          },
+          "reasoning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReasoningRequest"
+              }
+            ]
+          },
+          "maxOutputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -17926,7 +18296,11 @@
           "specialist",
           "model",
           "provider",
-          "contractVersion"
+          "contractVersion",
+          "reasoning",
+          "maxOutputTokens",
+          "reasoningCode",
+          "effectiveMaxOutputTokens"
         ],
         "type": "object",
         "properties": {
@@ -17950,6 +18324,40 @@
               "null",
               "string"
             ]
+          },
+          "reasoning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReasoningDto"
+              }
+            ]
+          },
+          "maxOutputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "reasoningCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "effectiveMaxOutputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -19397,6 +19805,54 @@
             "format": "int64"
           }
         }
+      },
+      "VerifyRequest": {
+        "required": [
+          "specialist",
+          "provider",
+          "model"
+        ],
+        "type": "object",
+        "properties": {
+          "specialist": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "provider": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "model": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reasoning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReasoningRequest"
+              }
+            ]
+          },
+          "maxOutputTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
       }
     }
   },

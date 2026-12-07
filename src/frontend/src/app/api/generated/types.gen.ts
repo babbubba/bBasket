@@ -27,6 +27,33 @@ export type AiProbeResult = {
     costUsd: null | number | string;
     latencyMs: number | string;
     generationId: null | string;
+    kind?: string;
+};
+
+export type AiVerificationResult = {
+    kind: string;
+    passed: boolean;
+    failureCode: null | string;
+    checks: Array<AiProbeCheck>;
+    warnings: Array<string>;
+    specialist: string;
+    contractVersion: string;
+    reasoning: string;
+    maxOutputTokens: number | string;
+    finishReason: null | string;
+    schemaValid: boolean;
+    actualModel: null | string;
+    upstreamProvider: null | string;
+    inputTokens: null | number | string;
+    outputTokens: null | number | string;
+    reasoningTokens: null | number | string;
+    visibleOutputTokens: null | number | string;
+    visibleOutputMeasured: null | boolean;
+    headroomTokens: null | number | string;
+    headroomPercent: null | number | string;
+    costUsd: null | number | string;
+    latencyMs: number | string;
+    generationId: null | string;
 };
 
 export type AliasCandidateView = {
@@ -213,6 +240,10 @@ export type CallDto = {
     reconciledCostUsd?: null | number | string;
     costDiscrepancyUsd?: null | number | string;
     dataPolicy?: null | string;
+    maxOutputTokensRequested?: null | number | string;
+    reasoningRequested?: null | string;
+    visibleOutputTokens?: null | number | string;
+    visibleOutputMeasured?: null | boolean;
 };
 
 export type CallsPage = {
@@ -291,6 +322,7 @@ export type CompatibilityDto = {
     specialist: string;
     status: string;
     reason: null | string;
+    warnings: Array<string>;
 };
 
 export type CompleteReceiptUploadInput = {
@@ -523,6 +555,7 @@ export type ModelDto = {
     pricing: null | PricingDto;
     compatibility: Array<CompatibilityDto>;
     dataPolicy: null | DataPolicyDto;
+    reasoning: null | ReasoningCapabilityDto;
 };
 
 export type ModelRow = {
@@ -1069,6 +1102,26 @@ export type ProviderSettingsDto = {
     updatedBy: null | string;
     lastTest: null | ConnectionTestRecordDto;
     dataPolicy: null | ProviderDataPolicyDto;
+};
+
+export type ReasoningCapabilityDto = {
+    supported: boolean;
+    mandatory: boolean;
+    defaultEnabled: boolean;
+    supportsMaxTokens: boolean;
+    supportedEfforts: Array<string>;
+};
+
+export type ReasoningDto = {
+    mode: string;
+    effort: null | string;
+    maxTokens: null | number | string;
+};
+
+export type ReasoningRequest = {
+    mode: null | string;
+    effort?: null | string;
+    maxTokens?: null | number | string;
 };
 
 export type ReceiptAmountAttestationResponse = {
@@ -1719,6 +1772,8 @@ export type SaveProviderSettings = {
 export type SaveSelection = {
     provider: null | string;
     model: null | string;
+    reasoning?: null | ReasoningRequest;
+    maxOutputTokens?: null | number | string;
 };
 
 export type SelectionDto = {
@@ -1726,6 +1781,10 @@ export type SelectionDto = {
     model: null | string;
     provider: null | string;
     contractVersion: null | string;
+    reasoning: null | ReasoningDto;
+    maxOutputTokens: null | number | string;
+    reasoningCode: null | string;
+    effectiveMaxOutputTokens: null | number | string;
 };
 
 export type SessionResponse = {
@@ -1997,6 +2056,14 @@ export type UploadTarget = {
     receiptId?: null | string;
     draftId?: null | string;
     expectedDraftVersion?: null | number | string;
+};
+
+export type VerifyRequest = {
+    specialist: null | string;
+    provider: null | string;
+    model: null | string;
+    reasoning?: null | ReasoningRequest;
+    maxOutputTokens?: null | number | string;
 };
 
 export type GetCsrfData = {
@@ -3222,6 +3289,22 @@ export type PostApiV1AdminAiModelsProbeResponses = {
 };
 
 export type PostApiV1AdminAiModelsProbeResponse = PostApiV1AdminAiModelsProbeResponses[keyof PostApiV1AdminAiModelsProbeResponses];
+
+export type PostApiV1AdminAiModelsVerifyContractData = {
+    body?: null | VerifyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/models/verify-contract';
+};
+
+export type PostApiV1AdminAiModelsVerifyContractResponses = {
+    /**
+     * OK
+     */
+    200: AiVerificationResult;
+};
+
+export type PostApiV1AdminAiModelsVerifyContractResponse = PostApiV1AdminAiModelsVerifyContractResponses[keyof PostApiV1AdminAiModelsVerifyContractResponses];
 
 export type GetApiV1AdminAiSpecialistsData = {
     body?: never;
