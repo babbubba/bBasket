@@ -102,3 +102,22 @@ Una revisione precedente senza impostazione esplicita (rev. 6) chiede di sceglie
 ## 9. Spesa sperimentale OpenRouter
 
 0,00312 USD per le chiamate dirette, più 0,00093 USD per la prova nella demo: **circa 0,0040 USD** sul limite autorizzato di 0,05.
+
+## 10. Addendum — pagamento conservato e etichetta Sparky
+
+Nessuna nuova chiamata AI: replay offline delle risposte già acquisite (rev. 7 e rev. 8).
+
+**Causa del pagamento scartato.** Nella trascrizione la riga «TOTALE COMPLESSIVO» non ha importo (letta come blocco titolo). Entrambi i modelli hanno indicato come totale il token 24,49 della riga «PAGAMENTO ELETTRONICO». Il totale, risolto per primo, consumava il token e il pagamento cadeva con `TokenAlreadyUsed`. Il «totale stampato» mostrato prima era quindi il pagamento che confermava se stesso.
+
+**Correzione.** Il token di una riga di pagamento (etichetta con un metodo e senza «totale», citata da un pagamento) resta al pagamento. Il totale prende l'importo della propria riga etichettata quando c'è, con lo stesso valore; altrimenti viene segnalato come mancante. «TOTALE CARTA» e i casi ambigui restano invariati.
+
+| Replay | Esito | Pagamenti | Totale stampato | Anomalie |
+|---|---|---|---|---|
+| Qwen3.8 Flash prima | Incomplete | 0 | 24,49 (dalla riga del pagamento) | pagamento scartato |
+| Qwen3.8 Flash dopo | Incomplete | 1 (carta 24,49) | mancante | totale non letto |
+| Qwen3.8 Flash dopo, se il totale fosse trascritto | **Completed** | 1 | 24,49 (riga del totale) | nessuna |
+| Sparky dopo | Incomplete | 1 | mancante | totale non letto, 2 importi riga |
+
+Lo stato residuo `Incomplete` dipende dal totale non trascritto, non dal pagamento: è legittimo ed è registrato come EV-TOT1. Sullo scontrino reale controllato dall'utente totale e pagamento erano già letti correttamente. Test: 5 nuovi casi; suite 1228/1228; mirati su dev 104/104.
+
+**Etichetta.** L'anteprima di rielaborazione mostra «impostazione del deploy (Sparky)» per i provider locali, verificato nella demo dopo il redeploy.

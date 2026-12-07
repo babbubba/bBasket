@@ -1,4 +1,4 @@
-# Ultimo checkpoint — reasoning per specialista e prova controllata Qwen3.8 Flash (OR12)
+# Ultimo checkpoint — OR12 chiuso: reasoning per specialista, prova Qwen3.8 Flash, pagamento conservato
 
 **OR12 (2026-12-07, su `dev` `87cad9f`, pushato; demo aggiornata):** corretta la regressione della revisione AI 6 ([report](../evidence/20261207-OR-extractor-regression.md)). Causa: su OpenRouter il ragionamento di `qwen/qwen3.8-flash` era attivo di default e consumava tutti i 4096 token del contratto. Interventi P1–P7 approvati:
 
@@ -30,6 +30,20 @@ Lavoro e verifiche:
 - **Etichetta:** nell'anteprima, Sparky appare come «non specificato» invece di «impostazione del deploy».
 - **Pagamento scartato:** il pagamento uguale al totale viene scartato (`TokenAlreadyUsed`) e lascia la bozza `Incomplete`.
 - **Dipendenza:** WARP su bStation.
+
+**Chiusura OR12 (2026-12-07, `dev` `0fd1f25`, demo ridistribuita):**
+
+- **Decisione del committente:** mantenere la rev. 9 (qwen3.8-flash, reasoning `Off`, 4096). La policy permissiva è accettata **solo** per la sperimentazione personale su questa demo di sviluppo; non deve diventare il default di un ambiente di produzione o multiutente.
+- **Pagamento scartato** ([handoff](20261207-OR12-payment-total-token.md)):
+  - **Causa:** sullo scontrino sintetico il trascrittore aveva perso l'importo della riga «TOTALE COMPLESSIVO». L'interprete ha quindi indicato come totale il token della riga «PAGAMENTO ELETTRONICO»; il totale lo consumava e il pagamento cadeva con `TokenAlreadyUsed`. Il «totale stampato 24,49» mostrato prima era in realtà il pagamento, che confermava se stesso.
+  - **Correzione:** il token di una riga di pagamento resta al pagamento. Il totale prende l'importo della propria riga etichettata, se c'è; altrimenti viene segnalato come mancante. Nessun importo è contato due volte; EVR3 invariato.
+  - **Stato della bozza:** se il totale è letto, la bozza risulta `Completed` senza anomalie (replay offline). Sullo scontrino sintetico resta `Incomplete` per il totale non trascritto, motivo legittimo. Sullo scontrino reale controllato dall’utente totale e pagamento erano già corretti.
+  - **Test:** 5 nuovi test; suite 1228/1228 sul branch; mirati su dev 104/104.
+- **Etichetta Sparky:** l'anteprima di rielaborazione ora dice «impostazione del deploy (Sparky)», verificato nella demo.
+- **Nota deploy:** il redeploy Git di Portainer ricostruisce le immagini `:local` dal compose di `dev`; la nota precedente «la demo non ricostruisce le immagini» è superata. Le immagini `:baseline-20261207` restano intatte.
+- **Spesa:** nessuna nuova chiamata AI. Revisioni 1–9 ed evidenze conservate.
+
+**Da fare (registrato in TASKBOARD):** UX della revisione catalogo come dashboard del revisore; riquadri stimati agganciati alle righe reali; importo del totale perso dal trascrittore nei blocchi titolo; normalizzazione delle proposte di negozio (P.IVA nella ragione sociale, indirizzo duplicato nel campo città). Sessione di sviluppo chiusa: la sperimentazione dei modelli prosegue manualmente dalla demo.
 
 ---
 
