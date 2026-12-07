@@ -32,14 +32,26 @@ internal static class ReceiptNormalizedImages
             ? image.View with { Normalized = view } : image.View).ToArray();
     }
 
+    /// <summary>
+    /// The view of one row; null for a row that cannot be used (G4c, review L6: a corrupt geometry row hides the normalized page of
+    /// that image, the UI shows the original, and the rest of the response is unaffected).
+    /// </summary>
     internal static ReceiptNormalizedImageView? View(Guid imageId, ReceiptPageGeometryRecord row)
     {
-        if (row is not { ToDerivative: { Length: 9 } toDerivative, NormalizedWidth: > 0 and var width, NormalizedHeight: > 0 and var height })
+        if (!ReceiptPageNormalizer.Usable(row)) return null;
+        try
+        {
+            var unit = Homography.Scale(row.NormalizedWidth!.Value, row.NormalizedHeight!.Value).Then(Homography.FromArray(row.ToDerivative!))
+                .Then(Homography.Scale(1.0 / row.DerivativeWidth, 1.0 / row.DerivativeHeight));
+            var (to, from) = (Round(unit.ToArray()), Round(unit.Inverse().ToArray()));
+            return to.Concat(from).All(double.IsFinite)
+                ? new ReceiptNormalizedImageView(Href(imageId), row.GeometryVersion, to, from, row.NormalizedWidth.Value, row.NormalizedHeight.Value)
+                : null;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or ArithmeticException)
+        {
             return null;
-        var unit = Homography.Scale(width, height).Then(Homography.FromArray(toDerivative))
-            .Then(Homography.Scale(1.0 / row.DerivativeWidth, 1.0 / row.DerivativeHeight));
-        return new ReceiptNormalizedImageView(Href(imageId), row.GeometryVersion, Round(unit.ToArray()), Round(unit.Inverse().ToArray()),
-            width, height);
+        }
     }
 
     /// <summary>Twelve significant digits: far below a pixel at any supported size, and stable in JSON.</summary>

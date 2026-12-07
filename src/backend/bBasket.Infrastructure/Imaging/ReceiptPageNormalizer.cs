@@ -48,12 +48,20 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
         try
         {
             var record = await FindAsync(image.Data.DerivedSha256, ct) ?? await AnalyzeAsync(workspaceId, image.Data, ct);
-            if (record is not { Status: PageGeometryStatus.Applied } || !Usable(record)) return unchanged;
-            // Read and hash-check the normalized object now: a missing or altered one falls back to the current derivative
-            // before the segmentation is fixed, instead of failing the page later.
-            var page = Page(image, record);
-            await using var source = objects.OpenRead(workspaceId, page.Source.DerivedKey);
-            return page with { SourceBytes = await ReceiptExtractionTiles.ReadDerivedAsync(source, page.Source.DerivedSha256, ct) };
+            if (record is not { Status: PageGeometryStatus.Applied }) return unchanged;
+            // Read and hash-check the normalized object now, before the segmentation is fixed. G4c (review L5): an Applied row
+            // whose object is missing or altered, or whose matrix is unusable, is replaced by a fresh analysis (deterministic:
+            // the same geometry and pixels), so neither this page nor its review keep pointing at an object that is not there.
+            if (Usable(record) && await ReadNormalizedAsync(workspaceId, record, ct) is { } bytes)
+                return Page(image, record) with { SourceBytes = bytes };
+            logger.LogWarning("Normalized derivative of image {ImageId} missing, altered or unusable: the page geometry is recomputed.",
+                image.Id);
+            await db.ReceiptPageGeometries.Where(row => row.Id == record.Id).ExecuteDeleteAsync(ct);
+            record = await AnalyzeAsync(workspaceId, image.Data, ct);
+            if (record is not { Status: PageGeometryStatus.Applied } || !Usable(record) ||
+                await ReadNormalizedAsync(workspaceId, record, ct) is not { } fresh)
+                return unchanged;
+            return Page(image, record) with { SourceBytes = fresh };
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -104,8 +112,39 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
         }
     }
 
+    /// <summary>
+    /// The normalized object of a row, hash-checked; null when it is missing or its bytes are not the recorded ones. Other
+    /// storage errors (permissions, I/O) propagate: they say nothing about the row.
+    /// </summary>
+    private async Task<byte[]?> ReadNormalizedAsync(Guid workspaceId, ReceiptPageGeometryRecord record, CancellationToken ct)
+    {
+        Stream source;
+        try
+        {
+            source = objects.OpenRead(workspaceId, record.NormalizedKey!.Value);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        await using (source)
+        {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[64 * 1024];
+            int count;
+            while ((count = await source.ReadAsync(chunk, ct)) != 0)
+            {
+                if (buffer.Length + count > ReceiptImageLimits.MaxImageBytes) return null;
+                buffer.Write(chunk, 0, count);
+            }
+            var bytes = buffer.ToArray();
+            return string.Equals(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), record.NormalizedSha256,
+                StringComparison.Ordinal) ? bytes : null;
+        }
+    }
+
     /// <summary>An Applied row whose normalized object, sizes and finite invertible matrix can actually be used.</summary>
-    internal static bool Usable(ReceiptPageGeometryRecord record)
+    public static bool Usable(ReceiptPageGeometryRecord record)
     {
         if (record is not { NormalizedKey: not null, NormalizedSha256.Length: > 0, NormalizedWidth: > 0, NormalizedHeight: > 0,
                 DerivativeWidth: > 0, DerivativeHeight: > 0, ToDerivative: { Length: 9 } matrix } || !matrix.All(double.IsFinite))
