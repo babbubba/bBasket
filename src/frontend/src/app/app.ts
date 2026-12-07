@@ -63,7 +63,7 @@ export class App {
   ), { initialValue: this.router.parseUrl(this.router.url) });
   private readonly path = computed(() => '/' + (this.location().root.children[PRIMARY_OUTLET]?.segments
     .map(segment => segment.path).join('/') ?? ''));
-  private readonly receiptDetail = computed(() => this.path() === '/' && !!this.location().queryParamMap.get('scontrino'));
+  protected readonly receiptDetail = computed(() => this.path() === '/' && !!this.location().queryParamMap.get('scontrino'));
   protected readonly activeDestination = computed(() => {
     const path = this.path();
     if (path === '/') {
@@ -81,7 +81,10 @@ export class App {
     if (this.activeDestination() === capture) return 'Acquisisci scontrino';
     return this.activeDestination()?.label ?? 'Area personale';
   });
-  protected readonly collapsed = signal(false);
+  /** Scelta esplicita dell'utente fuori dalla revisione; durante la revisione la barra si comprime da sola. */
+  private readonly userCollapsed = signal(false);
+  private readonly reviewCollapsed = signal(true);
+  protected readonly collapsed = computed(() => this.receiptDetail() ? this.reviewCollapsed() : this.userCollapsed());
   protected readonly overlay = signal<'navigation' | 'account' | null>(null);
   protected readonly icons = {
     chevronBackOutline, chevronDownOutline, chevronForwardOutline, closeOutline, ellipsisHorizontalOutline,
@@ -109,7 +112,8 @@ export class App {
   }
 
   protected toggleSidebar(): void {
-    this.collapsed.update(value => !value);
+    if (this.receiptDetail()) this.reviewCollapsed.update(value => !value);
+    else this.userCollapsed.update(value => !value);
   }
 
   protected isMobileDestination(item: Destination): boolean {
