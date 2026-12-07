@@ -189,5 +189,5 @@
     "MissingFact:Date"
   ],
   "Anomalies": [],
-  "SpatialRule": "spatial-v2"
+  "SpatialRule": "spatial-v3"
 }

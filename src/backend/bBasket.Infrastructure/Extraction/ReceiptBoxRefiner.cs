@@ -1,43 +1,77 @@
+using System.Text.RegularExpressions;
 using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Imaging;
 using SkiaSharp;
 
 namespace bBasket.Infrastructure.Extraction;
 
 /// <summary>
-/// Deterministic refinement of Estimated layout boxes against the image actually sent to the transcriber (bands of printed
-/// ink). Contract: returns a layout with the same lines in the same order and the same text; a line may only change from
-/// Estimated to Refined, and only when the refinement is coherent, or keep Estimated with a better estimate (partial snapping,
-/// below). Detected boxes and lines without a box are never changed. A line whose box changes keeps the transcriber's box as
-/// <see cref="AiLayoutLine.RawBbox"/> (unchanged lines keep RawBbox null: their box is the raw one).
-/// Coordinates are normalized to the given image.
-///
-/// A group is a run of contiguous Estimated lines sharing one region (same left edge and width, same share height, each
-/// line starting where the previous one ends): the even split of one region by <see cref="ReceiptLayoutReader"/>. The group
-/// is refined only when the region contains exactly as many ink bands as rows (small vertical tolerance) and every line
-/// moves by at most half a line pitch; otherwise it is left Estimated, because a wrong region or fused bands (crumpled
-/// paper) would otherwise silently snap lines onto the wrong row.
-///
-/// Consecutive lines with the same box are pieces of one printed row (the reader gives a lone «x» the share of its row) and
-/// count as one row. When the ink has fewer bands than rows because rows are fused further down (a band taller than a row),
-/// the regular run of bands from the top of the region is snapped row by row and the rest of the region is shared again
-/// among the remaining rows: those lines move but stay Estimated, because the row count was not confirmed by the ink. A run
-/// that ends without a fused band (an extra or missing transcribed line) changes nothing.
+/// Deterministic refinement of Estimated layout boxes against the printed rows of the image actually sent to the transcriber
+/// (rule spatial-v3, GEO G1). Contract: returns a layout with the same lines in the same order and the same text; a line may only
+/// change from Estimated to Refined, and only when its printed row is certain. Detected boxes, lines without a box and every line
+/// left Estimated keep their box unchanged. A line whose box changes keeps the transcriber's box as <see cref="AiLayoutLine.RawBbox"/>
+/// (unchanged lines keep RawBbox null: their box is the raw one). Coordinates are normalized to the given image.
+/// <para>
+/// A group is a run of contiguous Estimated lines sharing one region (same left edge and width, same share height, each line
+/// starting where the previous one ends): the even split of one region by <see cref="ReceiptLayoutReader"/>. Consecutive lines
+/// with the same box are pieces of one printed row (the reader gives a lone «x» the share of its row) and count as one logical row.
+/// The printed rows of the region come from <see cref="ReceiptRowDetector"/> (local angle, fused rows split, QR and logos out).
+/// </para>
+/// <para>
+/// The logical rows are aligned to the printed rows in order (dynamic programming). Allowed: one logical row on one printed row;
+/// one logical row on two or three consecutive printed rows (a description and its quantity detail); a printed row nobody read;
+/// a logical row without a printed row (cheap only where the region touches the edge of the image, a row cut by the tile).
+/// Costs are deterministic cues only: a row with a printed amount should have ink in the amount column, a quantity detail
+/// («6 x 0,23») makes a two-row line likely, an unread row with an amount is suspicious, and a printed row off the local pitch
+/// grid of its neighbours is not a clean row. The transcriber's even split is never trusted for interior positions (it is
+/// exactly what drifts): it only bounds how far a line can move, by the difference between the two counts plus one row.
+/// </para>
+/// <para>
+/// Integrity: a logical row becomes Refined only when its best assignment beats every other assignment of that row (over all
+/// complete alignments) by a clear margin, and every printed row it covers lies within 0.35 pitch of the local pitch model, was
+/// detected with confidence (paper not curled beyond ±3°) and drifts by less than a pitch (0.9) across its own width.
+/// Otherwise it stays Estimated: a wrong Refined box tightens the spatial tolerance from 0.50 to 0.10 and could attest a
+/// neighbour's amount, so declared uncertainty is always preferred to precise-but-wrong.
+/// </para>
 /// </summary>
-internal static class ReceiptBoxRefiner
+internal static partial class ReceiptBoxRefiner
 {
     private const int MaxSide = 2400;
-    private const double MaxShiftPitch = 0.5;
-    private const double EdgeTolerancePitch = 0.25;
-    private const double MaxBandHeightPitch = 1.25;
-    private const double MinBandHeightPitch = 0.2;
-    private const double MaxSplitGapPitch = 0.1;
-    private const double MaxSplitHeightPitch = 0.95;
     private const decimal Epsilon = 0.0005m;
+
+    // Alignment costs, in units of one deterministic cue.
+    private const double TwoRowCost = 0.6;
+    private const double ThreeRowCost = 1.2;
+    private const double QuantityDetailDiscount = 0.5;
+    private const double AmountWithoutInkCost = 0.8;
+    private const double SkipCost = 0.6;
+    private const double SkipPricedRowCost = 0.4;
+    private const double SkipMarginRowCost = 0.15;
+    /// <summary>A printed row whose centre lies outside the transcriber's region is unlikely to be one of its lines.</summary>
+    private const double OutsideRegionMatchCost = 0.3;
+    private const double MissAtEdgeCost = 0.5;
+    private const double MissInsideCost = 1.5;
+    private const double ResidualWeight = 0.5;
+    /// <summary>Row centres jitter by up to a fifth of a pitch (short rows, ascenders, detection): no cost below that.</summary>
+    private const double ResidualNoise = 0.2;
+    /// <summary>Required lead of the best assignment of a row over its second best (a single cue is enough, a tie never is).</summary>
+    internal const double UniquenessMargin = 0.45;
+    /// <summary>Largest distance (in pitches) of a refined row from the local pitch model of its neighbours.</summary>
+    internal const double MaxResidualPitch = 0.35;
+    private const double MaxSpanStepPitch = 1.6;
+    /// <summary>Lowest detector confidence of a row a box may be refined on (0 = paper curled beyond the angle range).</summary>
+    private const double MinRowConfidence = 0.15;
+    /// <summary>Largest vertical drift of a row across its own ink (tilt x width), in pitches, for an axis-aligned Refined box.</summary>
+    private const double MaxDriftPitch = 0.9;
+    /// <summary>Narrowest region (in pitches) whose amount column is a cue: a printed row, not a single price cell.</summary>
+    private const double MinAmountCueWidthPitch = 6;
+
+    [GeneratedRegex(@"(?<![\p{L}\d])(?:n\.?\s*)?\d{1,4}(?:[.,]\d{1,3})?\s*[xX×*]\s*\d{1,5}[.,]\d{2,3}(?!\d)", RegexOptions.CultureInvariant)]
+    private static partial Regex QuantityDetail();
 
     public static AiReceiptLayout Refine(byte[] jpeg, AiReceiptLayout layout)
     {
-        var groups = FindGroups(layout.Lines);
-        if (groups.Count == 0) return layout;
+        if (FindGroups(layout.Lines).Count == 0) return layout;
         try
         {
             using var data = SKData.CreateCopy(jpeg);
@@ -46,23 +80,30 @@ internal static class ReceiptBoxRefiner
             using var decoded = SKBitmap.Decode(codec);
             if (decoded is null || decoded.Width < 8 || decoded.Height < 8) return layout;
             using var scaled = Scale(decoded);
-            var gray = new Gray(scaled ?? decoded);
-            var lines = layout.Lines.ToList();
-            var changed = false;
-            foreach (var group in groups)
-            {
-                var refined = RefineGroup(gray, lines, group);
-                if (refined is null) continue;
-                for (var index = 0; index < group.Count; index++) lines[group.Start + index] = refined[index];
-                changed = true;
-            }
-            return changed ? layout with { Lines = lines } : layout;
+            return Refine(GrayImage.FromBitmap(scaled ?? decoded), layout);
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
             // Refinement is an optional improvement: an undecodable image keeps the estimated boxes.
             return layout;
         }
+    }
+
+    /// <summary>Refinement on an image already decoded (the image the layout's boxes are normalized to).</summary>
+    internal static AiReceiptLayout Refine(GrayImage gray, AiReceiptLayout layout)
+    {
+        var groups = FindGroups(layout.Lines);
+        if (groups.Count == 0) return layout;
+        var lines = layout.Lines.ToList();
+        var changed = false;
+        foreach (var group in groups)
+        {
+            var refined = RefineGroup(gray, layout.Lines, group);
+            if (refined is null) continue;
+            for (var index = 0; index < group.Count; index++) lines[group.Start + index] = refined[index];
+            changed = true;
+        }
+        return changed ? layout with { Lines = lines } : layout;
     }
 
     private static SKBitmap? Scale(SKBitmap source)
@@ -108,319 +149,248 @@ internal static class ReceiptBoxRefiner
         Math.Abs(previous.X - next.X) <= Epsilon && Math.Abs(previous.Width - next.Width) <= Epsilon &&
         Math.Abs(previous.Height - next.Height) <= Epsilon && Math.Abs(previous.Y - next.Y) <= Epsilon;
 
-    private static AiLayoutLine[]? RefineGroup(Gray gray, List<AiLayoutLine> lines, Group group)
+    /// <summary>A logical row of the group: its estimated centre and the cues read from its text.</summary>
+    private sealed record Logical(double Estimate, bool Amount, bool QuantityDetail, bool Header);
+
+    /// <summary>A printed row of the region: centre, whether it lies inside the declared region, amount ink, pitch residual.</summary>
+    private sealed record Printed(PrintedRow Row, double Center, bool Inside, double Residual);
+
+    private static AiLayoutLine[]? RefineGroup(GrayImage gray, IReadOnlyList<AiLayoutLine> lines, Group group)
     {
         var first = lines[group.Start].Bbox!;
-        var width = gray.Width;
-        var height = gray.Height;
-        var left = (int)Math.Floor((double)first.X * width);
-        var right = (int)Math.Ceiling((double)(first.X + first.Width) * width);
-        var pitch = (double)first.Height * height;
+        var (width, height) = (gray.Width, gray.Height);
+        var left = Math.Clamp((int)Math.Floor((double)first.X * width), 0, width - 1);
+        var right = Math.Clamp((int)Math.Ceiling((double)(first.X + first.Width) * width), left + 1, width);
+        var share = (double)first.Height * height;
         var regionTop = (double)first.Y * height;
-        // Printed rows of the region: consecutive lines with the same box are one row.
         var rowOf = new int[group.Count];
         for (var index = 1; index < group.Count; index++)
             rowOf[index] = rowOf[index - 1] + (SameBox(lines[group.Start + index - 1].Bbox!, lines[group.Start + index].Bbox!) ? 0 : 1);
-        var rows = rowOf[^1] + 1;
-        var regionBottom = regionTop + pitch * rows;
-        left = Math.Clamp(left, 0, width - 1);
-        right = Math.Clamp(right, left + 1, width);
-        if (pitch < 6 || regionTop < 0 || regionBottom > height + pitch || right - left < 8) return null;
+        var count = rowOf[^1] + 1;
+        var regionBottom = regionTop + share * count;
+        if (share < 4 || regionTop < -share || regionBottom > height + share || right - left < 8) return null;
 
-        var margin = (int)Math.Ceiling(pitch * 0.75);
-        var top = Math.Max(0, (int)Math.Floor(regionTop) - margin);
-        var bottom = Math.Min(height, (int)Math.Ceiling(regionBottom) + margin);
-        if (bottom - top < 4) return null;
-        var mask = gray.InkMask(left, right, top, bottom);
-        var bands = FindBands(mask, right - left, bottom - top, pitch)
-            .Select(band => band with { Y0 = band.Y0 + top, Y1 = band.Y1 + top })
-            .Where(band => (band.Y0 + band.Y1 + 1) / 2.0 >= regionTop - EdgeTolerancePitch * pitch &&
-                (band.Y0 + band.Y1 + 1) / 2.0 <= regionBottom + EdgeTolerancePitch * pitch)
-            .ToList();
-        // Every row on its own band: refined. Otherwise only the regular rows at the top are snapped, and the rest of the region
-        // is shared again among the remaining rows; both stay Estimated, because the row count was not confirmed by the ink.
-        var exact = SnapAll(bands, rows, regionTop, pitch);
-        Band[] snapped;
-        if (exact is not null) snapped = exact;
-        else
+        // The detector sees a few rows of context above and below, so its glyph statistics do not depend on a short group.
+        var context = 3 * share;
+        var top = Math.Max(0, (int)Math.Floor(regionTop - context));
+        var bottom = Math.Min(height, (int)Math.Ceiling(regionBottom + context));
+        var model = ReceiptRowDetector.Detect(gray, new PixelRect(left, top, right - left, bottom - top));
+        var pitch = model.Pitch is var detected && detected >= 0.5 * share && detected <= 2 * share ? detected : share;
+        var others = lines.Where((line, index) => (index < group.Start || index >= group.Start + group.Count) &&
+            line.Quality != AiBoxQuality.Estimated && line.Bbox is { Height: > 0 }).Select(line => line.Bbox!).ToArray();
+        var candidates = model.Rows.Where(row =>
         {
-            // Partial snapping only explains fewer bands than rows by fused rows: the regular run must end on a band too tall
-            // for one row. A run that simply uses up the bands (an extra or missing transcribed line) is not trusted.
-            if (bands.Count >= rows) return null;
-            var prefix = RegularPrefix(bands, rows, regionTop, pitch);
-            if (prefix.Count == 0 || prefix.Count >= bands.Count) return null;
-            var next = bands[prefix.Count];
-            if (next.Y1 - next.Y0 + 1 <= MaxBandHeightPitch * pitch) return null;
-            snapped = [.. prefix];
-        }
-        var quality = exact is null ? AiBoxQuality.Estimated : AiBoxQuality.Refined;
+            var center = (row.Top + row.Bottom) / 2;
+            if (center < regionTop - 0.5 * pitch || center > regionBottom + 0.5 * pitch) return false;
+            // A row crossed by another line's precise box is that line's row: never offered to the group.
+            return !others.Any(box => center >= (double)box.Y * height && center <= (double)(box.Y + box.Height) * height &&
+                Math.Min(row.Right, (double)(box.X + box.Width) * width) > Math.Max(row.Left, (double)box.X * width));
+        }).ToList();
+        if (candidates.Count == 0) return null;
+        var centers = candidates.Select(row => (row.Top + row.Bottom) / 2).ToArray();
+        var residuals = Residuals(centers, pitch);
+        // Blank lines between printed rows (whole pitches without ink) also make the even split drift.
+        var blanks = 0;
+        for (var index = 1; index < centers.Length; index++) blanks += Math.Max(0, (int)Math.Round((centers[index] - centers[index - 1]) / pitch) - 1);
+        var printed = candidates.Select((row, index) =>
+        {
+            var center = (row.Top + row.Bottom) / 2;
+            return new Printed(row, center, center >= regionTop && center <= regionBottom, residuals[index]);
+        }).ToArray();
 
-        var padding = Math.Max(1, (int)Math.Round(pitch * 0.03));
-        var rowBoxes = new AiBoundingBox[rows];
-        for (var row = 0; row < snapped.Length; row++)
+        var logical = new Logical[count];
+        for (var row = 0; row < count; row++)
         {
-            var band = snapped[row];
-            var extent = InkExtent(mask, right - left, band.Y0 - top, band.Y1 - top);
-            if (extent is null) return null;
-            var x0 = Math.Max(0, left + extent.Value.Min - padding);
-            var x1 = Math.Min(width, left + extent.Value.Max + 1 + padding);
-            var y0 = Math.Max(0, band.Y0 - padding);
-            var y1 = Math.Min(height, band.Y1 + 1 + padding);
-            rowBoxes[row] = new AiBoundingBox((decimal)x0 / width, (decimal)y0 / height, (decimal)(x1 - x0) / width, (decimal)(y1 - y0) / height);
+            var pieces = Enumerable.Range(0, group.Count).Where(index => rowOf[index] == row).Select(index => lines[group.Start + index]).ToArray();
+            logical[row] = new Logical(regionTop + share * (row + 0.5),
+                pieces.Any(line => ReceiptEvidence.Read(line.Text).Any(token => token.Form == "money")),
+                pieces.Any(line => QuantityDetail().IsMatch(line.Text)),
+                pieces.All(line => line.Role == AiLayoutRole.TableHeader));
         }
-        if (snapped.Length < rows)
+        // The amount column (right fifth of the region) is a cue only for a region as wide as a printed row: in a single cell (a
+        // price box of its own) the right fifth is a sliver that thin digits may not reach, and a missing cue would break a tie.
+        var amountCue = right - left >= MinAmountCueWidthPitch * pitch;
+        var alignment = new Alignment(logical, printed, Math.Max(pitch, share), blanks,
+            TopAtEdge: regionTop <= 0.5 * share, BottomAtEdge: regionBottom >= height - 0.5 * share, amountCue);
+        var assignments = alignment.Solve();
+        if (assignments is null) return null;
+
+        var boxes = new AiBoundingBox?[count];
+        for (var row = 0; row < count; row++)
         {
-            // Remaining rows: an even share of what is left of the declared region below the last snapped row.
-            var restTop = Math.Min(regionBottom, snapped[^1].Y1 + 1.0);
-            var share = (regionBottom - restTop) / (rows - snapped.Length);
-            if (share < MinBandHeightPitch * pitch) return null;
-            for (var row = snapped.Length; row < rows; row++)
-                rowBoxes[row] = new AiBoundingBox(first.X, (decimal)((restTop + share * (row - snapped.Length)) / height), first.Width,
-                    (decimal)(share / height));
+            if (assignments[row] is not { } span) continue;
+            var rows = printed.Skip(span.Start).Take(span.Length).ToArray();
+            if (rows.Any(item => !Boxable(item, pitch))) continue;
+            boxes[row] = BoxOf(rows.Select(item => item.Row).ToArray(), pitch, width, height);
         }
+        if (boxes.All(box => box is null)) return null;
 
         // The box the transcriber gave is kept as RawBbox (ADR-36): the refined box never hides the model's own estimate.
         var result = new AiLayoutLine[group.Count];
         for (var index = 0; index < group.Count; index++)
         {
             var line = lines[group.Start + index];
-            result[index] = line with { Bbox = rowBoxes[rowOf[index]], Quality = quality, RawBbox = line.RawBbox ?? line.Bbox };
+            result[index] = boxes[rowOf[index]] is { } box
+                ? line with { Bbox = box, Quality = AiBoxQuality.Refined, RawBbox = line.RawBbox ?? line.Bbox }
+                : line;
         }
         return result;
     }
 
     /// <summary>
-    /// Every band, in order, when there are exactly as many bands as rows and each is within half a pitch of the even share
-    /// of its row; otherwise null.
+    /// A printed row an axis-aligned Refined box can stand for: on the local pitch grid of its neighbours, detected with
+    /// confidence (not on paper curled beyond ±3°), and not so tilted that its own ink drifts across most of a pitch (the box
+    /// would then hold half of a neighbouring row).
     /// </summary>
-    private static Band[]? SnapAll(List<Band> bands, int rows, double regionTop, double pitch)
+    private static bool Boxable(Printed printed, double pitch)
+        => printed.Residual < MaxResidualPitch && printed.Row.Confidence >= MinRowConfidence &&
+            Math.Abs(Math.Tan(printed.Row.AngleDegrees * Math.PI / 180)) * (printed.Row.Right - printed.Row.Left) <= MaxDriftPitch * pitch;
+
+    /// <summary>
+    /// Distance (in pitches) of each printed row from the straight pitch line fitted through its neighbours (up to four on each
+    /// side, the row itself left out). Blank lines between rows are whole pitches of the grid. Zero when there is no neighbour.
+    /// </summary>
+    private static double[] Residuals(double[] centers, double pitch)
     {
-        if (bands.Count != rows) return null;
-        for (var index = 0; index < rows; index++)
-            if (!Plausible(bands[index], pitch) || Math.Abs(Center(bands[index]) - (regionTop + pitch * (index + 0.5))) > MaxShiftPitch * pitch)
-                return null;
-        return [.. bands];
+        var grid = new double[centers.Length];
+        for (var index = 1; index < centers.Length; index++)
+            grid[index] = grid[index - 1] + Math.Max(1, Math.Round((centers[index] - centers[index - 1]) / pitch));
+        var residuals = new double[centers.Length];
+        for (var index = 0; index < centers.Length; index++)
+        {
+            var neighbours = Enumerable.Range(Math.Max(0, index - 4), Math.Min(centers.Length, index + 5) - Math.Max(0, index - 4))
+                .Where(other => other != index).ToArray();
+            if (neighbours.Length == 0) continue;
+            double predicted;
+            if (neighbours.Length == 1) predicted = centers[neighbours[0]] + (grid[index] - grid[neighbours[0]]) * pitch;
+            else
+            {
+                var (mx, my) = (neighbours.Average(other => grid[other]), neighbours.Average(other => centers[other]));
+                var sxx = neighbours.Sum(other => (grid[other] - mx) * (grid[other] - mx));
+                var slope = sxx <= 0 ? pitch : neighbours.Sum(other => (grid[other] - mx) * (centers[other] - my)) / sxx;
+                predicted = my + slope * (grid[index] - mx);
+            }
+            residuals[index] = Math.Abs(centers[index] - predicted) / pitch;
+        }
+        return residuals;
     }
 
     /// <summary>
-    /// The longest run of regular bands from the top of the region: the first within half a pitch of the first row, each next
-    /// one about a pitch below the previous one (row spacing between 0.6 and 1.4 pitches). Stops at the first fused, missing
-    /// or irregular band, and never covers more bands than rows.
+    /// The axis-aligned box of printed rows: their ink extent, and their band at the row centre widened by the tilt across the
+    /// row (at most a quarter pitch on each side, so that neighbouring rows never become one row).
     /// </summary>
-    private static List<Band> RegularPrefix(List<Band> bands, int rows, double regionTop, double pitch)
+    private static AiBoundingBox BoxOf(PrintedRow[] rows, double pitch, int width, int height)
     {
-        var prefix = new List<Band>();
-        foreach (var band in bands)
-        {
-            if (prefix.Count == rows || !Plausible(band, pitch)) break;
-            var expected = prefix.Count == 0 ? regionTop + pitch / 2 : Center(prefix[^1]) + pitch;
-            if (Math.Abs(Center(band) - expected) > (prefix.Count == 0 ? MaxShiftPitch : MaxStepDeviationPitch) * pitch) break;
-            prefix.Add(band);
-        }
-        return prefix;
+        var padding = Math.Max(1, Math.Round(pitch * 0.03));
+        var x0 = Math.Max(0, rows.Min(row => row.Left) - padding);
+        var x1 = Math.Min(width, rows.Max(row => row.Right) + padding);
+        var y0 = Math.Max(0, rows.Min(row => row.Top - Tilt(row)) - padding);
+        var y1 = Math.Min(height, rows.Max(row => row.Bottom + Tilt(row)) + padding);
+        return new AiBoundingBox(Math.Round((decimal)(x0 / width), 6), Math.Round((decimal)(y0 / height), 6),
+            Math.Round((decimal)((x1 - x0) / width), 6), Math.Round((decimal)((y1 - y0) / height), 6));
+
+        double Tilt(PrintedRow row) => Math.Min(Math.Abs(Math.Tan(row.AngleDegrees * Math.PI / 180)) * (row.Right - row.Left) / 2, 0.25 * pitch);
     }
 
-    private const double MaxStepDeviationPitch = 0.4;
-
-    private static bool Plausible(Band band, double pitch)
-    {
-        var bandHeight = band.Y1 - band.Y0 + 1;
-        return bandHeight <= MaxBandHeightPitch * pitch && bandHeight >= MinBandHeightPitch * pitch;
-    }
-
-    private static double Center(Band band) => (band.Y0 + band.Y1 + 1) / 2.0;
-
-    private readonly record struct Band(int Y0, int Y1);
-
-    /// <summary>Text bands of the horizontal ink projection: peaks above a quarter of the 90th percentile, close peaks and shallow valleys merged.</summary>
-    private static List<Band> FindBands(bool[] mask, int width, int height, double pitch)
-    {
-        var profile = new float[height];
-        for (var y = 0; y < height; y++)
-        {
-            var count = 0;
-            var row = y * width;
-            for (var x = 0; x < width; x++) if (mask[row + x]) count++;
-            profile[y] = count;
-        }
-        var radius = Math.Max(1, (int)Math.Round(pitch / 14));
-        var smooth = new float[height];
-        for (var y = 0; y < height; y++)
-        {
-            float sum = 0;
-            var count = 0;
-            for (var k = -radius; k <= radius; k++)
-            {
-                var at = y + k;
-                if (at < 0 || at >= height) continue;
-                sum += profile[at];
-                count++;
-            }
-            smooth[y] = sum / count;
-        }
-        var positive = smooth.Where(value => value > 0).Order().ToArray();
-        if (positive.Length == 0) return [];
-        var p90 = positive[(int)(positive.Length * 0.9)];
-        var minPeakDistance = Math.Max(3, (int)Math.Round(pitch * 0.3));
-        var peaks = new List<int>();
-        for (var y = 1; y < height - 1; y++)
-        {
-            if (smooth[y] < smooth[y - 1] || smooth[y] <= smooth[y + 1] || smooth[y] <= 0.25f * p90) continue;
-            if (peaks.Count > 0 && y - peaks[^1] < minPeakDistance)
-            {
-                if (smooth[y] > smooth[peaks[^1]]) peaks[^1] = y;
-            }
-            else peaks.Add(y);
-        }
-        for (var changed = true; changed;)
-        {
-            changed = false;
-            for (var index = 0; index + 1 < peaks.Count; index++)
-            {
-                var valley = float.MaxValue;
-                for (var y = peaks[index]; y <= peaks[index + 1]; y++) valley = Math.Min(valley, smooth[y]);
-                if (valley <= 0.7f * Math.Min(smooth[peaks[index]], smooth[peaks[index + 1]])) continue;
-                peaks.RemoveAt(smooth[peaks[index]] >= smooth[peaks[index + 1]] ? index + 1 : index);
-                changed = true;
-                break;
-            }
-        }
-        var bands = new List<Band>();
-        for (var index = 0; index < peaks.Count; index++)
-        {
-            var peak = peaks[index];
-            var low = index == 0 ? 0 : ValleyBetween(smooth, peaks[index - 1], peak);
-            var high = index == peaks.Count - 1 ? height - 1 : ValleyBetween(smooth, peak, peaks[index + 1]);
-            var threshold = 0.18f * smooth[peak];
-            var y0 = peak;
-            while (y0 > low && smooth[y0 - 1] > threshold) y0--;
-            var y1 = peak;
-            while (y1 < high && smooth[y1 + 1] > threshold) y1++;
-            bands.Add(new Band(y0, y1));
-        }
-        return MergeSplitLines(bands, pitch);
-    }
+    /// <summary>Printed rows [Start, Start + Length) assigned to a logical row.</summary>
+    internal readonly record struct Span(int Start, int Length);
 
     /// <summary>
-    /// A faded or two-tone printed line can show two peaks. Neighbouring bands that touch (gap up to a tenth of the pitch) and
-    /// together fit in less than one line pitch are one line; two real lines never fit in that space.
+    /// Ordered alignment of logical rows to printed rows with forward and backward costs, so that the best complete alignment
+    /// through each possible assignment of each logical row is known (its max-marginal).
     /// </summary>
-    private static List<Band> MergeSplitLines(List<Band> bands, double pitch)
+    private sealed class Alignment(Logical[] logical, Printed[] printed, double pitch, int blanks, bool TopAtEdge, bool BottomAtEdge,
+        bool AmountCue)
     {
-        for (var index = 0; index + 1 < bands.Count;)
+        private const int MaxSpan = 3;
+        private readonly int rows = logical.Length;
+        private readonly int count = printed.Length;
+        /// <summary>
+        /// How far a logical row may lie from its even-split estimate: every extra or missing row, every blank line and one more
+        /// pitch and a half for the region edges. Generous on purpose: a bound that excluded the true assignment would make a
+        /// wrong one look certain.
+        /// </summary>
+        private readonly double window = (Math.Abs(printed.Length - logical.Length) + blanks + 1.5) * pitch;
+
+        /// <summary>The certain assignment of each logical row (null = not certain or no printed row), or null when nothing aligns.</summary>
+        public Span?[]? Solve()
         {
-            var gap = bands[index + 1].Y0 - bands[index].Y1 - 1;
-            var combined = bands[index + 1].Y1 - bands[index].Y0 + 1;
-            if (gap <= MaxSplitGapPitch * pitch && combined <= MaxSplitHeightPitch * pitch)
+            var forward = Fill(double.PositiveInfinity);
+            var backward = Fill(double.PositiveInfinity);
+            forward[0, 0] = 0;
+            for (var i = 0; i <= rows; i++)
+                for (var j = 0; j <= count; j++)
+                    if (!double.IsPositiveInfinity(forward[i, j]))
+                        foreach (var (ni, nj, cost, _) in Moves(i, j))
+                            forward[ni, nj] = Math.Min(forward[ni, nj], forward[i, j] + cost);
+            backward[rows, count] = 0;
+            for (var i = rows; i >= 0; i--)
+                for (var j = count; j >= 0; j--)
+                    foreach (var (ni, nj, cost, _) in Moves(i, j))
+                        backward[i, j] = Math.Min(backward[i, j], cost + backward[ni, nj]);
+            var total = forward[rows, count];
+            if (double.IsPositiveInfinity(total)) return null;
+
+            var result = new Span?[rows];
+            for (var i = 0; i < rows; i++)
             {
-                bands[index] = new Band(bands[index].Y0, bands[index + 1].Y1);
-                bands.RemoveAt(index + 1);
-            }
-            else index++;
-        }
-        return bands;
-    }
-
-    private static int ValleyBetween(float[] values, int from, int to)
-    {
-        var at = from;
-        var low = float.MaxValue;
-        for (var y = from; y <= to; y++)
-        {
-            if (values[y] >= low) continue;
-            low = values[y];
-            at = y;
-        }
-        return at;
-    }
-
-    private static (int Min, int Max)? InkExtent(bool[] mask, int width, int y0, int y1)
-    {
-        var min = -1;
-        var max = -1;
-        for (var x = 0; x < width; x++)
-        {
-            var count = 0;
-            for (var y = y0; y <= y1; y++) if (mask[y * width + x]) count++;
-            if (count < 2) continue;
-            if (min < 0) min = x;
-            max = x;
-        }
-        return min < 0 ? null : (min, max);
-    }
-
-    /// <summary>Luminance plane with an integral image, for a local-contrast ink mask (pixel clearly darker than its surroundings).</summary>
-    private sealed class Gray
-    {
-        private readonly byte[] luminance;
-        private readonly int[] integral;
-        private readonly int radius;
-
-        public Gray(SKBitmap bitmap)
-        {
-            Width = bitmap.Width;
-            Height = bitmap.Height;
-            luminance = new byte[Width * Height];
-            var packed = bitmap.ColorType is SKColorType.Rgba8888 or SKColorType.Bgra8888;
-            var swap = bitmap.ColorType == SKColorType.Bgra8888;
-            var bytes = packed ? bitmap.GetPixelSpan() : default;
-            for (var y = 0; y < Height; y++)
-            {
-                for (var x = 0; x < Width; x++)
+                // Best complete alignment through each assignment of row i (Length 0 = no printed row).
+                var best = new Dictionary<Span, double>();
+                for (var j = 0; j <= count; j++)
                 {
-                    double red, green, blue;
-                    if (packed)
+                    if (double.IsPositiveInfinity(forward[i, j])) continue;
+                    foreach (var (ni, nj, cost, span) in Moves(i, j))
                     {
-                        var at = y * bitmap.RowBytes + x * 4;
-                        red = bytes[at + (swap ? 2 : 0)];
-                        green = bytes[at + 1];
-                        blue = bytes[at + (swap ? 0 : 2)];
+                        if (ni != i + 1) continue;
+                        var through = forward[i, j] + cost + backward[ni, nj];
+                        var key = span.Length == 0 ? new Span(-1, 0) : span;
+                        if (!best.TryGetValue(key, out var known) || through < known) best[key] = through;
                     }
-                    else
-                    {
-                        var color = bitmap.GetPixel(x, y);
-                        red = color.Red;
-                        green = color.Green;
-                        blue = color.Blue;
-                    }
-                    luminance[y * Width + x] = (byte)Math.Round(0.299 * red + 0.587 * green + 0.114 * blue);
                 }
+                var ordered = best.OrderBy(pair => pair.Value).ThenBy(pair => pair.Key.Start).ThenBy(pair => pair.Key.Length).ToArray();
+                if (ordered.Length == 0 || ordered[0].Key.Length == 0) continue;
+                var second = ordered.Length > 1 ? ordered[1].Value : double.PositiveInfinity;
+                if (second - ordered[0].Value >= UniquenessMargin) result[i] = ordered[0].Key;
             }
-            integral = new int[(Width + 1) * (Height + 1)];
-            for (var y = 0; y < Height; y++)
-            {
-                var row = 0;
-                for (var x = 0; x < Width; x++)
-                {
-                    row += luminance[y * Width + x];
-                    integral[(y + 1) * (Width + 1) + x + 1] = integral[y * (Width + 1) + x + 1] + row;
-                }
-            }
-            radius = Math.Clamp((int)Math.Round(Math.Max(Width, Height) / 100.0), 8, 30);
+            return result;
         }
 
-        public int Width { get; }
-        public int Height { get; }
-
-        public bool[] InkMask(int left, int right, int top, int bottom)
+        private double[,] Fill(double value)
         {
-            var width = right - left;
-            var mask = new bool[width * (bottom - top)];
-            var stride = Width + 1;
-            for (var y = top; y < bottom; y++)
+            var table = new double[rows + 1, count + 1];
+            for (var i = 0; i <= rows; i++) for (var j = 0; j <= count; j++) table[i, j] = value;
+            return table;
+        }
+
+        /// <summary>Moves from state (i logical rows, j printed rows consumed): skip a printed row, miss a logical row, or match.</summary>
+        private IEnumerable<(int I, int J, double Cost, Span Span)> Moves(int i, int j)
+        {
+            if (j < count)
             {
-                var ya = Math.Max(0, y - radius);
-                var yb = Math.Min(Height, y + radius + 1);
-                for (var x = left; x < right; x++)
-                {
-                    var xa = Math.Max(0, x - radius);
-                    var xb = Math.Min(Width, x + radius + 1);
-                    var sum = integral[yb * stride + xb] - integral[ya * stride + xb] - integral[yb * stride + xa] + integral[ya * stride + xa];
-                    var mean = (double)sum / ((xb - xa) * (yb - ya));
-                    mask[(y - top) * width + x - left] = mean > 120 && luminance[y * Width + x] < mean - 40;
-                }
+                var row = printed[j];
+                yield return (i, j + 1, row.Inside ? SkipCost + (AmountCue && row.Row.AmountColumnInk ? SkipPricedRowCost : 0) : SkipMarginRowCost,
+                    default);
             }
-            return mask;
+            if (i >= rows) yield break;
+            yield return (i + 1, j, (j == 0 && TopAtEdge) || (j == count && BottomAtEdge) ? MissAtEdgeCost : MissInsideCost, new Span(j, 0));
+            var line = logical[i];
+            for (var length = 1; length <= (line.Header ? 1 : MaxSpan) && j + length <= count; length++)
+            {
+                if (length > 1 && printed[j + length - 1].Center - printed[j + length - 2].Center > MaxSpanStepPitch * pitch) break;
+                var center = (printed[j].Center + printed[j + length - 1].Center) / 2;
+                if (Math.Abs(center - line.Estimate) > window) continue;
+                var cost = length switch { 1 => 0, 2 => TwoRowCost, _ => ThreeRowCost };
+                if (length > 1 && line.QuantityDetail) cost -= QuantityDetailDiscount;
+                var ink = false;
+                for (var k = j; k < j + length; k++)
+                {
+                    ink |= printed[k].Row.AmountColumnInk;
+                    if (!printed[k].Inside) cost += OutsideRegionMatchCost;
+                    cost += ResidualWeight * Math.Clamp(printed[k].Residual - ResidualNoise, 0, 1);
+                }
+                if (AmountCue && line.Amount && !ink) cost += AmountWithoutInkCost;
+                yield return (i + 1, j + length, cost, new Span(j, length));
+            }
         }
     }
 }
