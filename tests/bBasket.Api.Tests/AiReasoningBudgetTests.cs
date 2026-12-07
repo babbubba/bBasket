@@ -215,7 +215,10 @@ public sealed class AiReasoningBodyTests
             Assert.Equal(("reasoning_not_supported", 422), (Rejected(provider, new(AiReasoningMode.Effort, "low"), null, null, out var status), status));
             Assert.Equal("reasoning_not_supported", Rejected(provider, new(AiReasoningMode.Budget, MaxTokens: 1024), null, null, out _));
             Assert.Equal("reasoning_not_supported", Rejected(provider, new(AiReasoningMode.ModelDefault), null, null, out _));
-            Assert.Null(Rejected(provider, new(AiReasoningMode.Off), 2048, null, out _));
+            Assert.Null(Rejected(provider, new(AiReasoningMode.Off), null, null, out _));
+            // No per-model limit exists for a local provider: only the contract's default budget is accepted.
+            Assert.Equal(("max_output_tokens_not_supported", 422), (Rejected(provider, null, 2048, null, out status), status));
+            Assert.Null(Rejected(provider, null, AiContracts.Receipt.MaxOutputTokens, null, out _));
             var (reasoning, budget) = AiReasoningPolicy.ResolveForSave(provider, AiSpecialist.ReceiptExtractor, null, null, null);
             Assert.Null(reasoning);
             Assert.Equal(AiContracts.Receipt.MaxOutputTokens, budget);
@@ -356,6 +359,82 @@ public sealed class AiReasoningBodyTests
     }
 
     [Fact]
+    public void A_version_pinned_permaslug_belongs_to_the_model_but_a_different_model_does_not()
+    {
+        Assert.True(OpenRouterDataPolicy.ModelMatches("acme/m", "acme/m", null));
+        Assert.True(OpenRouterDataPolicy.ModelMatches("acme/m-20261201", "acme/m", null));
+        Assert.True(OpenRouterDataPolicy.ModelMatches("acme/m-2026-12-01", "acme/m", null));
+        Assert.True(OpenRouterDataPolicy.ModelMatches("acme/m-2026-12-01", "acme/other", "acme/m"));
+        Assert.False(OpenRouterDataPolicy.ModelMatches("acme/m-mini", "acme/m", null));
+        Assert.False(OpenRouterDataPolicy.ModelMatches("acme/m-2", "acme/m", null));
+        Assert.False(OpenRouterDataPolicy.ModelMatches("acme/mx", "acme/m", null));
+    }
+
+    [Fact]
+    public async Task The_preflight_never_blocks_on_a_stale_catalog_or_an_unavailable_zdr_list_and_remembers_the_failure()
+    {
+        var clock = new OpenRouterTests.ManualClock();
+        var catalogUp = true;
+        var zdrRequests = 0;
+        var handler = new OpenRouterTests.StubHandler(request =>
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/endpoints/zdr", StringComparison.Ordinal))
+            {
+                zdrRequests++;
+                return OpenRouterTests.Json(HttpStatusCode.InternalServerError, "{}");
+            }
+            return catalogUp ? OpenRouterTests.Json(HttpStatusCode.OK, ReasoningCatalog) : OpenRouterTests.Json(HttpStatusCode.ServiceUnavailable, "{}");
+        });
+        var catalog = new OpenRouterCatalog(new HttpClient(handler), "key-not-real", clock);
+        await catalog.GetAsync(default);
+
+        // The ZDR list cannot be fetched: unknown, so the call is sent, and the failure is not re-fetched on every call.
+        Assert.True(await catalog.HasCompliantEndpointAsync("acme/plain", AiDataMode.Protected, default));
+        Assert.True(await catalog.HasCompliantEndpointAsync("acme/plain", AiDataMode.Protected, default));
+        Assert.Equal(1, zdrRequests);
+
+        // A stale catalog (the last refresh failed) is no basis for a refusal either, even with a good ZDR list.
+        var good = new OpenRouterTests.StubHandler(request => OpenRouterTests.Json(HttpStatusCode.OK,
+            request.RequestUri!.AbsolutePath.EndsWith("/endpoints/zdr", StringComparison.Ordinal) ? ZdrList : ReasoningCatalog));
+        var staleCatalog = new OpenRouterCatalog(new HttpClient(good), "key-not-real", clock);
+        await staleCatalog.GetAsync(default);
+        Assert.False(await staleCatalog.HasCompliantEndpointAsync("acme/plain", AiDataMode.Protected, default));
+        good.Respond = _ => OpenRouterTests.Json(HttpStatusCode.ServiceUnavailable, "{}");
+        clock.Advance(OpenRouterCatalog.Ttl + TimeSpan.FromSeconds(1));
+        await staleCatalog.GetAsync(default);
+        Assert.True(staleCatalog.Current!.Stale);
+        Assert.True(await staleCatalog.HasCompliantEndpointAsync("acme/plain", AiDataMode.Protected, default));
+    }
+
+    [Fact]
+    public async Task A_zdr_list_that_times_out_is_remembered_so_later_calls_do_not_wait_again()
+    {
+        var zdrRequests = 0;
+        var handler = new HangingZdrHandler(() => zdrRequests++);
+        var catalog = new OpenRouterCatalog(new HttpClient(handler), "key-not-real", new OpenRouterTests.ManualClock());
+        await catalog.GetAsync(default);
+
+        Assert.True(await catalog.HasCompliantEndpointAsync("acme/plain", AiDataMode.Protected, default));
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(await catalog.HasCompliantEndpointAsync("acme/plain", AiDataMode.Protected, default));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(1));
+        Assert.Equal(1, zdrRequests);
+    }
+
+    private sealed class HangingZdrHandler(Action onZdr) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/endpoints/zdr", StringComparison.Ordinal))
+            {
+                onZdr();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            return OpenRouterTests.Json(HttpStatusCode.OK, ReasoningCatalog);
+        }
+    }
+
+    [Fact]
     public async Task A_failed_preflight_sends_nothing_and_never_falls_back()
     {
         var handler = new OpenRouterTests.StubHandler(_ => OpenRouterTests.Json(HttpStatusCode.OK, Reply));
@@ -446,6 +525,52 @@ public sealed class AiReasoningLedgerTests(UsageDatabase db) : IClassFixture<Usa
         Assert.Equal(("ReasoningBudgetExhausted", "length", "model-default", 0L, false),
             (row.ErrorCode, row.FinishReason, row.ReasoningRequested, row.VisibleOutputTokens, row.VisibleOutputMeasured));
         Assert.Equal(AiProviderOutcome.Failed, row.ProviderOutcome);
+    }
+
+    [PostgresFact]
+    public async Task A_preflight_refusal_is_recorded_as_not_dispatched_with_no_cost()
+    {
+        var operation = Guid.NewGuid();
+        var provider = new Scripted(_ => AiProviderResult.Failed(new AiFailure(AiFailureCode.NoCompliantEndpoint, Detail: "preflight no_zdr_endpoint")));
+        var result = await db.Harness(provider).RunAsync(AiContracts.Receipt, AiReasoningBodyTests.Pin(new AiReasoningSetting(AiReasoningMode.Off)),
+            operation, Text, default);
+
+        Assert.Equal(AiFailureCode.NoCompliantEndpoint, result.Failure?.Code);
+        var row = Assert.Single(await db.RowsAsync(operation));
+        Assert.Equal((AiProviderOutcome.NotDispatched, AiCostStatus.NotApplicable, "NoCompliantEndpoint", null), (row.ProviderOutcome, row.CostStatus,
+            row.ErrorCode, row.DataPolicy));
+        Assert.Null(row.LatencyMs);
+    }
+
+    [PostgresFact]
+    public async Task Verification_shares_the_probe_limiter_in_progress_and_rate_limited_are_429_codes()
+    {
+        var chat = new OpenRouterTests.StubHandler(_ => OpenRouterTests.Json(HttpStatusCode.OK, Envelope("stop", Receipt, 0, 10)));
+        await using var scope = db.Services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        var clock = new OpenRouterTests.ManualClock();
+        var catalog = new OpenRouterCatalog(new HttpClient(new OpenRouterTests.StubHandler(_ => OpenRouterTests.Json(HttpStatusCode.OK, Catalog))),
+            "k-not-real", clock);
+        var router = new AiProviderRouter(OpenRouterTests.Deployment(CloudConfig), new FakeAiProvider(),
+            new OpenRouterProvider(new HttpClient(chat), () => new AiProviderConnection("https://openrouter.ai/api/v1", "k", 0)), catalog);
+        var throttle = new AiProbeThrottle();
+        var verification = new AiContractVerification(new AiConfigurationStore(context, router, clock), router, db.Recorder(), clock, throttle,
+            NullLogger<AiContractVerification>.Instance);
+
+        async Task<(string Code, int Status)> FailureAsync()
+        {
+            var exception = await Assert.ThrowsAsync<AiConfigurationException>(() => verification.RunAsync(AiSpecialist.ReceiptExtractor,
+                AiProviderKind.OpenRouter, "acme/think-flash", null, null, default));
+            return (exception.Code, exception.Status);
+        }
+        await throttle.Gate.WaitAsync();
+        Assert.Equal(("probe_in_progress", 429), await FailureAsync());
+        throttle.Gate.Release();
+
+        Assert.True((await verification.RunAsync(AiSpecialist.ReceiptExtractor, AiProviderKind.OpenRouter, "acme/think-flash",
+            new AiReasoningSetting(AiReasoningMode.Budget, MaxTokens: 512), 2048, default)).Passed);
+        Assert.Equal(("probe_rate_limited", 429), await FailureAsync());
+        Assert.Single(chat.Requests);
     }
 
     [PostgresFact]

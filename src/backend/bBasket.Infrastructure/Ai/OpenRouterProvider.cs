@@ -29,7 +29,7 @@ internal sealed partial class OpenRouterProvider : IAiProvider
 
     /// <param name="supportsTemperature">True only when the catalog declares the temperature parameter for the model; unknown omits it.</param>
     /// <param name="supportsReasoning">Catalog answer for the unified reasoning parameter: null = unknown (the pinned setting is still sent).</param>
-    /// <param name="endpointPreflight">Protected-mode check before sending: false = no compliant endpoint is known for the model, nothing is sent.</param>
+    /// <param name="endpointPreflight">Protected-mode check before sending: false only on a definite no-ZDR-endpoint answer; nothing is sent then.</param>
     public OpenRouterProvider(HttpClient http, string apiKey, Func<string, bool>? supportsTemperature = null,
         Func<string, bool?>? supportsReasoning = null)
         : this(http, () => new AiProviderConnection(BaseUrl, apiKey, 0), supportsTemperature, null, supportsReasoning)
@@ -62,10 +62,13 @@ internal sealed partial class OpenRouterProvider : IAiProvider
         var policy = AiDataModes.Name(current.DataMode);
         try
         {
-            // Protected mode: when the public ZDR list shows no zero-data-retention endpoint for the model, refuse before sending anything
-            // (nothing leaves the process, nothing falls back). Unknown = send; OpenRouter's own routing stays the authority.
+            // Protected mode: refuse before sending only on a definite "no ZDR endpoint" answer from a fresh catalog and a fresh ZDR list
+            // (nothing leaves the process, nothing falls back). Anything uncertain is sent: the body always carries zdr:true and
+            // data_collection:deny, which OpenRouter enforces itself.
             if (!await endpointPreflight(request.Pin.ServerModelId, current.DataMode, cancellationToken))
             {
+                logger.LogWarning("OpenRouter preflight refused {Specialist} call {CorrelationId} for model {Model}: no zero-data-retention endpoint is listed for it; nothing was sent.",
+                    request.Pin.Specialist, request.CorrelationId, request.Pin.ServerModelId);
                 return AiProviderResult.Failed(new AiFailure(AiFailureCode.NoCompliantEndpoint, Detail: "preflight no_zdr_endpoint"));
             }
             using var message = new HttpRequestMessage(HttpMethod.Post, current.BaseUrl + "/chat/completions")

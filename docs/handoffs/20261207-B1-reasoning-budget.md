@@ -125,3 +125,16 @@ Fonti: docs OpenRouter su ZDR e privacy/logging (consultate il 2026-12-07).
 ## Ripresa
 
 Prossimo passo: il coordinatore integra il branch, rigenera OpenAPI e client TS, e (con autorizzazione) fa lanciare dall'admin una verifica di contratto su `qwen/qwen3.8-flash` con Off o Budget prima di riabilitare il ReceiptExtractor. Non rifare: la validazione delle combinazioni e' in `AiReasoningPolicy` (unico punto). Checklist: diff reviewed, tests recorded, secrets excluded, handoff persisted; coordinatore da notificare.
+
+## Fix review
+
+Base: `fc89564`. Nessuna migrazione, nessun cambio di schema DTO/OpenAPI (snapshot invariato, test OpenAPI verde). Un solo codice errore nuovo.
+
+- M1 preflight ZDR: blocca solo con risposta definitiva, cioe' catalogo non Stale, modello presente in catalogo, lista ZDR scaricata fresca e nessun endpoint corrispondente. Il confronto accetta anche permaslug con suffisso data (`vendor/model-20261201`, `-2026-12-01`) e canonical slug (`OpenRouterDataPolicy.ModelMatches`, usato anche dall'avviso admin). In ogni altro caso la chiamata parte e OpenRouter applica `zdr:true`/`data_collection:deny`. Quando blocca scrive un warning sanitizzato (specialist, correlation id, modello). Commenti corretti.
+- L1: un timeout della lista ZDR viene memorizzato (null) per `MinRefreshInterval`: le chiamate successive non aspettano di nuovo.
+- L2: una chiamata cloud fallita senza che nulla sia partito (nessuna policy registrata all'invio, nessun usage/token) e' registrata `NotDispatched` / costo `NotApplicable`, senza latenza; vale per harness, probe e verifica di contratto (stesso `CompleteAsync`).
+- L3: la riconciliazione deriva `VisibleOutputTokens`/`Measured=false` nello stesso update (solo se la riga non li ha e output e reasoning sono noti).
+- L4: per Sparky/Fake `maxOutputTokens` accettato solo se assente o uguale al default del contratto; altrimenti **422 `max_output_tokens_not_supported`** (nuovo codice). Per i provider locali non si pinna piu' alcun budget (`maxOutputTokens` null nella selezione, `effectiveMaxOutputTokens` = default): nessuna deriva se cambia il default.
+- L5: test HTTP 403 per utente non admin su `/models/verify-contract` e `/models/probe`; test 429 (`probe_in_progress`, `probe_rate_limited`) sulla verifica; log informativo con id attore, specialist e modello per probe e verify-contract (nessun segreto).
+
+Test: mirati (Ai*, OpenRouter*, OpenApi) 118 verdi; suite completa 1220/1220, exit 0.
