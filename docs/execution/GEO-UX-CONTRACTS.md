@@ -78,6 +78,10 @@ C#: `ReceiptExtractionLineLink(Guid LineIdentityId, Guid? LinkedLineIdentityId, 
 - Emesso **solo** quando il collegamento è affidabile per una regola deterministica documentata, per esempio: sconto stampato subito dopo l'articolo, senza altri articoli in mezzo, e importo coerente. Nei casi ambigui non si emette nulla.
 - Non tocca `ReceiptReferenceAssembler` per gli importi, il ledger né le anomalie.
 - La UI lo legge in modo tollerante, come `boxQuality`: assente significa nessun collegamento.
+- **Precisazione dopo G3 (`links-v1`):**
+  - `linkedLineIdentityId` oggi è sempre `null`, perché gli sconti sono componenti del ledger e non righe di bozza;
+  - la UI evidenzia i `fragmentIds` del collegamento insieme all'articolo, e un clic su uno di questi frammenti seleziona `lineIdentityId`;
+  - `kind` in OpenAPI è una stringa semplice.
 
 ## 4. Contratto C — geometria di pagina e spazi di coordinate (G4/G5 → UX)
 
