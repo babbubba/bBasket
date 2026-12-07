@@ -29,6 +29,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     private string? storeCode;
     private string? legalName;
     private readonly Dictionary<Guid, (Guid LineVersionId, HashSet<Guid> Fragments)> annotations = [];
+    // Visual links (GEO-G3, ReceiptLineLinkRule) by line identity, kind and printed fragments; never part of the ledger.
+    private readonly List<(Guid LineIdentityId, string Kind, Guid[] Fragments)> lineLinks = [];
 
     public static void Apply(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput output, DateTimeOffset now)
         => new ReceiptExtractionMapper(db, draft, now).Apply(job, output);
@@ -65,7 +67,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         if (!complete) warnings.Add("IncompleteCoverage");
         var review = new ReceiptReviewDetails(warnings.ToArray(), ordered.Select(item =>
             new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray(), ReadLineSources(),
-            anomalies.ToArray(), storeCode, null, legalName, ReadLineAnnotations());
+            anomalies.ToArray(), storeCode, null, legalName, ReadLineAnnotations(), LineLinks: ReadLineLinks());
         db.ReceiptDraftExtractions.Add(new ReceiptDraftExtraction
         {
             WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id, JobId = job.Id,
@@ -142,6 +144,26 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     private ReceiptExtractionLineSource[]? ReadLineAnnotations()
         => annotations.Count == 0 ? null : annotations.Select(row =>
             new ReceiptExtractionLineSource(row.Key, row.Value.LineVersionId, row.Value.Fragments.ToArray())).ToArray();
+
+    /// <summary>
+    /// The visual links of the draft (GEO-G3). Segments that overlap may derive the same link twice (kept once). A printed fragment
+    /// linked to two different lines, or that is the own evidence or annotation of any line, is ambiguous: every link naming it is
+    /// dropped. A discount or a quantity detail is not a draft line, so <see cref="ReceiptExtractionLineLink.LinkedLineIdentityId"/>
+    /// stays null: the link names its printed fragments.
+    /// </summary>
+    private ReceiptExtractionLineLink[]? ReadLineLinks()
+    {
+        if (lineLinks.Count == 0) return null;
+        var own = ReadLineSources().SelectMany(row => row.FragmentIds)
+            .Concat(annotations.Values.SelectMany(row => row.Fragments)).ToHashSet();
+        var distinct = lineLinks.Select(row => (row.LineIdentityId, row.Kind, Fragments: row.Fragments.Order().ToArray()))
+            .DistinctBy(row => (row.LineIdentityId, row.Kind, string.Join(',', row.Fragments))).ToArray();
+        var contested = distinct.SelectMany(row => row.Fragments.Select(id => (id, row.LineIdentityId))).GroupBy(row => row.id)
+            .Where(group => group.Select(row => row.LineIdentityId).Distinct().Count() > 1).Select(group => group.Key).ToHashSet();
+        var kept = distinct.Where(row => !row.Fragments.Any(id => contested.Contains(id) || own.Contains(id)))
+            .Select(row => new ReceiptExtractionLineLink(row.LineIdentityId, null, row.Fragments, row.Kind)).ToArray();
+        return kept.Length == 0 ? null : kept;
+    }
 
     private ReceiptExtractionLineSource[] ReadLineSources()
     {
@@ -277,6 +299,13 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
                 _ => DiscountAttribution.Unknown
             };
             AddComponent(refs, primary, kind, amount, inclusion, parent.Line, parent.Component, attribution);
+        }
+
+        // Visual evidence only (GEO-G3): computed from the assembled segment after every economic decision above, never feeding one.
+        foreach (var link in ReceiptLineLinkRule.Derive(value))
+        {
+            if (!parents.TryGetValue(link.LineSequence, out var article) || link.FragmentIds.Any(id => !sources.ContainsKey(id))) continue;
+            lineLinks.Add((article.Line.LineIdentityId, link.Kind, link.FragmentIds.Select(id => sources[id].Id).Distinct().ToArray()));
         }
 
         foreach (var item in value.Payments)
