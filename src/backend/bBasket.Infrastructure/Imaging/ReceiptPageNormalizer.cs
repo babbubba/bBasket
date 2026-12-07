@@ -48,7 +48,7 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
         try
         {
             var record = await FindAsync(image.Data.DerivedSha256, ct) ?? await AnalyzeAsync(workspaceId, image.Data, ct);
-            if (record is not { Status: PageGeometryStatus.Applied }) return unchanged;
+            if (record is not { Status: PageGeometryStatus.Applied } || !Usable(record)) return unchanged;
             // Read and hash-check the normalized object now: a missing or altered one falls back to the current derivative
             // before the segmentation is fixed, instead of failing the page later.
             var page = Page(image, record);
@@ -61,6 +61,63 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
             logger.LogWarning("Page geometry of image {ImageId} unavailable ({Type}): the current derivative is used.", image.Id,
                 exception.GetType().Name);
             return unchanged;
+        }
+    }
+
+    /// <summary>
+    /// G4c (ADR-37, M1): the page as the job fixed it (<see cref="PageSpacePin"/>), whatever the switch and the analyzer say now: a
+    /// page pinned to its normalized derivative is planned from that geometry row (same version and object hash) so the job's
+    /// checkpoints keep matching; if the object cannot be read now, the segments still to read fail as unavailable instead of
+    /// moving the page to another space. Without a usable row (deleted, altered) the page falls back to its current derivative.
+    /// </summary>
+    public async Task<TranscriptionPage> ResolvePinnedAsync(Guid workspaceId, ReceiptImage image, PageSpacePin? pin,
+        CancellationToken ct)
+    {
+        var unchanged = new TranscriptionPage(image, image.Data);
+        if (pin is not { Normalized: true } || pin.DerivedSha256 != image.Data.DerivedSha256) return unchanged;
+        try
+        {
+            var record = await db.ReceiptPageGeometries.AsNoTracking().SingleOrDefaultAsync(row =>
+                row.DerivedSha256 == pin.DerivedSha256 && row.GeometryVersion == pin.GeometryVersion, ct);
+            if (record is not { Status: PageGeometryStatus.Applied } || record.NormalizedSha256 != pin.NormalizedSha256 || !Usable(record))
+            {
+                logger.LogWarning("Pinned page geometry of image {ImageId} unavailable: the current derivative is used.", image.Id);
+                return unchanged;
+            }
+            var page = Page(image, record);
+            try
+            {
+                await using var source = objects.OpenRead(workspaceId, page.Source.DerivedKey);
+                return page with { SourceBytes = await ReceiptExtractionTiles.ReadDerivedAsync(source, page.Source.DerivedSha256, ct) };
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ReceiptStorageException)
+            {
+                logger.LogWarning("Normalized derivative of image {ImageId} unreadable ({Type}).", image.Id, exception.GetType().Name);
+                return page;
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Pinned page geometry of image {ImageId} unavailable ({Type}): the current derivative is used.", image.Id,
+                exception.GetType().Name);
+            return unchanged;
+        }
+    }
+
+    /// <summary>An Applied row whose normalized object, sizes and finite invertible matrix can actually be used.</summary>
+    internal static bool Usable(ReceiptPageGeometryRecord record)
+    {
+        if (record is not { NormalizedKey: not null, NormalizedSha256.Length: > 0, NormalizedWidth: > 0, NormalizedHeight: > 0,
+                DerivativeWidth: > 0, DerivativeHeight: > 0, ToDerivative: { Length: 9 } matrix } || !matrix.All(double.IsFinite))
+            return false;
+        try
+        {
+            Homography.FromArray(matrix).Inverse();
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or ArithmeticException)
+        {
+            return false;
         }
     }
 

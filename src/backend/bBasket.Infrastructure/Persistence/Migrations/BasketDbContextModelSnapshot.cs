@@ -4817,6 +4817,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("next_attempt_at");
 
+                    b.Property<string>("PageSpaceJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("page_space_json");
+
                     b.Property<Guid>("ReceiptId")
                         .HasColumnType("uuid")
                         .HasColumnName("receipt_id");

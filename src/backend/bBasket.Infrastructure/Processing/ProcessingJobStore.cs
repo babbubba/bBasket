@@ -105,6 +105,22 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
             return job.CallBudget;
         }, ct);
 
+    /// <summary>
+    /// G4c (ADR-37): fixes the page space of the job once (the first call wins, later ones never change it) and returns the
+    /// stored value; null when the execution is no longer valid.
+    /// </summary>
+    internal Task<string?> PinPageSpaceAsync(ProcessingExecution execution, string pageSpaceJson, CancellationToken ct)
+        => WithLockedJobAsync<string?>(execution.JobId, execution.WorkspaceId, (_, job, receipt, draft, permitted, now) =>
+        {
+            if (!MatchesExecution(job, execution) || !ValidateExecution(job, receipt, draft, permitted, now)) return null;
+            if (job.PageSpaceJson is null)
+            {
+                job.PageSpaceJson = pageSpaceJson;
+                job.UpdatedAt = now;
+            }
+            return job.PageSpaceJson;
+        }, ct);
+
     internal Task<bool> RecordExtractionSegmentAsync(ProcessingExecution execution, ReceiptSegmentObservation observation,
         CancellationToken ct)
         => WithLockedJobAsync(execution.JobId, execution.WorkspaceId, (db, job, receipt, draft, permitted, now) =>

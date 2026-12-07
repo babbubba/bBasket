@@ -10,15 +10,10 @@ internal static class ReceiptExtractionTiles
 {
     private const int MaxBytes = 8 * 1024 * 1024;
 
-    /// <summary>
-    /// Segments of the page image: at most max(1024, 2 × <paramref name="planningWidth"/>) tall, overlapping by 128 px.
-    /// <paramref name="planningWidth"/> defaults to the image width; a normalized page is planned against the width of its current
-    /// derivative (G4c, ADR-37), so cropping the background never makes a page cost more segments or calls.
-    /// </summary>
-    public static IReadOnlyList<ReceiptSegmentGeometry> Plan(ReceiptImage image, int? planningWidth = null)
+    public static IReadOnlyList<ReceiptSegmentGeometry> Plan(ReceiptImage image)
     {
         var data = image.Data;
-        var maxHeight = Math.Max(1024, (planningWidth ?? data.DerivedWidth) * 2);
+        var maxHeight = Math.Max(1024, data.DerivedWidth * 2);
         var segments = new List<ReceiptSegmentGeometry>();
         for (var top = 0; top < data.DerivedHeight; top += maxHeight - 128)
         {
@@ -244,18 +239,16 @@ internal static partial class ReceiptTranscription
     /// with that tile's failure, exactly like the single call of an untiled segment.
     /// <paramref name="observeTile"/> (optional, ADR-36 diagnostics seam) is called once per successfully read tile, in order,
     /// with the tile index (0 for an untiled segment), the layout as parsed and the layout after refinement, both in tile
-    /// coordinates. It must not throw and cannot change the result. <paramref name="planningWidth"/>: see the remark in the body.
+    /// coordinates. It must not throw and cannot change the result.
     /// </summary>
     public static async Task<AiResult<AiReceiptLayout>> ReadAsync(AiImage segment, ReceiptTranscriptionOptions options,
         Func<AiImage, CancellationToken, Task<AiResult<AiReceiptLayout>>> read, CancellationToken ct,
-        Action<int, AiReceiptLayout, AiReceiptLayout>? observeTile = null, int? planningWidth = null)
+        Action<int, AiReceiptLayout, AiReceiptLayout>? observeTile = null)
     {
         var bytes = segment.Bytes.ToArray();
         IReadOnlyList<TranscriptionBand> bands = [];
         var height = 0;
-        // planningWidth (G4c): a segment of a normalized page is banded against its current derivative's width, like the segment
-        // plan, so the narrower crop never needs more tiles (calls) than the derivative would; null = the image's own width.
-        if (ReceiptExtractionTiles.TryReadSize(bytes, out var width, out height)) bands = options.Plan(planningWidth ?? width, height);
+        if (ReceiptExtractionTiles.TryReadSize(bytes, out var width, out height)) bands = options.Plan(width, height);
         if (bands.Count < 2)
         {
             var whole = await read(segment, ct);
