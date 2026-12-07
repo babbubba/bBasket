@@ -41,7 +41,7 @@ Decisioni:
 |---|---|---|---|---|
 | `dotnet test tests/bBasket.Api.Tests --filter "FullyQualifiedName~ReceiptNormalizationFlowTests\|FullyQualifiedName~NormalizedPageRowsTests"` con `BBASKET_TEST_POSTGRES` | .NET 10, PostgreSQL 18 locale | 0 | 6/6 superati | flusso Applied: versione `rows-v1`, righe da jsonb uguali a una nuova rilevazione sul normalizzato memorizzato, ≥60 righe, righe sicure entro ±0,5°; flusso non Applied: righe null |
 | `NormalizedPageRowsTests.Private_samples_rows_on_derivative_and_normalized_page` con `BBASKET_GEOMETRY_SAMPLES` | campioni privati, sola lettura, solo numeri | 0 | misura | tabella sotto |
-| Suite completa | — | — | eseguita una volta alla fine di G4c | handoff G4c |
+| Suite completa `dotnet test src/backend/bBasket.sln` con `BBASKET_TEST_POSTGRES`, alla fine di G4c (stesso branch) | .NET 10, PostgreSQL 18 locale | 0 | 1342/1342 superati | [handoff G4c](20261207-GEO-G4c-review-fixes.md) |
 
 Sintetico (foglio inclinato lungo): 77 righe rilevate contro 76 stampate nell'inquadratura, passo 24 px, tutte le righe stampate dentro una riga rilevata.
 
