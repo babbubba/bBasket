@@ -59,12 +59,11 @@ public sealed partial class ReceiptExtractionTests
             Assert.Equal(("Failed", "Failed", expected), (draft.GetProperty("status").GetString(),
                 draft.GetProperty("extractionOutcome").GetString(), draft.GetProperty("extractionErrorCode").GetString()));
             Assert.Equal(run.JobId, draft.GetProperty("extractionJobId").GetGuid());
-            // The failed segment stays inspectable through the diagnostics row and the extraction view.
+            // The failed segment stays inspectable; no review row is written (it would shadow a previous good extraction).
             Assert.Contains(failure, draft.GetProperty("extractionFailure").GetProperty("segmentErrors").EnumerateArray().Select(item => item.GetString()));
-            var review = await ReadReviewAsync(client, run);
-            Assert.False(review.GetProperty("coverageComplete").GetBoolean());
-            Assert.Contains(review.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == "ExtractionFailed");
-            Assert.Contains(review.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == "IncompleteCoverage");
+            using var noReview = await client.GetAsync(ReviewUrl(run));
+            Assert.Equal(HttpStatusCode.NotFound, noReview.StatusCode);
+            Assert.False(await db.ReceiptDraftExtractions.AnyAsync(row => row.DraftId == run.DraftId));
         }
         finally { fixtures.Remove(owner.WorkspaceId!.Value); }
     }
@@ -256,8 +255,30 @@ public sealed partial class ReceiptExtractionTests
                 .ExecuteUpdateAsync(update => update.SetProperty(row => row.ConfigurationVersion, "m1-stub-v1"));
             Assert.False((await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("sameAsLastFailed").GetBoolean());
 
+            // Only the latest attempt counts, and only for a configuration-related cause.
+            await db.ProcessingJobs.Where(row => row.Id == run.JobId)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.ConfigurationVersion, "ai-fake-default-v1")
+                    .SetProperty(row => row.LastError, ProcessingError.DeadlineExpired));
+            Assert.False((await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("sameAsLastFailed").GetBoolean());
+            await db.ProcessingJobs.Where(row => row.Id == run.JobId)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.LastError, ProcessingError.ExtractionTruncated));
+            Assert.True((await client.GetFromJsonAsync<JsonElement>(url)).GetProperty("sameAsLastFailed").GetBoolean());
+            // A later extraction that succeeded: the earlier failure stays informative but is no longer "the last attempt".
+            var failedJob = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            db.ProcessingJobs.Add(new ProcessingJob
+            {
+                Id = Guid.NewGuid(), WorkspaceId = failedJob.WorkspaceId, ReceiptId = failedJob.ReceiptId, DraftId = failedJob.DraftId,
+                DraftVersion = failedJob.DraftVersion + 10, RequestedByUserId = failedJob.RequestedByUserId,
+                ConfigurationVersion = failedJob.ConfigurationVersion, Status = ProcessingJobStatus.Succeeded,
+                CreatedAt = failedJob.CreatedAt.AddMinutes(1), UpdatedAt = failedJob.CreatedAt.AddMinutes(1)
+            });
+            await db.SaveChangesAsync();
+            var afterSuccess = await client.GetFromJsonAsync<JsonElement>(url);
+            Assert.False(afterSuccess.GetProperty("sameAsLastFailed").GetBoolean());
+            Assert.Equal(run.JobId, afterSuccess.GetProperty("lastFailedJob").GetProperty("jobId").GetGuid());
+
             // Read-only: no draft or job was created, and the receipt keeps its working draft.
-            Assert.Equal(1, await db.ProcessingJobs.CountAsync(row => row.ReceiptId == run.ReceiptId));
+            Assert.Equal(2, await db.ProcessingJobs.CountAsync(row => row.ReceiptId == run.ReceiptId));
             Assert.Equal(1, await db.ReceiptDrafts.CountAsync(row => row.ReceiptId == run.ReceiptId));
         }
         finally { fixtures.Remove(owner.WorkspaceId!.Value); }
@@ -286,6 +307,80 @@ public sealed partial class ReceiptExtractionTests
             Assert.True(denied.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.Found, denied.StatusCode.ToString());
             using var unknown = await client.GetAsync($"/api/v1/receipts/{Guid.NewGuid()}/reprocess-preview");
             Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        }
+        finally { fixtures.Remove(owner.WorkspaceId!.Value); }
+    }
+
+    [PostgresFact]
+    public async Task A_failed_new_extraction_leaves_the_previous_good_one_effective_and_extraction_required_holds_on_a_failed_draft()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var workspace = owner.WorkspaceId!.Value;
+        fixtures.Set(workspace, (_, _) => Task.FromResult(Replay(CompactLayout())));
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(220, 170));
+            await WaitAsync(owner, run, "Succeeded");
+            var good = await ReadReviewAsync(client, run);
+            Assert.Equal(run.JobId, good.GetProperty("jobId").GetGuid());
+
+            // A second extraction of the same draft (what a replacing upload starts) fails: nothing was read.
+            fixtures.Set(workspace, (_, _) => Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.Truncated))));
+            Guid second;
+            await using (var scope = Scoped(owner))
+            {
+                var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+                var draft = await db.ReceiptDrafts.SingleAsync(row => row.Id == run.DraftId);
+                draft.Status = ReceiptDraftStatus.Processing;
+                draft.Version++;
+                var queue = scope.ServiceProvider.GetRequiredService<ReceiptProcessingQueue>();
+                second = queue.Add(draft, owner.Id);
+                await db.SaveChangesAsync();
+                await queue.DispatchAfterCommitAsync(second);
+            }
+            await WaitAsync(owner, run with { JobId = second }, "Failed");
+
+            await using var check = Scoped(owner);
+            var verify = check.ServiceProvider.GetRequiredService<BasketDbContext>();
+            Assert.Equal(ReceiptDraftStatus.Failed, await verify.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
+            // The diagnostics of the failure are not an applied extraction: the good one stays the effective one everywhere.
+            Assert.Equal(1, await verify.ReceiptDraftExtractions.CountAsync(row => row.DraftId == run.DraftId));
+            var after = await ReadReviewAsync(client, run);
+            Assert.Equal(run.JobId, after.GetProperty("jobId").GetGuid());
+            Assert.True(after.GetProperty("fragments").GetArrayLength() > 0);
+            var shown = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run));
+            Assert.Equal(("Failed", "ExtractionTruncated"), (shown.GetProperty("extractionOutcome").GetString(), shown.GetProperty("extractionErrorCode").GetString()));
+            using var recompute = await SendDraftAsync(client, HttpMethod.Post, DraftUrl(run) + "/resolution/recompute", new { },
+                token, shown.GetProperty("draftVersion").GetInt64());
+            Assert.Equal(HttpStatusCode.Accepted, recompute.StatusCode);
+            Assert.Equal(1, await verify.ReceiptDraftExtractions.CountAsync(row => row.DraftId == run.DraftId));
+        }
+        finally { fixtures.Remove(workspace); }
+    }
+
+    [PostgresFact]
+    public async Task Recompute_on_a_failed_draft_with_nothing_read_is_refused_as_extraction_required()
+    {
+        var owner = await CreateOwnerAsync();
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        fixtures.Set(owner.WorkspaceId!.Value, (_, _) => Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.Truncated))));
+        try
+        {
+            var run = await StartAsync(client, token, Jpeg(100, 100));
+            await WaitAsync(owner, run, "Failed");
+            var shown = await client.GetFromJsonAsync<JsonElement>(DraftUrl(run));
+            using var recompute = await SendDraftAsync(client, HttpMethod.Post, DraftUrl(run) + "/resolution/recompute", new { },
+                token, shown.GetProperty("draftVersion").GetInt64());
+            Assert.Equal(HttpStatusCode.Conflict, recompute.StatusCode);
+            using var problem = JsonDocument.Parse(await recompute.Content.ReadAsStringAsync());
+            Assert.Equal("extraction_required", problem.RootElement.GetProperty("code").GetString());
         }
         finally { fixtures.Remove(owner.WorkspaceId!.Value); }
     }

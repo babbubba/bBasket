@@ -33,30 +33,6 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     public static void Apply(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput output, DateTimeOffset now)
         => new ReceiptExtractionMapper(db, draft, now).Apply(job, output);
 
-    /// <summary>
-    /// Records an extraction in which no segment could be read (every segment failed or was never reached). Diagnostics only: the
-    /// review row keeps the failed segments and warnings so the failure stays inspectable, but nothing is applied to the draft
-    /// (no header, line, fragment or fingerprint), so values the owner already entered are never touched.
-    /// </summary>
-    /// <summary>Warning code of the review row of an extraction that read nothing.</summary>
-    internal const string ExtractionFailedWarning = "ExtractionFailed";
-
-    public static void RecordFailure(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput output)
-    {
-        var ordered = output.Segments.OrderBy(item => item.Geometry.PageIndex).ThenBy(item => item.Geometry.SegmentIndex).ToArray();
-        var warnings = ordered.Select(item => item.Error).Where(error => error is not null).Select(error => error!)
-            .Append(ExtractionFailedWarning).Append("IncompleteCoverage").Distinct(StringComparer.Ordinal)
-            .Order(StringComparer.Ordinal).ToArray();
-        var review = new ReceiptReviewDetails(warnings, ordered.Select(item =>
-            new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), [], [], []);
-        db.ReceiptDraftExtractions.Add(new ReceiptDraftExtraction
-        {
-            WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id, JobId = job.Id,
-            AppliedDraftVersion = draft.Version + 1, CoverageComplete = false,
-            ReviewJson = JsonSerializer.Serialize(review, JsonSerializerOptions.Web)
-        });
-    }
-
     private void Apply(ProcessingJob job, ReceiptExtractionOutput output)
     {
         fragmentSequence = (db.RawPrintedFragments.Where(row => row.DraftId == draft.Id).Max(row => (int?)row.Sequence) ?? -1) + 1;

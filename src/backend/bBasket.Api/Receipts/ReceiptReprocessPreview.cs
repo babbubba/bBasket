@@ -8,8 +8,8 @@ namespace bBasket.Api.Receipts;
 /// <summary>
 /// What a reprocess started now would pin. <c>ConfigurationVersion</c> is the AI configuration revision version (0 = built-in
 /// defaults, nothing saved yet). <c>Available</c> is false when no usable provider is configured for the specialists extraction
-/// needs (the reprocess would fail at once). <c>SameAsLastFailed</c> is true when the specialists of the last failed extraction
-/// job of the receipt were pinned exactly as they would be now, so a retry is expected to fail the same way.
+/// needs (the reprocess would fail at once). <c>SameAsLastFailed</c> is true when the latest extraction attempt of the receipt failed for a configuration-related
+/// cause and its specialists were pinned exactly as they would be now, so a retry is expected to fail the same way.
 /// </summary>
 internal sealed record ReprocessPreviewView(Guid ReceiptId, bool Available, string? UnavailableReason, long ConfigurationVersion,
     ReprocessSpecialistView[] Specialists, ReprocessFailedJobView? LastFailedJob, bool SameAsLastFailed);
@@ -45,6 +45,14 @@ internal sealed class ReceiptReprocessPreview(BasketDbContext db, IServiceProvid
         var last = await db.ProcessingJobs.AsNoTracking().Where(row => row.ReceiptId == receiptId &&
                 row.Kind == ProcessingJobKind.Extraction && row.Status == ProcessingJobStatus.Failed)
             .OrderByDescending(row => row.CreatedAt).FirstOrDefaultAsync(ct);
+        // Only the most recent extraction attempt (cancelled ones do not count) can make a retry "the same": a later success, or
+        // a failure unrelated to the configuration (deadline, recovery, call budget, generic stage error, transient), cannot.
+        var latest = await db.ProcessingJobs.AsNoTracking().Where(row => row.ReceiptId == receiptId &&
+                row.Kind == ProcessingJobKind.Extraction && row.Status != ProcessingJobStatus.Cancelled)
+            .OrderByDescending(row => row.CreatedAt).FirstOrDefaultAsync(ct);
+        var comparable = latest is { Status: ProcessingJobStatus.Failed, LastError: ProcessingError.ReasoningBudgetExhausted or
+            ProcessingError.ExtractionTruncated or ProcessingError.InvalidOutput or ProcessingError.NoCompliantEndpoint or
+            ProcessingError.ProviderFailure } ? latest : null;
         var failed = last is null ? null : new ReprocessFailedJobView(last.Id, last.DraftId, last.LastError?.ToString(), last.UpdatedAt,
             (await ReceiptExtractionStatus.ForJobAsync(db, last, ct))?.Failure);
 
@@ -59,14 +67,14 @@ internal sealed class ReceiptReprocessPreview(BasketDbContext db, IServiceProvid
         var available = current.Where(row => row.Phase == "Extraction").All(row => row.Pin is not null);
 
         var same = false;
-        if (last is not null && available)
+        if (comparable is not null && available)
         {
             same = true;
             foreach (var (specialist, _, pin) in current)
             {
-                var before = await store.ResolvePinAsync(last.ConfigurationVersion, specialist, ct);
+                var before = await store.ResolvePinAsync(comparable.ConfigurationVersion, specialist, ct);
                 // Equal pins are not enough: a provider whose URL, key or switch changed since the failed job is another setup.
-                if (before != pin || before is not null && !store.ProviderSettingsCurrent(last.ConfigurationVersion, before)) same = false;
+                if (before != pin || before is not null && !store.ProviderSettingsCurrent(comparable.ConfigurationVersion, before)) same = false;
             }
         }
 
