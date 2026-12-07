@@ -15,7 +15,10 @@ import { ApiClient, RequestFailed } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
 import { storeSection } from '../shared/receipt-link';
 import { LineEvidence, ReceiptEvidence, RelatedFragments } from './receipt-evidence';
+import { EditorLine, LineEdit, LineRelation, LineRow, LineState, ReceiptLines } from './receipt-lines';
 import { readLineLinks } from './review-links';
+import { readReviewPreferences, writeReviewPreferences } from './review-preferences';
+import { ReviewSplitter } from './review-splitter';
 import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, reviewExtras } from './receipt-extras';
 import { budgetLabel, extractionWarningTexts, failureDetail, incompleteBanner, jobErrorText, reasoningLabel, specialistName,
   unavailableText } from './receipt-failure';
@@ -25,25 +28,24 @@ import { ReceiptStore } from './receipt-store';
 import { ReceiptStoreRelink } from './receipt-store-relink';
 
 interface Versioned<T> { data: T; etag: string; }
-interface EditorLine extends ReceiptLineInput { key: string; source?: ReceiptLineView; }
 interface SimilarSuggestion { description: string; keys: string[]; }
 type Action = 'revision' | 'reprocess' | 'cancel' | 'void';
 type Tab = 'draft' | 'published' | 'history';
 type ReviewSection = 'anomalies' | 'items' | 'data' | 'payments';
 
 
-const reviewSections: ReadonlyArray<{ id: ReviewSection; label: string }> = [
-  { id: 'anomalies', label: 'Anomalie' },
-  { id: 'items', label: 'Articoli' },
-  { id: 'data', label: 'Dati scontrino' },
-  { id: 'payments', label: 'Pagamenti' },
+const reviewSections: ReadonlyArray<{ id: ReviewSection; label: string; short: string }> = [
+  { id: 'anomalies', label: 'Anomalie', short: 'Anomalie' },
+  { id: 'items', label: 'Articoli', short: 'Articoli' },
+  { id: 'data', label: 'Dati scontrino', short: 'Dati' },
+  { id: 'payments', label: 'Pagamenti', short: 'Pagam.' },
 ];
 const issueFields: Record<string, string> = {
   MissingDate: 'review-purchase-date', MissingTotal: 'review-declared-total',
   MissingCurrency: 'review-currency', UnsupportedCurrency: 'review-currency',
 };
 const kinds = [ ['Product', 'Prodotto'], ['Service', 'Servizio'], ['Deposit', 'Deposito'],
-  ['Return', 'Reso'], ['Unknown', 'Da classificare'] ];
+  ['Return', 'Reso'], ['Unknown', 'Da classificare'] ] as const;
 const editableStatuses = new Set(['Draft', 'NeedsReview', 'Failed']);
 /**
  * Motivi di revisione scritti dal sistema (revisioni non economiche): il campo `reason` contiene altrimenti il testo scritto
@@ -176,10 +178,16 @@ function decimal(value: string | null): string | null {
 
 @Component({
   selector: 'receipt-detail',
-  imports: [DatePipe, FormsModule, IonButton, IonIcon, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptResolution, ReceiptStore, ReceiptStoreRelink, RouterLink],
+  imports: [DatePipe, FormsModule, IonButton, IonIcon, IonProgressBar, NgTemplateOutlet, ReceiptEvidence, ReceiptLines, ReceiptResolution,
+    ReceiptStore, ReceiptStoreRelink, ReviewSplitter, RouterLink],
   providers: [ApiClient],
   templateUrl: './receipt-detail.html',
   styleUrls: ['./receipts.css', './receipt-detail.css'],
+  host: {
+    '[class.fixed-layout]': 'workspaceShown()',
+    '[class.compact]': 'compact()',
+    '(document:keydown)': 'shortcut($event)',
+  },
 })
 export class ReceiptDetail implements OnInit {
   private readonly client = inject(ApiClient);
@@ -187,6 +195,7 @@ export class ReceiptDetail implements OnInit {
   private readonly destroy = inject(DestroyRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly desktopMedia = window.matchMedia('(min-width: 64rem)');
+  private readonly mobileMedia = window.matchMedia('(max-width: 47.99rem)');
   private readonly selectedReviewSection = signal<{ draftId: string; section: ReviewSection } | null>(null);
   private timer?: number;
   private jobId: string | null = null;
@@ -220,9 +229,29 @@ export class ReceiptDetail implements OnInit {
   protected readonly createProposal = (event: ProposeEvent) => this.proposeLine(event);
   protected readonly needsReload = signal(false);
   protected readonly selection = signal<{ id: string } | null>(null);
-  protected readonly ratio = signal(42);
+  private readonly preferences = readReviewPreferences();
+  /** Larghezza del pannello originale (25–65 %), ricordata per browser. */
+  protected readonly ratio = signal(this.preferences.ratio);
+  /** Densità compatta (righe da 32 px, predefinita) o comoda (40 px), ricordata per browser. */
+  protected readonly compact = signal(this.preferences.compact);
+  /** Filtro «Da verificare», ricordato per browser. */
+  protected readonly flaggedOnly = signal(this.preferences.flaggedOnly);
   protected readonly wideReview = signal(this.desktopMedia.matches);
+  /** Smartphone: elenco a due righe e foglio dal basso al posto della tabella. */
+  protected readonly mobile = signal(this.mobileMedia.matches);
   protected readonly showEvidenceMarks = signal(true);
+  /** Righe con il dettaglio aperto. */
+  protected readonly expanded = signal<ReadonlySet<string>>(new Set());
+  /** Riga sotto il puntatore nell'elenco: si accende anche sulla foto. */
+  protected readonly hoverLine = signal<string | null>(null);
+  protected readonly readNoteOpen = signal(false);
+  protected readonly confirmOpen = signal(false);
+  protected readonly moreOpen = signal(false);
+  private readonly linesPanel = viewChild(ReceiptLines);
+  private readonly toolbar = viewChild<ElementRef<HTMLElement>>('toolbar');
+  private readonly confirmPopover = viewChild<ElementRef<HTMLElement>>('confirmPopover');
+  private readonly actionDialog = viewChild<ElementRef<HTMLDialogElement>>('actionDialog');
+  private popoverTrigger: HTMLElement | null = null;
   protected readonly reviewSections = reviewSections;
   protected readonly issueFields = issueFields;
   protected readonly paymentKinds = paymentKinds;
@@ -329,8 +358,75 @@ export class ReceiptDetail implements OnInit {
   protected readonly paymentIssues = computed(() => this.review()?.issues
     .filter(issue => issue.code === 'IncompletePayments' || issue.code === 'PaymentMismatch') ?? []);
 
-  protected readonly flagged = computed(() => this.lines().filter(line => this.isFlagged(line)));
-  protected readonly regular = computed(() => this.lines().filter(line => !this.isFlagged(line)));
+  /** Voci nell'ordine dello scontrino (sequenza del server); le righe nuove in fondo, nell'ordine di inserimento. */
+  private readonly orderedLines = computed(() => this.lines().map((line, index) => ({ line, index }))
+    .sort((a, b) => (a.line.source ? Number(a.line.source.sequence) : Infinity) - (b.line.source ? Number(b.line.source.sequence) : Infinity)
+      || a.index - b.index).map(item => item.line));
+  /** Vista di ogni voce per l'elenco: stato, testi e collegamenti calcolati qui, l'elenco non decide nulla. */
+  protected readonly rows = computed<LineRow[]>(() => {
+    const ordered = this.orderedLines();
+    const positions = new Map(ordered.map((line, index) => [line.key, index + 1]));
+    const printed = new Map((this.extraction()?.fragments ?? []).map(fragment => [fragment.id, fragment.rawText]));
+    const texts = (ids: readonly string[]) => ids.flatMap(id => printed.get(id) ?? []).join(' · ');
+    const relations = new Map<string, LineRelation[]>();
+    const relate = (key: string, relation: LineRelation) => relations.set(key, [...relations.get(key) ?? [], relation]);
+    for (const link of this.lineLinks()) {
+      const linked = link.linkedLineIdentityId && positions.has(link.linkedLineIdentityId) ? link.linkedLineIdentityId : null;
+      relate(link.lineIdentityId, { kind: link.kind, label: link.kind === 'Discount' ? 'Sconto collegato' : 'Dettaglio quantità',
+        text: texts(link.fragmentIds), target: linked, position: linked ? positions.get(linked) ?? null : null });
+      if (linked) relate(linked, { kind: 'Article', label: 'Collegata all’articolo, riga', text: '', target: link.lineIdentityId,
+        position: positions.get(link.lineIdentityId) ?? null });
+    }
+    const currency = this.header()?.currency;
+    const editable = this.editable();
+    return ordered.map(line => {
+      const badge = this.nameBadge(line);
+      const needsCheck = this.needsAmountCheck(line);
+      return {
+        key: line.key, position: positions.get(line.key) ?? 0, line, name: this.shownName(line), badge,
+        ai: badge === nameSourceLabels['Ai'], flagged: this.isFlagged(line), state: this.lineState(line), printed: this.printed(line),
+        check: needsCheck ? { hint: this.amountCheckHint(line), amount: this.amount(line.source?.lineAmount, currency),
+          mode: !editable ? 'readonly' : !line.source?.lineAmount ? 'missing' : this.amountEdited(line) ? 'edited' : 'attest' } : null,
+        anomalies: (this.lineAnomalies().get(line.key) ?? []).map(ref => ({ index: ref.index, text: this.anomalyDetail(ref.anomaly) })),
+        notes: this.annotations().get(line.key) ?? [],
+        relations: relations.get(line.key) ?? [],
+        product: line.source?.productId ? 'Prodotto collegato al catalogo' : null,
+        amountText: this.amount(line.lineAmount, currency), unitPriceText: this.amount(line.unitPrice, currency),
+      };
+    });
+  });
+  protected readonly flaggedCount = computed(() => this.rows().filter(row => row.flagged).length);
+  protected readonly visibleRows = computed(() => this.flaggedOnly() ? this.rows().filter(row => row.flagged) : this.rows());
+  /** Posizione della riga selezionata fra quelle visibili («i/N»), 0 se nessuna. */
+  protected readonly position = computed(() => this.visibleRows().findIndex(row => row.key === this.selection()?.id) + 1);
+  /** Revisione a tutta altezza su desktop (barra pagina, pannelli con scorrimento proprio). */
+  protected readonly workspaceShown = computed(() => this.tab() === 'draft'
+    ? !!this.draft() && this.draft()?.data.status !== 'Processing' && !this.failedView() && !!this.header()
+    : this.tab() === 'published' && !!this.publication());
+  /** Le azioni sullo scontrino del menu «Altro» (stesse condizioni della sezione in fondo alla pagina). */
+  protected readonly lifecycle = computed(() => !!this.document()?.data.status && this.document()?.data.status !== 'Voided');
+  /** Stato della bozza rispetto alla conferma: lo stesso testo del vecchio piede, ora nel popover e come descrizione di «Conferma». */
+  protected readonly confirmStatus = computed(() => {
+    const review = this.review();
+    if (this.needsReload()) return 'Ricarica lo scontrino per continuare.';
+    if (this.dirty()) return 'Modifiche da salvare per ricalcolare la quadratura.';
+    if (this.draft()?.data.duplicate?.pending) return 'Valuta il possibile duplicato prima di confermare.';
+    if (review && !review.coverageComplete && !this.attested() && !this.canDiscrepancy()) return 'Verifica tutte le pagine e le voci.';
+    if (this.canDiscrepancy() && !this.discrepancyReason().trim()) return 'Indica il motivo dello scostamento.';
+    if (!this.canConfirm() && !this.canDiscrepancy() && this.anomalyCount()) return 'Controlla le anomalie prima di confermare.';
+    if (this.editable() && !this.busy()) return 'Bozza salvata';
+    return '';
+  });
+  /** Righe del riconoscimento prodotti che chiedono attenzione (stesso criterio del pannello di riconoscimento). */
+  protected readonly resolutionPending = computed(() => {
+    const entries = new Map((this.resolution()?.lines ?? []).map(entry => [entry.lineIdentityId, entry]));
+    return (this.draft()?.data.lines ?? []).filter(line => {
+      const entry = entries.get(line.lineIdentityId);
+      return (line.productId != null || line.kind === 'Product' || line.kind === 'Unknown')
+        && (!line.productId || !!entry?.needsReview || !!entry?.stale);
+    }).length;
+  });
+  protected readonly canSave = computed(() => this.editable() && this.dirty() && !this.busy() && !this.needsReload());
   protected readonly canConfirm = computed(() => {
     const review = this.review();
     if (!review || !this.editable() || this.dirty() || this.needsReload() || this.draft()?.data.duplicate?.pending) return false;
@@ -368,10 +464,38 @@ export class ReceiptDetail implements OnInit {
       if (event.matches) this.host.nativeElement.querySelector<HTMLDialogElement>('.review-photo')?.close();
       this.wideReview.set(event.matches);
     };
+    const resizeList = (event: MediaQueryListEvent) => this.mobile.set(event.matches);
     this.desktopMedia.addEventListener('change', resizeReview);
+    this.mobileMedia.addEventListener('change', resizeList);
+    // Altezza della barra della revisione: nelle viste con scorrimento di pagina l'intestazione della tabella le resta sotto.
+    const toolbars = new ResizeObserver(entries => {
+      for (const entry of entries) this.host.nativeElement.style.setProperty('--review-toolbar-h', `${Math.round(entry.target.getBoundingClientRect().height)}px`);
+    });
+    effect(() => {
+      toolbars.disconnect();
+      const toolbar = this.toolbar()?.nativeElement;
+      if (toolbar) toolbars.observe(toolbar);
+    });
     this.destroy.onDestroy(() => {
       window.clearTimeout(this.timer);
       this.desktopMedia.removeEventListener('change', resizeReview);
+      this.mobileMedia.removeEventListener('change', resizeList);
+      toolbars.disconnect();
+    });
+
+    effect(() => writeReviewPreferences({ ratio: this.ratio(), compact: this.compact(), flaggedOnly: this.flaggedOnly() }));
+
+    // Il pannello delle azioni sullo scontrino è un dialogo modale: si apre con l'azione scelta e si chiude quando l'azione si azzera.
+    effect(() => {
+      const dialog = this.actionDialog()?.nativeElement;
+      const open = !!this.action();
+      untracked(() => {
+        if (!dialog) return;
+        if (open && !dialog.open) {
+          dialog.showModal();
+          dialog.querySelector<HTMLElement>('h2')?.focus();
+        } else if (!open && dialog.open) dialog.close();
+      });
     });
 
     // Il collegamento diretto si applica una volta per valore del parametro, appena lo scontrino è caricato. Vale come gestito
@@ -642,20 +766,163 @@ export class ReceiptDetail implements OnInit {
   protected removeLine(key: string): void {
     this.lines.update(lines => lines.filter(line => line.key !== key));
     if (this.selection()?.id === key) this.selection.set(null);
+    this.expanded.update(open => { const next = new Set(open); next.delete(key); return next; });
   }
 
+  /**
+   * Seleziona una riga. Con `reveal` apre la scheda Articoli, toglie il filtro se la riga era nascosta, la porta in vista dentro
+   * il proprio pannello e le dà il fuoco (prima cella o voce dell'elenco).
+   */
   protected chooseLine(key: string, reveal = false): void {
     if (this.selection()?.id !== key) this.selection.set({ id: key });
     if (!reveal) return;
     this.selectReviewSection('items');
-    window.requestAnimationFrame(() => {
-      const row = this.host.nativeElement.querySelector<HTMLElement>(`[id="line-${key}"]`);
-      if (!row) return;
-      const group = row.closest('details');
-      if (group) group.open = true;
-      row.focus({ preventScroll: true });
-      row.scrollIntoView({ block: 'nearest' });
+    if (this.flaggedOnly() && !this.visibleRows().some(row => row.key === key)) this.flaggedOnly.set(false);
+    this.linesPanel()?.reveal(key, true);
+    if (!this.linesPanel()) afterNextRender({ write: () => this.linesPanel()?.reveal(key, true) }, { injector: this.injector });
+  }
+
+  /** Riga successiva o precedente fra quelle visibili; con `flaggedOnly` solo fra quelle da verificare, con il dettaglio aperto. */
+  protected step(direction: 1 | -1, flaggedOnly = false): void {
+    const visible = this.visibleRows();
+    const candidates = flaggedOnly ? visible.filter(row => row.flagged) : visible;
+    if (!candidates.length) return;
+    const current = this.selection()?.id;
+    let index = candidates.findIndex(row => row.key === current);
+    if (index < 0) {
+      // La riga selezionata non è fra le candidate: si parte dalla sua posizione nell'ordine dello scontrino.
+      const at = this.rows().find(row => row.key === current)?.position ?? 0;
+      index = direction > 0 ? candidates.findIndex(row => row.position > at) - 1 : candidates.findIndex(row => row.position >= at);
+      if (direction > 0 && index < -1) index = candidates.length - 1;
+      if (direction < 0 && index < 0) index = candidates.length;
+    }
+    const next = candidates[Math.min(candidates.length - 1, Math.max(0, index + direction))];
+    if (!next) return;
+    if (flaggedOnly && !this.mobile()) this.expanded.update(open => new Set(open).add(next.key));
+    this.chooseLine(next.key, true);
+  }
+
+  protected toggleDetail(key: string): void {
+    this.expanded.update(open => {
+      const next = new Set(open);
+      if (!next.delete(key)) next.add(key);
+      return next;
     });
+    if (this.selection()?.id !== key) this.selection.set({ id: key });
+    if (this.expanded().has(key)) this.linesPanel()?.reveal(key, false);
+  }
+
+  protected toggleFilter(): void {
+    this.flaggedOnly.update(value => !value);
+    this.selectReviewSection('items');
+  }
+
+  /** «Mostra nella foto»: ricentra il riquadro anche se la riga era già selezionata; su smartphone e tablet apre la foto. */
+  protected showInPhoto(key: string): void {
+    this.selection.set({ id: key });
+    if (!this.wideReview()) this.openPhoto();
+  }
+
+  protected editLine(edit: LineEdit): void { this.setLine(edit.key, edit.field, edit.value); }
+
+  /** Stato della prima colonna, nello stesso ordine di priorità dei criteri di {@link isFlagged}. */
+  private lineState(line: EditorLine): LineState | null {
+    const source = line.source;
+    if (!source) return { symbol: '+', tone: 'warn', text: 'Nuova riga da salvare' };
+    if (source.kind === 'Unknown') return { symbol: '?', tone: 'unknown', text: 'Tipo da classificare' };
+    if (!source.lineAmount) return { symbol: '!', tone: 'warn', text: 'Importo mancante' };
+    if (this.needsAmountCheck(line)) return { symbol: '!', tone: 'warn', text: 'Importo da verificare' };
+    if (!(source.description || source.rawText)) return { symbol: '!', tone: 'warn', text: 'Descrizione mancante' };
+    if (this.review()?.issues.some(issue => issue.entityId === source.lineVersionId)) return { symbol: '!', tone: 'warn', text: 'Riga da verificare' };
+    if (this.isAmountAttested(line)) return { symbol: '✓', tone: 'ok', text: 'Importo confermato' };
+    return null;
+  }
+
+  protected openPopover(popover: HTMLElement, trigger: HTMLElement): void {
+    if (popover.matches(':popover-open')) { popover.hidePopover(); return; }
+    this.popoverTrigger = trigger;
+    // Su desktop si apre sotto il pulsante, allineato a destra; su smartphone il CSS lo trasforma in un foglio dal basso.
+    if (!this.mobile()) {
+      const box = trigger.getBoundingClientRect();
+      popover.style.inset = `${Math.round(box.bottom + 6)}px ${Math.max(8, Math.round(window.innerWidth - box.right))}px auto auto`;
+    } else {
+      popover.style.inset = '';
+    }
+    popover.showPopover();
+    popover.querySelector<HTMLElement>('input, textarea, button:not([disabled])')?.focus();
+  }
+
+  /** Chiusura di un popover: il fuoco torna al pulsante che l'ha aperto, se non è già andato altrove. */
+  protected popoverToggled(event: Event, state: 'confirm' | 'more'): void {
+    const open = (event as ToggleEvent).newState === 'open';
+    (state === 'confirm' ? this.confirmOpen : this.moreOpen).set(open);
+    const popover = event.target as HTMLElement;
+    if (!open && this.popoverTrigger && (!document.activeElement || document.activeElement === document.body
+      || popover.contains(document.activeElement))) this.popoverTrigger.focus();
+  }
+
+  protected openConfirm(trigger: HTMLElement): void {
+    const popover = this.confirmPopover()?.nativeElement;
+    if (popover) this.openPopover(popover, trigger);
+  }
+
+  /** Conferma dal popover: chiude il popover solo se la conferma è andata a buon fine (la vista passa alla revisione pubblicata). */
+  protected async confirmDraft(mode: 'Normal' | 'Discrepancy'): Promise<void> {
+    await this.confirm(mode);
+    const popover = this.confirmPopover()?.nativeElement;
+    if (popover?.matches(':popover-open') && this.tab() !== 'draft') popover.hidePopover();
+  }
+
+  protected attestLine(key: string): void {
+    const line = this.lines().find(item => item.key === key);
+    if (line) void this.attestAmount(line);
+  }
+
+  protected chooseAction(popover: HTMLElement, action: Action): void {
+    popover.hidePopover();
+    this.prepare(action);
+  }
+
+  /**
+   * Scorciatoie della revisione, tutte con modificatore (WCAG 2.1.4) e attive anche dentro i campi: Alt+↓/↑ riga, Alt+Maiusc+↓/↑
+   * riga da verificare, Alt+Invio dettaglio, Alt+F filtro, Ctrl+S salva, Esc chiude il dettaglio.
+   */
+  protected shortcut(event: KeyboardEvent): void {
+    if (this.tab() !== 'draft' || !this.workspaceShown() || event.defaultPrevented) return;
+    // Un dialogo modale di altri (navigazione, account, azione) ha la precedenza; i popover gestiscono da soli Esc.
+    const modal = document.querySelector('dialog:modal');
+    if (modal && !modal.classList.contains('review-photo')) return;
+    const key = event.key;
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key.toLowerCase() === 's') {
+      event.preventDefault();
+      if (this.canSave()) void this.save();
+      return;
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (key === 'ArrowDown' || key === 'ArrowUp') {
+        event.preventDefault();
+        this.step(key === 'ArrowDown' ? 1 : -1, event.shiftKey);
+      } else if (key === 'Enter' && !event.shiftKey) {
+        const selected = this.selection()?.id;
+        if (!selected || this.mobile()) return;
+        event.preventDefault();
+        this.selectReviewSection('items');
+        this.toggleDetail(selected);
+        this.linesPanel()?.reveal(selected, true);
+      } else if (event.code === 'KeyF' && !event.shiftKey) {
+        event.preventDefault();
+        this.toggleFilter();
+      }
+      return;
+    }
+    if (key === 'Escape' && !event.altKey && !document.querySelector(':popover-open') && !modal) {
+      const selected = this.selection()?.id;
+      if (selected && this.expanded().has(selected) && this.reviewSection() === 'items') {
+        event.preventDefault();
+        this.toggleDetail(selected);
+        this.linesPanel()?.reveal(selected, true);
+      }
+    }
   }
 
   protected isFlagged(line: EditorLine): boolean {
@@ -970,12 +1237,8 @@ export class ReceiptDetail implements OnInit {
     this.actionReason.set('');
     this.preview.set(null);
     this.previewState.set('idle');
+    // Il dialogo si apre (e riceve il fuoco sul titolo) dall'effetto collegato ad `action`.
     if (action === 'reprocess') void this.loadPreview();
-    window.requestAnimationFrame(() => {
-      const panel = this.host.nativeElement.querySelector<HTMLElement>('.action-panel');
-      panel?.scrollIntoView({ block: 'nearest' });
-      panel?.querySelector<HTMLElement>('h2')?.focus();
-    });
   }
 
   /** Anteprima di sola lettura della configurazione che il reprocess userebbe (nessuna bozza né job creati). */
@@ -1044,6 +1307,8 @@ export class ReceiptDetail implements OnInit {
 
   private resetControls(): void {
     this.selection.set(null);
+    this.expanded.set(new Set());
+    this.hoverLine.set(null);
     this.attested.set(false);
     this.discrepancyReason.set('');
     this.duplicateDecision.set('KeepBoth');

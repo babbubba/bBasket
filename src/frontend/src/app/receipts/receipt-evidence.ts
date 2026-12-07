@@ -64,6 +64,7 @@ function displayBox(box: AiBoundingBox, orientation: number): Box {
   selector: 'receipt-evidence',
   templateUrl: './receipt-evidence.html',
   styleUrl: './receipts.css',
+  host: { '[class.fill]': 'fill()' },
 })
 export class ReceiptEvidence {
   private readonly client = inject(ApiClient);
@@ -81,6 +82,8 @@ export class ReceiptEvidence {
   readonly hover = input<string | null>(null);
   /** Boxes shown at all («Riquadri»): off hides every mark, the image stays. */
   readonly marks = model(true);
+  /** Riempie l'altezza del contenitore (pannello laterale della revisione): la foto scorre da sola nello spazio rimasto. */
+  readonly fill = input(false);
   readonly select = output<string>();
   protected readonly page = signal(0);
   protected readonly zoom = signal(100);

@@ -1,23 +1,30 @@
-<section class="panel evidence" aria-labelledby="original-title">
-  <div class="section-head">
+<section class="evidence" aria-labelledby="original-title">
+  <div class="evidence-bar">
     <h2 id="original-title">Originale</h2>
-    <div class="receipt-actions" aria-label="Ingrandimento">
-      <button class="text-button" type="button" aria-label="Riduci immagine" [disabled]="zoom() <= 100" (click)="switchZoom(-25)">−</button>
-      <span>{{ zoom() }}%</span>
-      <button class="text-button" type="button" aria-label="Ingrandisci immagine" [disabled]="zoom() >= 300" (click)="switchZoom(25)">+</button>
-    </div>
+    @if (images().length > 1) {
+      <label class="evidence-page"><span class="sr-only">Pagina</span>
+        <select [value]="page()" (change)="setPage(+pageChoice.value)" #pageChoice>
+          @for (image of images(); track image.id) { <option [value]="+image.pageIndex">Pag. {{ +image.pageIndex + 1 }}/{{ images().length }}</option> }
+        </select>
+      </label>
+    }
+    <span class="evidence-spacer"></span>
+    <span class="evidence-zoom" role="group" aria-label="Ingrandimento">
+      <button class="evidence-icon" type="button" aria-label="Riduci immagine" [disabled]="zoom() <= 100" (click)="switchZoom(-25)">−</button>
+      <span class="evidence-zoom-value">{{ zoom() }}%</span>
+      <button class="evidence-icon" type="button" aria-label="Ingrandisci immagine" [disabled]="zoom() >= 300" (click)="switchZoom(25)">+</button>
+    </span>
+    @if (extraction()) {
+      <label class="evidence-toggle"><input type="checkbox" [checked]="marks()" (change)="marks.set(markToggle.checked)" #markToggle> Riquadri</label>
+      <button class="evidence-icon" type="button" popovertarget="evidence-legend" aria-label="Legenda dei riquadri" title="Legenda dei riquadri">ⓘ</button>
+      <div popover id="evidence-legend" class="evidence-legend" role="note">
+        <p><span class="legend-swatch legend-precise" aria-hidden="true"></span> Riquadro arancione pieno: posizione rilevata sulla foto.</p>
+        <p><span class="legend-swatch legend-estimated" aria-hidden="true"></span> Barra tratteggiata «posizione stimata»: posizione approssimata, da verificare a occhio.</p>
+        <p>I riquadri compaiono per la riga selezionata e per quella sotto il puntatore, insieme ai suoi sconti e alle sue note. Clic su una riga stampata: la seleziona nell’elenco.</p>
+      </div>
+    }
   </div>
-  @if (extraction()) {
-    <p class="muted evidence-legend">Riquadro arancione: posizione rilevata sulla foto. Barra tratteggiata «posizione stimata»: posizione approssimata, da verificare a occhio. Compaiono per la riga selezionata e per quella sotto il puntatore.</p>
-  }
-  @if (images().length > 1) {
-    <label class="field">Pagina
-      <select [value]="page()" (change)="setPage(+pageChoice.value)" #pageChoice>
-        @for (image of images(); track image.id) { <option [value]="+image.pageIndex">Pagina {{ +image.pageIndex + 1 }}</option> }
-      </select>
-    </label>
-  }
-  @if (message()) { <p role="status">{{ message() }}</p> }
+  @if (message()) { <p class="evidence-message" role="status">{{ message() }}</p> }
   <div class="image-viewport" #viewport tabindex="0" aria-label="Anteprima scorrevole" [class.marks-off]="!marks()">
     @if (original()) {
       <div class="image-layer" [style.width.%]="zoom()">
@@ -37,22 +44,24 @@
   </div>
   @if (selection(); as item) {
     @let fragments = fragmentsFor(item.id);
-    @if (!fragments.length) {
-      <p class="muted" role="status">Nessuna posizione verificabile per questa riga. Consulta l’originale a pagina intera.</p>
-    } @else {
-      <ul class="fragment-list" aria-label="Frammenti della riga">
-        @for (fragment of fragments; track fragment.id) {
-          @let fragmentMarks = marksFor(fragment);
-          <li><span>{{ fragment.rawText }}</span>
-            @if (fragment.pageIndex !== null) {
-              <button type="button" class="text-button" (click)="setPage(+fragment.pageIndex)">Pagina {{ +fragment.pageIndex + 1 }}</button>
-            }
-            <small>{{ positionLabel(fragmentMarks) }}</small>
-          </li>
-        }
-      </ul>
-    }
+    <div class="fragment-strip" role="status">
+      @if (!fragments.length) {
+        <span class="muted">Nessuna posizione verificabile per questa riga. Consulta l’originale a pagina intera.</span>
+      } @else {
+        <ul class="fragment-list" aria-label="Frammenti della riga">
+          @for (fragment of fragments; track fragment.id) {
+            @let fragmentMarks = marksFor(fragment);
+            <li><code>{{ fragment.rawText }}</code>
+              <span class="muted">{{ positionLabel(fragmentMarks) }}</span>
+              @if (fragment.pageIndex !== null && +fragment.pageIndex !== page()) {
+                <button type="button" class="text-button" (click)="setPage(+fragment.pageIndex)">Pagina {{ +fragment.pageIndex + 1 }}</button>
+              }
+            </li>
+          }
+        </ul>
+      }
+    </div>
   } @else if (extraction()) {
-    <p class="muted">Seleziona una riga o un riquadro sull’immagine per consultare i frammenti collegati.</p>
+    <p class="fragment-strip muted">Seleziona una riga o un riquadro sull’immagine.</p>
   }
 </section>
