@@ -1,5 +1,5 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, ElementRef, computed, inject, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, computed, inject, linkedSignal, signal, viewChild } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { NavigationEnd, PRIMARY_OUTLET, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { IonApp, IonContent, IonIcon } from '@ionic/angular';
@@ -83,7 +83,8 @@ export class App {
   });
   /** Scelta esplicita dell'utente fuori dalla revisione; durante la revisione la barra si comprime da sola. */
   private readonly userCollapsed = signal(false);
-  private readonly reviewCollapsed = signal(true);
+  // Reset on every entry into a review: a manual expansion lasts only for that review (S7).
+  private readonly reviewCollapsed = linkedSignal({ source: this.receiptDetail, computation: () => true });
   protected readonly collapsed = computed(() => this.receiptDetail() ? this.reviewCollapsed() : this.userCollapsed());
   protected readonly overlay = signal<'navigation' | 'account' | null>(null);
   protected readonly icons = {
