@@ -252,7 +252,8 @@ internal static class AiUsageEndpoints
         long? OutputTokens, long? TotalTokens, long? ReasoningTokens, long? CachedTokens, long? CacheWriteTokens, decimal? CostUsd,
         string CostStatus, string ProviderOutcome, string? ValidationOutcome, string? FinishReason, string? ErrorCode,
         DateTimeOffset StartedAt, DateTimeOffset? CompletedAt, int? LatencyMs, decimal? ReconciledCostUsd = null,
-        decimal? CostDiscrepancyUsd = null, string? DataPolicy = null);
+        decimal? CostDiscrepancyUsd = null, string? DataPolicy = null, int? MaxOutputTokensRequested = null, string? ReasoningRequested = null,
+        long? VisibleOutputTokens = null, bool? VisibleOutputMeasured = null);
     private sealed record CallsPage(CallDto[] Items, string? NextCursor);
 
     // ---- handlers ------------------------------------------------------------------------------------------------
@@ -379,7 +380,8 @@ internal static class AiUsageEndpoints
                 row.Id, row.OperationKind, row.OperationId, row.Attempt, row.Specialist, row.Provider, row.RequestedModel, row.ActualModel,
                 row.UpstreamProvider, row.ExternalGenerationId, row.InputTokens, row.OutputTokens, row.TotalTokens, row.ReasoningTokens,
                 row.CachedTokens, row.CacheWriteTokens, row.CostUsd, row.CostStatus, row.ProviderOutcome, row.ValidationOutcome,
-                row.FinishReason, row.ErrorCode, row.StartedAt, row.CompletedAt, row.LatencyMs, row.ReconciledCostUsd, row.DataPolicy
+                row.FinishReason, row.ErrorCode, row.StartedAt, row.CompletedAt, row.LatencyMs, row.ReconciledCostUsd, row.DataPolicy,
+                row.MaxOutputTokensRequested, row.ReasoningRequested, row.VisibleOutputTokens, row.VisibleOutputMeasured
             }).ToListAsync(token);
         var items = page.Take(limit).Select(row => new CallDto(row.Id, row.OperationKind.ToString(), row.OperationId, row.Attempt,
             row.Specialist.ToString(), row.Provider.ToString(), row.RequestedModel, row.ActualModel, row.UpstreamProvider,
@@ -387,7 +389,8 @@ internal static class AiUsageEndpoints
             row.CacheWriteTokens, row.CostUsd, row.CostStatus.ToString(), row.ProviderOutcome.ToString(), row.ValidationOutcome,
             row.FinishReason, row.ErrorCode, row.StartedAt, row.CompletedAt, row.LatencyMs, row.ReconciledCostUsd,
             row.CostStatus == AiCostStatus.Reported && row.CostUsd is { } local && row.ReconciledCostUsd is { } remote
-                ? Math.Abs(remote - local) > AiUsageRecorder.CostTolerance ? remote - local : 0m : null, row.DataPolicy)).ToArray();
+                ? Math.Abs(remote - local) > AiUsageRecorder.CostTolerance ? remote - local : 0m : null, row.DataPolicy,
+            row.MaxOutputTokensRequested, row.ReasoningRequested, row.VisibleOutputTokens, row.VisibleOutputMeasured)).ToArray();
         var next = page.Count > limit ? EncodeCursor(items[^1].StartedAt, items[^1].Id) : null;
         return TypedResults.Ok(new CallsPage(items, next));
     }

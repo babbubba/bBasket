@@ -23,21 +23,29 @@ internal sealed partial class OpenRouterProvider : IAiProvider
     private readonly HttpClient http;
     private readonly Func<AiProviderConnection?> connection;
     private readonly Func<string, bool> supportsTemperature;
+    private readonly Func<string, bool?> supportsReasoning;
+    private readonly Func<string, AiDataMode, CancellationToken, Task<bool>> endpointPreflight;
     private readonly ILogger logger;
 
     /// <param name="supportsTemperature">True only when the catalog declares the temperature parameter for the model; unknown omits it.</param>
-    public OpenRouterProvider(HttpClient http, string apiKey, Func<string, bool>? supportsTemperature = null)
-        : this(http, () => new AiProviderConnection(BaseUrl, apiKey, 0), supportsTemperature)
+    /// <param name="supportsReasoning">Catalog answer for the unified reasoning parameter: null = unknown (the pinned setting is still sent).</param>
+    /// <param name="endpointPreflight">Protected-mode check before sending: false = no compliant endpoint is known for the model, nothing is sent.</param>
+    public OpenRouterProvider(HttpClient http, string apiKey, Func<string, bool>? supportsTemperature = null,
+        Func<string, bool?>? supportsReasoning = null)
+        : this(http, () => new AiProviderConnection(BaseUrl, apiKey, 0), supportsTemperature, null, supportsReasoning)
     {
     }
 
     /// <param name="connection">Resolved at every call from the current settings (ADR-34); null = not configured.</param>
     /// <param name="logger">Receives the sanitized reason of a refused call (issue #2); the message never enters the result.</param>
     internal OpenRouterProvider(HttpClient http, Func<AiProviderConnection?> connection, Func<string, bool>? supportsTemperature = null,
-        ILogger? logger = null)
+        ILogger? logger = null, Func<string, bool?>? supportsReasoning = null,
+        Func<string, AiDataMode, CancellationToken, Task<bool>>? endpointPreflight = null)
     {
         this.http = http;
         this.connection = connection;
+        this.supportsReasoning = supportsReasoning ?? (_ => null);
+        this.endpointPreflight = endpointPreflight ?? ((_, _, _) => Task.FromResult(true));
         this.supportsTemperature = supportsTemperature ?? (_ => false);
         this.logger = logger ?? NullLogger.Instance;
     }
@@ -54,6 +62,12 @@ internal sealed partial class OpenRouterProvider : IAiProvider
         var policy = AiDataModes.Name(current.DataMode);
         try
         {
+            // Protected mode: when the public ZDR list shows no zero-data-retention endpoint for the model, refuse before sending anything
+            // (nothing leaves the process, nothing falls back). Unknown = send; OpenRouter's own routing stays the authority.
+            if (!await endpointPreflight(request.Pin.ServerModelId, current.DataMode, cancellationToken))
+            {
+                return AiProviderResult.Failed(new AiFailure(AiFailureCode.NoCompliantEndpoint, Detail: "preflight no_zdr_endpoint"));
+            }
             using var message = new HttpRequestMessage(HttpMethod.Post, current.BaseUrl + "/chat/completions")
             {
                 Content = new ByteArrayContent(Encoding.UTF8.GetBytes(BuildBody(request, current.DataMode).ToJsonString()))
@@ -125,6 +139,7 @@ internal sealed partial class OpenRouterProvider : IAiProvider
             ["max_tokens"] = request.MaxOutputTokens
         };
         if (supportsTemperature(request.Pin.ServerModelId)) body["temperature"] = 0;
+        if (ReasoningBody(request.Pin) is { } reasoning) body["reasoning"] = reasoning;
         if (!plainText)
         {
             body["response_format"] = request.Pin.StructuredOutput
@@ -153,6 +168,28 @@ internal sealed partial class OpenRouterProvider : IAiProvider
             ["allow_fallbacks"] = false
         };
         return body;
+    }
+
+    /// <summary>
+    /// The unified <c>reasoning</c> object for the pinned setting (null = send no reasoning key). Off = <c>{"enabled":false}</c>, only when
+    /// the model accepts the parameter (a model without reasoning gets nothing); Effort = <c>{"effort":e}</c>; Budget = <c>{"max_tokens":n}</c>.
+    /// ModelDefault and legacy revisions (no setting) send nothing. <c>exclude</c> is never used: it hides reasoning, it does not turn it off.
+    /// </summary>
+    internal JsonObject? ReasoningBody(AiModelPin pin)
+    {
+        var setting = pin.Reasoning;
+        if (setting is null) return null;
+        switch (setting.Mode)
+        {
+            case AiReasoningMode.Off:
+                return supportsReasoning(pin.ServerModelId) == false ? null : new JsonObject { ["enabled"] = false };
+            case AiReasoningMode.Effort when !string.IsNullOrEmpty(setting.Effort):
+                return new JsonObject { ["effort"] = setting.Effort };
+            case AiReasoningMode.Budget when setting.MaxTokens is { } tokens:
+                return new JsonObject { ["max_tokens"] = tokens };
+            default:
+                return null;
+        }
     }
 
     internal static AiProviderResult Parse(string requestedModel, int status, RetryConditionHeaderValue? retryAfter, byte[] body)
@@ -197,7 +234,13 @@ internal sealed partial class OpenRouterProvider : IAiProvider
             var message = choice.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.Object ? m : default;
             var hasToolCalls = message.ValueKind == JsonValueKind.Object && message.TryGetProperty("tool_calls", out var calls) &&
                 calls.ValueKind == JsonValueKind.Array && calls.GetArrayLength() > 0;
-            if (finish == "length") return AiProviderResult.Failed(new AiFailure(AiFailureCode.Truncated), inputTokens, outputTokens, usage);
+            if (finish == "length")
+            {
+                // The budget ran out. With no visible answer and reasoning tokens spent, the model was still thinking: say so.
+                var thinkingOnly = string.IsNullOrWhiteSpace(ReadContent(message)) && usage.ReasoningTokens is > 0;
+                return AiProviderResult.Failed(new AiFailure(thinkingOnly ? AiFailureCode.ReasoningBudgetExhausted : AiFailureCode.Truncated),
+                    inputTokens, outputTokens, usage);
+            }
             if (hasToolCalls || finish == "tool_calls")
                 return AiProviderResult.Failed(new AiFailure(AiFailureCode.UnsupportedCapability), inputTokens, outputTokens, usage);
             if (finish == "error")
