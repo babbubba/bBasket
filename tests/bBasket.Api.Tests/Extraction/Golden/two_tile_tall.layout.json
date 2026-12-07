@@ -263,5 +263,11 @@
     }
   ],
   "Incomplete": false,
-  "TileCount": 2
+  "TileCount": 2,
+  "Tiling": {
+    "Version": "tiles-v2",
+    "Cuts": [
+      "fixed:no-rows"
+    ]
+  }
 }

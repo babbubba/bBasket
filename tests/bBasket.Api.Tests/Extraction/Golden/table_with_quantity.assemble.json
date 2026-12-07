@@ -254,5 +254,5 @@
       "Reason": "UnusedAmountInCitedRows"
     }
   ],
-  "SpatialRule": "spatial-v2"
+  "SpatialRule": "spatial-v3"
 }
