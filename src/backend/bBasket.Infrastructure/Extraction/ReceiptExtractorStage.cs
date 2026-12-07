@@ -3,6 +3,7 @@ using System.Text.Json;
 using bBasket.Infrastructure.Aliases;
 using bBasket.Infrastructure.Ai;
 using bBasket.Infrastructure.Diagnostics;
+using bBasket.Infrastructure.Imaging;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Resolution;
@@ -123,7 +124,8 @@ internal static class ReceiptTranscriberContract
 }
 
 internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope scope, IObjectStorage objects,
-    IReceiptExtractor extractor, ProcessingJobStore jobs, ReceiptExtractionBudget budget) : IReceiptProcessingStage
+    IReceiptExtractor extractor, ProcessingJobStore jobs, ReceiptExtractionBudget budget, ReceiptPageNormalizer? normalizer = null)
+    : IReceiptProcessingStage
 {
     public async Task<ProcessingResult> ExecuteAsync(ProcessingExecution execution, CancellationToken cancellationToken)
     {
@@ -131,38 +133,44 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         var ct = cancellationToken;
         var images = await db.ReceiptImages.AsNoTracking().Where(row => row.DraftId == execution.DraftId)
             .OrderBy(row => row.PageIndex).ToArrayAsync(ct);
+        // G4 hook (contract C), the only one: before tiling, a page may be transcribed from its normalized derivative instead of
+        // the current one. Everything stored below stays in the space of the current derivative (see Stored).
+        var pages = new List<TranscriptionPage>(images.Length);
+        foreach (var image in images)
+            pages.Add(normalizer is null ? new TranscriptionPage(image, image.Data) : await normalizer.ResolveAsync(execution.WorkspaceId, image, ct));
         var checkpoints = (await db.ReceiptExtractionSegments.AsNoTracking().Where(row => row.JobId == execution.JobId)
             .ToArrayAsync(ct)).ToDictionary(row => (row.PageIndex, row.SegmentIndex));
         var observed = new List<ReceiptSegmentObservation>();
 
         // The segmentation is known only here: fix the job budget once (never raised afterwards), then spend within it.
         // A tall segment is transcribed in several tiles, so segments differ in cost.
-        var tiles = images.SelectMany(image => ReceiptExtractionTiles.Plan(image)
-            .Select(segment => budget.TilesFor(image.Data.DerivedWidth, segment.Height))).ToArray();
+        var tiles = pages.SelectMany(page => Plan(page)
+            .Select(segment => budget.TilesFor(page.Source.DerivedWidth, segment.Height))).ToArray();
         if (await jobs.FixCallBudgetAsync(execution, budget.BudgetFor(tiles), ct) is not { } callBudget)
             return new ProcessingResult(ProcessingOutcome.Failed);
         var affordable = budget.AffordableSegments(tiles, callBudget);
         // The resolution reserve belongs to the routing step: extraction retries never spend it.
         var remaining = callBudget - budget.ResolutionCalls - execution.CallsUsed;
         var ordinal = 0;
-        foreach (var image in images)
+        foreach (var page in pages)
         {
-            byte[]? derived = null;
-            foreach (var geometry in ReceiptExtractionTiles.Plan(image))
+            var derived = page.SourceBytes;
+            foreach (var geometry in Plan(page))
             {
                 ct.ThrowIfCancellationRequested();
+                var stored = Stored(page, geometry);
                 var withinCap = ordinal++ < affordable;
                 if (checkpoints.TryGetValue((geometry.PageIndex, geometry.SegmentIndex), out var saved))
                 {
                     var checkpoint = JsonSerializer.Deserialize<ReceiptSegmentObservation>(saved.ParsedJson, JsonSerializerOptions.Web);
-                    observed.Add(checkpoint?.Geometry == geometry ? checkpoint : new ReceiptSegmentObservation(geometry, null, "CheckpointMismatch"));
+                    observed.Add(checkpoint?.Geometry == stored ? checkpoint : new ReceiptSegmentObservation(stored, null, "CheckpointMismatch"));
                     continue;
                 }
                 // Segments beyond the cap, or left without budget, are kept as an observation the review turns into an anomaly.
-                var calls = budget.CallsFor(budget.TilesFor(image.Data.DerivedWidth, geometry.Height));
+                var calls = budget.CallsFor(budget.TilesFor(page.Source.DerivedWidth, geometry.Height));
                 if (!withinCap || remaining < calls)
                 {
-                    observed.Add(new ReceiptSegmentObservation(geometry, null, "BudgetExceeded"));
+                    observed.Add(new ReceiptSegmentObservation(stored, null, "BudgetExceeded"));
                     continue;
                 }
 
@@ -171,10 +179,10 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                 {
                     if (derived is null)
                     {
-                        await using var source = objects.OpenRead(execution.WorkspaceId, image.Data.DerivedKey);
-                        derived = await ReceiptExtractionTiles.ReadDerivedAsync(source, image.Data.DerivedSha256, ct);
+                        await using var source = objects.OpenRead(execution.WorkspaceId, page.Source.DerivedKey);
+                        derived = await ReceiptExtractionTiles.ReadDerivedAsync(source, page.Source.DerivedSha256, ct);
                     }
-                    var bytes = ReceiptExtractionTiles.Crop(derived, image.Data, geometry);
+                    var bytes = ReceiptExtractionTiles.Crop(derived, page.Source, geometry);
                     var prompt = string.Create(CultureInfo.InvariantCulture, $"Current pageIndex={geometry.PageIndex}; segmentId={geometry.Id}. ") +
                         "Use this pageIndex and segmentId for all fragments. Include this page in coverage if readable.";
                     remaining -= calls;
@@ -182,19 +190,19 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     ct.ThrowIfCancellationRequested();
                     if (result.Failure is { Transient: true } error)
                     {
-                        observed.Add(new ReceiptSegmentObservation(geometry, null, error.Code.ToString()));
-                        var unprocessed = images.SelectMany(ReceiptExtractionTiles.Plan).Where(planned =>
-                            planned.PageIndex > geometry.PageIndex || planned.PageIndex == geometry.PageIndex &&
-                            planned.SegmentIndex > geometry.SegmentIndex);
-                        observed.AddRange(unprocessed.Select(planned => new ReceiptSegmentObservation(planned, null, "NotProcessed")));
+                        observed.Add(new ReceiptSegmentObservation(stored, null, error.Code.ToString()));
+                        var unprocessed = pages.SelectMany(other => Plan(other).Select(planned => (Planned: planned, Stored: Stored(other, planned))))
+                            .Where(item => item.Planned.PageIndex > geometry.PageIndex || item.Planned.PageIndex == geometry.PageIndex &&
+                                item.Planned.SegmentIndex > geometry.SegmentIndex);
+                        observed.AddRange(unprocessed.Select(item => new ReceiptSegmentObservation(item.Stored, null, "NotProcessed")));
                         return new ProcessingResult(ProcessingOutcome.TransientFailure, error.RetryAfter,
                             new ReceiptExtractionOutput(observed, false));
                     }
-                    observation = Classify(geometry, result);
+                    observation = ToStored(page, Classify(geometry, result), stored);
                 }
                 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ReceiptStorageException)
                 {
-                    observation = new ReceiptSegmentObservation(geometry, null, "DerivedImageUnavailable");
+                    observation = new ReceiptSegmentObservation(stored, null, "DerivedImageUnavailable");
                 }
 
                 if (!await jobs.RecordExtractionSegmentAsync(execution, observation, ct))
@@ -209,6 +217,36 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         return new ProcessingResult(hasObservation ? ProcessingOutcome.Succeeded : ProcessingOutcome.Failed,
             Extraction: new ReceiptExtractionOutput(observed, observed.Count > 0 && observed.All(item => item.Error is null)), Error: cause);
     }
+
+    /// <summary>Segments of the image that is transcribed (the normalized derivative when the page geometry is Applied).</summary>
+    private static IReadOnlyList<ReceiptSegmentGeometry> Plan(TranscriptionPage page)
+        => ReceiptExtractionTiles.Plan(page.Normalized ? new ReceiptImage
+        {
+            Id = page.Image.Id, WorkspaceId = page.Image.WorkspaceId, ReceiptId = page.Image.ReceiptId, DraftId = page.Image.DraftId,
+            PageIndex = page.Image.PageIndex, Data = page.Source
+        } : page.Image);
+
+    /// <summary>
+    /// The segment geometry that is stored (checkpoint, observation, review): the planned one for a page read from its current
+    /// derivative, the derivative band containing the normalized segment otherwise (contract C, G4: persisted evidence always
+    /// stays in the space of the current derivative).
+    /// </summary>
+    private static ReceiptSegmentGeometry Stored(TranscriptionPage page, ReceiptSegmentGeometry planned)
+        => page.ToDerivative is { } toDerivative
+            ? NormalizedSegmentMapper.DerivativeBand(planned, page.Source.DerivedWidth, page.Image.Data.DerivedWidth,
+                page.Image.Data.DerivedHeight, toDerivative)
+            : planned;
+
+    private static ReceiptSegmentObservation ToStored(TranscriptionPage page, ReceiptSegmentObservation observation,
+        ReceiptSegmentGeometry stored)
+        => page.ToDerivative is { } toDerivative && observation.Value is { } value
+            ? observation with
+            {
+                Geometry = stored,
+                Value = NormalizedSegmentMapper.ToBand(value, observation.Geometry, page.Source.DerivedWidth, stored,
+                    page.Image.Data.DerivedWidth, toDerivative)
+            }
+            : observation with { Geometry = stored };
 
     private static ReceiptSegmentObservation Classify(ReceiptSegmentGeometry geometry, AiResult<AiReceiptExtraction> result)
     {
@@ -280,6 +318,8 @@ public static class ReceiptExtractionRegistration
         services.AddOptions<AliasResolverOptions>();
         services.TryAddScoped<AliasResolver>();
         services.AddScoped<StoreResolver>();
+        // G4 (ADR-37): page geometry before tiling; Imaging:Normalization:Enabled=false is the rollback switch.
+        services.AddReceiptNormalization(configuration);
         services.AddScoped<ReceiptExtractorStage>();
         services.AddScoped<ReceiptResolutionStage>();
         services.AddScoped<IReceiptProcessingStage, ReceiptPipelineStage>();

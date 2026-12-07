@@ -1,0 +1,156 @@
+using System.Diagnostics;
+using System.Text.Json;
+using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using Npgsql;
+using SkiaSharp;
+
+namespace bBasket.Infrastructure.Imaging;
+
+/// <summary>
+/// A page as the extraction stage transcribes it. <see cref="Source"/> is the image data tiling reads: the stored derivative, or
+/// the normalized derivative when the page geometry is Applied (same original, same EXIF origin, other key, hash and size).
+/// </summary>
+public sealed record TranscriptionPage(ReceiptImage Image, ReceiptImageData Source, Homography? ToDerivative = null,
+    string? GeometryVersion = null, byte[]? SourceBytes = null)
+{
+    public bool Normalized => ToDerivative is not null;
+}
+
+/// <summary>
+/// The single G4 hook before tiling: resolves, and computes once per derivative content and geometry version, the page geometry.
+/// Never writes the original or the current derivative; the normalized derivative is a new private object of the workspace,
+/// stored only when the geometry is Applied. Any failure (storage, decoding, native analysis) leaves the page on the current
+/// derivative: preprocessing can never fail or block an extraction.
+/// </summary>
+public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage objects, IReceiptGeometryAnalyzer analyzer,
+    ReceiptNormalizationOptions options, TimeProvider time, ILogger<ReceiptPageNormalizer> logger)
+{
+    /// <summary>JPEG quality of the normalized derivative: the same as the current derivative.</summary>
+    internal const int JpegQuality = 90;
+
+    public async Task<TranscriptionPage> ResolveAsync(Guid workspaceId, ReceiptImage image, CancellationToken ct)
+    {
+        var unchanged = new TranscriptionPage(image, image.Data);
+        if (!options.Enabled) return unchanged;
+        try
+        {
+            var record = await FindAsync(image.Data.DerivedSha256, ct) ?? await AnalyzeAsync(workspaceId, image.Data, ct);
+            if (record is not { Status: PageGeometryStatus.Applied }) return unchanged;
+            // Read and hash-check the normalized object now: a missing or altered one falls back to the current derivative
+            // before the segmentation is fixed, instead of failing the page later.
+            var page = Page(image, record);
+            await using var source = objects.OpenRead(workspaceId, page.Source.DerivedKey);
+            return page with { SourceBytes = await ReceiptExtractionTiles.ReadDerivedAsync(source, page.Source.DerivedSha256, ct) };
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            // Never content: ids and the exception type only. Nothing is stored, so a later run analyzes the page again.
+            logger.LogWarning("Page geometry of image {ImageId} unavailable ({Type}): the current derivative is used.", image.Id,
+                exception.GetType().Name);
+            return unchanged;
+        }
+    }
+
+    private static TranscriptionPage Page(ReceiptImage image, ReceiptPageGeometryRecord record)
+        => new(image, image.Data with
+        {
+            DerivedKey = record.NormalizedKey!.Value, DerivedSha256 = record.NormalizedSha256!,
+            DerivedWidth = record.NormalizedWidth!.Value, DerivedHeight = record.NormalizedHeight!.Value
+        }, Homography.FromArray(record.ToDerivative!), record.GeometryVersion);
+
+    private Task<ReceiptPageGeometryRecord?> FindAsync(string derivedSha256, CancellationToken ct)
+        => db.ReceiptPageGeometries.AsNoTracking().SingleOrDefaultAsync(row => row.DerivedSha256 == derivedSha256 &&
+            row.GeometryVersion == PageGeometry.CurrentVersion, ct);
+
+    private async Task<ReceiptPageGeometryRecord?> AnalyzeAsync(Guid workspaceId, ReceiptImageData data, CancellationToken ct)
+    {
+        byte[] derived;
+        await using (var source = objects.OpenRead(workspaceId, data.DerivedKey))
+            derived = await ReceiptExtractionTiles.ReadDerivedAsync(source, data.DerivedSha256, ct);
+        // The derivative is our own JPEG (hash-checked above), decoded by SkiaSharp: OpenCV never sees encoded bytes (ADR-37).
+        using var bitmap = SKBitmap.Decode(derived) ?? throw new InvalidDataException("Unreadable derivative.");
+        if (bitmap.Width != data.DerivedWidth || bitmap.Height != data.DerivedHeight)
+            throw new InvalidDataException("Derivative dimensions do not match the stored metadata.");
+        var clock = Stopwatch.StartNew();
+        using var analysis = analyzer.Analyze(bitmap);
+        var geometry = analysis.Geometry;
+        logger.LogInformation("Page geometry {Version} of derivative {Width}x{Height}: {Status} {Reason} in {Elapsed} ms.",
+            geometry.Version, geometry.DerivativeWidth, geometry.DerivativeHeight, geometry.Status, geometry.Reason ?? "-",
+            clock.ElapsedMilliseconds);
+        var record = new ReceiptPageGeometryRecord
+        {
+            Id = Guid.NewGuid(), WorkspaceId = workspaceId, DerivedSha256 = data.DerivedSha256, GeometryVersion = geometry.Version,
+            Status = geometry.Status, Reason = geometry.Reason, DerivativeWidth = geometry.DerivativeWidth,
+            DerivativeHeight = geometry.DerivativeHeight,
+            DetailsJson = JsonSerializer.Serialize(new PageGeometryDetails(geometry.Crop, geometry.Metrics), JsonSerializerOptions.Web),
+            CreatedAt = time.GetUtcNow()
+        };
+        if (geometry.Status != PageGeometryStatus.Applied || analysis.Normalized is not { } normalized)
+            return await InsertAsync(record, null, ct);
+
+        using var encoded = normalized.Encode(SKEncodedImageFormat.Jpeg, JpegQuality)
+                            ?? throw new InvalidDataException("Unable to encode the normalized derivative.");
+        using var pending = await objects.StageAsync(workspaceId, encoded.AsStream(), ReceiptImageLimits.MaxImageBytes, ct);
+        record.NormalizedKey = pending.Key;
+        record.NormalizedSha256 = pending.Sha256;
+        record.NormalizedBytes = pending.Bytes;
+        record.NormalizedWidth = geometry.NormalizedWidth;
+        record.NormalizedHeight = geometry.NormalizedHeight;
+        record.ToNormalized = geometry.ToNormalized;
+        record.ToDerivative = geometry.ToDerivative;
+        pending.Promote();
+        return await InsertAsync(record, pending, ct);
+    }
+
+    private async Task<ReceiptPageGeometryRecord?> InsertAsync(ReceiptPageGeometryRecord record, IPendingObject? stored,
+        CancellationToken ct)
+    {
+        db.ReceiptPageGeometries.Add(record);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            return record;
+        }
+        catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
+        {
+            // Another run stored the same geometry first: keep that one (deterministic, same result) and drop our object.
+            if (stored is not null) DeleteQuietly(record.WorkspaceId, stored.Key);
+            return await FindAsync(record.DerivedSha256, ct);
+        }
+        catch
+        {
+            if (stored is not null) DeleteQuietly(record.WorkspaceId, stored.Key);
+            throw;
+        }
+        finally
+        {
+            db.Entry(record).State = EntityState.Detached;
+        }
+    }
+
+    private void DeleteQuietly(Guid workspaceId, Guid key)
+    {
+        try { objects.Delete(new StoredObject(workspaceId, key, Temporary: false)); }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) { /* the sweep removes it later */ }
+    }
+}
+
+public static class ReceiptNormalizationRegistration
+{
+    public static IServiceCollection AddReceiptNormalization(this IServiceCollection services, IConfiguration? configuration)
+    {
+        var options = ReceiptNormalizationOptions.From(configuration);
+        services.AddSingleton(options);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<IReceiptGeometryAnalyzer>(new OpenCvReceiptGeometryAnalyzer(options));
+        services.AddScoped<ReceiptPageNormalizer>();
+        return services;
+    }
+}

@@ -742,6 +742,115 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("bBasket.Infrastructure.Imaging.ReceiptPageGeometryRecord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("DerivativeHeight")
+                        .HasColumnType("integer")
+                        .HasColumnName("derivative_height");
+
+                    b.Property<int>("DerivativeWidth")
+                        .HasColumnType("integer")
+                        .HasColumnName("derivative_width");
+
+                    b.Property<string>("DerivedSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("derived_sha256");
+
+                    b.Property<string>("DetailsJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("details_json");
+
+                    b.Property<string>("GeometryVersion")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("geometry_version");
+
+                    b.Property<long?>("NormalizedBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("normalized_bytes");
+
+                    b.Property<int?>("NormalizedHeight")
+                        .HasColumnType("integer")
+                        .HasColumnName("normalized_height");
+
+                    b.Property<Guid?>("NormalizedKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("normalized_key");
+
+                    b.Property<string>("NormalizedSha256")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("normalized_sha256");
+
+                    b.Property<int?>("NormalizedWidth")
+                        .HasColumnType("integer")
+                        .HasColumnName("normalized_width");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(48)
+                        .HasColumnType("character varying(48)")
+                        .HasColumnName("reason");
+
+                    b.Property<string>("RowDetectorVersion")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("row_detector_version");
+
+                    b.Property<string>("RowsJson")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("rows_json");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(12)
+                        .HasColumnType("character varying(12)")
+                        .HasColumnName("status");
+
+                    b.PrimitiveCollection<double[]>("ToDerivative")
+                        .HasColumnType("double precision[]")
+                        .HasColumnName("to_derivative");
+
+                    b.PrimitiveCollection<double[]>("ToNormalized")
+                        .HasColumnType("double precision[]")
+                        .HasColumnName("to_normalized");
+
+                    b.Property<Guid>("WorkspaceId")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("workspace_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkspaceId", "NormalizedKey")
+                        .IsUnique()
+                        .HasFilter("normalized_key IS NOT NULL");
+
+                    b.HasIndex("WorkspaceId", "DerivedSha256", "GeometryVersion")
+                        .IsUnique();
+
+                    b.ToTable("receipt_page_geometries", "personal", t =>
+                        {
+                            t.HasCheckConstraint("ck_receipt_page_geometry_applied", "(status = 'Applied' AND reason IS NULL AND normalized_key IS NOT NULL AND normalized_sha256 IS NOT NULL\n    AND normalized_bytes > 0 AND normalized_width > 0 AND normalized_height > 0\n    AND cardinality(to_normalized) = 9 AND cardinality(to_derivative) = 9)\nOR (status <> 'Applied' AND reason IS NOT NULL AND normalized_key IS NULL AND normalized_sha256 IS NULL\n    AND normalized_bytes IS NULL AND normalized_width IS NULL AND normalized_height IS NULL\n    AND to_normalized IS NULL AND to_derivative IS NULL)");
+
+                            t.HasCheckConstraint("ck_receipt_page_geometry_size", "derivative_width > 0 AND derivative_height > 0");
+
+                            t.HasCheckConstraint("ck_receipt_page_geometry_status", "status IN ('Applied', 'Skipped', 'Rejected')");
+                        });
+                });
+
             modelBuilder.Entity("bBasket.Infrastructure.NutritionExtraction.NutritionJob", b =>
                 {
                     b.Property<Guid>("Id")

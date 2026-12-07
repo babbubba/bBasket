@@ -1,12 +1,13 @@
 using System.Data;
 using System.Text.Json;
+using bBasket.Infrastructure.Imaging;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 
 namespace bBasket.Api.Receipts;
 
-internal sealed class ReceiptHistory(BasketDbContext db)
+internal sealed class ReceiptHistory(BasketDbContext db, ReceiptNormalizationOptions? normalization = null)
 {
     internal static IQueryable<ReceiptRevision> ActiveRevisions(BasketDbContext db) =>
         from receipt in db.Receipts.AsNoTracking()
@@ -76,11 +77,12 @@ internal sealed class ReceiptHistory(BasketDbContext db)
         var snapshot = await ReceiptSnapshot.ReadAsync(db, receiptId, revisionId, published: true, ct);
         var lineage = await db.ReceiptLineage.AsNoTracking().Where(row => row.ReceiptId == receiptId && row.RevisionId == revisionId)
             .OrderBy(row => row.OldLineIdentityId).ThenBy(row => row.NewLineIdentityId).ToArrayAsync(ct);
-        var images = revision.PublishedFromDraftId is { } origin
+        var stored = revision.PublishedFromDraftId is { } origin
             ? await db.ReceiptImages.AsNoTracking().Where(row => row.ReceiptId == receiptId && row.DraftId == origin)
-                .OrderBy(row => row.PageIndex).Select(row => new { row.Id, row.PageIndex, row.Data.MimeType, row.Data.Bytes })
-                .Select(row => new ReceiptImageView(row.Id, row.PageIndex, row.MimeType, row.Bytes,
-                    "/api/v1/receipt-images/" + row.Id)).ToArrayAsync(ct) : [];
+                .OrderBy(row => row.PageIndex).Select(row => new { row.Id, row.PageIndex, row.Data.MimeType, row.Data.Bytes, row.Data.DerivedSha256 })
+                .ToArrayAsync(ct) : [];
+        var images = await ReceiptNormalizedImages.AttachAsync(db, normalization, stored.Select(row => (new ReceiptImageView(row.Id,
+            row.PageIndex, row.MimeType, row.Bytes, "/api/v1/receipt-images/" + row.Id), row.DerivedSha256)).ToArray(), ct);
         var header = new ReceiptHeaderInput(revision.StoreId, revision.MerchantName, revision.MerchantAddress,
             revision.MerchantVatNumber, revision.ReceiptNumber, revision.PurchaseDate, revision.PurchaseTime,
             revision.TimeZone, revision.Currency, ReceiptInput.Format(revision.DeclaredTotal, 2));
