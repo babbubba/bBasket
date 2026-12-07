@@ -1,9 +1,11 @@
 :host { display: block; min-width: 0; }
 
 /* Barra della pagina (44 px): sostituisce intestazione, schede di versione, banner e azioni in fondo alla pagina. */
-.page-bar { display: flex; align-items: center; gap: var(--space-2); min-height: 2.75rem; min-width: 0; }
-.page-bar h1 { min-width: 0; margin: 0; overflow: hidden; font-size: 1.125rem; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
+/* La barra va a capo invece di debordare: «Foto» e «Altro» restano sempre raggiungibili (ion-content nasconde l'overflow). */
+.page-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem var(--space-2); min-height: 2.75rem; min-width: 0; }
+.page-bar h1 { flex: 1 1 4rem; min-width: 3rem; margin: 0; overflow: hidden; font-size: 1.125rem; font-weight: 700; white-space: nowrap; text-overflow: ellipsis; }
 .page-bar .badge { flex: none; white-space: nowrap; }
+.status-short { display: none; }
 .version-tabs { display: inline-flex; flex: none; border: 1px solid var(--color-border); border-radius: var(--radius-sm); overflow: hidden; background: var(--color-surface); }
 .version-tabs button {
   min-height: 1.875rem;
@@ -331,6 +333,7 @@ details.secondary > summary {
 
 /* Tablet e smartphone: pagina che scorre, barra della revisione sotto l'header. */
 @media (max-width: 63.99rem) {
+  .version-tabs { order: 2; }
   .review-items { --lines-sticky-top: var(--review-toolbar-h, 0px); }
 }
 
@@ -338,7 +341,12 @@ details.secondary > summary {
 @media (max-width: 47.99rem) {
   .page-bar { gap: var(--space-1); }
   .page-bar h1 { font-size: 1rem; }
-  .page-bar > .badge:not(.read-flag), .read-flag-text { display: none; }
+  /* Stato breve, flag di lettura e «Foto» solo icona: il nome completo resta nel testo nascosto o nell'aria-label. */
+  .status-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .status-short { display: inline; }
+  .read-flag-text, .bar-label { display: none; }
+  .bar-button { padding-inline: .375rem; }
+  .version-tabs button { padding-inline: .5rem; }
   .review-editor { border-inline: 0; border-radius: 0; }
   .review-toolbar { border-radius: 0; }
   .tb-row { flex-wrap: nowrap; gap: var(--space-2); padding-inline: .5rem; }

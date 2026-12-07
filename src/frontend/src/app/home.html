@@ -7,7 +7,7 @@
       <receipt-detail [receiptId]="receiptId" [initialJobId]="query().get('job')" [section]="query().get('sezione')">
         <button pageBack class="btn btn-tertiary back-button" type="button" aria-label="Torna agli scontrini" (click)="back()">
           <ion-icon [icon]="icons.chevronBackOutline" aria-hidden="true" />
-          Scontrini
+          <span class="back-label">Scontrini</span>
         </button>
       </receipt-detail>
     }

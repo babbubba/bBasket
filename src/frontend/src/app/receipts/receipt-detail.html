@@ -2,7 +2,10 @@
 <div class="page-bar">
   <ng-content select="[pageBack]" />
   @if (document(); as item) {
-    <span class="badge" [class.badge-error]="failedView() && item.data.workingDraftId" [class.badge-warning]="item.data.workingDraftId && !failedView()" [class.badge-success]="item.data.status !== 'Voided' && !item.data.workingDraftId && item.data.publishedRevisionId">{{ item.data.status === 'Voided' ? 'Annullato' : failedView() && item.data.workingDraftId ? 'Estrazione non riuscita' : item.data.workingDraftId ? 'Bozza aperta' : item.data.publishedRevisionId ? 'Confermato' : 'Senza bozza' }}</span>
+    @let status = documentStatus();
+    <span class="badge status-badge" [class.badge-error]="status.tone === 'error'" [class.badge-warning]="status.tone === 'warning'"
+      [class.badge-success]="status.tone === 'success'"><span class="status-long">{{ status.text }}</span><span class="status-short"
+      aria-hidden="true">{{ status.short }}</span></span>
     <h1>{{ publication()?.header?.merchantName || header()?.merchantName || 'Scontrino' }}</h1>
     @if (item.data.publishedRevisionId) {
       <nav class="version-tabs" aria-label="Versioni dello scontrino">
@@ -13,14 +16,15 @@
     }
     @if (tab() === 'draft' && workspaceShown() && (incomplete() || extractionFailed())) {
       <button class="badge badge-warning read-flag" type="button" aria-controls="read-note" [attr.aria-expanded]="readNoteOpen()"
-        (click)="readNoteOpen.set(!readNoteOpen())">
+        [attr.aria-label]="incomplete() ? 'Lettura incompleta' : 'Estrazione non riuscita'" (click)="readNoteOpen.set(!readNoteOpen())">
         <span aria-hidden="true">⚠</span> <span class="read-flag-text">{{ incomplete() ? 'Lettura incompleta' : 'Estrazione non riuscita' }}</span>
       </button>
     }
     <span class="page-spacer"></span>
     @if (workspaceShown() && !wideReview() && ((tab() === 'draft' && draft()?.data?.images?.length) || (tab() === 'published' && publication()?.images?.length))) {
-      <button class="bar-button photo-trigger" type="button" aria-haspopup="dialog" aria-controls="review-original" (click)="openPhoto()">
-        <ion-icon [icon]="icons.imageOutline" aria-hidden="true" /> Foto
+      <button class="bar-button photo-trigger" type="button" aria-haspopup="dialog" aria-controls="review-original"
+        aria-label="Foto dello scontrino" (click)="openPhoto()">
+        <ion-icon [icon]="icons.imageOutline" aria-hidden="true" /> <span class="bar-label">Foto</span>
       </button>
     }
     @if (lifecycle()) {

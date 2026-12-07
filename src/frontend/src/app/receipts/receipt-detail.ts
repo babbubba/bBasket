@@ -405,6 +405,15 @@ export class ReceiptDetail implements OnInit {
   protected readonly workspaceShown = computed(() => this.tab() === 'draft'
     ? !!this.draft() && this.draft()?.data.status !== 'Processing' && !this.failedView() && !!this.header()
     : this.tab() === 'published' && !!this.publication());
+  /** Stato dello scontrino nella barra della pagina: testo completo e forma breve per lo smartphone. */
+  protected readonly documentStatus = computed(() => {
+    const data = this.document()?.data;
+    if (data?.status === 'Voided') return { text: 'Annullato', short: 'Annullato', tone: null };
+    if (data?.workingDraftId && this.failedView()) return { text: 'Estrazione non riuscita', short: 'Errore', tone: 'error' };
+    if (data?.workingDraftId) return { text: 'Bozza aperta', short: 'Bozza', tone: 'warning' };
+    if (data?.publishedRevisionId) return { text: 'Confermato', short: 'Confermato', tone: 'success' };
+    return { text: 'Senza bozza', short: 'Senza bozza', tone: null };
+  });
   /** Le azioni sullo scontrino del menu «Altro» (stesse condizioni della sezione in fondo alla pagina). */
   protected readonly lifecycle = computed(() => !!this.document()?.data.status && this.document()?.data.status !== 'Voided');
   /** Stato della bozza rispetto alla conferma: lo stesso testo del vecchio piede, ora nel popover e come descrizione di «Conferma». */
