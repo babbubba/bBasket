@@ -34,6 +34,10 @@ services:
 
   api:
     image: bbasket-api:local
+    # Optional private AI profile (Ai__Mode, Ai__Sparky__*): without the file the API keeps the built-in fake provider.
+    env_file:
+      - path: ${BBASKET_PRIVATE_DIR:-.local-dev}/ai.env
+        required: false
     environment:
       BBASKET_CONFIG_DIRECTORY: /run/secrets
       Auth__PublicOrigin: ${BBASKET_PUBLIC_ORIGIN:-https://localhost:${BBASKET_HTTPS_PORT:-8443}}
