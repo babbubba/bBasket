@@ -1,4 +1,39 @@
-# Ultimo checkpoint — demo bStation su Sparky reale (provider llama.cpp riattivato)
+# Ultimo checkpoint — reasoning per specialista e prova controllata Qwen3.8 Flash (OR12)
+
+**OR12 (2026-12-07, su `dev` `87cad9f`, pushato; demo aggiornata):** corretta la regressione della revisione AI 6 ([report](../evidence/20261207-OR-extractor-regression.md)). Causa: su OpenRouter il ragionamento di `qwen/qwen3.8-flash` era attivo di default e consumava tutti i 4096 token del contratto. Interventi P1–P7 approvati:
+
+- **Reasoning e budget per specialista:** versionati nella revisione AI (`Off`/`Effort`/`Budget`/`ModelDefault`; `null` = revisione precedente, Sparky invariato). Validati contro le capacità del catalogo e inviati come `reasoning` nel body.
+- **Esiti distinti:** `ReasoningBudgetExhausted`, `ExtractionTruncated`, `InvalidOutput`, `ProviderFailure`, `NoCompliantEndpoint`; bozza `Failed` quando non si legge nulla (nessuna riga di revisione vuota), `Incomplete` con banner, gate `NoLinesExtracted`.
+- **Anteprima di rielaborazione:** `GET /receipts/{id}/reprocess-preview`.
+- **Verifica del contratto:** `POST /admin/ai/models/verify-contract`, distinta dal controllo di raggiungibilità.
+- **Ledger:** budget, reasoning richiesto e token utili misurati o derivati (migrazione additiva `AiReasoningTelemetry`).
+- **Preflight ZDR:** in modalità protetta blocca solo su esito certo.
+- **UI:** pannello Admin AI e colonne dei consumi.
+
+Lavoro e verifiche:
+
+- **Subagenti e review:** B1 e B2 (backend), F1 e F2 (frontend), ciascuno con review indipendente e correzioni ([B1](20261207-B1-reasoning-budget.md), [B2](20261207-B2-failure-states.md), [F1](20261207-F1-receipt-failure-ui.md), [F2](20261207-F2-admin-ai-reasoning-ui.md)).
+- **Test:** suite 1222/1222; frontend lint, typecheck, build e api:check verdi.
+- **Deploy demo:** immagini ricostruite, redeploy Portainer, migrazione applicata e dati intatti; diagnostica attiva in `ai.env` (72 h). Prima del deploy, dump privato `bbasket_dev-20261207-predeploy-reasoning`; baseline e immagini `:baseline-20261207` intatte.
+
+**Prova controllata** ([evidenza](../evidence/20261207-OR-reasoning-controlled-test.md)), solo su scontrino **sintetico**, perché qwen3.8-flash non ha endpoint ZDR e la demo è in policy permissiva:
+
+- **Rev. 7:** qwen3.8-flash, reasoning `Off`, 4096. Risultato 9/9 articoli, totale esatto, 0 token di reasoning, `stop`, 9,6 s, 0,00093 USD.
+- **Confronto con Sparky (rev. 8) sullo stesso input:** 11 righe, due importi mancanti, 23 s.
+- **Configurazione attiva:** rev. 9, uguale alla 7.
+- **Spesa sperimentale:** circa 0,004 USD su 0,05.
+
+**Rischi e aperti:**
+
+- **Privacy:** con policy permissiva gli scontrini reali della demo vanno ad Alibaba senza ZDR. È una scelta dell'amministratore, da confermare; con policy protetta qwen3.8-flash fallisce con `NoCompliantEndpoint`.
+- **Account OpenRouter:** passi lato account (ZDR per gruppo, Safety Retention off, guardrail) nell'handoff B1.
+- **Etichetta:** nell'anteprima, Sparky appare come «non specificato» invece di «impostazione del deploy».
+- **Pagamento scartato:** il pagamento uguale al totale viene scartato (`TokenAlreadyUsed`) e lascia la bozza `Incomplete`.
+- **Dipendenza:** WARP su bStation.
+
+---
+
+# Checkpoint precedente — demo bStation su Sparky reale (provider llama.cpp riattivato)
 
 **Demo bStation (2026-12-07):** lo stack Portainer `bbasket_dev` è collegato a Git (`dev`, `compose.yaml` della root, immagini `:local`) e ha lo schema beta.3 (ultima migrazione `AttestationAudit`). Partiva senza `Ai__Mode`, quindi in modalità Fake: il provider llama.cpp/Sparky risultava «non applicabile nella modalità del deploy». Correzione `dfc2654` (merge `c72cd2c`, pushato): il compose locale carica un `ai.env` privato **opzionale** da `BBASKET_PRIVATE_DIR` (senza file resta Fake; verificato con `docker compose config` in entrambi i casi); nota in [deploy/local/README.md](../../deploy/local/README.md). Su bStation `ai.env` (600, fuori Git, senza chiave) seleziona Sparky con `AllowPrivateHttp`, `DisableThinking` e l'allowlist `Qwen3.5-35B-A3B-GGUF` (quattro specialisti) + `LFM2.5-VL-3B-GGUF` (`ReceiptTranscriber`); ID verificati su `/v1/models`. Sparky è raggiungibile da bStation solo tramite Cloudflare WARP (Zero Trust, registrazione headless con token): host e rete `edge` dello stack verificati, LAN e internet invariati. Redeploy Git via API Portainer (rimosse le variabili `Ai__*` di stack inefficaci); API ready 200. Dal pannello: chiave Sparky salvata (cifrata), test connessione OK, revisione AI 5 con i cinque specialisti su Sparky. **Non ancora verificato:** nessuno scontrino elaborato con Sparky dopo il cambio (zero chiamate nel ledger). **Rischi:** l'elaborazione della demo dipende da WARP su bStation e dalla registrazione legata all'account SSO; OpenRouter risulta abilitato dal pannello con policy dati **permissiva** (scelta dell'amministratore, nessuno specialista lo usa). Primo scontrino reale nella demo: 5 chiamate Sparky tutte `Succeeded/Validated` (transcriber LFM 2×, media 8,2 s; extractor Qwen 38,8 s; resolver 14,4 s; classifier 6,3 s); unico intervento manuale i prezzi illeggibili di una riga, comportamento atteso. **Baseline conservata (locale, fuori Git):** backup coerente con `Backup-Local.ps1` (dump, blob, key ring, manifest con hash verificati, `pg_restore --list` OK) più copia della cartella privata senza token né chiave Sparky; immagini etichettate `bbasket-{api,web}:baseline-20261207` (le stesse di `:local`, costruite il 2026-12-06 22:26: la demo non ricostruisce le immagini al redeploy, da Git arriva solo il compose). Restore non provato. Prossimo: altri scontrini reali; eventuali prove di modelli diversi dal pannello (baseline = revisione AI 5).
 
