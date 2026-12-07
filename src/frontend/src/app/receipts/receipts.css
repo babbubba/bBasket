@@ -143,9 +143,6 @@ fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
 }
 .field textarea { min-height: 4.75rem; resize: vertical; }
 summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: var(--accent); font-weight: 655; overflow-wrap: anywhere; }
-.editable-line { border: 1px solid var(--line); border-radius: .65rem; margin-top: .55rem; padding-inline: .65rem; }
-.editable-line.active-line { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.editable-line summary strong { float: inline-end; margin-inline-start: .4rem; }
 .raw-text { white-space: pre-line; overflow-wrap: anywhere; }
 .checkbox-field { display: flex; gap: .55rem; align-items: center; margin-bottom: .9rem; }
 .checkbox-field input { inline-size: 1.25rem; block-size: 1.25rem; accent-color: var(--accent); }
@@ -172,26 +169,190 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 }
 .image-layer { position: relative; }
 .image-layer img { display: block; inline-size: 100%; height: auto; image-orientation: from-image; }
+/*
+ * Riquadri delle evidenze (U1). Il colore indica soltanto se la posizione è rilevata o stimata. A riposo i riquadri sono aree
+ * cliccabili invisibili: evidenza piena solo per la riga selezionata, per quella sotto il puntatore e per i loro sconti o note.
+ * Una posizione stimata non diventa mai un rettangolo: solo una barra tratteggiata al margine con l'etichetta «posizione stimata».
+ * Colori fissi e non token del tema: sono disegnati sulla foto (carta chiara) in entrambi i temi.
+ */
 .image-mark {
   position: absolute;
   min-width: 0;
   padding: 0;
-  border: 1px solid #227240;
+  border: 0;
+  border-radius: 2px;
   background: transparent;
   cursor: pointer;
 }
-.image-mark:focus-visible, .image-mark:hover, .image-mark.selected-mark {
+.image-mark:focus-visible { z-index: 2; outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.image-mark:not(.uncertain-mark):is(:hover, .lit-mark) {
   z-index: 1;
-  box-shadow: 0 0 0 2px white;
-  border: 2px solid #1f7338;
-  background: rgb(113 217 126 / 36%);
+  outline: 2px solid #c2410c;
+  outline-offset: 1px;
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 85%);
+  background: rgb(249 115 22 / 22%);
 }
-.image-mark.uncertain-mark { border: 2px dashed #946012; background: rgb(255 193 82 / 19%); }
-.image-mark.uncertain-mark:focus-visible, .image-mark.uncertain-mark:hover, .image-mark.uncertain-mark.selected-mark {
-  border: 2px dashed #7a4d0a;
-  background: rgb(255 193 82 / 36%);
+.image-mark:not(.uncertain-mark).selected-mark { outline-width: 3px; background: rgb(249 115 22 / 32%); }
+.image-mark:not(.uncertain-mark).linked-mark { outline-color: #9a3412; background: rgb(249 115 22 / 12%); }
+.image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible) { z-index: 1; }
+.image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible)::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 5px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(to bottom, #9a3412 0 5px, transparent 5px 8px);
+  box-shadow: 0 0 0 2px rgb(255 255 255 / 85%);
 }
+.image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible)::after {
+  content: "posizione stimata";
+  position: absolute;
+  /* Sopra la banda, non sulla riga stampata: il testo da confrontare resta leggibile. */
+  inset-block-end: calc(100% + 2px);
+  inset-inline-start: 0;
+  padding: 0 .3rem;
+  border-radius: 3px;
+  background: #9a3412;
+  color: #fff;
+  font-size: .6875rem;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+/*
+ * Normalizzata (contratto C): un riquadro noto solo sull'originale arriva sulla pagina raddrizzata come quadrilatero, disegnato
+ * in SVG con gli stessi colori; il pulsante resta l'area cliccabile (il suo rettangolo racchiudente) e non si colora.
+ */
+.image-layer img.normalized-image { image-orientation: none; }
+.mark-shapes { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; pointer-events: none; }
+.mark-shapes polygon { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.mark-shapes .shape-halo { fill: none; stroke: rgb(255 255 255 / 85%); stroke-width: 7px; }
+.mark-shapes .shape { fill: rgb(249 115 22 / 22%); stroke: #c2410c; stroke-width: 2px; }
+.mark-shapes .shape.selected-shape { fill: rgb(249 115 22 / 32%); stroke-width: 3px; }
+.mark-shapes .shape.linked-shape { fill: rgb(249 115 22 / 12%); stroke: #9a3412; }
+.image-mark.quad-mark:not(.uncertain-mark):is(:hover, .lit-mark, .selected-mark, .linked-mark) {
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.marks-off .image-mark, .marks-off .mark-shapes { visibility: hidden; }
+/* Fuoco da tastiera su un riquadro: anello scuro fisso con alone bianco, visibile su carta chiara in ogni stato e tema (S8). */
+.image-layer .image-mark.image-mark:focus-visible {
+  z-index: 3;
+  outline: 3px solid #111827;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #fff;
+}
+/* Pannello dell'originale: barra da 36 px, anteprima che riempie lo spazio, striscia del frammento selezionato. */
+.evidence {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  overflow: hidden;
+}
+:host(.fill) { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+:host(.fill) .evidence { flex: 1; min-height: 0; }
+:host(.fill) .image-viewport { flex: 1; max-block-size: none; border: 0; border-radius: 0; }
+.evidence-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .375rem;
+  min-height: 2.25rem;
+  padding: .125rem .5rem;
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--fs-meta);
+}
+.evidence-bar h2 { margin: 0; font-size: .875rem; font-weight: 700; }
+.evidence-spacer { flex: 1; }
+.evidence-page select {
+  min-height: 1.75rem;
+  padding: 0 .25rem;
+  border: 1px solid var(--color-control-border);
+  border-radius: .375rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+.evidence-zoom { display: inline-flex; align-items: center; gap: .125rem; }
+.evidence-zoom-value { min-width: 2.75rem; text-align: center; font-variant-numeric: tabular-nums; }
+.evidence-icon {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.75rem;
+  min-height: 1.75rem;
+  border: 0;
+  border-radius: .375rem;
+  background: transparent;
+  color: var(--color-action);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.evidence-icon:hover:not(:disabled) { background: var(--color-surface-subtle); }
+.evidence-icon:disabled { color: var(--color-text-secondary); cursor: default; opacity: .6; }
+.view-switch { display: inline-flex; flex: none; border: 1px solid var(--color-border); border-radius: var(--radius-sm); overflow: hidden; }
+.view-switch button {
+  min-height: 1.75rem;
+  padding: .125rem .5rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.view-switch button + button { border-inline-start: 1px solid var(--color-border); }
+.view-switch button[aria-pressed="true"] { background: var(--color-selected-bg); color: var(--color-selected-text); }
+.view-switch button:disabled { cursor: default; text-decoration: line-through; opacity: .7; }
+.evidence-toggle { display: inline-flex; align-items: center; gap: .25rem; min-height: 1.75rem; white-space: nowrap; }
+.evidence-toggle input { accent-color: var(--color-action); }
+.evidence-legend {
+  inset: auto;
+  max-width: min(22rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: .75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--fs-meta);
+  box-shadow: 0 10px 30px rgb(0 0 0 / 18%);
+}
+.evidence-legend:popover-open { position: fixed; inset: 4rem auto auto 1rem; }
+.evidence-legend p { margin: 0 0 .5rem; }
+.evidence-legend p:last-child { margin: 0; }
+.legend-swatch { display: inline-block; inline-size: 1.5rem; block-size: .875rem; vertical-align: -2px; border-radius: 2px; }
+.legend-precise { outline: 2px solid #c2410c; background: rgb(249 115 22 / 32%); }
+.legend-estimated { inline-size: 5px; background: repeating-linear-gradient(to bottom, #9a3412 0 5px, transparent 5px 8px); }
+.evidence-message { margin: .5rem; }
+.fragment-strip {
+  flex: none;
+  min-height: 2rem;
+  margin: 0;
+  padding: .25rem .625rem;
+  border-top: 1px solid var(--color-border);
+  font-size: var(--fs-meta);
+}
+.fragment-strip .fragment-list { display: flex; flex-wrap: wrap; gap: .125rem .75rem; }
+.fragment-strip .fragment-list li { display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; border: 0; }
+.fragment-strip code {
+  padding: .0625rem .375rem;
+  border-radius: .25rem;
+  background: var(--color-surface-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap;
+}
+.fragment-strip .text-button { min-height: 1.75rem; padding-block: 0; }
 .fragment-list { margin-top: .65rem; overflow-wrap: anywhere; }
+.fragment-strip .fragment-list { margin: 0; }
 
 @media (min-width: 34rem) {
   .fields-grid, .comparison-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

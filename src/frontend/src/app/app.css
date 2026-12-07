@@ -12,6 +12,14 @@
 
 .app-frame.collapsed { --shell-sidebar-width: 4.5rem; }
 
+/* Revisione scontrino: contenuto a tutta larghezza e margini ridotti (la revisione usa un layout ad altezza fissa). */
+.app-frame.reviewing { --review-content-padding: var(--space-2); }
+.app-frame.reviewing .content {
+  max-width: none;
+  padding-block: var(--review-content-padding) max(var(--review-content-padding), env(safe-area-inset-bottom));
+  padding-inline: max(var(--space-3), env(safe-area-inset-left)) max(var(--space-3), env(safe-area-inset-right));
+}
+
 .app-header {
   display: flex;
   align-items: center;
