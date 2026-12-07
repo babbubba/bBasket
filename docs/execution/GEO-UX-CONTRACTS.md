@@ -103,6 +103,52 @@ C#: `ReceiptExtractionLineLink(Guid LineIdentityId, Guid? LinkedLineIdentityId, 
   - un riquadro in spazio `Derivative` sul normalizzato non si disegna mai senza trasformarlo.
 - La forma finale del DTO la decide G4 e la pubblica nel proprio handoff. Il coordinatore la congela prima che la UX implementi il toggle.
 
+### 4.1 Congelamento dopo G4 (`geometry-v1`)
+
+**Immagini.** Il campo vale sia nella vista della bozza sia in quella della revisione.
+
+```ts
+images[].normalized?: null | {
+  href: string;                // /api/v1/receipt-images/{id}/normalized, stessa autorizzazione dell'originale
+  geometryVersion: string;     // 'geometry-v1'
+  toDerivative: number[];      // 3×3 per righe, coordinate unitarie: normalizzato [0,1]² → derivato [0,1]²
+  fromDerivative: number[];    // inversa
+  width: number; height: number;
+}
+```
+
+- Il «derivato» è l'originale **come viene mostrato**, con l'orientamento EXIF già applicato.
+- La matrice si applica come (x, y, w) = M·(u, v, 1), con punto risultante (x/w, y/w).
+- Il campo è presente solo con geometria `Applied` nella versione corrente e normalizzazione attiva (`Imaging:Normalization:Enabled`).
+
+**Evidenze.**
+- `originalBox` e i segmenti **mantengono il significato di oggi**, anche per gli scontrini nuovi.
+- La trascrizione avviene sul normalizzato. Ogni riquadro viene poi convertito nel rettangolo che racchiude i suoi angoli trasformati.
+- Per questo `coordinateSpace` non si emette.
+
+**Aggiunta richiesta (G4b, additiva).**
+
+```ts
+review.evidence[].normalizedBox?: null | AiBoundingBox;  // unitario, nel normalizzato della sua pagina
+review.evidence[].geometryVersion?: null | string;
+```
+
+- Presente solo quando la pagina è stata trascritta sul normalizzato.
+- Serve a disegnare sul normalizzato il rettangolo esatto, invece del rettangolo racchiudente, che con 2° di inclinazione cresce di quasi un passo di riga.
+
+**UI.**
+- **Vista predefinita:** il normalizzato, quando `normalized` è presente (decisione del committente). Un interruttore porta all'originale.
+- **Sul normalizzato:**
+  - si disegna `normalizedBox` se presente e con versione uguale a `normalized.geometryVersion`;
+  - altrimenti si porta `originalBox` nello spazio di visualizzazione (`displayBox` con l'orientamento) e se ne trasformano i quattro angoli con `fromDerivative`, ottenendo un quadrilatero.
+- **Sull'originale:** tutto come oggi.
+- **Fallback:** se la versione non coincide o la matrice non è valida, si torna all'originale.
+
+**Politica di scala (accettata dal coordinatore, ADR-37 §5).**
+- Scala 1 al centro della carta, scala locale limitata a [0,7; 1,35].
+- L'uscita non ha mai più pixel del derivato.
+- È interpolazione di una correzione prospettica, non ricostruzione di caratteri. «Mai upscaling» si intende sull'immagine complessiva.
+
 ## 5. Versioni da incrementare
 
 | Modifica | Versione |
