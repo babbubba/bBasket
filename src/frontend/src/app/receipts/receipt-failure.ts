@@ -58,7 +58,9 @@ export function failureDetail(failure: ReceiptExtractionFailureView | null | und
 
 const unspecifiedReasoning = 'non specificato (revisione precedente)';
 
-export function reasoningLabel(reasoning: ReprocessReasoningView | null | undefined): string {
+/** Local providers (Sparky, Fake) take reasoning from the deploy settings: never "not specified" for them. */
+export function reasoningLabel(reasoning: ReprocessReasoningView | null | undefined, provider?: string | null): string {
+  if (provider && provider !== 'OpenRouter') return provider === 'Sparky' ? 'impostazione del deploy (Sparky)' : 'impostazione del deploy';
   if (!reasoning) return unspecifiedReasoning;
   switch (reasoning.mode) {
     case 'Off': return 'Disattivato';
