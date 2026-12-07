@@ -230,7 +230,8 @@
       <table class="table">
         <thead><tr>
           <th scope="col">Data</th><th scope="col">Specialista</th><th scope="col">Provider / modello</th>
-          <th scope="col" class="num">Token in/out</th><th scope="col" class="num">Costo</th>
+          <th scope="col" class="num">Token in/out</th><th scope="col" class="num">Budget richiesto</th>
+          <th scope="col">Reasoning richiesto</th><th scope="col" class="num">Token utili</th><th scope="col" class="num">Costo</th>
           <th scope="col">Esito</th><th scope="col">Policy dati</th><th scope="col" class="num">Latenza</th>
         </tr></thead>
         <tbody>
@@ -240,6 +241,11 @@
               <td>{{ call.specialist }}</td>
               <td><span class="slug">{{ call.provider }} · {{ callModel(call) }}</span></td>
               <td class="num">{{ count(call.inputTokens) }} / {{ count(call.outputTokens) }}</td>
+              <td class="num">{{ callBudget(call) }}</td>
+              <td class="slug">@if (call.reasoningRequested) { {{ reasoningLabel(call.reasoningRequested) }} } @else { <span class="muted" title="Non registrato">—</span> }
+                @if (toNumber(call.reasoningTokens) !== null) { <span class="muted"> · {{ count(call.reasoningTokens) }} token di reasoning</span> }</td>
+              <td class="num">{{ callVisible(call) }}
+                @if (callVisible(call) !== '—' && call.visibleOutputMeasured === false) { <span class="badge" title="Derivato: token di output meno token di reasoning riportati">derivato</span> }</td>
               <td class="num">{{ callCost(call) }}</td>
               <td><span class="badge" [class.badge-success]="callOk(call)" [class.badge-error]="!callOk(call) && call.providerOutcome !== 'Pending' && call.providerOutcome !== 'NotDispatched'">{{ callOutcome(call) }}</span></td>
               <td>

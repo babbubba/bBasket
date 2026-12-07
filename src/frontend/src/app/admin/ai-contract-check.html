@@ -1,0 +1,84 @@
+@let target = candidate();
+<div class="checks" [attr.aria-busy]="!!busy()">
+  <div class="check-actions">
+    <div class="check-action">
+      <button class="btn btn-secondary" type="button" [disabled]="!!busy() || disabled() || !target.model" (click)="runProbe()">
+        {{ busy() === 'probe' ? 'Controllo in corso…' : 'Controllo raggiungibilità' }}</button>
+      <p class="muted hint">Una chiamata minima per capire se il modello risponde. <strong>Non certifica il contratto</strong>
+        dello specialista né la qualità sugli scontrini.</p>
+    </div>
+    <div class="check-action">
+      <button class="btn btn-secondary" type="button" [disabled]="!!busy() || disabled() || !target.model || !verifiable() || !!target.invalid" (click)="ask()">
+        {{ busy() === 'verify' ? 'Verifica in corso…' : 'Verifica contratto' }}</button>
+      <p class="muted hint">
+        @if (verifyHint()) { {{ verifyHint() }} }
+        @else if (target.invalid) { Correggi i valori del modulo: {{ target.invalid }} }
+        @else { <strong>A pagamento:</strong> una chiamata su uno scontrino sintetico con il reasoning e il budget del modulo (anche non salvati). }
+      </p>
+    </div>
+  </div>
+
+  @if (confirming()) {
+    <div class="feature-inset confirm" role="alertdialog" aria-labelledby="verify-confirm">
+      <p id="verify-confirm">La verifica effettua <strong>una chiamata a pagamento</strong> a {{ target.model }} su uno scontrino sintetico
+        (nessun dato reale). Il costo viene registrato nei consumi. Vuoi procedere?</p>
+      <button class="btn btn-primary" type="button" (click)="runVerify()">Esegui verifica a pagamento</button>
+      <button class="btn btn-secondary" type="button" (click)="confirming.set(false)">Annulla</button>
+    </div>
+  }
+
+  @if (feedback()) { <p class="feature-feedback" role="alert">{{ feedback() }}</p> }
+
+  @if (probe(); as p) {
+    <section class="result" aria-label="Esito del controllo di raggiungibilità">
+      <h4>Controllo raggiungibilità · <code>{{ p.model }}</code></h4>
+      <p>
+        <span class="badge" [class.badge-success]="p.result.passed" [class.badge-error]="!p.result.passed">{{ p.result.passed ? 'Raggiungibile' : 'Non riuscito' }}</span>
+        @if (p.result.failureCode) { {{ failureLabel(p.result.failureCode) }} }
+      </p>
+      <p class="muted hint">Non certifica il contratto: usa «Verifica contratto» per ReceiptExtractor.</p>
+      <ul class="check-list">
+        @for (item of p.result.checks; track item.name) {
+          <li><span class="badge" [class.badge-success]="item.passed" [class.badge-error]="!item.passed">{{ item.passed ? 'Sì' : 'No' }}</span> {{ checkLabel(item.name) }}</li>
+        }
+      </ul>
+      <p class="muted hint">
+        Modello effettivo: {{ p.result.actualModel ?? 'N/D' }} · Token {{ count(p.result.inputTokens) }} in / {{ count(p.result.outputTokens) }} out
+        · Costo {{ cost(p.result.costUsd) }} · Latenza {{ millis(p.result.latencyMs) }}</p>
+    </section>
+  }
+
+  @if (verification(); as v) {
+    <section class="result" aria-label="Esito della verifica del contratto">
+      <h4>Verifica contratto · <code>{{ v.model }}</code></h4>
+      <p>
+        <span class="badge" [class.badge-success]="v.result.passed" [class.badge-error]="!v.result.passed">{{ v.result.passed ? 'Superata' : 'Non superata' }}</span>
+        @if (v.result.failureCode) { {{ failureLabel(v.result.failureCode) }} }
+      </p>
+      <dl class="result-grid">
+        <div><dt>Finish reason</dt><dd>{{ v.result.finishReason ?? 'N/D' }}</dd></div>
+        <div><dt>Schema valido</dt><dd>{{ v.result.schemaValid ? 'Sì' : 'No' }}</dd></div>
+        <div><dt>Reasoning richiesto</dt><dd>{{ reasoningLabel(v.result.reasoning) }}</dd></div>
+        <div><dt>Budget di generazione</dt><dd>{{ count(v.result.maxOutputTokens) }} token</dd></div>
+        <div><dt>Token input</dt><dd>{{ count(v.result.inputTokens) }}</dd></div>
+        <div><dt>Token output</dt><dd>{{ count(v.result.outputTokens) }}</dd></div>
+        <div><dt>Token di reasoning</dt><dd>{{ count(v.result.reasoningTokens) }}</dd></div>
+        <div><dt>Token utili</dt><dd>{{ visible(v.result) }}</dd></div>
+        <div><dt>Margine (headroom)</dt><dd>{{ percent(v.result.headroomPercent) }} · {{ count(v.result.headroomTokens) }} token</dd></div>
+        <div><dt>Costo</dt><dd>{{ cost(v.result.costUsd) }}</dd></div>
+        <div><dt>Latenza</dt><dd>{{ millis(v.result.latencyMs) }}</dd></div>
+        <div><dt>Modello effettivo</dt><dd>{{ v.result.actualModel ?? 'N/D' }}</dd></div>
+        <div><dt>Provider effettivo</dt><dd>{{ v.result.upstreamProvider ?? 'N/D' }}</dd></div>
+        <div><dt>Contratto</dt><dd>{{ v.result.contractVersion }}</dd></div>
+      </dl>
+      <ul class="check-list">
+        @for (item of v.result.checks; track item.name) {
+          <li><span class="badge" [class.badge-success]="item.passed" [class.badge-warning]="!item.passed">{{ item.passed ? 'Sì' : 'No' }}</span> {{ checkLabel(item.name) }}</li>
+        }
+      </ul>
+      @for (warning of v.result.warnings; track warning) {
+        <p class="feature-feedback" role="note">{{ warningLabel(warning) }}</p>
+      }
+    </section>
+  }
+</div>
