@@ -565,10 +565,10 @@
     </div>
     @if (draft) {
       <receipt-evidence [images]="images" [extraction]="extraction()" [sources]="lineSources()" [related]="relatedFragments()"
-        [selection]="selection()" [hover]="hoverLine()" [fill]="wideReview()" [(marks)]="showEvidenceMarks"
+        [selection]="selection()" [hover]="hoverLine()" [fill]="wideReview()" [(marks)]="showEvidenceMarks" [(imageView)]="imageView"
         (select)="selectPhotoLine($event, photo)" />
     } @else {
-      <receipt-evidence [images]="images" [fill]="wideReview()" />
+      <receipt-evidence [images]="images" [fill]="wideReview()" [(imageView)]="imageView" />
     }
   </dialog>
 </ng-template>

@@ -1,6 +1,17 @@
 <section class="evidence" aria-labelledby="original-title">
   <div class="evidence-bar">
-    <h2 id="original-title">Originale</h2>
+    @if (normalizedAvailable()) {
+      <h2 id="original-title" class="sr-only">Foto dello scontrino</h2>
+      <span class="view-switch" role="group" aria-label="Immagine mostrata">
+        <button type="button" [attr.aria-pressed]="space() === 'normalized'" [disabled]="normalizedFailed()"
+          [attr.title]="normalizedFailed() ? 'Immagine normalizzata non disponibile: è mostrato l’originale' : 'Pagina raddrizzata e corretta in prospettiva'"
+          (click)="imageView.set('normalized')">Normalizzata</button>
+        <button type="button" [attr.aria-pressed]="space() === 'original'" title="Foto come è stata scattata"
+          (click)="imageView.set('original')">Originale</button>
+      </span>
+    } @else {
+      <h2 id="original-title">Originale</h2>
+    }
     @if (images().length > 1) {
       <label class="evidence-page"><span class="sr-only">Pagina</span>
         <select [value]="page()" (change)="setPage(+pageChoice.value)" #pageChoice>
@@ -28,11 +39,24 @@
   <div class="image-viewport" #viewport tabindex="0" aria-label="Anteprima scorrevole" [class.marks-off]="!marks()">
     @if (original()) {
       <div class="image-layer" [style.width.%]="zoom()">
-        <img #picture [src]="original()" [alt]="'Originale pagina ' + (page() + 1)" (load)="center()">
+        <img #picture [src]="original()" [class.normalized-image]="space() === 'normalized'"
+          [alt]="(space() === 'normalized' ? 'Pagina normalizzata ' : 'Originale pagina ') + (page() + 1)" (load)="center()">
         @let active = lit();
+        @if (space() === 'normalized') {
+          <!-- Boxes known only on the original, carried onto the normalized page: drawn as quadrilaterals (contract C). -->
+          <svg class="mark-shapes" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
+            @for (mark of visibleMarks(); track mark.key) {
+              @if (mark.quad && mark.exact && isLit(mark, active)) {
+                <polygon class="shape-halo" [attr.points]="points(mark.quad)" />
+                <polygon class="shape" [class.selected-shape]="mark.lines.includes(selection()?.id ?? '')"
+                  [class.linked-shape]="linkedOnly(mark, active)" [attr.points]="points(mark.quad)" />
+              }
+            }
+          </svg>
+        }
         @for (mark of visibleMarks(); track mark.key) {
           @let shown = isLit(mark, active);
-          <button type="button" class="image-mark" [class.lit-mark]="shown" [class.linked-mark]="shown && linkedOnly(mark, active)"
+          <button type="button" class="image-mark" [class.quad-mark]="!!mark.quad" [class.lit-mark]="shown" [class.linked-mark]="shown && linkedOnly(mark, active)"
             [class.uncertain-mark]="!mark.exact" [class.selected-mark]="mark.lines.includes(selection()?.id ?? '')"
             [style.left.%]="mark.box.x * 100" [style.top.%]="mark.box.y * 100"
             [style.width.%]="mark.box.width * 100" [style.height.%]="mark.box.height * 100"

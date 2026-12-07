@@ -220,7 +220,23 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
   line-height: 1.5;
   white-space: nowrap;
 }
-.marks-off .image-mark { visibility: hidden; }
+/*
+ * Normalizzata (contratto C): un riquadro noto solo sull'originale arriva sulla pagina raddrizzata come quadrilatero, disegnato
+ * in SVG con gli stessi colori; il pulsante resta l'area cliccabile (il suo rettangolo racchiudente) e non si colora.
+ */
+.image-layer img.normalized-image { image-orientation: none; }
+.mark-shapes { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; pointer-events: none; }
+.mark-shapes polygon { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
+.mark-shapes .shape-halo { fill: none; stroke: rgb(255 255 255 / 85%); stroke-width: 7px; }
+.mark-shapes .shape { fill: rgb(249 115 22 / 22%); stroke: #c2410c; stroke-width: 2px; }
+.mark-shapes .shape.selected-shape { fill: rgb(249 115 22 / 32%); stroke-width: 3px; }
+.mark-shapes .shape.linked-shape { fill: rgb(249 115 22 / 12%); stroke: #9a3412; }
+.image-mark.quad-mark:not(.uncertain-mark):is(:hover, .lit-mark, .selected-mark, .linked-mark) {
+  outline: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.marks-off .image-mark, .marks-off .mark-shapes { visibility: hidden; }
 /* Pannello dell'originale: barra da 36 px, anteprima che riempie lo spazio, striscia del frammento selezionato. */
 .evidence {
   display: flex;
@@ -273,6 +289,21 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 }
 .evidence-icon:hover:not(:disabled) { background: var(--color-surface-subtle); }
 .evidence-icon:disabled { color: var(--color-text-secondary); cursor: default; opacity: .6; }
+.view-switch { display: inline-flex; flex: none; border: 1px solid var(--color-border); border-radius: var(--radius-sm); overflow: hidden; }
+.view-switch button {
+  min-height: 1.75rem;
+  padding: .125rem .5rem;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font: inherit;
+  font-size: .8125rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.view-switch button + button { border-inline-start: 1px solid var(--color-border); }
+.view-switch button[aria-pressed="true"] { background: var(--color-selected-bg); color: var(--color-selected-text); }
+.view-switch button:disabled { cursor: default; text-decoration: line-through; opacity: .7; }
 .evidence-toggle { display: inline-flex; align-items: center; gap: .25rem; min-height: 1.75rem; white-space: nowrap; }
 .evidence-toggle input { accent-color: var(--color-action); }
 .evidence-legend {

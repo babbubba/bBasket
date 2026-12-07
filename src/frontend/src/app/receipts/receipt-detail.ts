@@ -236,6 +236,8 @@ export class ReceiptDetail implements OnInit {
   protected readonly compact = signal(this.preferences.compact);
   /** Filtro «Da verificare», ricordato per browser. */
   protected readonly flaggedOnly = signal(this.preferences.flaggedOnly);
+  /** Immagine nel pannello: normalizzata per default quando esiste, originale se scelto (contratto C). */
+  protected readonly imageView = signal(this.preferences.imageView);
   protected readonly wideReview = signal(this.desktopMedia.matches);
   /** Smartphone: elenco a due righe e foglio dal basso al posto della tabella. */
   protected readonly mobile = signal(this.mobileMedia.matches);
@@ -483,7 +485,8 @@ export class ReceiptDetail implements OnInit {
       toolbars.disconnect();
     });
 
-    effect(() => writeReviewPreferences({ ratio: this.ratio(), compact: this.compact(), flaggedOnly: this.flaggedOnly() }));
+    effect(() => writeReviewPreferences({ ratio: this.ratio(), compact: this.compact(), flaggedOnly: this.flaggedOnly(),
+      imageView: this.imageView() }));
 
     // Il pannello delle azioni sullo scontrino è un dialogo modale: si apre con l'azione scelta e si chiude quando l'azione si azzera.
     effect(() => {
