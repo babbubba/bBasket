@@ -29,7 +29,7 @@ public sealed record PageGeometryMetrics(
 /// <summary>
 /// Geometry of one page (contract C, <see cref="Version"/>). Matrices are 3×3 row-major in pixel coordinates:
 /// <see cref="ToNormalized"/> maps the current derivative (EXIF-oriented, scaled) to the normalized image, <see cref="ToDerivative"/>
-/// is its inverse. Both are null unless <see cref="Status"/> is Applied. <see cref="RowDetectorVersion"/> stays null until G5.
+/// is its inverse. Both are null unless <see cref="Status"/> is Applied. <see cref="RowDetectorVersion"/> is not set by the analyzer: the rows are detected on the stored normalized image and recorded on the page geometry record (G5).
 /// </summary>
 public sealed record PageGeometry(string Version, PageGeometryStatus Status, string? Reason, int DerivativeWidth,
     int DerivativeHeight, int? NormalizedWidth, int? NormalizedHeight, double[]? ToNormalized, double[]? ToDerivative,
@@ -65,13 +65,30 @@ public static class PageGeometryReasons
 /// <c>Imaging:Normalization</c>. <see cref="Enabled"/> (default true) is the rollback switch: false = no analysis, every page is
 /// transcribed from the current derivative exactly as before G4 (stored geometries are ignored, never deleted).
 /// </summary>
+/// <summary>
+/// Section <c>Imaging:Normalization</c>: <c>Enabled</c> (<c>true</c>/<c>false</c>, default true: the rollback switch), <c>Threads</c>
+/// (1–4, default 1), <c>MaxPixels</c> (largest derivative analysed, 4 096–6 000 000, default 6 000 000). Parsed strictly (G4c,
+/// review L2): any other value stops the startup instead of silently keeping normalization on.
+/// </summary>
 public sealed record ReceiptNormalizationOptions(bool Enabled = true, int Threads = 1, long MaxPixels = 6_000_000)
 {
+    public const string SectionName = "Imaging:Normalization";
+    public const long MaxPixelsLimit = 6_000_000;
+
     public static ReceiptNormalizationOptions From(IConfiguration? configuration)
     {
-        var section = configuration?.GetSection("Imaging:Normalization");
-        var enabled = section?["Enabled"] is not { } value || !bool.TryParse(value, out var parsed) || parsed;
-        var threads = int.TryParse(section?["Threads"], out var t) ? Math.Clamp(t, 1, 4) : 1;
-        return new ReceiptNormalizationOptions(enabled, threads);
+        var section = configuration?.GetSection(SectionName);
+        var defaults = new ReceiptNormalizationOptions();
+        var enabled = section?[nameof(Enabled)] is not { Length: > 0 } flag ? defaults.Enabled
+            : bool.TryParse(flag.Trim(), out var parsed) ? parsed
+            : throw new InvalidOperationException($"{SectionName}:{nameof(Enabled)} must be true or false.");
+        var threads = section?[nameof(Threads)] is not { Length: > 0 } count ? defaults.Threads
+            : int.TryParse(count, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var t) && t is >= 1 and <= 4 ? t
+            : throw new InvalidOperationException($"{SectionName}:{nameof(Threads)} must be an integer between 1 and 4.");
+        var maxPixels = section?[nameof(MaxPixels)] is not { Length: > 0 } pixels ? defaults.MaxPixels
+            : long.TryParse(pixels, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var p) &&
+              p is >= 4096 and <= MaxPixelsLimit ? p
+            : throw new InvalidOperationException($"{SectionName}:{nameof(MaxPixels)} must be an integer between 4096 and {MaxPixelsLimit}.");
+        return new ReceiptNormalizationOptions(enabled, threads, maxPixels);
     }
 }

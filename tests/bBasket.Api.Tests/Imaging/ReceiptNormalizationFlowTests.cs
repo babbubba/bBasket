@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -10,6 +11,7 @@ using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Storage;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SkiaSharp;
 using Xunit;
@@ -77,14 +79,20 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             Assert.Equal(geometry.NormalizedSha256, Hash(normalizedBytes));
             using (var normalized = SKBitmap.Decode(normalizedBytes))
                 Assert.Equal((geometry.NormalizedWidth, geometry.NormalizedHeight), (normalized.Width, normalized.Height));
-            Assert.Null(geometry.RowDetectorVersion);
+            // G5: the physical rows of the stored normalized image, detected once (contract-A detector, rows-v1), unit coordinates.
+            Assert.Equal(ReceiptRowDetector.Version, geometry.RowDetectorVersion);
+            var rows = JsonSerializer.Deserialize<NormalizedPageRows>(geometry.RowsJson!, JsonSerializerOptions.Web)!;
+            // jsonb reorders keys: compare the round-tripped model with a fresh detection on the stored normalized bytes.
+            Assert.Equal(JsonSerializer.Serialize(NormalizedPageRows.Detect(normalizedBytes), JsonSerializerOptions.Web),
+                JsonSerializer.Serialize(rows, JsonSerializerOptions.Web));
+            Assert.True(rows.Rows.Count >= 60, $"{rows.Rows.Count} rows");
+            Assert.All(rows.Rows.Where(row => row.Confidence > 0), row => Assert.InRange(row.AngleDegrees, -0.5, 0.5));
 
             // The transcriber saw the normalized page, never the current derivative.
-            var planned = ReceiptExtractionTiles.Plan(new ReceiptImage
+            var planned = ReceiptExtractorStage.Plan(new TranscriptionPage(image, data with
             {
-                Id = image.Id, WorkspaceId = workspace, ReceiptId = image.ReceiptId, DraftId = image.DraftId, PageIndex = 0,
-                Data = data with { DerivedWidth = geometry.NormalizedWidth!.Value, DerivedHeight = geometry.NormalizedHeight!.Value }
-            });
+                DerivedWidth = geometry.NormalizedWidth!.Value, DerivedHeight = geometry.NormalizedHeight!.Value
+            }, Homography.FromArray(geometry.ToDerivative!), geometry.GeometryVersion));
             Assert.Equal(planned.Count, tiles.Count);
             Assert.All(tiles, tile => Assert.Equal(geometry.NormalizedWidth, tile.Width));
 
@@ -192,6 +200,44 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             var plain = await rollback.GetFromJsonAsync<JsonElement>($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}");
             Assert.False(HasNormalized(Assert.Single(plain.GetProperty("images").EnumerateArray())));
             using (var off = await rollback.GetAsync(href)) Assert.Equal(HttpStatusCode.NotFound, off.StatusCode);
+
+            // G4c (review L6): a corrupt geometry row (singular matrix) hides the normalized page of that image, never a 500.
+            await db.ReceiptPageGeometries.Where(row => row.Id == geometry.Id)
+                .ExecuteUpdateAsync(update => update.SetProperty(row => row.ToDerivative, new double[9]));
+            using (var corrupt = await client.GetAsync($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}"))
+            {
+                Assert.Equal(HttpStatusCode.OK, corrupt.StatusCode);
+                using var body = JsonDocument.Parse(await corrupt.Content.ReadAsStringAsync());
+                Assert.False(HasNormalized(Assert.Single(body.RootElement.GetProperty("images").EnumerateArray())));
+            }
+
+            // G4c (review L5): the normalizer replaces an unusable Applied row, then one whose object is missing, with a fresh
+            // analysis (same geometry, the object stored again), so the page and its view work again.
+            var normalizer = scope.ServiceProvider.GetRequiredService<ReceiptPageNormalizer>();
+            var repaired = await normalizer.ResolveAsync(workspace, image, default);
+            Assert.True(repaired.Normalized);
+            var replaced = await db.ReceiptPageGeometries.AsNoTracking().SingleAsync(row => row.DerivedSha256 == data.DerivedSha256);
+            Assert.NotEqual(geometry.Id, replaced.Id);
+            Assert.Equal(geometry.ToDerivative, replaced.ToDerivative);
+            Assert.Equal(replaced.NormalizedSha256, Hash(await ReadAsync(storage, workspace, replaced.NormalizedKey!.Value)));
+            Assert.Equal(replaced.NormalizedSha256, Hash(repaired.SourceBytes!));
+            storage.Delete(new StoredObject(workspace, replaced.NormalizedKey!.Value, Temporary: false));
+            var restored = await normalizer.ResolveAsync(workspace, image, default);
+            Assert.True(restored.Normalized);
+            var again = await db.ReceiptPageGeometries.AsNoTracking().SingleAsync(row => row.DerivedSha256 == data.DerivedSha256);
+            Assert.NotEqual(replaced.Id, again.Id);
+            Assert.Equal(again.NormalizedSha256, Hash(await ReadAsync(storage, workspace, again.NormalizedKey!.Value)));
+            using (var shown = await client.GetAsync($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}"))
+            {
+                using var body = JsonDocument.Parse(await shown.Content.ReadAsStringAsync());
+                Assert.True(HasNormalized(Assert.Single(body.RootElement.GetProperty("images").EnumerateArray())));
+            }
+            // The object of the first replaced row is no longer referenced: the sweep removes it, the current one stays.
+            await using (var maintenance = factory.Services.CreateAsyncScope())
+                await maintenance.ServiceProvider.GetRequiredService<StorageMaintenance>().SweepAsync();
+            Assert.False(File.Exists(Path.Combine(directory, $"{normalizedKey:N}.blob")));
+            Assert.Equal(again.NormalizedSha256, Hash(await ReadAsync(storage, workspace, again.NormalizedKey!.Value)));
+            Assert.Equal(data.DerivedSha256, Hash(await ReadAsync(storage, workspace, data.DerivedKey)));
         }
         finally
         {
@@ -230,6 +276,8 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             Assert.False(string.IsNullOrEmpty(geometry.Reason));
             Assert.Null(geometry.NormalizedKey);
             Assert.Null(geometry.ToDerivative);
+            Assert.Null(geometry.RowDetectorVersion);
+            Assert.Null(geometry.RowsJson);
 
             // Segments planned and stored exactly as before G4: the geometry of the current derivative.
             var segment = Assert.Single(await db.ReceiptExtractionSegments.AsNoTracking().Where(row => row.JobId == run.JobId).ToArrayAsync());
@@ -258,6 +306,188 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
         {
             fixtures.Remove(workspace);
         }
+    }
+
+    /// <summary>A long tilted receipt whose derivative (800×2400) is planned in two segments, so a checkpoint exists before a retry.</summary>
+    private static byte[] TwoSegmentPhoto(int seed)
+    {
+        using var scene = SyntheticReceiptPhoto.Render(800, 2400, [(180, -50), (560, -15), (535, 2450), (215, 2425)],
+            SyntheticReceiptPhoto.Wood, seed: seed);
+        using var encoded = scene.Bitmap.Encode(SKEncodedImageFormat.Jpeg, 92);
+        return encoded.ToArray();
+    }
+
+    /// <summary>The first read of segment p0-s1 fails transiently: segment 0 is checkpointed, the job retries.</summary>
+    private static Func<AiInput, CancellationToken, Task<AiProviderResult>> TransientOnSecondSegment(ConcurrentDictionary<string, int> calls)
+        => (input, _) =>
+        {
+            var segment = System.Text.RegularExpressions.Regex.Match(input.Text, "segmentId=(p[0-9]+-s[0-9]+)").Groups[1].Value;
+            var count = calls.AddOrUpdate(segment, 1, (_, previous) => previous + 1);
+            return Task.FromResult(segment == "p0-s1" && count == 1
+                ? AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Transient: true))
+                : Replay(SegmentLayout(input)));
+        };
+
+    /// <summary>
+    /// G4c / M1: the normalizer fails on attempt 1 (the page is read on its derivative) and works on attempt 2. The page space was
+    /// fixed with the first attempt, so attempt 2 keeps the derivative plan: the checkpoint of segment 0 is reused, nothing is
+    /// lost or mismatched, and the page is not analysed again.
+    /// </summary>
+    [PostgresFact]
+    public async Task Transient_normalizer_failure_keeps_the_job_on_the_derivative_across_attempts()
+    {
+        var owner = await factory.NewOwnerAsync();
+        var workspace = owner.WorkspaceId!.Value;
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var faults = factory.Services.GetRequiredService<GeometryFaults>();
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var calls = new ConcurrentDictionary<string, int>();
+        fixtures.Set(workspace, TransientOnSecondSegment(calls));
+        faults.Reset(800, 2400);
+        faults.FailNext(800, 2400);
+        try
+        {
+            var run = await StartAsync(client, token, TwoSegmentPhoto(seed: 11));
+            await WaitAsync(workspace, run.JobId);
+
+            await using var scope = Scoped(workspace);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var image = await db.ReceiptImages.AsNoTracking().SingleAsync(row => row.DraftId == run.DraftId);
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            Assert.Equal(2, job.Attempt);
+            Assert.Equal([new PageSpacePin(0, image.Data.DerivedSha256)], PageSpacePin.Parse(job.PageSpaceJson!)!);
+            var planned = ReceiptExtractionTiles.Plan(image);
+            Assert.Equal(2, planned.Count);
+            var observations = (await db.ReceiptExtractionSegments.AsNoTracking().Where(row => row.JobId == run.JobId)
+                    .OrderBy(row => row.SegmentIndex).ToArrayAsync())
+                .Select(row => JsonSerializer.Deserialize<ReceiptSegmentObservation>(row.ParsedJson, JsonSerializerOptions.Web)!).ToArray();
+            Assert.Equal(planned, observations.Select(item => item.Geometry));
+            Assert.All(observations, item => Assert.Null(item.Error));
+            Assert.Equal((1, 2), (calls["p0-s0"], calls["p0-s1"]));
+            // The failed analysis stored nothing, and the retry did not analyse the page again.
+            Assert.Equal(1, faults.Calls(800, 2400));
+            Assert.False(await db.ReceiptPageGeometries.AnyAsync(row => row.DerivedSha256 == image.Data.DerivedSha256));
+            var extraction = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}/extraction");
+            Assert.DoesNotContain("CheckpointMismatch", extraction.GetRawText(), StringComparison.Ordinal);
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+            faults.Reset(800, 2400);
+        }
+    }
+
+    /// <summary>
+    /// G4c / M1: attempt 1 reads the page normalized and checkpoints segment 0; attempt 2 keeps the pinned normalized plan even
+    /// if the analyzer would now fail. Flipping Imaging:Normalization:Enabled off mid-job is safe: a disabled normalizer no longer
+    /// picks the normalized page for a new job, but resolves the pinned page exactly as the checkpoints were planned.
+    /// </summary>
+    [PostgresFact]
+    public async Task Pinned_normalized_page_survives_a_retry_and_a_disabled_switch()
+    {
+        var owner = await factory.NewOwnerAsync();
+        var workspace = owner.WorkspaceId!.Value;
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var faults = factory.Services.GetRequiredService<GeometryFaults>();
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var calls = new ConcurrentDictionary<string, int>();
+        fixtures.Set(workspace, (input, ct) =>
+        {
+            // From the transient failure on, any new analysis fails: the retry must not need one.
+            if (input.Text.Contains("segmentId=p0-s1", StringComparison.Ordinal)) faults.FailNext(800, 2400, 100);
+            return TransientOnSecondSegment(calls)(input, ct);
+        });
+        faults.Reset(800, 2400);
+        try
+        {
+            var run = await StartAsync(client, token, TwoSegmentPhoto(seed: 12));
+            await WaitAsync(workspace, run.JobId);
+
+            await using var scope = Scoped(workspace);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var storage = scope.ServiceProvider.GetRequiredService<IObjectStorage>();
+            var image = await db.ReceiptImages.AsNoTracking().SingleAsync(row => row.DraftId == run.DraftId);
+            var geometry = await db.ReceiptPageGeometries.AsNoTracking().SingleAsync(row => row.DerivedSha256 == image.Data.DerivedSha256);
+            Assert.Equal(PageGeometryStatus.Applied, geometry.Status);
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            Assert.Equal(2, job.Attempt);
+            var pin = Assert.Single(PageSpacePin.Parse(job.PageSpaceJson!)!);
+            Assert.Equal(new PageSpacePin(0, image.Data.DerivedSha256, PageGeometry.CurrentVersion, geometry.NormalizedSha256), pin);
+
+            var observations = (await db.ReceiptExtractionSegments.AsNoTracking().Where(row => row.JobId == run.JobId)
+                    .OrderBy(row => row.SegmentIndex).ToArrayAsync())
+                .Select(row => JsonSerializer.Deserialize<ReceiptSegmentObservation>(row.ParsedJson, JsonSerializerOptions.Web)!).ToArray();
+            Assert.Equal(2, observations.Length);
+            Assert.All(observations, item => Assert.Null(item.Error));
+            Assert.All(observations, item => Assert.NotNull(Assert.Single(item.Value!.Fragments).NormalizedBbox));
+            Assert.Equal((1, 2), (calls["p0-s0"], calls["p0-s1"]));
+            Assert.Equal(1, faults.Calls(800, 2400));
+
+            // Switch off mid-job: a new decision falls back to the derivative, the pinned page is planned as the checkpoints were.
+            var disabled = new ReceiptPageNormalizer(db, storage, scope.ServiceProvider.GetRequiredService<IReceiptGeometryAnalyzer>(),
+                new ReceiptNormalizationOptions(Enabled: false), TimeProvider.System,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<ReceiptPageNormalizer>.Instance);
+            Assert.False((await disabled.ResolveAsync(workspace, image, default)).Normalized);
+            var page = await disabled.ResolvePinnedAsync(workspace, image, pin, default);
+            Assert.True(page.Normalized);
+            Assert.Equal(geometry.NormalizedSha256, page.Source.DerivedSha256);
+            var planned = ReceiptExtractorStage.Plan(page);
+            Assert.Equal(observations.Select(item => item.Geometry), planned.Select(segment => NormalizedSegmentMapper.DerivativeBand(
+                segment, page.Source.DerivedWidth, image.Data.DerivedWidth, image.Data.DerivedHeight, page.ToDerivative!)));
+            // A pin to another object (or a derivative pin) never reads the normalized page.
+            Assert.False((await disabled.ResolvePinnedAsync(workspace, image, pin with { NormalizedSha256 = "0" }, default)).Normalized);
+            Assert.False((await disabled.ResolvePinnedAsync(workspace, image, new PageSpacePin(0, image.Data.DerivedSha256), default)).Normalized);
+        }
+        finally
+        {
+            fixtures.Remove(workspace);
+            faults.Reset(800, 2400);
+        }
+    }
+
+    [Theory]
+    [InlineData(null, null, null, true, 1, 6_000_000L)]
+    [InlineData("False", "2", "1000000", false, 2, 1_000_000L)]
+    [InlineData(" true ", "4", "6000000", true, 4, 6_000_000L)]
+    public void Normalization_options_are_parsed_strictly(string? enabled, string? threads, string? maxPixels, bool expectedEnabled,
+        int expectedThreads, long expectedMaxPixels)
+        => Assert.Equal(new ReceiptNormalizationOptions(expectedEnabled, expectedThreads, expectedMaxPixels),
+            ReceiptNormalizationOptions.From(Options(enabled, threads, maxPixels)));
+
+    [Theory]
+    [InlineData("0", null, null)]
+    [InlineData("off", null, null)]
+    [InlineData("yes", null, null)]
+    [InlineData(null, "8", null)]
+    [InlineData(null, "one", null)]
+    [InlineData(null, null, "7000000")]
+    [InlineData(null, null, "-1")]
+    public void Invalid_normalization_options_stop_the_startup(string? enabled, string? threads, string? maxPixels)
+        => Assert.Throws<InvalidOperationException>(() => ReceiptNormalizationOptions.From(Options(enabled, threads, maxPixels)));
+
+    private static Microsoft.Extensions.Configuration.IConfiguration Options(string? enabled, string? threads, string? maxPixels)
+        => new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Imaging:Normalization:Enabled"] = enabled, ["Imaging:Normalization:Threads"] = threads,
+            ["Imaging:Normalization:MaxPixels"] = maxPixels
+        }).Build();
+
+    [Fact]
+    public void Page_space_pins_round_trip_and_reject_inconsistent_values()
+    {
+        PageSpacePin[] pins = [new(0, "a"), new(1, "b", PageGeometry.CurrentVersion, "c")];
+        Assert.Equal(pins, PageSpacePin.Parse(PageSpacePin.Serialize(pins)));
+        Assert.False(pins[0].Normalized);
+        Assert.True(pins[1].Normalized);
+        Assert.DoesNotContain("normalized\"", PageSpacePin.Serialize(pins), StringComparison.Ordinal);
+        Assert.Null(PageSpacePin.Parse("{"));
+        Assert.Null(PageSpacePin.Parse("""[{"pageIndex":0,"derivedSha256":"a","geometryVersion":"geometry-v1"}]"""));
+        Assert.Null(PageSpacePin.Parse("""[{"pageIndex":0,"derivedSha256":""}]"""));
+        Assert.Null(PageSpacePin.Parse("[null]"));
     }
 
     private static AiBoundingBox Box(JsonElement box) => new(box.GetProperty("x").GetDecimal(), box.GetProperty("y").GetDecimal(),

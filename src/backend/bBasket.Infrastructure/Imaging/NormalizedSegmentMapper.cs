@@ -77,30 +77,48 @@ public static class NormalizedSegmentMapper
 
     /// <summary>
     /// Every box of a segment read on the normalized page, mapped to the derivative band (see <see cref="ToBand"/>); evidence
-    /// and fragments also keep the exact box as read, on the whole normalized page, with the geometry version (GEO-G4b).
+    /// and fragments also keep the exact box as read, on the whole normalized page, with the geometry version (GEO-G4b), but
+    /// only when the mapped box survives (G4c, review L7: never a normalized box without its original one). A box that was read
+    /// but cannot be mapped (degenerate, or on the padding outside the photographed frame) keeps the segment warning
+    /// <c>InvalidBoundingBox</c>, exactly as an invalid box on a page read as stored.
     /// </summary>
     public static AiReceiptExtraction ToBand(AiReceiptExtraction value, ReceiptSegmentGeometry normalized, int normalizedWidth,
         ReceiptSegmentGeometry band, int derivativeWidth, Homography toDerivative, string geometryVersion)
     {
+        var lost = false;
         AiBoundingBox? Box(AiBoundingBox? box) => ToBand(box, normalized, normalizedWidth, band, derivativeWidth, toDerivative);
-        IReadOnlyList<AiEvidence> Evidence(IReadOnlyList<AiEvidence> items) => items.Select(item => item with
+        (AiBoundingBox? Bbox, AiBoundingBox? Exact, string? Version) Mapped(AiBoundingBox? box)
         {
-            Bbox = Box(item.Bbox), NormalizedBbox = ToPage(item.Bbox, normalized), GeometryVersion = geometryVersion
+            var mapped = Box(box);
+            if (box is not null && mapped is null) lost = true;
+            var exact = mapped is null ? null : ToPage(box, normalized);
+            return (mapped, exact, exact is null ? null : geometryVersion);
+        }
+        IReadOnlyList<AiEvidence> Evidence(IReadOnlyList<AiEvidence> items) => items.Select(item =>
+        {
+            var (bbox, exact, version) = Mapped(item.Bbox);
+            return item with { Bbox = bbox, NormalizedBbox = exact, GeometryVersion = version };
         }).ToArray();
-        return value with
+        var mappedValue = value with
         {
             Merchant = value.Merchant with { Evidence = Evidence(value.Merchant.Evidence) },
             Document = value.Document with { Evidence = Evidence(value.Document.Evidence) },
-            Fragments = value.Fragments.Select(fragment => fragment with
+            Fragments = value.Fragments.Select(fragment =>
             {
-                Bbox = Box(fragment.Bbox), RawBbox = Box(fragment.RawBbox), NormalizedBbox = ToPage(fragment.Bbox, normalized),
-                GeometryVersion = geometryVersion
+                var (bbox, exact, version) = Mapped(fragment.Bbox);
+                return fragment with { Bbox = bbox, RawBbox = Box(fragment.RawBbox), NormalizedBbox = exact, GeometryVersion = version };
             }).ToArray(),
             Lines = value.Lines.Select(line => line with { Evidence = Evidence(line.Evidence) }).ToArray(),
             Adjustments = value.Adjustments.Select(adjustment => adjustment with { Evidence = Evidence(adjustment.Evidence) }).ToArray(),
             Payments = value.Payments.Select(payment => payment with { Evidence = Evidence(payment.Evidence) }).ToArray()
         };
+        return lost && !mappedValue.Warnings.Contains(InvalidBoundingBox)
+            ? mappedValue with { Warnings = [.. mappedValue.Warnings, InvalidBoundingBox] }
+            : mappedValue;
     }
+
+    /// <summary>The segment warning of a box that cannot be placed on the stored page (same code as ReceiptExtractionMapper).</summary>
+    internal const string InvalidBoundingBox = "InvalidBoundingBox";
 
     private static readonly decimal Scale = (decimal)Math.Pow(10, Decimals);
 

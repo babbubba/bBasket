@@ -25,6 +25,12 @@ public sealed class ProcessingJob : IWorkspaceOwned
     /// <summary>Provider calls allowed for the job. Starts at the default and is fixed once from the extraction segmentation.</summary>
     public int CallBudget { get; internal set; } = 8;
     public int CallsUsed { get; internal set; }
+    /// <summary>
+    /// G4c (ADR-37): the page space every page of an extraction job is read in (JSON array of <c>PageSpacePin</c>: current
+    /// derivative, or normalized derivative of a given geometry version and hash), fixed once before the first segment and reused
+    /// by every attempt, so checkpoints always match the plan. Null until fixed and for jobs created before G4c.
+    /// </summary>
+    public string? PageSpaceJson { get; internal set; }
     public ProcessingCheckpoint Checkpoint { get; internal set; }
     public ProcessingError? LastError { get; internal set; }
     public DateTimeOffset? NextAttemptAt { get; internal set; }

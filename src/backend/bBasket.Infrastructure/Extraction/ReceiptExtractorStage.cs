@@ -22,8 +22,13 @@ public interface IReceiptExtractor
     /// never less. A tall segment is read in several tiles and needs one more call per extra tile.
     /// </summary>
     const int CallsPerSegment = 2;
+    /// <summary>
+    /// Reads one segment. <paramref name="planningWidth"/>: the width the segment's transcription tiles are planned against (the
+    /// current derivative's width for a segment of a normalized page, see HarnessReceiptExtractor.TranscriptionFor); null = the
+    /// image width.
+    /// </summary>
     Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry, AiInput input,
-        CancellationToken ct);
+        int? planningWidth, CancellationToken ct);
 }
 
 /// <summary>
@@ -45,7 +50,7 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
     }
 
     public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
-        AiInput input, CancellationToken ct)
+        AiInput input, int? planningWidth, CancellationToken ct)
     {
         // Structured diagnostics (ADR-36): artifacts are collected while the segment is read and flushed once at the end, on
         // every outcome. Disabled (the default) = no collector at all. Capture is best effort and never changes the result.
@@ -53,8 +58,24 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
             ? new SegmentDiagnosticsCapture(diagnostics, new ExtractionDiagnosticScope(execution.WorkspaceId, execution.JobId,
                 execution.DraftId, execution.Attempt, geometry.PageIndex, geometry.SegmentIndex))
             : null;
-        try { return await ExtractCoreAsync(execution, geometry, input, capture, ct); }
+        try { return await ExtractCoreAsync(execution, geometry, input, planningWidth, capture, ct); }
         finally { if (capture is not null) await FlushQuietlyAsync(capture); }
+    }
+
+    /// <summary>
+    /// G4c (ADR-37, M2): the tile plan of a segment cut from a normalized page. The tiling bands a segment against
+    /// <c>width × MaxAspect</c> (band plan and cut placement alike); a normalized segment is narrower than the derivative it
+    /// replaces, so its aspect is widened by derivative width / image width, rounded up: the band limit is the derivative's
+    /// (<c>planningWidth × MaxAspect</c>) and the segment never needs more tiles, i.e. calls, than the derivative would. Unchanged
+    /// when no planning width is given, when it is not wider than the image, or when the image size cannot be read.
+    /// </summary>
+    internal static ReceiptTranscriptionOptions TranscriptionFor(ReceiptTranscriptionOptions options, AiImage segment, int? planningWidth)
+    {
+        if (planningWidth is not > 0 || !ReceiptExtractionTiles.TryReadSize(segment.Bytes.ToArray(), out var width, out _) ||
+            width <= 0 || planningWidth <= width)
+            return options;
+        var aspect = Math.Ceiling(options.MaxAspect * planningWidth.Value / width * 1_000_000m) / 1_000_000m;
+        return options with { MaxAspect = aspect };
     }
 
     /// <summary>Longest wait for the diagnostics flush at the end of a segment.</summary>
@@ -88,12 +109,12 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
     }
 
     private async Task<AiResult<AiReceiptExtraction>> ExtractCoreAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
-        AiInput input, SegmentDiagnosticsCapture? capture, CancellationToken ct)
+        AiInput input, int? planningWidth, SegmentDiagnosticsCapture? capture, CancellationToken ct)
     {
         // The protocol follows the pinned provider (pin metadata), not the model name; one format per job, no retry with the other.
         var (contract, provider) = await TranscriberContractAsync(execution, ct);
         var layout = input.Images.Count == 1
-            ? await ReceiptTranscription.ReadAsync(input.Images[0], transcription,
+            ? await ReceiptTranscription.ReadAsync(input.Images[0], TranscriptionFor(transcription, input.Images[0], planningWidth),
                 (image, token) => harness.RunForJobAsync(execution, contract, new AiInput("", [image]), token, capture?.Exchange(image)),
                 ct, capture is null ? null : capture.ObserveTile)
             : await harness.RunForJobAsync(execution, contract, new AiInput("", input.Images), ct, capture?.Exchange(input.Images.ToArray()));
@@ -133,19 +154,18 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         var ct = cancellationToken;
         var images = await db.ReceiptImages.AsNoTracking().Where(row => row.DraftId == execution.DraftId)
             .OrderBy(row => row.PageIndex).ToArrayAsync(ct);
-        // G4 hook (contract C), the only one: before tiling, a page may be transcribed from its normalized derivative instead of
-        // the current one. Everything stored below stays in the space of the current derivative (see Stored).
-        var pages = new List<TranscriptionPage>(images.Length);
-        foreach (var image in images)
-            pages.Add(normalizer is null ? new TranscriptionPage(image, image.Data) : await normalizer.ResolveAsync(execution.WorkspaceId, image, ct));
         var checkpoints = (await db.ReceiptExtractionSegments.AsNoTracking().Where(row => row.JobId == execution.JobId)
             .ToArrayAsync(ct)).ToDictionary(row => (row.PageIndex, row.SegmentIndex));
+        // G4 hook (contract C), the only one: before tiling, a page may be transcribed from its normalized derivative instead of
+        // the current one. Everything stored below stays in the space of the current derivative (see Stored).
+        if (await PagesAsync(execution, images, checkpoints.Count > 0, ct) is not { } pages)
+            return new ProcessingResult(ProcessingOutcome.Failed);
         var observed = new List<ReceiptSegmentObservation>();
 
         // The segmentation is known only here: fix the job budget once (never raised afterwards), then spend within it.
         // A tall segment is transcribed in several tiles, so segments differ in cost.
         var tiles = pages.SelectMany(page => Plan(page)
-            .Select(segment => budget.TilesFor(page.Source.DerivedWidth, segment.Height))).ToArray();
+            .Select(segment => budget.TilesFor(page.PlanningWidth, segment.Height))).ToArray();
         if (await jobs.FixCallBudgetAsync(execution, budget.BudgetFor(tiles), ct) is not { } callBudget)
             return new ProcessingResult(ProcessingOutcome.Failed);
         var affordable = budget.AffordableSegments(tiles, callBudget);
@@ -167,7 +187,7 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     continue;
                 }
                 // Segments beyond the cap, or left without budget, are kept as an observation the review turns into an anomaly.
-                var calls = budget.CallsFor(budget.TilesFor(page.Source.DerivedWidth, geometry.Height));
+                var calls = budget.CallsFor(budget.TilesFor(page.PlanningWidth, geometry.Height));
                 if (!withinCap || remaining < calls)
                 {
                     observed.Add(new ReceiptSegmentObservation(stored, null, "BudgetExceeded"));
@@ -186,7 +206,8 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
                     var prompt = string.Create(CultureInfo.InvariantCulture, $"Current pageIndex={geometry.PageIndex}; segmentId={geometry.Id}. ") +
                         "Use this pageIndex and segmentId for all fragments. Include this page in coverage if readable.";
                     remaining -= calls;
-                    var result = await extractor.ExtractAsync(execution, geometry, new AiInput(prompt, [new AiImage(bytes, "image/jpeg")]), ct);
+                    var result = await extractor.ExtractAsync(execution, geometry, new AiInput(prompt, [new AiImage(bytes, "image/jpeg")]),
+                        page.Normalized ? page.PlanningWidth : null, ct);
                     ct.ThrowIfCancellationRequested();
                     if (result.Failure is { Transient: true } error)
                     {
@@ -218,13 +239,77 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
             Extraction: new ReceiptExtractionOutput(observed, observed.Count > 0 && observed.All(item => item.Error is null)), Error: cause);
     }
 
-    /// <summary>Segments of the image that is transcribed (the normalized derivative when the page geometry is Applied).</summary>
-    private static IReadOnlyList<ReceiptSegmentGeometry> Plan(TranscriptionPage page)
-        => ReceiptExtractionTiles.Plan(page.Normalized ? new ReceiptImage
+    /// <summary>
+    /// The page space of every page, fixed once per job (G4c, ADR-37, M1) and reused by every attempt, whatever the normalizer,
+    /// its switch or the geometry version say later: the checkpoints of an earlier attempt always match the plan. A job that
+    /// read segments before its page space could be fixed (created before G4c) read them on the current derivatives. Null when
+    /// the execution is no longer valid.
+    /// </summary>
+    private async Task<IReadOnlyList<TranscriptionPage>?> PagesAsync(ProcessingExecution execution, ReceiptImage[] images, bool started,
+        CancellationToken ct)
+    {
+        if (normalizer is null) return images.Select(image => new TranscriptionPage(image, image.Data)).ToArray();
+        var stored = await db.ProcessingJobs.AsNoTracking().Where(row => row.Id == execution.JobId).Select(row => row.PageSpaceJson)
+            .SingleOrDefaultAsync(ct);
+        if (stored is null)
         {
-            Id = page.Image.Id, WorkspaceId = page.Image.WorkspaceId, ReceiptId = page.Image.ReceiptId, DraftId = page.Image.DraftId,
-            PageIndex = page.Image.PageIndex, Data = page.Source
-        } : page.Image);
+            var chosen = new List<TranscriptionPage>(images.Length);
+            foreach (var image in images)
+                chosen.Add(started ? new TranscriptionPage(image, image.Data)
+                    : NoCostlier(await normalizer.ResolveAsync(execution.WorkspaceId, image, ct), budget));
+            var pins = chosen.Select(PageSpacePin.For).ToArray();
+            if (await jobs.PinPageSpaceAsync(execution, PageSpacePin.Serialize(pins), ct) is not { } fixedJson) return null;
+            if (PageSpacePin.Parse(fixedJson) is { } fixedPins && fixedPins.SequenceEqual(pins)) return chosen;
+            stored = fixedJson;
+        }
+        // An unreadable pin list reads every page on its current derivative (explicit CheckpointMismatch where it differs).
+        var pinned = PageSpacePin.Parse(stored);
+        var pages = new List<TranscriptionPage>(images.Length);
+        foreach (var image in images)
+            pages.Add(await normalizer.ResolvePinnedAsync(execution.WorkspaceId, image,
+                pinned?.FirstOrDefault(pin => pin.PageIndex == image.PageIndex), ct));
+        return pages;
+    }
+
+    /// <summary>
+    /// Segments of the image that is transcribed (the normalized derivative when the page geometry is Applied), planned against
+    /// the current derivative's width (<see cref="TranscriptionPage.PlanningWidth"/>; identical to before G4 for other pages).
+    /// </summary>
+    internal static IReadOnlyList<ReceiptSegmentGeometry> Plan(TranscriptionPage page)
+    {
+        if (!page.Normalized) return ReceiptExtractionTiles.Plan(page.Image);
+        // Same rule as ReceiptExtractionTiles.Plan (segments at most max(1024, 2 × width) tall, 128 px overlap), with the width of
+        // the current derivative instead of the cropped one (G4c, M2).
+        var data = page.Source;
+        var maxHeight = Math.Max(1024, page.PlanningWidth * 2);
+        var segments = new List<ReceiptSegmentGeometry>();
+        for (var top = 0; top < data.DerivedHeight; top += maxHeight - 128)
+        {
+            var height = Math.Min(maxHeight, data.DerivedHeight - top);
+            segments.Add(new ReceiptSegmentGeometry(page.Image.PageIndex, segments.Count, data.DerivedHeight, top, height, data.EncodedOrigin));
+            if (top + height == data.DerivedHeight) break;
+        }
+        return segments;
+    }
+
+    /// <summary>Segments and provider calls a page needs as planned (segments + one call per transcription tile and segment).</summary>
+    internal static (int Segments, int Calls) Cost(TranscriptionPage page, ReceiptExtractionBudget budget)
+    {
+        var segments = Plan(page);
+        return (segments.Count, segments.Sum(segment => budget.CallsFor(budget.TilesFor(page.PlanningWidth, segment.Height))));
+    }
+
+    /// <summary>
+    /// G4c (ADR-37, M2): a normalized page is read only when it needs no more segments and no more calls than its current
+    /// derivative; otherwise (e.g. a perspective that stretches the far end past a segment boundary) the derivative is read.
+    /// </summary>
+    internal static TranscriptionPage NoCostlier(TranscriptionPage page, ReceiptExtractionBudget budget)
+    {
+        if (!page.Normalized) return page;
+        var unchanged = new TranscriptionPage(page.Image, page.Image.Data);
+        var (normalized, derivative) = (Cost(page, budget), Cost(unchanged, budget));
+        return normalized.Segments <= derivative.Segments && normalized.Calls <= derivative.Calls ? page : unchanged;
+    }
 
     /// <summary>
     /// The segment geometry that is stored (checkpoint, observation, review): the planned one for a page read from its current

@@ -190,7 +190,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             var overlaps = fragments.Where(prior => prior.Geometry.PageIndex == geometry.PageIndex &&
                 prior.Geometry.SegmentIndex != geometry.SegmentIndex && prior.Geometry.Top + prior.Geometry.Height > geometry.Top &&
                 prior.Fragment.RawText == fragment.RawText).ToArray();
-            var samePosition = overlaps.FirstOrDefault(prior => OverlapRatio(prior.Box, box) >= 0.8m);
+            var samePosition = overlaps.FirstOrDefault(prior => PositionOverlap(prior.Box, prior.NormalizedBox, prior.GeometryVersion, box,
+                fragment.NormalizedBbox, fragment.GeometryVersion) >= 0.8m);
             var row = samePosition?.Fragment;
             if (row is null)
             {
@@ -202,7 +203,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
                     Origin = FragmentOrigin.Printed, RawText = fragment.RawText, Kind = kind
                 };
                 db.RawPrintedFragments.Add(row);
-                fragments.Add(new PrintedSource(row, geometry, box));
+                fragments.Add(new PrintedSource(row, geometry, box, fragment.NormalizedBbox,
+                    fragment.NormalizedBbox is null ? null : fragment.GeometryVersion));
             }
             else if (row.Kind == FragmentKind.Unknown) row.Kind = kind;
             else if (kind != FragmentKind.Unknown && row.Kind != kind) MarkIncomplete("ConflictingOverlapClaims");
@@ -525,6 +527,16 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
 
     private static decimal? NonNegative(decimal? value) => value >= 0 ? value : null;
 
+    /// <summary>
+    /// How much two reads of the same printed text overlap. G4c (review L1): reads of a normalized page are compared on their exact
+    /// boxes there when both carry one of the same geometry version (the enclosing rectangles in the derivative grow with the page
+    /// rotation); otherwise on the boxes of the stored page.
+    /// </summary>
+    internal static decimal PositionOverlap(AiBoundingBox? priorBox, AiBoundingBox? priorExact, string? priorVersion, AiBoundingBox? box,
+        AiBoundingBox? exact, string? version)
+        => priorExact is not null && exact is not null && version is not null && priorVersion == version
+            ? OverlapRatio(priorExact, exact) : OverlapRatio(priorBox, box);
+
     private static decimal OverlapRatio(AiBoundingBox? left, AiBoundingBox? right)
     {
         if (left is null || right is null) return 0;
@@ -533,7 +545,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         return intersection / (left.Width * left.Height + right.Width * right.Height - intersection);
     }
 
-    private sealed record PrintedSource(RawPrintedFragment Fragment, ReceiptSegmentGeometry Geometry, AiBoundingBox? Box);
+    private sealed record PrintedSource(RawPrintedFragment Fragment, ReceiptSegmentGeometry Geometry, AiBoundingBox? Box,
+        AiBoundingBox? NormalizedBox = null, string? GeometryVersion = null);
     private sealed record HeaderClaims(string? Name, string? Address, string? Vat, string? Number, string? Date,
         string? Time, string? Currency, string? Total, string? StoreCode = null, string? LegalName = null);
 }

@@ -153,6 +153,43 @@ public sealed class NormalizedCoordinateTests
     }
 
     [Fact]
+    public void A_box_that_cannot_be_mapped_keeps_the_warning_and_no_exact_box()
+    {
+        // G4c (review L7): on the padding beyond the frame the box has no derivative position: it is dropped, the exact box with
+        // it (never a normalizedBox without an originalBox), and the segment keeps the InvalidBoundingBox warning once.
+        var outside = new AiBoundingBox(0.1m, 0.1m, 0.2m, 0.1m);
+        AiEvidence[] Evidence() => [new AiEvidence("field", 0, "x", outside, "Read"), new AiEvidence("none", 0, "y", null, "Read")];
+        var value = new AiReceiptExtraction(new AiReceiptMerchant(null, null, null, null, null, Evidence()),
+            new AiReceiptDocument(null, null, null, null, null, null, null, []), new AiReceiptCoverage([0], false),
+            [new AiReceiptFragment("f", 0, "p0-s0", 0, "x", "Line", outside)], [], [], [], ["SomeWarning"]);
+        var segment = new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1);
+        var mapped = NormalizedSegmentMapper.ToBand(value, segment, 1000, segment, 1000, Homography.Translation(-2000, 0), "geometry-v1");
+        Assert.All(mapped.Merchant.Evidence, evidence => Assert.Equal((null, null, null),
+            (evidence.Bbox, evidence.NormalizedBbox, evidence.GeometryVersion)));
+        Assert.Equal((null, null, null), (mapped.Fragments[0].Bbox, mapped.Fragments[0].NormalizedBbox, mapped.Fragments[0].GeometryVersion));
+        Assert.Equal(["SomeWarning", "InvalidBoundingBox"], mapped.Warnings);
+        // Mapped again (idempotent warning) and a page without lost boxes: no warning added.
+        Assert.Equal(["SomeWarning", "InvalidBoundingBox"], NormalizedSegmentMapper.ToBand(mapped with { Fragments = value.Fragments },
+            segment, 1000, segment, 1000, Homography.Translation(-2000, 0), "geometry-v1").Warnings);
+        Assert.Equal(["SomeWarning"], NormalizedSegmentMapper.ToBand(value, segment, 1000, segment, 1000, Homography.Identity, "geometry-v1").Warnings);
+    }
+
+    [Fact]
+    public void Reads_of_a_normalized_page_are_matched_on_their_exact_boxes_when_versions_agree()
+    {
+        // G4c (review L1): two enclosing rectangles of a rotated row barely overlap, the exact boxes coincide.
+        var priorBox = new AiBoundingBox(0.10m, 0.40m, 0.50m, 0.06m);
+        var box = new AiBoundingBox(0.10m, 0.43m, 0.50m, 0.06m);
+        var exact = new AiBoundingBox(0.10m, 0.41m, 0.50m, 0.02m);
+        Assert.True(ReceiptExtractionMapper.PositionOverlap(priorBox, null, null, box, null, null) < 0.8m);
+        Assert.Equal(1m, ReceiptExtractionMapper.PositionOverlap(priorBox, exact, "geometry-v1", box, exact, "geometry-v1"));
+        // Different or missing versions fall back to the stored boxes.
+        Assert.True(ReceiptExtractionMapper.PositionOverlap(priorBox, exact, "geometry-v1", box, exact, "geometry-v2") < 0.8m);
+        Assert.True(ReceiptExtractionMapper.PositionOverlap(priorBox, exact, null, box, exact, null) < 0.8m);
+        Assert.True(ReceiptExtractionMapper.PositionOverlap(priorBox, null, "geometry-v1", box, exact, "geometry-v1") < 0.8m);
+    }
+
+    [Fact]
     public void Exact_normalized_box_maps_inside_its_enclosing_original_box()
     {
         // GEO-G4b round trip: the corners of normalizedBox, taken through toDerivative, lie inside originalBox (the enclosing

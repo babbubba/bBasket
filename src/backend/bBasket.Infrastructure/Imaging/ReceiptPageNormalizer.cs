@@ -21,6 +21,12 @@ public sealed record TranscriptionPage(ReceiptImage Image, ReceiptImageData Sour
     string? GeometryVersion = null, byte[]? SourceBytes = null)
 {
     public bool Normalized => ToDerivative is not null;
+
+    /// <summary>
+    /// The width segments and transcription tiles are planned against: always the current derivative's (G4c, ADR-37). A
+    /// normalized page is narrower (background cropped) but must not cost more segments or calls than the derivative would.
+    /// </summary>
+    public int PlanningWidth => Image.Data.DerivedWidth;
 }
 
 /// <summary>
@@ -43,11 +49,19 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
         {
             var record = await FindAsync(image.Data.DerivedSha256, ct) ?? await AnalyzeAsync(workspaceId, image.Data, ct);
             if (record is not { Status: PageGeometryStatus.Applied }) return unchanged;
-            // Read and hash-check the normalized object now: a missing or altered one falls back to the current derivative
-            // before the segmentation is fixed, instead of failing the page later.
-            var page = Page(image, record);
-            await using var source = objects.OpenRead(workspaceId, page.Source.DerivedKey);
-            return page with { SourceBytes = await ReceiptExtractionTiles.ReadDerivedAsync(source, page.Source.DerivedSha256, ct) };
+            // Read and hash-check the normalized object now, before the segmentation is fixed. G4c (review L5): an Applied row
+            // whose object is missing or altered, or whose matrix is unusable, is replaced by a fresh analysis (deterministic:
+            // the same geometry and pixels), so neither this page nor its review keep pointing at an object that is not there.
+            if (Usable(record) && await ReadNormalizedAsync(workspaceId, record, ct) is { } bytes)
+                return Page(image, record) with { SourceBytes = bytes };
+            logger.LogWarning("Normalized derivative of image {ImageId} missing, altered or unusable: the page geometry is recomputed.",
+                image.Id);
+            await db.ReceiptPageGeometries.Where(row => row.Id == record.Id).ExecuteDeleteAsync(ct);
+            record = await AnalyzeAsync(workspaceId, image.Data, ct);
+            if (record is not { Status: PageGeometryStatus.Applied } || !Usable(record) ||
+                await ReadNormalizedAsync(workspaceId, record, ct) is not { } fresh)
+                return unchanged;
+            return Page(image, record) with { SourceBytes = fresh };
         }
         catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
         {
@@ -55,6 +69,94 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
             logger.LogWarning("Page geometry of image {ImageId} unavailable ({Type}): the current derivative is used.", image.Id,
                 exception.GetType().Name);
             return unchanged;
+        }
+    }
+
+    /// <summary>
+    /// G4c (ADR-37, M1): the page as the job fixed it (<see cref="PageSpacePin"/>), whatever the switch and the analyzer say now: a
+    /// page pinned to its normalized derivative is planned from that geometry row (same version and object hash) so the job's
+    /// checkpoints keep matching; if the object cannot be read now, the segments still to read fail as unavailable instead of
+    /// moving the page to another space. Without a usable row (deleted, altered) the page falls back to its current derivative.
+    /// </summary>
+    public async Task<TranscriptionPage> ResolvePinnedAsync(Guid workspaceId, ReceiptImage image, PageSpacePin? pin,
+        CancellationToken ct)
+    {
+        var unchanged = new TranscriptionPage(image, image.Data);
+        if (pin is not { Normalized: true } || pin.DerivedSha256 != image.Data.DerivedSha256) return unchanged;
+        try
+        {
+            var record = await db.ReceiptPageGeometries.AsNoTracking().SingleOrDefaultAsync(row =>
+                row.DerivedSha256 == pin.DerivedSha256 && row.GeometryVersion == pin.GeometryVersion, ct);
+            if (record is not { Status: PageGeometryStatus.Applied } || record.NormalizedSha256 != pin.NormalizedSha256 || !Usable(record))
+            {
+                logger.LogWarning("Pinned page geometry of image {ImageId} unavailable: the current derivative is used.", image.Id);
+                return unchanged;
+            }
+            var page = Page(image, record);
+            try
+            {
+                await using var source = objects.OpenRead(workspaceId, page.Source.DerivedKey);
+                return page with { SourceBytes = await ReceiptExtractionTiles.ReadDerivedAsync(source, page.Source.DerivedSha256, ct) };
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ReceiptStorageException)
+            {
+                logger.LogWarning("Normalized derivative of image {ImageId} unreadable ({Type}).", image.Id, exception.GetType().Name);
+                return page;
+            }
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            logger.LogWarning("Pinned page geometry of image {ImageId} unavailable ({Type}): the current derivative is used.", image.Id,
+                exception.GetType().Name);
+            return unchanged;
+        }
+    }
+
+    /// <summary>
+    /// The normalized object of a row, hash-checked; null when it is missing or its bytes are not the recorded ones. Other
+    /// storage errors (permissions, I/O) propagate: they say nothing about the row.
+    /// </summary>
+    private async Task<byte[]?> ReadNormalizedAsync(Guid workspaceId, ReceiptPageGeometryRecord record, CancellationToken ct)
+    {
+        Stream source;
+        try
+        {
+            source = objects.OpenRead(workspaceId, record.NormalizedKey!.Value);
+        }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return null;
+        }
+        await using (source)
+        {
+            using var buffer = new MemoryStream();
+            var chunk = new byte[64 * 1024];
+            int count;
+            while ((count = await source.ReadAsync(chunk, ct)) != 0)
+            {
+                if (buffer.Length + count > ReceiptImageLimits.MaxImageBytes) return null;
+                buffer.Write(chunk, 0, count);
+            }
+            var bytes = buffer.ToArray();
+            return string.Equals(Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)), record.NormalizedSha256,
+                StringComparison.Ordinal) ? bytes : null;
+        }
+    }
+
+    /// <summary>An Applied row whose normalized object, sizes and finite invertible matrix can actually be used.</summary>
+    public static bool Usable(ReceiptPageGeometryRecord record)
+    {
+        if (record is not { NormalizedKey: not null, NormalizedSha256.Length: > 0, NormalizedWidth: > 0, NormalizedHeight: > 0,
+                DerivativeWidth: > 0, DerivativeHeight: > 0, ToDerivative: { Length: 9 } matrix } || !matrix.All(double.IsFinite))
+            return false;
+        try
+        {
+            Homography.FromArray(matrix).Inverse();
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or ArithmeticException)
+        {
+            return false;
         }
     }
 
@@ -95,9 +197,16 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
         if (geometry.Status != PageGeometryStatus.Applied || analysis.Normalized is not { } normalized)
             return await InsertAsync(record, null, ct);
 
-        using var encoded = normalized.Encode(SKEncodedImageFormat.Jpeg, JpegQuality)
-                            ?? throw new InvalidDataException("Unable to encode the normalized derivative.");
-        using var pending = await objects.StageAsync(workspaceId, encoded.AsStream(), ReceiptImageLimits.MaxImageBytes, ct);
+        byte[] jpeg;
+        using (var encoded = normalized.Encode(SKEncodedImageFormat.Jpeg, JpegQuality)
+                             ?? throw new InvalidDataException("Unable to encode the normalized derivative."))
+            jpeg = encoded.ToArray();
+        // G5: the physical rows of the stored normalized image (the one the transcriber and the UI see), detected once per page.
+        var rows = DetectRows(jpeg);
+        record.RowDetectorVersion = rows?.Version;
+        record.RowsJson = rows is null ? null : JsonSerializer.Serialize(rows, JsonSerializerOptions.Web);
+        using var pending = await objects.StageAsync(workspaceId, new MemoryStream(jpeg, writable: false),
+            ReceiptImageLimits.MaxImageBytes, ct);
         record.NormalizedKey = pending.Key;
         record.NormalizedSha256 = pending.Sha256;
         record.NormalizedBytes = pending.Bytes;
@@ -107,6 +216,24 @@ public sealed class ReceiptPageNormalizer(BasketDbContext db, IObjectStorage obj
         record.ToDerivative = geometry.ToDerivative;
         pending.Promote();
         return await InsertAsync(record, pending, ct);
+    }
+
+    /// <summary>Row detection is an addition: a failure leaves the rows unknown (null), never the page geometry.</summary>
+    private NormalizedPageRows? DetectRows(byte[] jpeg)
+    {
+        try
+        {
+            var clock = Stopwatch.StartNew();
+            var rows = NormalizedPageRows.Detect(jpeg);
+            logger.LogInformation("Printed rows {Version} of the normalized page: {Rows} rows in {Elapsed} ms.", rows?.Version ?? "-",
+                rows?.Rows.Count ?? 0, clock.ElapsedMilliseconds);
+            return rows;
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            logger.LogWarning("Printed rows of the normalized page unavailable ({Type}).", exception.GetType().Name);
+            return null;
+        }
     }
 
     private async Task<ReceiptPageGeometryRecord?> InsertAsync(ReceiptPageGeometryRecord record, IPendingObject? stored,

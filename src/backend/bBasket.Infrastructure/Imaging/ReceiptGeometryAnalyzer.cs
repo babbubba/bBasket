@@ -36,6 +36,11 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
     internal const int Strips = 8;
     private const double MinCoverage = 0.15, MaxCoverage = 0.95;
     private const double MinEdgeInliers = 0.80, MaxEdgeAngleDifference = 6.0;
+    /// <summary>
+    /// Largest accepted side-edge angle from vertical (G4c, review L1): beyond it the enclosing rectangles of the boxes mapped back
+    /// to the derivative grow too much, and such a photo is better retaken than rotated.
+    /// </summary>
+    internal const double MaxEdgeAngle = 15.0;
     private const double MinWidthRatio = 0.75, MaxWidthRatio = 1.33;
     private const double MaxCentreResidual = 1.0, SpreadTolerance = 0.2;
     private const double CropMarginRatio = 0.02;
@@ -46,6 +51,8 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
     private const int MaxOutputSide = 2400;
     /// <summary>Ink pixels per strip used by the angle search (see Thin).</summary>
     private const int MaxStripPoints = 20_000;
+    /// <summary>Fewest points a thinned strip keeps (the strip needs 60 ink pixels to be measured at all).</summary>
+    private const int MinThinnedPoints = 60;
 
     /// <summary>One native analysis at a time: bounded memory and a fixed thread count (process-wide OpenCV setting).</summary>
     private static readonly Lock Gate = new();
@@ -65,7 +72,17 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
                 configuredThreads = options.Threads;
             }
             using var bgr = ToBgr(derivative);
-            return new Run(bgr, clock).Execute();
+            try
+            {
+                return new Run(bgr, clock).Execute();
+            }
+            catch (ArithmeticException)
+            {
+                // Last line of defence behind the explicit guards (review L4): arithmetic on a crafted page is an outcome of
+                // that page, recorded like any other rejection instead of failing (and being retried) every time.
+                return new ReceiptGeometryAnalysis(new PageGeometry(PageGeometry.CurrentVersion, PageGeometryStatus.Rejected,
+                    PageGeometryReasons.DegenerateTransform, width, height, null, null, null, null, null, EmptyMetrics(clock)));
+            }
         }
 
         ReceiptGeometryAnalysis Skip(string reason) => new(new PageGeometry(PageGeometry.CurrentVersion, PageGeometryStatus.Skipped,
@@ -131,7 +148,7 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
 
     private sealed record StripAngle(int Index, double CentreX, double CentreY, double Degrees);
 
-    private sealed class Run(Mat bgr, Stopwatch clock)
+    internal sealed class Run(Mat bgr, Stopwatch clock)
     {
         private readonly int width = bgr.Width, height = bgr.Height;
 
@@ -192,15 +209,18 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
             var tolerance = Math.Max(0.006 * width, 1.5 / factor);
             var leftEdge = Fit(leftPoints, tolerance, out var leftShare);
             var rightEdge = Fit(rightPoints, tolerance, out var rightShare);
+            if (!Finite(leftEdge.A, leftEdge.B, rightEdge.A, rightEdge.B)) return Skipped(PageGeometryReasons.EdgeAngle);
             (leftAngle, rightAngle, leftInliers, rightInliers) = (leftEdge.AngleDegrees, rightEdge.AngleDegrees, leftShare, rightShare);
-            if (leftShare < MinEdgeInliers || rightShare < MinEdgeInliers) return Skipped(PageGeometryReasons.EdgeInliers);
-            if (Math.Abs(leftEdge.AngleDegrees - rightEdge.AngleDegrees) > MaxEdgeAngleDifference)
+            // NaN-safe comparisons (review L4): a value that is not a number fails every range check.
+            if (leftShare is not >= MinEdgeInliers || rightShare is not >= MinEdgeInliers) return Skipped(PageGeometryReasons.EdgeInliers);
+            if (Math.Abs(leftEdge.AngleDegrees - rightEdge.AngleDegrees) is not <= MaxEdgeAngleDifference ||
+                Math.Abs(leftEdge.AngleDegrees) is not <= MaxEdgeAngle || Math.Abs(rightEdge.AngleDegrees) is not <= MaxEdgeAngle)
                 return Skipped(PageGeometryReasons.EdgeAngle);
             var widthTop = rightEdge.X(paperTop) - leftEdge.X(paperTop);
             var widthBottom = rightEdge.X(paperBottom) - leftEdge.X(paperBottom);
-            if (widthTop <= 0 || widthBottom <= 0) return Skipped(PageGeometryReasons.EdgeAngle);
+            if (widthTop is not > 0 || widthBottom is not > 0) return Skipped(PageGeometryReasons.EdgeAngle);
             widthRatio = widthTop / widthBottom;
-            if (widthRatio is < MinWidthRatio or > MaxWidthRatio) return Skipped(PageGeometryReasons.WidthRatio);
+            if (widthRatio is not (>= MinWidthRatio and <= MaxWidthRatio)) return Skipped(PageGeometryReasons.WidthRatio);
 
             // 4. Row direction per strip, searched around the direction perpendicular to the edges.
             var expected = -(leftEdge.AngleDegrees + rightEdge.AngleDegrees) / 2;
@@ -220,6 +240,7 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
             // 5. Model: tan(row angle) linear in y, i.e. row lines concurrent in one vanishing point, which one homography maps to
             // horizontals while the two side edges become verticals (a 4-line quad).
             var (alpha, beta) = FitSlopes(detected, (paperTop + paperBottom) / 2, (paperBottom - paperTop) / 2);
+            if (!Finite(alpha, beta)) return Rejected(PageGeometryReasons.DegenerateTransform);
             var middle = (paperTop + paperBottom) / 2;
             var centreX = (leftEdge.X(middle) + rightEdge.X(middle)) / 2;
             var upper = paperTop + 0.25 * (paperBottom - paperTop);
@@ -233,12 +254,14 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
             };
             var targetWidth = (Distance(quad[0], quad[1]) + Distance(quad[3], quad[2])) / 2;
             var targetHeight = Distance(Mid(quad[0], quad[1]), Mid(quad[3], quad[2]));
+            if (targetWidth is not > 1 || targetHeight is not > 1 || !quad.All(point => Finite(point.X, point.Y)))
+                return Rejected(PageGeometryReasons.DegenerateTransform);
             Homography rectify;
             try
             {
                 rectify = Homography.FromQuad(quad, [(0, 0), (targetWidth, 0), (targetWidth, targetHeight), (0, targetHeight)]);
             }
-            catch (InvalidOperationException)
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
             {
                 return Rejected(PageGeometryReasons.DegenerateTransform);
             }
@@ -256,21 +279,33 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
             // range is bounded (an extreme range means an implausible model) instead of shrinking the whole page to the far end.
             var samples = PaperSamples(leftEdge, rightEdge, paperTop, paperBottom);
             var uniform = 1 / rectify.LocalScale(centreX, middle);
+            if (uniform is not > 0 || !double.IsFinite(uniform)) return Rejected(PageGeometryReasons.DegenerateTransform);
             var scaled = rectify.Then(Homography.Scale(uniform, uniform));
 
             // 7. Conservative crop: outside the paper with a margin, never beyond the photographed frame.
             var crop = CropFor(scaled, boundary, leftEdge, rightEdge, paperTop, paperBottom, paperWidth * uniform);
+            if (!Finite(crop.X, crop.Y, crop.Width, crop.Height) || crop.Width is not (>= 32 and <= MaxOutputSide) ||
+                crop.Height is not (>= 32 and <= MaxOutputSide))
+                return Rejected(PageGeometryReasons.OutputSize);
             int outputWidth = (int)crop.Width, outputHeight = (int)crop.Height;
             if (outputWidth < 32 || outputHeight < 32 || outputWidth > MaxOutputSide || outputHeight > MaxOutputSide ||
                 (long)outputWidth * outputHeight > (long)width * height)
                 return Rejected(PageGeometryReasons.OutputSize);
             var transform = scaled.Then(Homography.Translation(-crop.X, -crop.Y));
-            var inverse = transform.Inverse();
+            Homography inverse;
+            try
+            {
+                inverse = transform.Inverse();
+            }
+            catch (InvalidOperationException)
+            {
+                return Rejected(PageGeometryReasons.DegenerateTransform);
+            }
 
             (scaleMin, scaleMax) = (samples.Min(point => transform.LocalScale(point.X, point.Y)),
                 samples.Max(point => transform.LocalScale(point.X, point.Y)));
-            if (scaleMax > MaxLocalScale || scaleMin < MinLocalScale) return Rejected(PageGeometryReasons.ScaleRange);
-            if (Math.Abs(transform.LocalScale(centreX, middle) - 1) > 0.001) return Rejected(PageGeometryReasons.Upscale);
+            if (scaleMax is not <= MaxLocalScale || scaleMin is not >= MinLocalScale) return Rejected(PageGeometryReasons.ScaleRange);
+            if (Math.Abs(transform.LocalScale(centreX, middle) - 1) is not <= 0.001) return Rejected(PageGeometryReasons.Upscale);
             if (boundary.Concat(paperCorners.Where(point => point.Y >= 0 && point.Y <= height)).Any(point =>
                 {
                     var (x, y) = transform.Map(point.X, point.Y);
@@ -283,7 +318,7 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
                 var (bx, by) = inverse.Map(x, y);
                 return Math.Max(Math.Abs(bx - point.X), Math.Abs(by - point.Y));
             });
-            if (roundTrip >= 0.5) return Rejected(PageGeometryReasons.RoundTrip);
+            if (roundTrip is not < 0.5) return Rejected(PageGeometryReasons.RoundTrip);
 
             // 8. Render (linear interpolation, white outside the photographed frame) and verify the rows on the result.
             using var output = new Mat();
@@ -304,8 +339,10 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
             var central = check.Detected.Where(strip => strip.Index is > 0 and < Strips - 1).ToArray();
             if (central.Length == 0) return Rejected(PageGeometryReasons.ResidualAngle);
             centre = central.Max(strip => Math.Abs(strip.Degrees));
-            if (centre > MaxCentreResidual) return Rejected(PageGeometryReasons.ResidualAngle);
-            if (spreadAfter > spreadBefore + SpreadTolerance) return Rejected(PageGeometryReasons.AngleSpread);
+            if (centre is not <= MaxCentreResidual) return Rejected(PageGeometryReasons.ResidualAngle);
+            if (spreadAfter is { } afterSpread && spreadBefore is { } beforeSpread && !(afterSpread <= beforeSpread + SpreadTolerance))
+                return Rejected(PageGeometryReasons.AngleSpread);
+            if (!Finite(transform.ToArray()) || !Finite(inverse.ToArray())) return Rejected(PageGeometryReasons.DegenerateTransform);
 
             var geometry = new PageGeometry(PageGeometry.CurrentVersion, PageGeometryStatus.Applied, null, width, height, outputWidth,
                 outputHeight, transform.ToArray(), inverse.ToArray(), crop, Metrics());
@@ -323,7 +360,9 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
             after?.Select(Round).ToArray(), Round(spreadBefore), Round(spreadAfter), Round(centre), Round(scaleMin), Round(scaleMax), roundTrip,
             clock.ElapsedMilliseconds);
 
-        private static double? Round(double? value) => value is { } number ? Math.Round(number, 4) : null;
+        private static double? Round(double? value) => value is { } number && double.IsFinite(number) ? Math.Round(number, 4) : null;
+
+        private static bool Finite(params double[] values) => values.All(double.IsFinite);
 
         private byte[] PaperMask(int maskWidth, int maskHeight, out int area)
         {
@@ -536,14 +575,19 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
         /// every row of pixels is still represented, so the projection profile keeps its vertical resolution, while the cost of
         /// the angle search no longer grows with the amount of ink.
         /// </summary>
-        private static void Thin(List<float> xs, List<float> ys)
+        internal static void Thin(List<float> xs, List<float> ys)
         {
             if (xs.Count <= MaxStripPoints) return;
             var stride = (xs.Count + MaxStripPoints - 1) / MaxStripPoints;
+            // Columns are the unit while enough points remain; ink concentrated in skipped columns falls back to every stride-th
+            // point (review L4: a strip must never be thinned to nothing).
+            var byColumn = 0;
+            for (var i = 0; i < xs.Count; i++) if ((int)xs[i] % stride == 0) byColumn++;
+            var columns = byColumn >= MinThinnedPoints;
             var kept = 0;
             for (var i = 0; i < xs.Count; i++)
             {
-                if ((int)xs[i] % stride != 0) continue;
+                if (columns ? (int)xs[i] % stride != 0 : i % stride != 0) continue;
                 (xs[kept], ys[kept]) = (xs[i], ys[i]);
                 kept++;
             }
@@ -579,8 +623,9 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
             return Math.Round(refined.Angle, 2);
         }
 
-        private static double Score(List<float> xs, List<float> ys, double centreX, double centreY, double angle)
+        internal static double Score(List<float> xs, List<float> ys, double centreX, double centreY, double angle)
         {
+            if (xs.Count == 0 || xs.Count != ys.Count || !Finite(centreX, centreY, angle)) return 0;
             var slope = Math.Tan(angle * Math.PI / 180);
             double minimum = double.MaxValue, maximum = double.MinValue;
             var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(xs);
@@ -591,7 +636,10 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
                 if (v < minimum) minimum = v;
                 if (v > maximum) maximum = v;
             }
-            var bins = new int[(int)(maximum - minimum) + 2];
+            // Empty or non-finite projections score nothing (review L4); the span is bounded by the image diagonal otherwise.
+            var range = maximum - minimum;
+            if (!double.IsFinite(range) || range < 0 || range > 1_000_000) return 0;
+            var bins = new int[(int)range + 2];
             for (var i = 0; i < span.Length; i++)
                 bins[(int)(spanY[i] - centreY - (span[i] - centreX) * slope - minimum)]++;
             double energy = 0;

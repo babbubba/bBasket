@@ -9,7 +9,7 @@ namespace bBasket.Api.Tests.Imaging;
 
 /// <summary>
 /// GeoPageGeometry upgrade path (G4, ADR-37): on top of the previous head the migration adds exactly the page geometry table,
-/// its checks and indexes, nothing else; the checks reject an Applied row without its normalized derivative and a fallback row
+/// its checks and indexes, nothing else (GeoPageSpacePin, G4c, then adds one nullable jsonb column to the jobs); the checks reject an Applied row without its normalized derivative and a fallback row
 /// without a reason; reverting drops the table again. Isolated throw-away database.
 /// </summary>
 public sealed class GeoPageGeometryMigrationTests
@@ -31,7 +31,8 @@ public sealed class GeoPageGeometryMigrationTests
             await using (var db = Context())
             {
                 await db.GetService<IMigrator>().MigrateAsync(Previous);
-                Assert.Equal(["20261207063741_GeoPageGeometry"], await db.Database.GetPendingMigrationsAsync());
+                Assert.Equal(["20261207063741_GeoPageGeometry", "20261207081126_GeoPageSpacePin"],
+                    await db.Database.GetPendingMigrationsAsync());
                 before = await AllTables(db);
             }
 
@@ -40,6 +41,11 @@ public sealed class GeoPageGeometryMigrationTests
             {
                 Assert.Empty(await db.Database.GetPendingMigrationsAsync());
                 Assert.Equal([$"personal.{Table}"], (await AllTables(db)).Except(before).ToArray());
+                // GeoPageSpacePin (G4c): one nullable jsonb column on the jobs, nothing else.
+                Assert.Equal(["page_space_json:jsonb:YES"], await Names(db, """
+                    SELECT column_name || ':' || data_type || ':' || is_nullable AS "Value" FROM information_schema.columns
+                    WHERE table_schema = 'processing' AND table_name = 'jobs' AND column_name = 'page_space_json'
+                    """));
                 Assert.Empty(before.Except(await AllTables(db)));
                 // Everything new is nullable except identity, ownership, outcome and the analysed derivative.
                 Assert.Equal(
@@ -100,6 +106,10 @@ public sealed class GeoPageGeometryMigrationTests
             {
                 await db.GetService<IMigrator>().MigrateAsync(Previous);
                 Assert.Equal(before, await AllTables(db));
+                Assert.Empty(await Names(db, """
+                    SELECT column_name AS "Value" FROM information_schema.columns
+                    WHERE table_schema = 'processing' AND table_name = 'jobs' AND column_name = 'page_space_json'
+                    """));
             }
         }
         finally

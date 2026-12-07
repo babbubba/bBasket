@@ -395,6 +395,11 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
             services.AddScoped<IProductModelRunner, FixtureProductRunner>();
             services.AddScoped<IMerchandiseModelRunner, FixtureMerchandiseRunner>();
             services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(AttestationLog);
+            // G4c: scripted page geometry failures per derivative size, the real analyzer otherwise.
+            services.AddSingleton<Imaging.GeometryFaults>();
+            services.AddSingleton<bBasket.Infrastructure.Imaging.IReceiptGeometryAnalyzer>(provider => new Imaging.FaultyGeometryAnalyzer(
+                provider.GetRequiredService<Imaging.GeometryFaults>(), new bBasket.Infrastructure.Imaging.OpenCvReceiptGeometryAnalyzer(
+                    provider.GetRequiredService<bBasket.Infrastructure.Imaging.ReceiptNormalizationOptions>())));
         });
 
     /// <summary>Captures the structured amount-attestation audit log events (ADR-36) of the host under test.</summary>
