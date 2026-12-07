@@ -1,5 +1,6 @@
 using System.Globalization;
 using bBasket.Api.Security;
+using bBasket.Infrastructure.Imaging;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Storage;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -23,6 +24,8 @@ internal static class ReceiptStorageEndpoints
         uploads.MapGet("/{id:guid}/pages/{pageIndex:int}", GetPageAsync).WithSummary("Download a staged original image.");
         uploads.MapDelete("/{id:guid}", CancelAsync).WithSummary("Cancel an open upload stage.");
         storage.MapGet("/receipt-images/{id:guid}", GetImageAsync).WithSummary("Download an attached receipt original.");
+        storage.MapGet("/receipt-images/{id:guid}/normalized", GetNormalizedImageAsync)
+            .WithSummary("Download the normalized derivative of an attached page (only when its geometry is Applied).");
     }
 
     private static async Task<IResult> CreateAsync(UploadTarget target, RequestActor actor, HttpContext context,
@@ -116,6 +119,30 @@ internal static class ReceiptStorageEndpoints
         var data = await db.ReceiptImages.AsNoTracking().Where(row => row.Id == id)
             .Select(row => row.Data).SingleOrDefaultAsync(cancellationToken);
         return Download(data, actor.WorkspaceId!.Value, context, storage);
+    }
+
+    /// <summary>
+    /// Contract C (G4): the normalized derivative, with the same authorization and workspace isolation as the original (the
+    /// image row and the geometry are both read through the workspace query filter). 404 when there is none or normalization
+    /// is disabled. Served as stored, never re-encoded.
+    /// </summary>
+    private static async Task<IResult> GetNormalizedImageAsync(Guid id, RequestActor actor, HttpContext context,
+        BasketDbContext db, IObjectStorage storage, ReceiptNormalizationOptions normalization, CancellationToken cancellationToken)
+    {
+        if (!normalization.Enabled) return TypedResults.NotFound();
+        var derived = await db.ReceiptImages.AsNoTracking().Where(row => row.Id == id)
+            .Select(row => row.Data.DerivedSha256).SingleOrDefaultAsync(cancellationToken);
+        if (derived is null) return TypedResults.NotFound();
+        var key = await db.ReceiptPageGeometries.AsNoTracking().Where(row => row.DerivedSha256 == derived &&
+                row.GeometryVersion == PageGeometry.CurrentVersion && row.Status == PageGeometryStatus.Applied)
+            .Select(row => row.NormalizedKey).SingleOrDefaultAsync(cancellationToken);
+        if (key is not { } normalizedKey) return TypedResults.NotFound();
+        Stream file;
+        try { file = storage.OpenRead(actor.WorkspaceId!.Value, normalizedKey); }
+        catch (Exception exception) when (exception is FileNotFoundException or DirectoryNotFoundException) { return TypedResults.NotFound(); }
+        context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; sandbox";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+        return TypedResults.File(file, "image/jpeg", "receipt-normalized.jpg", enableRangeProcessing: true);
     }
 
     private static IResult Download(ReceiptImageData? data, Guid workspace, HttpContext context, IObjectStorage storage)
