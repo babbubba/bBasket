@@ -232,6 +232,12 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
                 using var body = JsonDocument.Parse(await shown.Content.ReadAsStringAsync());
                 Assert.True(HasNormalized(Assert.Single(body.RootElement.GetProperty("images").EnumerateArray())));
             }
+            // The object of the first replaced row is no longer referenced: the sweep removes it, the current one stays.
+            await using (var maintenance = factory.Services.CreateAsyncScope())
+                await maintenance.ServiceProvider.GetRequiredService<StorageMaintenance>().SweepAsync();
+            Assert.False(File.Exists(Path.Combine(directory, $"{normalizedKey:N}.blob")));
+            Assert.Equal(again.NormalizedSha256, Hash(await ReadAsync(storage, workspace, again.NormalizedKey!.Value)));
+            Assert.Equal(data.DerivedSha256, Hash(await ReadAsync(storage, workspace, data.DerivedKey)));
         }
         finally
         {
