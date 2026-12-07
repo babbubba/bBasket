@@ -210,7 +210,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             // The box is the model's estimate of the printed line position; no box means position unknown, never invented.
             if (fragment.Bbox is not null)
                 AddEvidence([new AiEvidence("rawText", geometry.PageIndex, fragment.RawText, fragment.Bbox,
-                    box is null ? "Unknown" : "Exact")], geometry, row.Id, boxQuality: fragment.BoxQuality);
+                    box is null ? "Unknown" : "Exact", fragment.NormalizedBbox, fragment.GeometryVersion)], geometry, row.Id,
+                    boxQuality: fragment.BoxQuality);
         }
         return mapped;
     }
@@ -416,8 +417,10 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             if (item.Bbox is not null && original is null) warnings.Add("InvalidBoundingBox");
             var quality = boxQuality ?? (item.Bbox is null ? null : printed?.FirstOrDefault(row =>
                 row.Bbox == item.Bbox && row.RawText == item.PrintedText)?.BoxQuality);
+            // GEO-G4b: the exact box on the normalized page travels with its geometry version (null on pages read as stored).
             evidence.Add(new ReceiptFieldEvidence(item.FieldPath, fragmentId, geometry.PageIndex, geometry.SegmentIndex,
-                item.PrintedText, original, item.ReadStatus, quality));
+                item.PrintedText, original, item.ReadStatus, quality, item.NormalizedBbox,
+                item.NormalizedBbox is null ? null : item.GeometryVersion));
         }
     }
 

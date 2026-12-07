@@ -59,18 +59,43 @@ public static class NormalizedSegmentMapper
         return fx1 > fx0 && fy1 > fy0 ? new AiBoundingBox(fx0, fy0, fx1 - fx0, fy1 - fy0) : null;
     }
 
-    /// <summary>Every box of a segment read on the normalized page, mapped to the derivative band (see <see cref="ToBand"/>).</summary>
+    /// <summary>
+    /// The exact box read on a normalized segment, in unit coordinates of the whole normalized page (GEO-G4b): same x (the
+    /// segment spans the page width), y rescaled from the segment to the page. Null when the box is missing or not a valid box.
+    /// </summary>
+    public static AiBoundingBox? ToPage(AiBoundingBox? box, ReceiptSegmentGeometry normalized)
+    {
+        if (box is null || normalized.PageHeight <= 0 || box.X < 0 || box.Y < 0 || box.Width <= 0 || box.Height <= 0 ||
+            box.X + box.Width > 1 || box.Y + box.Height > 1) return null;
+        decimal pageHeight = normalized.PageHeight;
+        var top = (normalized.Top + box.Y * normalized.Height) / pageHeight;
+        var bottom = (normalized.Top + (box.Y + box.Height) * normalized.Height) / pageHeight;
+        var y0 = Math.Round(top, Decimals, MidpointRounding.ToEven);
+        var y1 = Math.Min(1m, Math.Round(bottom, Decimals, MidpointRounding.ToEven));
+        return y1 > y0 ? new AiBoundingBox(box.X, y0, box.Width, y1 - y0) : null;
+    }
+
+    /// <summary>
+    /// Every box of a segment read on the normalized page, mapped to the derivative band (see <see cref="ToBand"/>); evidence
+    /// and fragments also keep the exact box as read, on the whole normalized page, with the geometry version (GEO-G4b).
+    /// </summary>
     public static AiReceiptExtraction ToBand(AiReceiptExtraction value, ReceiptSegmentGeometry normalized, int normalizedWidth,
-        ReceiptSegmentGeometry band, int derivativeWidth, Homography toDerivative)
+        ReceiptSegmentGeometry band, int derivativeWidth, Homography toDerivative, string geometryVersion)
     {
         AiBoundingBox? Box(AiBoundingBox? box) => ToBand(box, normalized, normalizedWidth, band, derivativeWidth, toDerivative);
-        IReadOnlyList<AiEvidence> Evidence(IReadOnlyList<AiEvidence> items) => items.Select(item => item with { Bbox = Box(item.Bbox) }).ToArray();
+        IReadOnlyList<AiEvidence> Evidence(IReadOnlyList<AiEvidence> items) => items.Select(item => item with
+        {
+            Bbox = Box(item.Bbox), NormalizedBbox = ToPage(item.Bbox, normalized), GeometryVersion = geometryVersion
+        }).ToArray();
         return value with
         {
             Merchant = value.Merchant with { Evidence = Evidence(value.Merchant.Evidence) },
             Document = value.Document with { Evidence = Evidence(value.Document.Evidence) },
-            Fragments = value.Fragments.Select(fragment => fragment with { Bbox = Box(fragment.Bbox), RawBbox = Box(fragment.RawBbox) })
-                .ToArray(),
+            Fragments = value.Fragments.Select(fragment => fragment with
+            {
+                Bbox = Box(fragment.Bbox), RawBbox = Box(fragment.RawBbox), NormalizedBbox = ToPage(fragment.Bbox, normalized),
+                GeometryVersion = geometryVersion
+            }).ToArray(),
             Lines = value.Lines.Select(line => line with { Evidence = Evidence(line.Evidence) }).ToArray(),
             Adjustments = value.Adjustments.Select(adjustment => adjustment with { Evidence = Evidence(adjustment.Evidence) }).ToArray(),
             Payments = value.Payments.Select(payment => payment with { Evidence = Evidence(payment.Evidence) }).ToArray()
