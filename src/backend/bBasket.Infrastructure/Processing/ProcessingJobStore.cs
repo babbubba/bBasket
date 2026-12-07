@@ -216,13 +216,13 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
     /// <summary>True when at least one segment was read: only then is there anything to review.</summary>
     private static bool HasRead(ReceiptExtractionOutput? extraction) => extraction?.Segments.Any(item => item.Value is not null) == true;
 
-    // An extraction that read nothing is recorded for diagnostics but never applied: the draft then ends Failed instead of
-    // looking like an ordinary (empty) review, and nothing the owner already entered is overwritten.
+    // An extraction that read nothing is never applied and writes no review row: the row would become the latest applied
+    // extraction of the draft (evidence, suggested names, store code, recompute) and shadow a previous good one. The failed
+    // segments stay in receipt_extraction_segments and the cause on the job; the draft ends Failed.
     private static void ApplyOrRecord(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput extraction,
         DateTimeOffset now)
     {
         if (HasRead(extraction)) ReceiptExtractionMapper.Apply(db, draft, job, extraction, now);
-        else ReceiptExtractionMapper.RecordFailure(db, draft, job, extraction);
     }
 
     internal Task<bool> CancelAsync(Guid jobId, Guid workspaceId, CancellationToken ct)

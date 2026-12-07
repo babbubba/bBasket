@@ -464,14 +464,15 @@ public sealed partial class ReceiptExtractionTests(IdentityDatabase factory)
             fixtures.Set(owner.WorkspaceId!.Value, (_, _) => Task.FromResult(response));
             var run = await StartAsync(client, token, Jpeg(100, 100));
             await WaitAsync(owner, run, "Failed");
-            var review = await ReadReviewAsync(client, run);
-            Assert.False(review.GetProperty("coverageComplete").GetBoolean());
-            Assert.Empty(review.GetProperty("fragments").EnumerateArray());
-            Assert.Contains(review.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == code);
+            // Nothing was read: no review row exists (it would shadow a good extraction); the failed segment is the diagnostic.
+            using var noReview = await client.GetAsync(ReviewUrl(run));
+            Assert.Equal(HttpStatusCode.NotFound, noReview.StatusCode);
             await using var scope = Scoped(owner);
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
             Assert.Equal(ReceiptDraftStatus.Failed, await db.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
             Assert.Equal(0, await db.ReceiptLineVersions.CountAsync(row => row.DraftId == run.DraftId));
+            Assert.Contains(code, (await db.ReceiptExtractionSegments.Where(row => row.JobId == run.JobId).Select(row => row.ParsedJson).ToArrayAsync())
+                .Select(json => JsonSerializer.Deserialize<ReceiptSegmentObservation>(json, JsonSerializerOptions.Web)!.Error));
         }
         fixtures.Remove(owner.WorkspaceId!.Value);
     }
@@ -500,9 +501,9 @@ public sealed partial class ReceiptExtractionTests(IdentityDatabase factory)
             Assert.Equal((ProcessingError?)ProcessingError.NoCompliantEndpoint, job.LastError);
             Assert.Equal(1, job.Attempt);
             Assert.Equal(1, calls);
-            var review = await ReadReviewAsync(client, run);
-            Assert.Contains(review.GetProperty("review").GetProperty("warnings").EnumerateArray(),
-                warning => warning.GetString() == nameof(AiFailureCode.NoCompliantEndpoint));
+            var observed = await db.ReceiptExtractionSegments.Where(row => row.JobId == run.JobId).Select(row => row.ParsedJson).SingleAsync();
+            Assert.Equal(nameof(AiFailureCode.NoCompliantEndpoint),
+                JsonSerializer.Deserialize<ReceiptSegmentObservation>(observed, JsonSerializerOptions.Web)!.Error);
         }
         finally { fixtures.Remove(owner.WorkspaceId!.Value); }
     }

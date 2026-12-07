@@ -26,8 +26,6 @@ internal sealed record ReceiptExtractionFailureView(string? Specialist, string? 
 internal static class ReceiptExtractionStatus
 {
     internal const string Completed = "Completed", Incomplete = "Incomplete", Failed = "Failed";
-    // A segment that carries a value but not full coverage is still a segment that was read.
-    private const string IncompleteCoverage = "IncompleteCoverage";
 
     /// <summary>The status of the latest extraction job of the draft; null when the draft was never extracted.</summary>
     internal static async Task<ReceiptExtractionStatusView?> ForDraftAsync(BasketDbContext db, Guid draftId, CancellationToken ct)
@@ -45,11 +43,14 @@ internal static class ReceiptExtractionStatus
             return new ReceiptExtractionStatusView(job.Id, null, error, null);
 
         var row = await db.ReceiptDraftExtractions.AsNoTracking().Where(item => item.JobId == job.Id)
-            .Select(item => new { item.CoverageComplete, item.ReviewJson }).SingleOrDefaultAsync(ct);
-        var segments = row is null ? [] : (JsonSerializer.Deserialize<ReceiptReviewDetails>(row.ReviewJson, JsonSerializerOptions.Web)
-            ?.Segments ?? []);
-        var read = segments.Any(item => item.Error is null or IncompleteCoverage);
-        if (read || row is not null && job.Status == ProcessingJobStatus.Succeeded)
+            .Select(item => new { item.CoverageComplete }).SingleOrDefaultAsync(ct);
+        // A failed extraction writes no review row; its segment observations are the diagnostics.
+        var observations = await db.ReceiptExtractionSegments.AsNoTracking().Where(item => item.JobId == job.Id)
+            .Select(item => item.ParsedJson).ToArrayAsync(ct);
+        var segments = observations.Select(json => JsonSerializer.Deserialize<ReceiptSegmentObservation>(json, JsonSerializerOptions.Web))
+            .Where(item => item is not null).Select(item => item!).ToArray();
+        var read = row is not null || segments.Any(item => item.Value is not null);
+        if (read || job.Status == ProcessingJobStatus.Succeeded)
             return new ReceiptExtractionStatusView(job.Id, row?.CoverageComplete == true ? Completed : Incomplete, error, null);
         var failedSegments = segments.Select(item => item.Error).Where(code => code is not null).Select(code => code!)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
