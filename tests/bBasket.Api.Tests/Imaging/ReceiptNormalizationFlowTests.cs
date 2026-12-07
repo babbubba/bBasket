@@ -91,7 +91,7 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             {
                 Id = image.Id, WorkspaceId = workspace, ReceiptId = image.ReceiptId, DraftId = image.DraftId, PageIndex = 0,
                 Data = data with { DerivedWidth = geometry.NormalizedWidth!.Value, DerivedHeight = geometry.NormalizedHeight!.Value }
-            });
+            }, data.DerivedWidth);
             Assert.Equal(planned.Count, tiles.Count);
             Assert.All(tiles, tile => Assert.Equal(geometry.NormalizedWidth, tile.Width));
 

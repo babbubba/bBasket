@@ -931,10 +931,10 @@ internal sealed class FixtureReceiptExtractor(ReceiptExtractionFixtures fixtures
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new AiBoundingBoxJsonConverter() } };
 
     public async Task<AiResult<AiReceiptExtraction>> ExtractAsync(ProcessingExecution execution, ReceiptSegmentGeometry geometry,
-        AiInput input, CancellationToken ct)
+        AiInput input, int? planningWidth, CancellationToken ct)
     {
         if (!fixtures.Results.TryGetValue(execution.WorkspaceId, out var fixture))
-            return await new HarnessReceiptExtractor(harness).ExtractAsync(execution, geometry, input, ct);
+            return await new HarnessReceiptExtractor(harness).ExtractAsync(execution, geometry, input, planningWidth, ct);
         for (var call = fixtures.Charges.GetValueOrDefault(execution.WorkspaceId, 1); call > 0; call--)
             if (!await jobs.ReserveCallAsync(execution, ct))
                 return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
