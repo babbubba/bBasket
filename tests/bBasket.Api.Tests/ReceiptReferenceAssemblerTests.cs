@@ -350,4 +350,102 @@ public sealed class ReceiptReferenceAssemblerTests
         Assert.Equal(("6", "0.59", "Printed"), (line.Quantity, line.UnitPrice, line.QuantitySource));
         Assert.True(value.Coverage.Incomplete);
     }
+
+    // Synthetic fiscal footer (fictional store): two articles, the grand total row, the VAT share, an electronic payment and the
+    // amount paid repeated. totalRow is the printed total row: its label alone (amount lost in transcription) or label and amount.
+    private static (ReceiptEvidence Evidence, Func<string, string> Line, Func<string, string> Amount) Footer(string totalRow,
+        string paymentRow = "PAGAMENTO ELETTRONICO 3,39")
+    {
+        var evidence = ReceiptReferenceAssembler.Prepare(ReceiptLayoutReader.Parse(
+            "image_index=0 text [80, 100, 920, 120]\nLATTE INTERO 1L 1,29\n\n" +
+            "image_index=0 text [80, 130, 920, 150]\nPANE INTEGRALE 2,10\n\n" +
+            $"image_index=0 text [80, 180, {(totalRow.Any(char.IsAsciiDigit) ? 920 : 450)}, 200]\n{totalRow}\n\n" +
+            "image_index=0 text [80, 210, 920, 230]\nDI CUI IVA 0,31\n\n" +
+            $"image_index=0 text [80, 240, 920, 260]\n{paymentRow}\n\n" +
+            "image_index=0 text [80, 270, 920, 290]\nIMPORTO PAGATO 3,39\n\n" +
+            "image_index=0 text [300, 320, 700, 340]\n07-12-2026 10:15").Value!)!;
+        string Line(string start) => evidence.Fragments.Values.Single(fragment => fragment.Text.StartsWith(start, StringComparison.Ordinal)).Id;
+        string Amount(string start) => evidence.Tokens.Values.Last(token => token.FragmentId == Line(start) && token.Form == "money").Id;
+        return (evidence, Line, Amount);
+    }
+
+    // The interpreter answer of the observed runs: the total names the payment's token, the payment names it too.
+    private static AiReceiptWireExtraction AssembleFooter(ReceiptEvidence evidence, Func<string, string> line, Func<string, string> amount,
+        string[] totalRefs, string paymentRow)
+        => ReceiptReferenceAssembler.Assemble(evidence, new AiReceiptReferences(
+            [new("Date", [line("07-12")], evidence.Tokens.Values.Single(token => token.Form == "date").Id),
+             new("Total", totalRefs.Select(line).ToArray(), amount(paymentRow))],
+            [new("Item", [line("LATTE")], amount("LATTE"), null, null, null, null),
+             new("Item", [line("PANE")], amount("PANE"), null, null, null, null),
+             new("Info", [line("DI CUI")], amount("DI CUI"), null, null, null, null),
+             new("AppliedPayment", [line(paymentRow)], amount(paymentRow), null, null, null, "Card"),
+             new("Info", [line("IMPORTO")], amount("IMPORTO"), null, null, null, null)]),
+            new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1));
+
+    private static decimal LinesDue(AiReceiptWireExtraction value)
+        => value.Lines.Sum(item => decimal.Parse(item.LineAmount!, System.Globalization.CultureInfo.InvariantCulture));
+
+    [Fact]
+    public void A_total_naming_the_payment_amount_takes_its_own_labelled_row_and_the_payment_is_kept()
+    {
+        var (evidence, line, amount) = Footer("TOTALE COMPLESSIVO 3,39");
+        var value = AssembleFooter(evidence, line, amount, ["TOTALE", "PAGAMENTO", "IMPORTO"], "PAGAMENTO");
+        // The total is the amount printed on its own row, the payment the amount printed on its row: two printed tokens for two
+        // claims, and lines, total and payment reconcile without any of them confirming itself.
+        Assert.Equal("3.39", value.Document.Total);
+        Assert.Equal(line("TOTALE"), value.Document.Evidence.Total);
+        var payment = Assert.Single(value.Payments);
+        Assert.Equal(("Card", "3.39"), (payment.Method, payment.Amount));
+        Assert.Equal([line("PAGAMENTO")], payment.FragmentIds);
+        Assert.Equal(3.39m, LinesDue(value));
+        Assert.Empty(value.Anomalies!);
+        Assert.False(value.Coverage.Incomplete);
+        Assert.Contains("AmountFromCitedFragment", value.Warnings);
+        Assert.DoesNotContain("DroppedReference", value.Warnings);
+    }
+
+    [Theory]
+    [InlineData("TOTALE", "PAGAMENTO", "IMPORTO")]
+    [InlineData("PAGAMENTO")]
+    public void A_total_naming_the_payment_amount_without_its_own_printed_amount_keeps_the_payment_and_is_reported(params string[] totalRefs)
+    {
+        // The total row was read without its amount (observed): the total is never rebuilt from the payment or from the amount paid
+        // repeated ("IMPORTO PAGATO" names no total), so it is missing and reported; the payment keeps its own printed amount.
+        var (evidence, line, amount) = Footer("TOTALE COMPLESSIVO");
+        var value = AssembleFooter(evidence, line, amount, totalRefs, "PAGAMENTO");
+        var payment = Assert.Single(value.Payments);
+        Assert.Equal(("Card", "3.39"), (payment.Method, payment.Amount));
+        Assert.Equal(3.39m, LinesDue(value));
+        Assert.Null(value.Document.Total);
+        Assert.Contains("MissingFact:Total", value.Warnings);
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.DroppedField, "Total", "TokenAlreadyUsed", "3,39"),
+            (anomaly.Code, anomaly.EventKind, anomaly.Reason, anomaly.AmountText));
+        Assert.True(value.Coverage.Incomplete);
+    }
+
+    [Fact]
+    public void A_total_row_printing_another_value_than_the_one_named_is_not_taken()
+    {
+        var (evidence, line, amount) = Footer("TOTALE COMPLESSIVO 3,93");
+        var value = AssembleFooter(evidence, line, amount, ["TOTALE", "PAGAMENTO"], "PAGAMENTO");
+        Assert.Null(value.Document.Total);
+        Assert.Equal("3.39", Assert.Single(value.Payments).Amount);
+        Assert.Contains(value.Anomalies!, anomaly => (anomaly.Code, anomaly.EventKind, anomaly.Reason) ==
+            (ReceiptAnomalyCodes.DroppedField, "Total", "TokenAlreadyUsed"));
+        Assert.True(value.Coverage.Incomplete);
+    }
+
+    [Fact]
+    public void A_row_naming_a_total_and_a_payment_method_keeps_todays_behaviour()
+    {
+        // "TOTALE CARTA 3,39" is not a payment row only: the total keeps the token, the payment naming it is reported.
+        var (evidence, line, amount) = Footer("TOTALE COMPLESSIVO", "TOTALE CARTA 3,39");
+        var value = AssembleFooter(evidence, line, amount, ["TOTALE CARTA"], "TOTALE CARTA");
+        Assert.Equal("3.39", value.Document.Total);
+        Assert.Empty(value.Payments);
+        var anomaly = Assert.Single(value.Anomalies!);
+        Assert.Equal((ReceiptAnomalyCodes.DroppedEvent, "AppliedPayment", "TokenAlreadyUsed"), (anomaly.Code, anomaly.EventKind, anomaly.Reason));
+        Assert.True(value.Coverage.Incomplete);
+    }
 }
