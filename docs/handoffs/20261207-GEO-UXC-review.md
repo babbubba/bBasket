@@ -8,9 +8,9 @@
 - Requested / actual model ID and effort (Unknown if not exposed), profile, routing reason: claude-opus-5-5, effort Unknown; visual/front-end development
 - Escalation (prior attempts, cause, next model) / delegation count: none / 0
 - Usage metrics if exposed: NOT AVAILABLE (one context compaction)
-- Branch/worktree, start HEAD, end HEAD (or uncommitted diff): `feature/geo-review-ux`, start `bcaa78d` (dev), end = handoff update after `bbf4afa`
+- Branch/worktree, start HEAD, end HEAD (or uncommitted diff): `feature/geo-review-ux`, start `bcaa78d` (dev), end = handoff update after `03fcd75`
 - Assigned task, R IDs, gate, owner: U1, UXC-1…9 (GEO-UX-PLAN §2, §7.7, §8, §12; GEO-UX-CONTRACTS §1, §3 contract B, §4 contract C, §6), owner review-ux
-- Stato proposto (DONE candidate / REVIEW / BLOCKED / INCOMPLETE): DONE candidate for U1, UXC-1…9 and phase 2 (contract C normalized/original switch, frozen §4.1 on dev 1ad665b, G4b on dev 31af3dc)
+- Stato proposto (DONE candidate / REVIEW / BLOCKED / INCOMPLETE): DONE candidate for U1, UXC-1…9, phase 2 (contract C, §4.1 on dev 1ad665b, G4b on dev 31af3dc) and the fixes of the independent review `docs/reviews/20261207-GEO-UXC-review.md` (B1, B2, S1–S9, nits 1, 3, 5, 6, 7, 8, 13, 16, 17, 18, 20, 21)
 - Handoff precedenti consultati: `20261207-GEO-C-items-ux.md`, `LATEST.md`
 - Spec/ADR e versione consultate: GEO-UX-PLAN.md, GEO-UX-CONTRACTS.md (bcaa78d), `docs/design/receipt-review-compact-mockup.html`, AGENTS.md
 
@@ -94,6 +94,10 @@ Phase 2, contract C (`geometry-v1`):
 | phase 2: `geo.mjs` (synthetic page rotated 3° with perspective as derivative, straight page as normalized, exact matrices; normalizedBox on even fragments, quads on odd) | idem | 0 | 31/31 PASS | `geo-*.png` |
 | phase 2: `parity.mjs`, `parity2.mjs`, `measure.mjs` regression | idem | 0 | 38/38, 8/8, row counts unchanged (16/12, 14/10, 20/15, 26/22, 8→9) | `c-*.png` |
 | phase 2: `npm run lint` / `typecheck` / `build` | idem | 0 / 0 / 0 | PASS, 0 warnings | `lint-c.log`, `typecheck-c.log`, `build-c.log` |
+| review fixes: `npm run lint` / `typecheck` / `build` | idem | 0 / 0 / 0 | PASS, 0 warnings | `lint-r.log`, `typecheck-r.log`, `build-r.log` |
+| review fixes: `phone.mjs` (page bar at 360/375/390/412/768 with and without a published revision, measuring the bar's own `scrollWidth`; Altro/Foto/tabs inside the screen; h1 ≥ 40 px; short status, named read flag, quadratura state; photo toolbar with normalized at 360/375) | idem | 0 | 34/34 PASS | `phone-*.png` |
+| review fixes: `review-fixes.mjs` (B2 text selection desktop and sheet, S1, S2, S3, S5, S6, S7, S8, nits 1, 3, 6, 7, 13, 17, 18, 20) | idem | 0 | 25/25 PASS; on the previous build B2 fails as reported | `fix-*.png` |
+| review fixes: regression `parity.mjs`, `parity2.mjs`, `geo.mjs`, `measure.mjs` | idem | 0 | 38/38, 8/8, 31/31; rows 16/12, 14/10, 20/15, 26/22, 375: 8→9, light and dark | `r-*.png` |
 
 The parity checks cover:
 - Sync in both directions, including the discount link and the promo annotation.
@@ -124,6 +128,26 @@ Not run:
 - Firefox/Safari and a real device (Chromium only).
 - The live demo, which is not authorized.
 - A screen reader test (semantics verified in code only).
+
+Review fixes:
+
+| Commit | Content |
+|---|---|
+| `794bf1e` | **B1**: the page bar wraps instead of overflowing. Under 64rem the version tabs go on a second row, and `h1` is `flex: 1 1 4rem; min-width: 3rem`. Under 48rem the back button and «Foto» are icon only, with accessible names, and the status badge is short (the full text stays for screen readers). The read flag has an `aria-label`. |
+| `0571bf9` | **B2**: outputs renamed to `lineSelect`, `lineHover`, `lineToggle` (receipt-lines) and `lineSelect` (receipt-evidence). `chooseLine` accepts only a string key of a draft line. ESLint forbids outputs named like native DOM events. |
+| `dea1a67` | **S7**: `reviewCollapsed` is a `linkedSignal` of `receiptDetail`. |
+| `5c9da39` | **Nit 7**: the splitter writes its value (and the preference) once, on release or when the pointer capture is lost. |
+| `03fcd75` | **S1–S6, S8, S9** and nits 1, 3, 5, 6, 8, 13, 16, 17, 18, 20, 21 (detail in the commit message). |
+
+The ESLint rule for B2 is `no-restricted-syntax`, equivalent to `@angular-eslint/no-output-native`. The package is not installed in this project, and adding it would mean a new dependency and a lockfile change.
+
+The nit 5 handler is a method, not an inline expression. With `busy() && $event.preventDefault()`, Angular treats the `false` result as `preventDefault`, and Esc would never close the dialog. The harness found this.
+
+Nits not done (optional in the review):
+- 11: live regions too verbose.
+- 12: «Tasti» hidden when the editor is narrow.
+
+Also, on the phone the page bar's «Altro» and the app's bottom-bar «Altro» share the same visible name. Their roles differ, and renaming was not requested.
 
 ## Blocchi/rischi
 - Contract C was verified only on a synthetic homography; there was no real normalized page and no live backend. Without `normalizedBox`, the quad drawn from the bounding `originalBox` is visibly taller than the line: about 3 line steps for a wide line at 3°. This is expected by the contract and is the reason for G4b.
