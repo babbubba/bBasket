@@ -58,22 +58,31 @@ public sealed class NormalizedPlanCostTests(ITestOutputHelper output)
     {
         var segment = new AiImage(Jpeg(448, 1989), "image/jpeg");
         var options = new ReceiptTranscriptionOptions();
-        async Task<List<(int Width, int Height)>> Reads(int? planningWidth)
+        async Task<List<(int Width, int Height)>> Reads(ReceiptTranscriptionOptions planned)
         {
             var reads = new List<(int Width, int Height)>();
-            var result = await ReceiptTranscription.ReadAsync(segment, options, (image, _) =>
+            var result = await ReceiptTranscription.ReadAsync(segment, planned, (image, _) =>
             {
                 using (var tile = SKBitmap.Decode(image.Bytes.ToArray())) reads.Add((tile.Width, tile.Height));
                 return Task.FromResult(AiResult<AiReceiptLayout>.Success(new AiReceiptLayout([], false)));
-            }, default, planningWidth: planningWidth);
+            }, default);
             Assert.NotNull(result.Value);
             return reads;
         }
-        // Against the derivative width (1080): two tiles, as the derivative segment would need; against its own width: four.
-        var planned = await Reads(1080);
+        // Against the derivative width (1080): two tiles, as the derivative segment would need and the budget reserves.
+        var widened = HarnessReceiptExtractor.TranscriptionFor(options, segment, 1080);
+        var planned = await Reads(widened);
+        Assert.Equal(Budget.TilesFor(1080, 1989), planned.Count);
         Assert.Equal(2, planned.Count);
         Assert.All(planned, tile => Assert.Equal(448, tile.Width));
-        Assert.Equal(4, (await Reads(null)).Count);
+        // Against its own width: four tiles. No planning width, or one not wider than the image, leaves the options unchanged.
+        Assert.Equal(4, (await Reads(options)).Count);
+        Assert.Same(options, HarnessReceiptExtractor.TranscriptionFor(options, segment, null));
+        Assert.Same(options, HarnessReceiptExtractor.TranscriptionFor(options, segment, 448));
+        Assert.Same(options, HarnessReceiptExtractor.TranscriptionFor(options, new AiImage(new byte[] { 1, 2 }, "image/jpeg"), 1080));
+        // Never more tiles than the budget reserves for the derivative width, at any height.
+        foreach (var height in new[] { 600, 627, 628, 1512, 1513, 2160, 3000 })
+            Assert.True(widened.Plan(448, height).Count <= Budget.TilesFor(1080, height), $"height {height}");
     }
 
     /// <summary>Opt-in (BBASKET_GEOMETRY_SAMPLES, private originals never committed): segments and calls per sample, numbers only.</summary>
