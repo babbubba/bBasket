@@ -1,7 +1,7 @@
 @if (document(); as item) {
   <header class="receipt-hero detail-heading">
     <div>
-      <p class="badge" [class.badge-warning]="item.data.workingDraftId" [class.badge-success]="item.data.status !== 'Voided' && !item.data.workingDraftId && item.data.publishedRevisionId">{{ item.data.status === 'Voided' ? 'Annullato' : item.data.workingDraftId ? 'Bozza aperta' : item.data.publishedRevisionId ? 'Confermato' : 'Senza bozza' }}</p>
+      <p class="badge" [class.badge-error]="failedView() && item.data.workingDraftId" [class.badge-warning]="item.data.workingDraftId && !failedView()" [class.badge-success]="item.data.status !== 'Voided' && !item.data.workingDraftId && item.data.publishedRevisionId">{{ item.data.status === 'Voided' ? 'Annullato' : failedView() && item.data.workingDraftId ? 'Estrazione non riuscita' : item.data.workingDraftId ? 'Bozza aperta' : item.data.publishedRevisionId ? 'Confermato' : 'Senza bozza' }}</p>
       <h1>{{ publication()?.header?.merchantName || header()?.merchantName || 'Scontrino' }}</h1>
     </div>
   </header>
@@ -39,7 +39,26 @@
       @if (job()?.nextAttemptAt; as next) { <p>Prossimo tentativo alle {{ next | date:'HH:mm' }}</p> }
       <ion-progress-bar type="indeterminate" aria-label="Estrazione in corso" />
     </section>
+  } @else if (failedView()) {
+    <section class="panel extraction-failed" aria-labelledby="failed-title" role="alert">
+      <span class="badge badge-error">Estrazione non riuscita</span>
+      <h2 id="failed-title">Estrazione non riuscita</h2>
+      <p class="failed-cause">{{ jobErrorText(failureCode()) }}</p>
+      @if (failureDetail(); as detail) { <p class="muted failed-detail"><small>Dettaglio tecnico: {{ detail }}</small></p> }
+      <p class="muted">Le immagini originali sono al sicuro. Nessuna riga è stata applicata alla bozza.</p>
+      <div class="receipt-actions failed-actions">
+        <ion-button [disabled]="busy() || needsReload() || !version.data.images.length" (click)="retryExtraction()">Riprova l’estrazione</ion-button>
+        <button class="btn btn-secondary" type="button" [disabled]="busy() || needsReload()" (click)="enterManually()">Inserisci le righe a mano</button>
+      </div>
+    </section>
   } @else if (header(); as fields) {
+    @if (incomplete()) {
+      <p class="receipt-feedback incomplete-notice" role="status"><strong>{{ incompleteBanner }}</strong>
+        <small class="block">Una parte dello scontrino non è stata letta con certezza: confronta le righe con la foto prima di confermare.</small></p>
+    } @else if (extractionFailed()) {
+      <p class="receipt-feedback incomplete-notice" role="status"><strong>L’estrazione automatica non è riuscita</strong>
+        <small class="block">{{ jobErrorText(failureCode()) }} Stai compilando le righe a mano.</small></p>
+    }
     <div class="review-workspace" [class.with-photo]="version.data.images.length" [style.--image-width]="ratio() + '%'">
       @if (version.data.images.length) {
         <ng-container *ngTemplateOutlet="imagePane; context: { $implicit: version.data.images, draft: true }" />
@@ -80,11 +99,7 @@
           <section class="card review-anomalies" aria-labelledby="anomalies-title">
             <h2 id="anomalies-title">Anomalie da verificare</h2>
             @if (anomalyCount()) {
-              @if (job()?.status === 'Failed') {
-                @if (job()?.errorCode === 'NoCompliantEndpoint') {
-                  <p>L’estrazione è stata rifiutata: il modello configurato non ha endpoint conformi alla policy dati (conservazione zero). Chiedi all’amministratore di scegliere un altro modello, poi riprova o compila la bozza a mano.</p>
-                } @else { <p>L’estrazione si è interrotta. Puoi riprovare o compilare la bozza a mano.</p> }
-              }
+              @if (job()?.status === 'Failed') { <p>{{ jobErrorText(job()?.errorCode) }}</p> }
               @if (openAnomalies().length) {
                 <p>Queste voci stampate non sono state registrate o richiedono una verifica. Confrontale con la foto e usa «Aggiungi riga» o correggi le righe esistenti.</p>
                 <button class="btn btn-secondary" type="button" [disabled]="!editable() || busy() || needsReload()"
@@ -411,20 +426,51 @@
     </div>
     @if (action(); as selected) {
       <section class="panel action-panel">
-        <h2>{{ selected === 'revision' ? 'Crea rettifica' : selected === 'reprocess' ? 'Rielabora immagini' : selected === 'cancel' ? 'Annulla bozza' : 'Annulla scontrino' }}</h2>
+        <h2 tabindex="-1">{{ selected === 'revision' ? 'Crea rettifica' : selected === 'reprocess' ? 'Rielabora immagini' : selected === 'cancel' ? 'Annulla bozza' : 'Annulla scontrino' }}</h2>
         @if (selected === 'reprocess' && draft()) { <p>La bozza corrente sarà consultabile nel confronto con la nuova estrazione.</p> }
+        @if (selected === 'reprocess') { <ng-container *ngTemplateOutlet="reprocessPreview" /> }
         @if (selected === 'void') { <p>Lo scontrino sarà annullato. Le revisioni resteranno consultabili nello storico.</p> }
         <label class="field">Motivo
           <textarea maxlength="400" [ngModel]="actionReason()" (ngModelChange)="actionReason.set($event)"></textarea>
         </label>
         <div class="receipt-actions">
-          <ion-button [disabled]="busy() || !actionReason().trim()" (click)="applyAction()">Esegui operazione</ion-button>
+          <ion-button [disabled]="busy() || !actionReason().trim() || (selected === 'reprocess' && (previewState() === 'loading' || preview()?.available === false))" (click)="applyAction()">Esegui operazione</ion-button>
           <button class="text-button" type="button" [disabled]="busy()" (click)="action.set(null)">Chiudi</button>
         </div>
       </section>
     }
   </section>
 }
+
+<ng-template #reprocessPreview>
+  <section class="reprocess-preview" aria-labelledby="reprocess-preview-title" aria-live="polite">
+    <h3 id="reprocess-preview-title">Configurazione che verrà usata</h3>
+    @if (previewState() === 'loading') { <p class="muted" role="status">Lettura della configurazione…</p> }
+    @else if (previewState() === 'error') {
+      <p class="receipt-feedback" role="alert">Anteprima della configurazione non disponibile. Puoi comunque avviare la rielaborazione.
+        <button class="text-button" type="button" (click)="loadPreview()">Riprova anteprima</button></p>
+    } @else if (preview(); as plan) {
+      @if (!plan.available) {
+        <p class="receipt-feedback preview-unavailable" role="alert">{{ unavailableText(plan.unavailableReason) }}</p>
+      }
+      @if (plan.sameAsLastFailed) {
+        <p class="receipt-feedback preview-warning" role="alert"><strong>Stessa configurazione dell’ultimo tentativo fallito.</strong>
+          <small class="block">È probabile che l’estrazione fallisca di nuovo: chiedi all’amministratore di cambiare modello o budget dal pannello AI, oppure inserisci le righe a mano.</small></p>
+      }
+      <p class="muted">Revisione della configurazione AI: {{ plan.configurationVersion }}</p>
+      @if (plan.lastFailedJob; as last) { <p class="muted"><small>Ultimo fallimento: {{ jobErrorText(last.errorCode) }}</small></p> }
+      <ul class="preview-specialists">
+        @for (item of plan.specialists; track item.specialist) {
+          <li>
+            <strong>{{ specialistName(item.specialist) }}</strong>
+            <span>{{ item.provider }} · {{ item.model }}</span>
+            <small>Ragionamento: {{ reasoningLabel(item.reasoning) }} · Budget di generazione: {{ budgetLabel(item) }}</small>
+          </li>
+        }
+      </ul>
+    }
+  </section>
+</ng-template>
 
 <ng-template #photoTrigger>
   <button class="btn btn-secondary photo-trigger" type="button" aria-haspopup="dialog"

@@ -156,8 +156,9 @@ export class Home {
     return { ...range, currencies: data.currencies.map(({ currency, totals }) => ({ currency, totals })) };
   }
 
-  protected receiptStatus(receipt: ReceiptListItem): { label: string; tone: 'neutral' | 'warning' | 'success' } {
+  protected receiptStatus(receipt: ReceiptListItem): { label: string; tone: 'neutral' | 'warning' | 'success' | 'error' } {
     if (receipt.status === 'Voided') return { label: 'Annullato', tone: 'neutral' };
+    if (receipt.workingDraftId && receipt.workingDraftStatus === 'Failed') return { label: 'Estrazione non riuscita', tone: 'error' };
     if (receipt.workingDraftId) {
       return { label: receipt.publishedRevisionId ? 'Rettifica in bozza' : 'Bozza', tone: 'warning' };
     }
