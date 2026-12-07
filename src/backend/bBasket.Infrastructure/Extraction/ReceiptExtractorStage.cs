@@ -204,9 +204,8 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         }
 
         var hasObservation = observed.Any(item => item.Value is not null);
-        // Nothing read and the provider refused for its data policy: say so instead of a generic stage failure.
-        ProcessingError? cause = !hasObservation && observed.Any(item => item.Error == nameof(AiFailureCode.NoCompliantEndpoint))
-            ? ProcessingError.NoCompliantEndpoint : null;
+        // Nothing read: name the most specific cause instead of a generic stage failure (see ExtractionFailureCause).
+        var cause = hasObservation ? null : ExtractionFailureCause.From(observed.Select(item => item.Error));
         return new ProcessingResult(hasObservation ? ProcessingOutcome.Succeeded : ProcessingOutcome.Failed,
             Extraction: new ReceiptExtractionOutput(observed, observed.Count > 0 && observed.All(item => item.Error is null)), Error: cause);
     }
@@ -231,6 +230,41 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
         JsonValueKind.Array => element.EnumerateArray().Any(ContainsNullCharacter),
         JsonValueKind.String => element.GetString()?.Contains('\0') == true,
         _ => false
+    };
+}
+
+/// <summary>
+/// Maps the segment observation errors of an extraction in which no segment was read to the cause the job records. When several
+/// segments failed differently the most actionable cause wins, in this order: NoCompliantEndpoint (the administrator must change
+/// the data policy or the model), ReasoningBudgetExhausted and ExtractionTruncated (the generation budget or reasoning setting
+/// is wrong), InvalidOutput (the model answered, but not in the contract), ProviderFailure (the provider failed or refused the
+/// call). Errors of our own (call budget, checkpoint or image problems) have no specific cause: null keeps the generic StageFailed.
+/// </summary>
+internal static class ExtractionFailureCause
+{
+    internal static ProcessingError? From(IEnumerable<string?> segmentErrors)
+        => segmentErrors.Select(Of).Where(cause => cause.HasValue).OrderBy(cause => Rank(cause!.Value)).FirstOrDefault();
+
+    internal static ProcessingError? Of(string? segmentError) => segmentError switch
+    {
+        nameof(AiFailureCode.NoCompliantEndpoint) => ProcessingError.NoCompliantEndpoint,
+        nameof(AiFailureCode.ReasoningBudgetExhausted) => ProcessingError.ReasoningBudgetExhausted,
+        nameof(AiFailureCode.Truncated) => ProcessingError.ExtractionTruncated,
+        nameof(AiFailureCode.InvalidSchema) or nameof(AiFailureCode.MalformedOutput) or nameof(AiFailureCode.InvalidOutputReference) or
+            "InvalidSegmentReference" or "UnsupportedPrintedControlCharacter" => ProcessingError.InvalidOutput,
+        nameof(AiFailureCode.Unavailable) or nameof(AiFailureCode.UnsupportedCapability) or nameof(AiFailureCode.RateLimited) or
+            nameof(AiFailureCode.ContextLimit) or nameof(AiFailureCode.Timeout) or nameof(AiFailureCode.ProviderFailure) or
+            nameof(AiFailureCode.InvalidInput) => ProcessingError.ProviderFailure,
+        _ => null
+    };
+
+    private static int Rank(ProcessingError cause) => cause switch
+    {
+        ProcessingError.NoCompliantEndpoint => 0,
+        ProcessingError.ReasoningBudgetExhausted => 1,
+        ProcessingError.ExtractionTruncated => 2,
+        ProcessingError.InvalidOutput => 3,
+        _ => 4
     };
 }
 

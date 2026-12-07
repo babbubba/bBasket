@@ -18,6 +18,9 @@ internal static class ReceiptPublicationEndpoints
         draft.MapPost("/confirm", ConfirmAsync).WithName("ConfirmReceiptDraft").Produces<ReceiptConfirmedResponse>(201).Versioned();
         draft.MapPost("/cancel", CancelAsync).WithName("CancelReceiptDraft").Produces<ReceiptLifecycleResponse>().Versioned();
         receipt.MapPost("/revise", ReviseAsync).WithName("ReviseReceipt").Produces<ReceiptNextDraftResponse>(201).Versioned();
+        receipt.MapGet("/reprocess-preview", ReprocessPreviewAsync).WithName("PreviewReceiptReprocess")
+            .WithSummary("The AI configuration a reprocess started now would pin, and whether it equals the last failed attempt's.")
+            .Produces<ReprocessPreviewView>().ProducesProblem(404).ProducesProblem(409);
         receipt.MapPost("/reprocess", ReprocessAsync).WithName("ReprocessReceipt").Produces<ReceiptNextDraftResponse>(202).Versioned();
         receipt.MapPost("/void", VoidAsync).WithName("VoidReceipt").Produces<ReceiptLifecycleResponse>().Versioned();
     }
@@ -53,6 +56,9 @@ internal static class ReceiptPublicationEndpoints
         ReceiptPublicationWorkflow workflow, CancellationToken ct)
         => ReceiptEndpoints.Respond(context, await workflow.StartDraftAsync(receiptId, reprocess: false, input,
             ReceiptStorageEndpoints.ReadEtag(context.Request), ReceiptStorageEndpoints.ReadIdempotencyKey(context.Request), ct));
+
+    private static async Task<IResult> ReprocessPreviewAsync(Guid receiptId, ReceiptReprocessPreview preview, CancellationToken ct)
+        => TypedResults.Ok(await preview.ReadAsync(receiptId, ct));
 
     private static async Task<IResult> ReprocessAsync(Guid receiptId, ReceiptReasonInput input, HttpContext context,
         ReceiptPublicationWorkflow workflow, CancellationToken ct)

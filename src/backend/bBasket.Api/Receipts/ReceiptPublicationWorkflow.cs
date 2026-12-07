@@ -11,6 +11,9 @@ namespace bBasket.Api.Receipts;
 internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActor actor, ReceiptWorkflow intake,
     ReceiptIdempotency idempotency, PriceProjection prices, IServiceProvider services, TimeProvider clock)
 {
+    /// <summary>Review issue of a draft that has no line (severity Required: blocks every confirmation mode).</summary>
+    internal const string NoLinesExtractedCode = "NoLinesExtracted";
+
     private Guid Workspace => actor.WorkspaceId!.Value;
 
     internal async Task<ReceiptReviewResponse> ReviewAsync(Guid receiptId, Guid draftId, CancellationToken ct)
@@ -227,12 +230,17 @@ internal sealed class ReceiptPublicationWorkflow(BasketDbContext db, RequestActo
         var ledger = snapshot.Evaluate(draft, coverage, duplicate, paymentsComplete: false);
         var editable = receipt.WorkingDraftId == draft.Id && receipt.Status != ReceiptStatus.Voided &&
             draft.Status is ReceiptDraftStatus.Draft or ReceiptDraftStatus.NeedsReview or ReceiptDraftStatus.Failed;
-        return (snapshot, ledger, new ReceiptReviewResponse(draft.Version, draft.BasePublishedRevisionId, ledger.Status.ToString(),
-            coverage, editable && ledger.CanConfirmNormally, editable && ledger.CanConfirmWithException,
+        var issues = ledger.Issues.Select(issue => new ReceiptIssueView(issue.Code.ToString(), issue.Severity.ToString(), issue.EntityId,
+            ReceiptInput.Format(issue.ExpectedAmount, 2), ReceiptInput.Format(issue.ActualAmount, 2))).ToList();
+        // A draft with no line at all (typically an extraction that read nothing) is never confirmable, not even with the
+        // coverage attestation: there is nothing to attest. Once the owner adds a line the gate disappears.
+        var empty = snapshot.Lines.Length == 0;
+        if (empty) issues.Add(new ReceiptIssueView(NoLinesExtractedCode, nameof(LedgerIssueSeverity.Required), null, null, null));
+        var status = empty && ledger.Status == LedgerStatus.Reconciled ? LedgerStatus.NeedsReview : ledger.Status;
+        return (snapshot, ledger, new ReceiptReviewResponse(draft.Version, draft.BasePublishedRevisionId, status.ToString(),
+            coverage, editable && !empty && ledger.CanConfirmNormally, editable && !empty && ledger.CanConfirmWithException,
             actor.HasCapability(AccountCapability.ConfirmReceiptDiscrepancy), ReceiptInput.Format(ledger.ComputedDue, 2),
-            ReceiptInput.Format(ledger.DeclaredTotalDifference, 2), ReceiptInput.Format(ledger.AppliedPaymentTotal, 2),
-            ledger.Issues.Select(issue => new ReceiptIssueView(issue.Code.ToString(), issue.Severity.ToString(), issue.EntityId,
-                ReceiptInput.Format(issue.ExpectedAmount, 2), ReceiptInput.Format(issue.ActualAmount, 2))).ToArray()));
+            ReceiptInput.Format(ledger.DeclaredTotalDifference, 2), ReceiptInput.Format(ledger.AppliedPaymentTotal, 2), issues.ToArray()));
     }
 
     private async Task<bool> HasCoverageAsync(ReceiptDraft draft, ReceiptSnapshot snapshot, CancellationToken ct)

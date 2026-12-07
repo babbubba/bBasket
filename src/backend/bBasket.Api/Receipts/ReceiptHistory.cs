@@ -30,6 +30,8 @@ internal sealed class ReceiptHistory(BasketDbContext db)
             .Take(pageSize + 1).Select(row => new
             {
                 row.Id, row.Status, row.Version, row.PublishedRevisionId, row.WorkingDraftId, row.CreatedAt,
+                DraftStatus = db.ReceiptDrafts.Where(draft => draft.Id == row.WorkingDraftId)
+                    .Select(draft => (ReceiptDraftStatus?)draft.Status).SingleOrDefault(),
                 Merchant = row.PublishedRevisionId.HasValue
                     ? db.ReceiptRevisions.Where(revision => revision.Id == row.PublishedRevisionId)
                         .Select(revision => revision.MerchantName).SingleOrDefault()
@@ -42,7 +44,7 @@ internal sealed class ReceiptHistory(BasketDbContext db)
                         .Select(draft => draft.PurchaseDate).SingleOrDefault()
             }).ToArrayAsync(ct);
         var items = rows.Take(pageSize).Select(row => new ReceiptListItem(row.Id, row.Version, row.Status.ToString(),
-            row.PublishedRevisionId, row.WorkingDraftId, row.Merchant, row.Date)).ToArray();
+            row.PublishedRevisionId, row.WorkingDraftId, row.Merchant, row.Date, row.DraftStatus?.ToString())).ToArray();
         var next = rows.Length > pageSize
             ? WebEncoders.Base64UrlEncode(JsonSerializer.SerializeToUtf8Bytes(
                 new ReceiptCursor(rows[pageSize - 1].CreatedAt, rows[pageSize - 1].Id))) : null;
