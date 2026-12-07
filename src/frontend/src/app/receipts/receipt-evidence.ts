@@ -74,7 +74,8 @@ export class ReceiptEvidence {
   readonly fill = input(false);
   /** Preferred image: normalized by default; the original when chosen, or always when no valid normalized page exists. */
   readonly imageView = model<ImageView>('normalized');
-  readonly select = output<string>();
+  /** Line chosen by clicking its box on the image (not `select`: a native DOM event name). */
+  readonly lineSelect = output<string>();
   protected readonly page = signal(0);
   protected readonly zoom = signal(100);
   protected readonly original = signal('');
@@ -256,7 +257,7 @@ export class ReceiptEvidence {
     this.center();
     // A fragment cited by two lines alternates between them; a related fragment (note, discount) selects its article.
     const candidate = mark.direct.find(id => id !== this.selection()?.id) ?? mark.direct[0] ?? mark.lines[0];
-    if (candidate) this.select.emit(candidate);
+    if (candidate) this.lineSelect.emit(candidate);
   }
 
   protected center(): void {

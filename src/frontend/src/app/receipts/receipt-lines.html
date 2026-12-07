@@ -21,7 +21,7 @@
         @let open = expanded().has(row.key);
         <tr class="line-row" [id]="'line-' + row.key" data-line-row [class.flagged]="row.flagged"
           [attr.aria-current]="selected() === row.key ? 'true' : null" (focusin)="rowFocus(row)" (click)="rowClick(row, $event)"
-          (mouseenter)="hover.emit(row.key)" (mouseleave)="hover.emit(null)">
+          (mouseenter)="lineHover.emit(row.key)" (mouseleave)="lineHover.emit(null)">
           <td class="c-state"><ng-container *ngTemplateOutlet="stateMark; context: { $implicit: row }" /></td>
           <td>
             <div class="desc">
@@ -47,7 +47,7 @@
             (ngModelChange)="setField(row, 'lineAmount', $event)" [disabled]="disabled()"></td>
           <td class="c-expand">
             <button class="expand" type="button" [attr.aria-expanded]="open" [attr.aria-controls]="'line-detail-' + row.key"
-              [attr.aria-label]="'Dettagli riga ' + row.position" aria-keyshortcuts="Alt+Enter" (click)="toggle.emit(row.key)">
+              [attr.aria-label]="'Dettagli riga ' + row.position" aria-keyshortcuts="Alt+Enter" (click)="lineToggle.emit(row.key)">
               <span aria-hidden="true">▸</span>
             </button>
           </td>

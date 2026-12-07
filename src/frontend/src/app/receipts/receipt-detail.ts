@@ -785,13 +785,15 @@ export class ReceiptDetail implements OnInit {
    * Seleziona una riga. Con `reveal` apre la scheda Articoli, toglie il filtro se la riga era nascosta, la porta in vista dentro
    * il proprio pannello e le dà il fuoco (prima cella o voce dell'elenco).
    */
-  protected chooseLine(key: string, reveal = false): void {
+  protected chooseLine(key: string, reveal = false, focus = true): void {
+    // Only a key of a line of this draft: never an event object or a stale or foreign identity (review B2, S6).
+    if (typeof key !== 'string' || !this.lines().some(line => line.key === key)) return;
     if (this.selection()?.id !== key) this.selection.set({ id: key });
     if (!reveal) return;
     this.selectReviewSection('items');
     if (this.flaggedOnly() && !this.visibleRows().some(row => row.key === key)) this.flaggedOnly.set(false);
-    this.linesPanel()?.reveal(key, true);
-    if (!this.linesPanel()) afterNextRender({ write: () => this.linesPanel()?.reveal(key, true) }, { injector: this.injector });
+    this.linesPanel()?.reveal(key, focus);
+    if (!this.linesPanel()) afterNextRender({ write: () => this.linesPanel()?.reveal(key, focus) }, { injector: this.injector });
   }
 
   /** Riga successiva o precedente fra quelle visibili; con `flaggedOnly` solo fra quelle da verificare, con il dettaglio aperto. */

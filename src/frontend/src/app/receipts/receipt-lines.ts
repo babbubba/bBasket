@@ -73,9 +73,11 @@ export class ReceiptLines {
   readonly locked = input(false);
   readonly dirty = input(false);
   readonly kinds = input.required<Kinds>();
-  readonly select = output<string>();
-  readonly hover = output<string | null>();
-  readonly toggle = output<string>();
+  // Output names never shadow native DOM events: `select` (text selection) and `toggle` bubble or reach the host element and
+  // would call the parent handler with an Event (review B2).
+  readonly lineSelect = output<string>();
+  readonly lineHover = output<string | null>();
+  readonly lineToggle = output<string>();
   readonly edit = output<LineEdit>();
   readonly describe = output<{ key: string; value: string }>();
   readonly attest = output<string>();
@@ -106,15 +108,15 @@ export class ReceiptLines {
 
   protected setField(row: LineRow, field: LineField, value: string | null): void { this.edit.emit({ key: row.key, field, value }); }
 
-  protected rowFocus(row: LineRow): void { if (this.selected() !== row.key) this.select.emit(row.key); }
+  protected rowFocus(row: LineRow): void { if (this.selected() !== row.key) this.lineSelect.emit(row.key); }
 
   /** Clic sullo sfondo della riga (non su un campo): seleziona senza spostare il fuoco. */
   protected rowClick(row: LineRow, event: MouseEvent): void {
-    if (!(event.target as HTMLElement).closest('input, select, button, textarea')) this.select.emit(row.key);
+    if (!(event.target as HTMLElement).closest('input, select, button, textarea')) this.lineSelect.emit(row.key);
   }
 
   protected openSheet(row: LineRow): void {
-    this.select.emit(row.key);
+    this.lineSelect.emit(row.key);
     this.sheetOpen.set(true);
   }
 
@@ -128,7 +130,7 @@ export class ReceiptLines {
 
   protected sheetStep(direction: number): void {
     const next = this.rows()[this.sheetIndex() + direction];
-    if (next) this.select.emit(next.key);
+    if (next) this.lineSelect.emit(next.key);
   }
 
   protected photoFromSheet(key: string): void {

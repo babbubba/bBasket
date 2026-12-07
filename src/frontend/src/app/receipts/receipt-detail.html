@@ -252,8 +252,8 @@
             @else {
               <receipt-lines [rows]="visibleRows()" [selected]="selection()?.id ?? null" [expanded]="expanded()" [mobile]="mobile()"
                 [compact]="compact()" [disabled]="!editable() || busy() || needsReload()" [locked]="resolutionLocked()" [dirty]="dirty()"
-                [kinds]="kinds" (select)="chooseLine($event)" (jump)="chooseLine($event, true)" (hover)="hoverLine.set($event)"
-                (toggle)="toggleDetail($event)" (edit)="editLine($event)" (describe)="setDescription($event.key, $event.value)"
+                [kinds]="kinds" (lineSelect)="chooseLine($event)" (jump)="chooseLine($event, true)" (lineHover)="hoverLine.set($event)"
+                (lineToggle)="toggleDetail($event)" (edit)="editLine($event)" (describe)="setDescription($event.key, $event.value)"
                 (attest)="attestLine($event)" (remove)="removeLine($event)" (anomaly)="showAnomaly($event)" (photo)="showInPhoto($event)" />
               @if (flaggedOnly() && !visibleRows().length) {
                 <p class="muted empty-lines">Nessuna riga da verificare. <button class="text-button" type="button" (click)="toggleFilter()">Mostra tutte le voci</button></p>
@@ -570,7 +570,7 @@
     @if (draft) {
       <receipt-evidence [images]="images" [extraction]="extraction()" [sources]="lineSources()" [related]="relatedFragments()"
         [selection]="selection()" [hover]="hoverLine()" [fill]="wideReview()" [(marks)]="showEvidenceMarks" [(imageView)]="imageView"
-        (select)="selectPhotoLine($event, photo)" />
+        (lineSelect)="selectPhotoLine($event, photo)" />
     } @else {
       <receipt-evidence [images]="images" [fill]="wideReview()" [(imageView)]="imageView" />
     }
