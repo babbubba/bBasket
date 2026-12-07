@@ -19,7 +19,9 @@ internal sealed record DuplicateDecisionInput(string? Decision, Guid CandidateRe
 
 internal sealed record ReceiptDraftView(Guid ReceiptId, Guid DraftId, long DraftVersion, string Status,
     ReceiptHeaderInput Header, ReceiptLineView[] Lines, ReceiptImageView[] Images, ReceiptDuplicateView? Duplicate,
-    Guid? BasePublishedRevisionId, Guid? PreviousWorkingDraftId, ReceiptPaymentView[]? Payments = null);
+    Guid? BasePublishedRevisionId, Guid? PreviousWorkingDraftId, ReceiptPaymentView[]? Payments = null,
+    Guid? ExtractionJobId = null, string? ExtractionOutcome = null, string? ExtractionErrorCode = null,
+    ReceiptExtractionFailureView? ExtractionFailure = null);
 internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, int Sequence, string Kind,
     string? Description, string? RawText, string? Quantity, string? SaleUnit, string? UnitPrice, string? LineAmount,
     string QuantitySource, string UnitPriceSource, Guid? ManualSourceFragmentId,
@@ -37,7 +39,8 @@ internal sealed record ReceiptMutationResponse(Guid ReceiptId, Guid DraftId, lon
     Guid? JobId, ReceiptDuplicateView? Duplicate);
 internal sealed record ReceiptOperationResult<T>(int StatusCode, string Location, long Version, T Body);
 internal sealed record ReceiptJobView(Guid Id, Guid ReceiptId, Guid DraftId, string Status, int Attempt,
-    DateTimeOffset? NextAttemptAt, string? ErrorCode);
+    DateTimeOffset? NextAttemptAt, string? ErrorCode, string? ExtractionOutcome = null,
+    ReceiptExtractionFailureView? Failure = null);
 
 internal static class ReceiptInput
 {

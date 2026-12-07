@@ -17,7 +17,7 @@ using Xunit;
 namespace bBasket.Api.Tests;
 
 [Collection(nameof(IdentityDatabase))]
-public sealed class ReceiptExtractionTests(IdentityDatabase factory)
+public sealed partial class ReceiptExtractionTests(IdentityDatabase factory)
 {
     [PostgresFact]
     public async Task Two_layouts_preserve_printed_grouping_payments_and_safe_overlap_evidence()
@@ -470,7 +470,8 @@ public sealed class ReceiptExtractionTests(IdentityDatabase factory)
             Assert.Contains(review.GetProperty("review").GetProperty("warnings").EnumerateArray(), warning => warning.GetString() == code);
             await using var scope = Scoped(owner);
             var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
-            Assert.Equal(ReceiptDraftStatus.NeedsReview, await db.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
+            Assert.Equal(ReceiptDraftStatus.Failed, await db.ReceiptDrafts.Where(row => row.Id == run.DraftId).Select(row => row.Status).SingleAsync());
+            Assert.Equal(0, await db.ReceiptLineVersions.CountAsync(row => row.DraftId == run.DraftId));
         }
         fixtures.Remove(owner.WorkspaceId!.Value);
     }

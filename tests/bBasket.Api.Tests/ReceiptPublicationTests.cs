@@ -241,7 +241,10 @@ public sealed class ReceiptPublicationTests(IdentityDatabase factory)
             Assert.Equal(HttpStatusCode.Accepted, replay.StatusCode);
             Assert.Equal(jobId, (await BodyAsync(replay)).GetProperty("jobId").GetGuid());
             var working = await ReadAsync(client, DraftUrl(pending));
-            Assert.Equal("NeedsReview", working.GetProperty("status").GetString());
+            // Nothing was read: the new draft is Failed (retry or manual entry), never an ordinary empty review.
+            Assert.Equal("Failed", working.GetProperty("status").GetString());
+            Assert.Equal("Failed", working.GetProperty("extractionOutcome").GetString());
+            Assert.Equal("InvalidOutput", working.GetProperty("extractionErrorCode").GetString());
             Assert.Equal(1, working.GetProperty("images").GetArrayLength());
             Assert.Equal(0, working.GetProperty("lines").GetArrayLength());
             Assert.Equal("2.50", (await ReadAsync(client, published)).GetProperty("computedDue").GetString());

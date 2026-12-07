@@ -299,6 +299,17 @@ internal sealed class PostgresFactAttribute : FactAttribute
     }
 }
 
+internal sealed class PostgresTheoryAttribute : TheoryAttribute
+{
+    public PostgresTheoryAttribute()
+    {
+        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable(IdentityDatabase.ConnectionVariable)))
+        {
+            Skip = $"Set {IdentityDatabase.ConnectionVariable} to a disposable PostgreSQL database.";
+        }
+    }
+}
+
 [CollectionDefinition(nameof(IdentityDatabase))]
 public sealed class IdentityDatabaseCollection : ICollectionFixture<IdentityDatabase>
 {
