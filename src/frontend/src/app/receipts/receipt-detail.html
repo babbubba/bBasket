@@ -40,10 +40,10 @@
       <ion-progress-bar type="indeterminate" aria-label="Estrazione in corso" />
     </section>
   } @else if (failedView()) {
-    <section class="panel extraction-failed" aria-labelledby="failed-title" role="alert">
+    <section class="panel extraction-failed" aria-labelledby="failed-title">
       <span class="badge badge-error">Estrazione non riuscita</span>
       <h2 id="failed-title">Estrazione non riuscita</h2>
-      <p class="failed-cause">{{ jobErrorText(failureCode()) }}</p>
+      <p class="failed-cause" role="status">{{ jobErrorText(failureCode()) }}</p>
       @if (failureDetail(); as detail) { <p class="muted failed-detail"><small>Dettaglio tecnico: {{ detail }}</small></p> }
       <p class="muted">Le immagini originali sono al sicuro. Nessuna riga è stata applicata alla bozza.</p>
       <div class="receipt-actions failed-actions">
@@ -118,7 +118,7 @@
               }
               <ul class="review-issues">
                 @for (issue of review()?.issues; track $index) {
-                  <li>{{ label(issue.code) }}
+                  <li>{{ issueLabel(issue.code) }}
                     @if (issue.expectedAmount !== null || issue.actualAmount !== null) {
                       <small>Atteso {{ amount(issue.expectedAmount, fields.currency) }} · Rilevato {{ amount(issue.actualAmount, fields.currency) }}</small>
                     }
@@ -287,7 +287,7 @@
           @if (paymentIssues().length) {
             <ul class="review-issues">
               @for (issue of paymentIssues(); track $index) {
-                <li>{{ label(issue.code) }}
+                <li>{{ issueLabel(issue.code) }}
                   @if (issue.expectedAmount !== null || issue.actualAmount !== null) {
                     <small>Atteso {{ amount(issue.expectedAmount, fields.currency) }} · Rilevato {{ amount(issue.actualAmount, fields.currency) }}</small>
                   }
@@ -443,7 +443,7 @@
 }
 
 <ng-template #reprocessPreview>
-  <section class="reprocess-preview" aria-labelledby="reprocess-preview-title" aria-live="polite">
+  <section class="reprocess-preview" aria-labelledby="reprocess-preview-title">
     <h3 id="reprocess-preview-title">Configurazione che verrà usata</h3>
     @if (previewState() === 'loading') { <p class="muted" role="status">Lettura della configurazione…</p> }
     @else if (previewState() === 'error') {

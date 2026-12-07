@@ -79,3 +79,9 @@ Browser e backend NON eseguiti (nessun backend disponibile).
 ## Ripresa
 
 Prossimo passo: il coordinatore verifica sul demo distribuito (punti sopra) e integra. Non rifare: mappatura dei testi, anteprima. Checklist: diff reviewed, tests recorded, secrets excluded, handoff persisted, coordinator notified. Il coordinatore aggiorna board/LATEST; il subagente non li modifica.
+
+## Fix review
+
+- A11y: tolto `role="alert"` dalla sezione di fallimento (ora `role="status"` solo sul testo della causa); nell anteprima reprocess rimosso il contenitore `aria-live`, restano i ruoli interni.
+- `IncompleteCoverage` come anomalia di conferma usa `issueLabel` (attestazione di copertura mancante), distinto dal testo di avviso di estrazione "Lettura incompleta".
+- lint, typecheck, build, api:check: exit 0.

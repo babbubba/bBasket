@@ -329,7 +329,7 @@ export class ReceiptDetail implements OnInit {
         if (!this.attested()) reasons.push('Spunta «Ho verificato tutte le pagine e le voci».');
         continue;
       }
-      reasons.push(this.label(issue.code));
+      reasons.push(this.issueLabel(issue.code));
     }
     if (review.computedDue === null && this.attested()) reasons.push('Il totale calcolato non è disponibile: controlla gli importi delle righe.');
     return [...new Set(reasons)];
@@ -377,6 +377,11 @@ export class ReceiptDetail implements OnInit {
   }
 
   protected label(value: string): string { return labels[value] ?? extractionWarningTexts[value] ?? unknownLabel; }
+
+  /** Testo di un'anomalia di conferma: `IncompleteCoverage` qui significa attestazione di copertura mancante, non lettura incompleta. */
+  protected issueLabel(code: string): string {
+    return code === 'IncompleteCoverage' ? 'Copertura delle voci da verificare: spunta «Ho verificato tutte le pagine e le voci».' : this.label(code);
+  }
 
   /** Testi distinti di un elenco di codici: più codici non ancora tradotti non ripetono lo stesso testo generico. */
   protected labelsOf(codes: readonly string[]): string[] { return [...new Set(codes.map(code => this.label(code)))]; }
