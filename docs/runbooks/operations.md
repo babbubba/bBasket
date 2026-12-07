@@ -73,6 +73,7 @@ Il backup è un punto nel tempo. Tutto ciò che è accaduto dopo non c'è: scont
 |---|---|---|
 | Originali degli scontrini (immagine, con EXIF) | Nessun TTL. Restano finché non c'è cancellazione esplicita autorizzata. Includono scontrini annullati (void), revisioni e bozze annullate | Nessuna API o job li cancella, per scelta. Verificato da test: `void` di uno scontrino confermato lascia l'originale leggibile e immutato; un anno dopo (mtime a −400 giorni) lo sweep non lo tocca e rimuove solo gli orfani di uno staging annullato; «scarta» di una cattura nutrizionale ritira le sue foto dalle API senza cancellare il file |
 | Derivati (JPEG ridimensionato per l'AI) | Conservati finché referenziati | Non purgati automaticamente |
+| Derivato normalizzato della pagina (G4, ADR-37) e riga di geometria `personal.receipt_page_geometries` | Stessa protezione dei derivati (oggetto privato del workspace). L'oggetto è conservato finché la sua riga di geometria lo referenzia; la riga (matrici, metriche, righe stampate in coordinate; nessun testo né pixel) non ha TTL | Non purgati automaticamente. Una riga cancellata rende l'oggetto orfano, rimosso dallo sweep; la pagina viene rianalizzata alla prossima estrazione. Una riga con oggetto mancante o alterato viene sostituita automaticamente |
 | Staging di upload non completati | Scade a 24 h dall'ultimo uso; metadati terminali 7 giorni; file orfani dopo 48 h | Solo con il comando di manutenzione `bBasket.Api --sweep-storage` (§8): **non è schedulato**, va eseguito dall'operatore |
 | Output grezzo AI / testo OCR | Non nei log né nel database applicativo; persistito solo dalla diagnostica opt-in (riga seguente). Il checkpoint di estrazione tiene `TranscriberText`/`AlternativeText` | Nessun payload grezzo nei log; il testo letto resta nel checkpoint privato del job |
 | Diagnostica strutturata dell'estrazione (ADR-36) | Disattivata di default; se attivata, per job: JSON per stadio nello storage privato del workspace, TTL 72 h (massimo 336 h), nessuna cifratura applicativa (D6) | Job Quartz `extraction-diagnostics-purge` ogni 15 minuti (registrato con `Processing:Enabled=true`) **e** purge eseguito da `bBasket.Api --sweep-storage`, quindi il TTL regge anche senza scheduler (§11). Un oggetto già assente conta come cancellato; un oggetto non cancellabile non blocca gli altri |
@@ -84,7 +85,7 @@ Il backup è un punto nel tempo. Tutto ciò che è accaduto dopo non c'è: scont
 1. Registrare la richiesta (chi, quando, workspace) nel registro privato dell'operatore.
 2. Fare revocare dal proprietario (o revocare l'operatore con le API admin dell'account) le autorizzazioni Catalog, Alias, Nutrition e Price: le fonti diventano `Revoked`/ritirate e i record globali senza altra fonte escono da Verified (`SourceRevoked`) nella stessa transazione. Questo vale anche dopo il purge e va ripetuto dopo un restore (§5).
 3. Disattivare l'accesso: `update personal.workspaces set is_active=false` e `update personal.workspace_accesses set is_active=false` per il workspace (effetto dalla richiesta successiva; il lavoro in coda non produce più effetti).
-4. Fermare `api`, cancellare la directory `<volume receipt-storage>/<workspaceId in formato N>/` (originali e derivati) ed eseguire `bBasket.Api --sweep-storage` per i riferimenti rimasti; riavviare.
+4. Fermare `api`, cancellare la directory `<volume receipt-storage>/<workspaceId in formato N>/` (originali, derivati e derivati normalizzati) ed eseguire `bBasket.Api --sweep-storage` per i riferimenti rimasti; cancellare anche le righe di geometria del workspace (`delete from personal.receipt_page_geometries where workspace_id = '<id>'`: non contengono testo né pixel, ma descrivono le pagine); riavviare.
 5. Le righe di database restano (ledger, audit e revisioni sono immutabili per vincolo): l'aggregato è illeggibile ma presente fino al purge dei record, **non ancora implementato**. Gli originali ora mancanti rispondono `404` (test `Originals_have_no_ttl_survive_void_and_sweep_and_purged_bytes_answer_404`).
 6. I backup già fatti contengono ancora i byte, anche oltre il TTL (per esempio la diagnostica scaduta dopo 72 h resta nei backup del volume `receipt-storage` fino alla loro rotazione di 14 giornalieri + 4 settimanali, quindi fino a circa 4 settimane): scadono secondo la politica di rotazione; non ripristinare un backup precedente al purge senza ripetere i passi 3–4 e il purge della diagnostica.
 
@@ -142,3 +143,18 @@ Esempio (nessun segreto): `Diagnostics__ReceiptExtraction__Enabled=true`, `Diagn
 - **Backup:** i backup del database contengono solo l'indice; i byte stanno nel volume `receipt-storage`, quindi seguono la rotazione dei suoi backup.
 - **Scelta di contratto (D7):** le route diagnostiche sono volutamente fuori da `api-v1.json` (solo API per l'amministratore, nessuna UI né client generato).
 - **Audit dell'attestazione:** l'attestazione dell'importo di una riga (ADR-36, D2) scrive una riga persistente in `personal.receipt_amount_attestation_audit` (attore, scontrino, bozza e sua versione, riga, decisione, ora; `revision_id` valorizzato alla conferma della bozza) e nel log applicativo l'evento `ReceiptAmountAttested` (3601) con attore, scontrino, bozza, riga e ora, mai importi o testo; l'importo pubblicato resta marcato `Attested` nella revisione. La tabella è append-only e ha la conservazione dello scontrino; nessuna API di lettura.
+
+## 12. Normalizzazione geometrica della pagina (ADR-37, G4)
+
+Prima della trascrizione ogni pagina viene analizzata (OpenCV, solo pixel già decodificati) e, se l'esito è `Applied`, trascritta sull'immagine raddrizzata e ritagliata; tutto ciò che viene salvato resta nello spazio del derivato corrente.
+
+| Variabile (appsettings `Imaging:Normalization:*`) | Default | Note |
+|---|---|---|
+| `Imaging__Normalization__Enabled` | `true` | Interruttore di rollback. Solo `true` o `false`: qualsiasi altro valore ferma l'avvio di `api`. Richiede riavvio |
+| `Imaging__Normalization__Threads` | `1` | Thread OpenCV, intero 1–4; fuori intervallo ferma l'avvio |
+| `Imaging__Normalization__MaxPixels` | `6000000` | Pixel massimi del derivato analizzato, 4 096–6 000 000 (solo riduzione); fuori intervallo ferma l'avvio |
+
+- **Rollback:** `Imaging__Normalization__Enabled=false` e ricreare `api`. Nessuna analisi nuova, nessuna vista normalizzata (`images[].normalized` assente, endpoint `.../normalized` 404), trascrizione sul derivato. I job già avviati che avevano fissato una pagina sul normalizzato la completano sul normalizzato (spazio fissato per job, ADR-37 §11): i segmenti già letti non vanno persi. Righe e oggetti esistenti restano e tornano visibili riattivando l'interruttore.
+- **Costo:** una pagina normalizzata non richiede mai più segmenti né chiamate del derivato (ADR-37 §10).
+- **Log:** esito, motivo, dimensioni e tempi dell'analisi; mai contenuto.
+- **Aggiornamenti:** un aggiornamento di OpenCvSharp4/runtime nativo o di SkiaSharp richiede l'incremento della versione della geometria (ADR-37 §12); non riusare righe calcolate con librerie diverse.
