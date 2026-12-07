@@ -8,7 +8,7 @@
         dello specialista né la qualità sugli scontrini.</p>
     </div>
     <div class="check-action">
-      <button class="btn btn-secondary" type="button" [disabled]="!!busy() || disabled() || !target.model || !verifiable() || !!target.invalid" (click)="ask()">
+      <button class="btn btn-secondary" type="button" [disabled]="!!busy() || disabled() || !target.model || !verifiable() || !!target.invalid" #verifyButton (click)="ask()">
         {{ busy() === 'verify' ? 'Verifica in corso…' : 'Verifica contratto' }}</button>
       <p class="muted hint">
         @if (verifyHint()) { {{ verifyHint() }} }
@@ -18,19 +18,21 @@
     </div>
   </div>
 
-  @if (confirming()) {
-    <div class="feature-inset confirm" role="alertdialog" aria-labelledby="verify-confirm">
-      <p id="verify-confirm">La verifica effettua <strong>una chiamata a pagamento</strong> a {{ target.model }} su uno scontrino sintetico
+  @if (pending(); as request) {
+    <div class="feature-inset confirm" role="alertdialog" aria-modal="false" aria-labelledby="verify-confirm-title" aria-describedby="verify-confirm"
+      tabindex="-1" #confirmBox (keydown.escape)="cancel()">
+      <p id="verify-confirm-title"><strong>Verifica a pagamento</strong></p>
+      <p id="verify-confirm">La verifica effettua <strong>una chiamata a pagamento</strong> a <code>{{ request.model }}</code> su uno scontrino sintetico
         (nessun dato reale). Il costo viene registrato nei consumi. Vuoi procedere?</p>
       <button class="btn btn-primary" type="button" (click)="runVerify()">Esegui verifica a pagamento</button>
-      <button class="btn btn-secondary" type="button" (click)="confirming.set(false)">Annulla</button>
+      <button class="btn btn-secondary" type="button" (click)="cancel()">Annulla</button>
     </div>
   }
 
   @if (feedback()) { <p class="feature-feedback" role="alert">{{ feedback() }}</p> }
 
   @if (probe(); as p) {
-    <section class="result" aria-label="Esito del controllo di raggiungibilità">
+    <section class="result" role="status" aria-label="Esito del controllo di raggiungibilità">
       <h4>Controllo raggiungibilità · <code>{{ p.model }}</code></h4>
       <p>
         <span class="badge" [class.badge-success]="p.result.passed" [class.badge-error]="!p.result.passed">{{ p.result.passed ? 'Raggiungibile' : 'Non riuscito' }}</span>
@@ -49,7 +51,7 @@
   }
 
   @if (verification(); as v) {
-    <section class="result" aria-label="Esito della verifica del contratto">
+    <section class="result" role="status" aria-label="Esito della verifica del contratto">
       <h4>Verifica contratto · <code>{{ v.model }}</code></h4>
       <p>
         <span class="badge" [class.badge-success]="v.result.passed" [class.badge-error]="!v.result.passed">{{ v.result.passed ? 'Superata' : 'Non superata' }}</span>

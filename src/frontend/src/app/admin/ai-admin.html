@@ -130,8 +130,9 @@
               <div class="reasoning-grid">
                 <div class="field">
                   <label [attr.for]="'mode-' + selection.specialist">Reasoning</label>
-                  <select [id]="'mode-' + selection.specialist" [value]="draftFields.mode" #modeChoice (change)="setMode(selection, modeChoice.value)"
+                  <select [id]="'mode-' + selection.specialist" [value]="draftFields.mode ?? ''" #modeChoice (change)="setMode(selection, modeChoice.value)"
                     [attr.aria-describedby]="'mode-help-' + selection.specialist">
+                    @if (draftFields.mode === null) { <option value="" selected>Scegli il reasoning…</option> }
                     @for (option of modes(selection); track option.mode) {
                       <option [value]="option.mode" [selected]="option.mode === draftFields.mode" [disabled]="option.disabled">
                         {{ modeLabel[option.mode] }}{{ option.disabled ? ' (non disponibile: ' + option.reason + ')' : '' }}</option>
@@ -151,14 +152,14 @@
                 @if (draftFields.mode === 'Budget') {
                   <div class="field">
                     <label [attr.for]="'budget-' + selection.specialist">Budget di reasoning (token)</label>
-                    <input class="input" type="number" inputmode="numeric" [min]="minTokens" step="1" [id]="'budget-' + selection.specialist"
+                    <input class="input" type="text" inputmode="numeric" autocomplete="off" [id]="'budget-' + selection.specialist"
                       [value]="draftFields.budget" #budgetInput (input)="setBudget(selection, budgetInput.value)">
                   </div>
                 }
                 @if (provider === cloud) {
                   <div class="field">
                     <label [attr.for]="'maxout-' + selection.specialist">Budget di generazione (token)</label>
-                    <input class="input" type="number" inputmode="numeric" [min]="minTokens" [max]="maxOutput" step="1" [id]="'maxout-' + selection.specialist"
+                    <input class="input" type="text" inputmode="numeric" autocomplete="off" [id]="'maxout-' + selection.specialist"
                       [placeholder]="maxOutPlaceholder(selection)" [value]="draftFields.maxOut" #outInput (input)="setMaxOut(selection, outInput.value)"
                       [attr.aria-describedby]="'maxout-help-' + selection.specialist">
                   </div>
@@ -168,7 +169,8 @@
                 @if (provider !== cloud) { Sparky usa l’impostazione del deploy: qui resta solo «Disattivato», nessun valore viene inviato. }
                 @else {
                   Disattivato è il default di bBasket: il reasoning viene spento esplicitamente. Con Budget i token di reasoning contano nel budget di generazione.
-                  @if (selection.reasoning === null && selection.model) { Revisione precedente senza impostazione: salvando verrà applicato quanto scelto qui. }
+                  @if (selection.reasoning === null && selection.model) { Revisione precedente senza impostazione: scegli esplicitamente il reasoning prima di salvare. }
+                  @if (effortStale(selection)) { L’effort salvato non è più offerto dal modello: è mostrato il primo disponibile e verrà salvato se confermi. }
                 }
               </p>
               @if (provider === cloud) { <p class="muted hint" [id]="'maxout-help-' + selection.specialist">{{ maxOutHint(selection) }}</p> }

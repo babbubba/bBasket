@@ -68,3 +68,12 @@ Non eseguiti: verifica in browser desktop 1366 / mobile 375, tema chiaro/scuro (
 ## Ripresa
 
 Prossimo passo: verifica in browser con la checklist; poi integrazione. Non rifare: nulla da rigenerare nel client. Checklist: diff reviewed, tests recorded, secrets excluded, handoff persisted, coordinator notified.
+
+## Fix review (dopo acc481f)
+
+- HIGH 1: la verifica a pagamento parte da uno snapshot (`pending`) preso in `ask()`; la conferma si chiude con messaggio se il modulo cambia (effect sulla chiave del candidato); uno snapshot non valido chiude la conferma con messaggio invece di tornare in silenzio.
+- MEDIUM 2: selezione legacy = modo `null` finché l'admin non sceglie (select con «Scegli il reasoning…»); `validateFields` richiede la scelta e verifica il modo contro `modes(selection)`; `save` non invia mai un modo disabilitato o assente.
+- MEDIUM 3: alertdialog con focus spostato nella conferma, `aria-describedby`/titolo, Escape annulla, focus restituito al pulsante; esiti con `role="status"`.
+- MEDIUM 4: con budget di generazione vuoto il budget di reasoning è validato contro il default del contratto (`effectiveMaxOutputTokens`, solo se non c'è un valore fissato), per salvataggio e verifica.
+- LOW 5: campi token `type="text" inputmode="numeric"` con `parseTokens`. LOW 6: effort salvato non più offerto normalizzato in `draftOf` con suggerimento; `changed` lo conta come modifica. LOW 7: `chooseProvider` no-op se invariato. LOW 9: già coperto, `ApiClient` annulla le richieste alla distruzione (controller condiviso con `options()`).
+- Esiti: lint 0, typecheck 0, build 0, api:check 0. Browser non verificato.
