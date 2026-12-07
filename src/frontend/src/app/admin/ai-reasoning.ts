@@ -69,6 +69,7 @@ const SAVE_CODES: Record<string, string> = {
   reasoning_off_unsupported: 'Il modello ragiona sempre: non si può disattivare. Scegli Effort, Budget o Default del modello.',
   reasoning_effort_unsupported: 'Il livello di effort scelto non è supportato dal modello.',
   reasoning_budget_unsupported: 'Il modello non supporta un budget di token di reasoning: scegli Effort o Default del modello.',
+  max_output_tokens_not_supported: 'I provider locali usano il budget di generazione predefinito del contratto: lascia il campo vuoto.',
   max_output_tokens_above_model_limit: 'Il budget di generazione supera il limite di output del modello.',
   verification_specialist_unsupported: 'La verifica del contratto è disponibile solo per ReceiptExtractor.',
   verification_provider_unsupported: 'La verifica del contratto è disponibile solo per i modelli OpenRouter.',
