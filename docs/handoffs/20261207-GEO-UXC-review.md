@@ -8,14 +8,14 @@
 - Requested / actual model ID and effort (Unknown if not exposed), profile, routing reason: claude-opus-5-5, effort Unknown; visual/front-end development
 - Escalation (prior attempts, cause, next model) / delegation count: none / 0
 - Usage metrics if exposed: NOT AVAILABLE (one context compaction)
-- Branch/worktree, start HEAD, end HEAD (or uncommitted diff): `feature/geo-review-ux`, start `bcaa78d` (dev), end = handoff commit after `e0bb906`
+- Branch/worktree, start HEAD, end HEAD (or uncommitted diff): `feature/geo-review-ux`, start `bcaa78d` (dev), end = handoff update after `bbf4afa`
 - Assigned task, R IDs, gate, owner: U1, UXC-1…9 (GEO-UX-PLAN §2, §7.7, §8, §12; GEO-UX-CONTRACTS §1, §3 contract B, §4 contract C, §6), owner review-ux
-- Stato proposto (DONE candidate / REVIEW / BLOCKED / INCOMPLETE): DONE candidate for U1 and UXC-1…9 phase 1; the contract-C toggle (normalized/original) is not started and waits for the frozen DTO
+- Stato proposto (DONE candidate / REVIEW / BLOCKED / INCOMPLETE): DONE candidate for U1, UXC-1…9 and phase 2 (contract C normalized/original switch, frozen §4.1 on dev 1ad665b, G4b on dev 31af3dc)
 - Handoff precedenti consultati: `20261207-GEO-C-items-ux.md`, `LATEST.md`
 - Spec/ADR e versione consultate: GEO-UX-PLAN.md, GEO-UX-CONTRACTS.md (bcaa78d), `docs/design/receipt-review-compact-mockup.html`, AGENTS.md
 
 ## Scope e risultato
-Goal: turn the receipt review into a compact operator workstation without losing any existing function. Out of scope: backend, generated client, receipt-capture, contract C (normalized image).
+Goal: turn the receipt review into a compact operator workstation without losing any existing function. Out of scope: backend, generated client, receipt-capture. Phase 2 (contract C) added after the coordinator froze §4.1.
 
 Completed (verified with the synthetic harness, see Tests):
 - U1: marks are transparent when idle. Full highlight only for the selected row and the row under the pointer, with their links (contract B `lineLinks`, annotations). An estimated box becomes a dashed margin band labelled «posizione stimata». Fragments cited by no line are not drawn. The legend matches the real colours, and the green base style is removed.
@@ -56,7 +56,25 @@ Acceptance:
 - Quadratura, Salva and Conferma stay visible after scrolling the item panel to the end.
 - «Before: with one detail open» is not applicable: the old layout had no collapsible detail. GEO-C measured 6/0 and 7/0.
 
+Phase 2, contract C (`geometry-v1`):
+- With a valid `images[].normalized` the pane shows the **normalized page by default** (committente decision), with a «Normalizzata | Originale» switch (`aria-pressed`). The choice is remembered in `bbasket.review.v1.imageView`, and the same switch also appears in the published view and in the smartphone photo dialog.
+- On the normalized page:
+  - `review.evidence[].normalizedBox` is drawn as is (already EXIF-oriented, no `displayBox`) when its `geometryVersion` equals `normalized.geometryVersion`.
+  - Otherwise `originalBox` goes through `displayBox` with the orientation, then its four corners through `fromDerivative`, drawn as an SVG quadrilateral. The button keeps the quad's bounding box as the clickable area and as the centering target.
+  - Section-only positions are projected too. A derivative box is never drawn untransformed.
+- On the original everything is as before.
+- Fallback to the original in these cases:
+  - Matrices not finite, not inverse of each other (tolerance 1e-3 up to scale), or with the unit square behind the horizon.
+  - Unknown `geometryVersion` (only `geometry-v1` is accepted).
+  - Width or height ≤ 0, or href missing.
+  - The normalized image fails to load. In that case «Normalizzata» is disabled with a title, and the pane is never empty.
+- The normalized href goes through the same `ApiClient.blob` as the original, so same-origin `/api/v1/receipt-images/` only. The normalized image uses `image-orientation: none`.
+- Selection, hover, links (discount and annotation), mark click → row, zoom and centering work in both views. After a switch the target is recomputed in the new space.
+
 ## Modifiche
+- `bbf4afa` feat(review-ux): contract C normalized/original image switch.
+  - New `review-geometry.ts`: `displayBox` moved here, plus a tolerant reader of `normalized` and `normalizedBox`, homography projection, consistency check and quad bounds.
+  - Also changed: `receipt-evidence.{ts,html}`, `receipts.css`, `review-preferences.ts` (`imageView`), `receipt-detail.{ts,html}` (binding).
 - `8e3d5ad` feat(review-ux): UXC-1..8 compact review workstation.
   - Files: `receipt-detail.{ts,html,css}`, `receipt-evidence.{ts,html}`, `receipts.css`, new `receipt-lines.{ts,html,css}`, `review-splitter.ts`, `review-preferences.ts`.
   - The obsolete `.editable-line` styles were removed.
@@ -73,6 +91,9 @@ Acceptance:
 | `measure.mjs` before/after, 5 viewports × light/dark | headless Chromium + playwright-core, synthetic 40-item fixture | 0 | PASS (table above) | `review-ux/measure-after.jsonl`, `before-*.png`, `after-*.png` |
 | `parity.mjs` | idem | 0 | 38/38 PASS | `parity-*.png` |
 | `parity2.mjs` | idem | 0 | 8/8 PASS | `parity2-*.png` |
+| phase 2: `geo.mjs` (synthetic page rotated 3° with perspective as derivative, straight page as normalized, exact matrices; normalizedBox on even fragments, quads on odd) | idem | 0 | 31/31 PASS | `geo-*.png` |
+| phase 2: `parity.mjs`, `parity2.mjs`, `measure.mjs` regression | idem | 0 | 38/38, 8/8, row counts unchanged (16/12, 14/10, 20/15, 26/22, 8→9) | `c-*.png` |
+| phase 2: `npm run lint` / `typecheck` / `build` | idem | 0 / 0 / 0 | PASS, 0 warnings | `lint-c.log`, `typecheck-c.log`, `build-c.log` |
 
 The parity checks cover:
 - Sync in both directions, including the discount link and the promo annotation.
@@ -105,16 +126,15 @@ Not run:
 - A screen reader test (semantics verified in code only).
 
 ## Blocchi/rischi
-- The contract-C toggle (normalized/original image with transformed quads) is not implemented. It needs the frozen DTO:
-  - `images[].normalized`: href, geometryVersion, 3×3 `toDerivative`, width and height.
-  - `segments[].geometry.coordinateSpace` and `geometryVersion`.
+- Contract C was verified only on a synthetic homography; there was no real normalized page and no live backend. Without `normalizedBox`, the quad drawn from the bounding `originalBox` is visibly taller than the line: about 3 line steps for a wide line at 3°. This is expected by the contract and is the reason for G4b.
+- `segments[].geometry.coordinateSpace` is ignored, as §4.1 says it is not emitted. The generated client on this branch has no `normalized` / `normalizedBox` yet. They are read through tolerant casts, so a regenerated client needs no code change.
 - The detail height depends on content: several anomalies or notes can exceed 140 px. It measured 115–135 px with the fixture.
 - On a narrow editor (1024 px or splitter at 65 %) the two toolbar rows wrap to three or four. Everything is still reachable, but fewer rows are visible.
 - The confirm and keys popovers are non-modal (Popover API with light dismiss); the action dialog stays modal.
 - Ownership is released. TASKBOARD and LATEST were not touched. Not pushed or merged.
 
 ## Ripresa
-1. When the contract-C DTO is frozen, add the normalized/original toggle in `receipt-evidence` (displayBox from `toDerivative`) behind a tolerant reader.
+1. Optional: after the client is regenerated, replace the tolerant casts in `review-geometry.ts` with the generated types.
 2. The coordinator reviews and integrates `feature/geo-review-ux` into dev.
 3. Do NOT redo the measurements or parity unless the layout changes; the scripts are in the coordinator scratchpad `review-ux/`.
 
