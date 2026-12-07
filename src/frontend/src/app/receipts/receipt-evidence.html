@@ -8,7 +8,7 @@
     </div>
   </div>
   @if (extraction()) {
-    <p class="muted">Riquadro pieno: posizione rilevata sulla foto. Riquadro tratteggiato: posizione stimata, da verificare a occhio.</p>
+    <p class="muted evidence-legend">Riquadro arancione: posizione rilevata sulla foto. Barra tratteggiata «posizione stimata»: posizione approssimata, da verificare a occhio. Compaiono per la riga selezionata e per quella sotto il puntatore.</p>
   }
   @if (images().length > 1) {
     <label class="field">Pagina
@@ -18,16 +18,19 @@
     </label>
   }
   @if (message()) { <p role="status">{{ message() }}</p> }
-  <div class="image-viewport" #viewport tabindex="0" aria-label="Anteprima scorrevole">
+  <div class="image-viewport" #viewport tabindex="0" aria-label="Anteprima scorrevole" [class.marks-off]="!marks()">
     @if (original()) {
       <div class="image-layer" [style.width.%]="zoom()">
         <img #picture [src]="original()" [alt]="'Originale pagina ' + (page() + 1)" (load)="center()">
+        @let active = lit();
         @for (mark of visibleMarks(); track mark.key) {
-          @let selected = mark.lines.includes(selection()?.id ?? '');
-          <button type="button" class="image-mark" [class.selected-mark]="selected" [class.uncertain-mark]="!mark.exact"
+          @let shown = isLit(mark, active);
+          <button type="button" class="image-mark" [class.lit-mark]="shown" [class.linked-mark]="shown && linkedOnly(mark, active)"
+            [class.uncertain-mark]="!mark.exact" [class.selected-mark]="mark.lines.includes(selection()?.id ?? '')"
             [style.left.%]="mark.box.x * 100" [style.top.%]="mark.box.y * 100"
             [style.width.%]="mark.box.width * 100" [style.height.%]="mark.box.height * 100"
-            [attr.aria-label]="mark.fragment.rawText + (mark.exact ? ' (posizione precisa)' : ' (posizione stimata)')" (click)="focusMark(mark)"></button>
+            [attr.aria-label]="mark.fragment.rawText + (mark.exact ? ' (posizione rilevata)' : ' (posizione stimata)')"
+            (mouseenter)="pointer.set(mark.lines[0] ?? null)" (mouseleave)="pointer.set(null)" (click)="focusMark(mark)"></button>
         }
       </div>
     }
@@ -39,12 +42,12 @@
     } @else {
       <ul class="fragment-list" aria-label="Frammenti della riga">
         @for (fragment of fragments; track fragment.id) {
-          @let marks = marksFor(fragment);
+          @let fragmentMarks = marksFor(fragment);
           <li><span>{{ fragment.rawText }}</span>
             @if (fragment.pageIndex !== null) {
               <button type="button" class="text-button" (click)="setPage(+fragment.pageIndex)">Pagina {{ +fragment.pageIndex + 1 }}</button>
             }
-            <small>{{ positionLabel(marks) }}</small>
+            <small>{{ positionLabel(fragmentMarks) }}</small>
           </li>
         }
       </ul>

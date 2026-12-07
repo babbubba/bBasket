@@ -482,8 +482,7 @@
 
 <ng-template #imagePane let-images let-draft="draft">
   <dialog #photo class="review-photo" id="review-original" [attr.open]="wideReview() ? '' : null"
-    aria-label="Foto originale"
-    [class.marks-muted]="!showEvidenceMarks()">
+    aria-label="Foto originale">
     <div class="photo-controls">
       <button class="btn btn-secondary photo-close" type="button" autofocus (click)="photo.close()">
         <ion-icon [icon]="icons.closeOutline" aria-hidden="true" />
@@ -500,8 +499,8 @@
       }
     </div>
     @if (draft) {
-      <receipt-evidence [images]="images" [extraction]="extraction()" [sources]="lineSources()"
-        [selection]="selection()" (select)="selectPhotoLine($event, photo)" />
+      <receipt-evidence [images]="images" [extraction]="extraction()" [sources]="lineSources()" [related]="relatedFragments()"
+        [selection]="selection()" [(marks)]="showEvidenceMarks" (select)="selectPhotoLine($event, photo)" />
     } @else {
       <receipt-evidence [images]="images" />
     }

@@ -122,20 +122,6 @@
 
 /* La portata degli override resta limitata all'originale dell'editor. */
 :host ::ng-deep .review-photo receipt-evidence .panel { padding: var(--space-3); }
-:host ::ng-deep .review-photo receipt-evidence .image-mark {
-  border-color: var(--color-control-border);
-  background: rgb(255 255 255 / 5%);
-}
-:host ::ng-deep .review-photo receipt-evidence .image-mark.uncertain-mark {
-  border-color: #9a3412;
-  background: rgb(249 115 22 / 10%);
-}
-:host ::ng-deep .review-photo receipt-evidence .image-mark.selected-mark {
-  border-color: #9a3412;
-  box-shadow: 0 0 0 2px #fff;
-  background: rgb(249 115 22 / 33%);
-}
-:host ::ng-deep .marks-muted receipt-evidence .image-mark { visibility: hidden; }
 
 @media (min-width: 64rem) {
   .review-workspace.with-photo { grid-template-columns: minmax(0, var(--image-width, 42%)) minmax(0, 1fr); }

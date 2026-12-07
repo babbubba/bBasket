@@ -14,7 +14,8 @@ import { Session } from '../auth/session';
 import { ApiClient, RequestFailed } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
 import { storeSection } from '../shared/receipt-link';
-import { LineEvidence, ReceiptEvidence } from './receipt-evidence';
+import { LineEvidence, ReceiptEvidence, RelatedFragments } from './receipt-evidence';
+import { readLineLinks } from './review-links';
 import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, reviewExtras } from './receipt-extras';
 import { budgetLabel, extractionWarningTexts, failureDetail, incompleteBanner, jobErrorText, reasoningLabel, specialistName,
   unavailableText } from './receipt-failure';
@@ -291,6 +292,27 @@ export class ReceiptDetail implements OnInit {
       const texts = row.fragmentIds.flatMap(id => printed.get(id) ?? []).sort((a, b) => Number(a.sequence) - Number(b.sequence))
         .map(fragment => fragment.rawText);
       if (texts.length) result.set(row.lineIdentityId, texts);
+    }
+    return result;
+  });
+  /** Collegamenti visivi sconto/dettaglio quantità → articolo (contratto B), letti in modo tollerante. */
+  protected readonly lineLinks = computed(() => readLineLinks(this.extraction()?.review));
+  /**
+   * Frammenti che si accendono insieme a una riga senza esserne la fonte: annotazioni stampate sotto l'articolo, sconti e dettagli
+   * quantità collegati. Il collegamento vale nei due sensi: la riga collegata (lo sconto) accende anche l'articolo.
+   */
+  protected readonly relatedFragments = computed<RelatedFragments>(() => {
+    const result = new Map<string, string[]>();
+    const add = (lineId: string, fragmentIds: readonly string[]) => {
+      const current = result.get(lineId) ?? [];
+      result.set(lineId, [...new Set([...current, ...fragmentIds])]);
+    };
+    const sources = new Map(this.lineSources().map(source => [source.lineIdentityId, source.fragmentIds]));
+    for (const row of this.extraction()?.review.lineAnnotations ?? []) add(row.lineIdentityId, row.fragmentIds);
+    for (const link of this.lineLinks()) {
+      const linked = link.linkedLineIdentityId;
+      add(link.lineIdentityId, [...link.fragmentIds, ...(linked ? sources.get(linked) ?? [] : [])]);
+      if (linked) add(linked, [...link.fragmentIds, ...sources.get(link.lineIdentityId) ?? []]);
     }
     return result;
   });
