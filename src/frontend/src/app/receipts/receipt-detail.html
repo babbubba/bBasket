@@ -464,7 +464,7 @@
           <li>
             <strong>{{ specialistName(item.specialist) }}</strong>
             <span>{{ item.provider }} · {{ item.model }}</span>
-            <small>Ragionamento: {{ reasoningLabel(item.reasoning) }} · Budget di generazione: {{ budgetLabel(item) }}</small>
+            <small>Ragionamento: {{ reasoningLabel(item.reasoning, item.provider) }} · Budget di generazione: {{ budgetLabel(item) }}</small>
           </li>
         }
       </ul>
