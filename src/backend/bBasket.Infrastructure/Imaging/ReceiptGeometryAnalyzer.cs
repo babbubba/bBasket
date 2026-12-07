@@ -44,6 +44,8 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
     private const double MaskMaxSide = 800;
     private const double AngleRange = 8.0;
     private const int MaxOutputSide = 2400;
+    /// <summary>Ink pixels per strip used by the angle search (see Thin).</summary>
+    private const int MaxStripPoints = 20_000;
 
     /// <summary>One native analysis at a time: bounded memory and a fixed thread count (process-wide OpenCV setting).</summary>
     private static readonly Lock Gate = new();
@@ -519,6 +521,7 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
             for (var strip = 0; strip < Strips; strip++)
             {
                 if (components[strip].Count < 6 || xs[strip].Count < 60) continue;
+                Thin(xs[strip], ys[strip]);
                 var centreY = top + (strip + 0.5) * stripHeight;
                 var centreX = (left.X(centreY) + right.X(centreY)) / 2;
                 if (Direction(xs[strip], ys[strip], centreX, centreY, expected) is not { } degrees) continue;
@@ -526,6 +529,26 @@ internal sealed class OpenCvReceiptGeometryAnalyzer(ReceiptNormalizationOptions 
                 detected.Add(new StripAngle(strip, centreX, centreY, degrees));
             }
             return new StripMeasurement(angles, detected);
+        }
+
+        /// <summary>
+        /// Keeps the ink pixels of every k-th image column (deterministic) so that a strip has about <see cref="MaxStripPoints"/>:
+        /// every row of pixels is still represented, so the projection profile keeps its vertical resolution, while the cost of
+        /// the angle search no longer grows with the amount of ink.
+        /// </summary>
+        private static void Thin(List<float> xs, List<float> ys)
+        {
+            if (xs.Count <= MaxStripPoints) return;
+            var stride = (xs.Count + MaxStripPoints - 1) / MaxStripPoints;
+            var kept = 0;
+            for (var i = 0; i < xs.Count; i++)
+            {
+                if ((int)xs[i] % stride != 0) continue;
+                (xs[kept], ys[kept]) = (xs[i], ys[i]);
+                kept++;
+            }
+            xs.RemoveRange(kept, xs.Count - kept);
+            ys.RemoveRange(kept, ys.Count - kept);
         }
 
         /// <summary>
