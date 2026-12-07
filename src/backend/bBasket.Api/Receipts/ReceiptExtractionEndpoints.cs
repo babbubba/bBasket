@@ -48,6 +48,8 @@ internal static class ReceiptExtractionEndpoints
                 annotations[row.LineIdentityId].SelectMany(ids => ids).Where(printedIds.Contains).Distinct().ToArray()))
                 .Where(row => row.FragmentIds.Count > 0).ToArray() };
         }
+        // Visual links (GEO-G3) follow their article like the annotations: current lines, printed fragments that still exist.
+        details = details with { LineLinks = ReceiptLineLinkRule.Current(details.LineLinks, lines.Select(row => row.LineIdentityId).ToHashSet(), printedIds) };
         details = details with { Resolution = CurrentResolution(details.Resolution, edited) };
         var places = fragments.ToDictionary(row => row.Id, row => (row.PageIndex, row.SegmentIndex));
         var lineSegments = (details.LineSources ?? []).Where(row => row.FragmentIds.Count > 0)

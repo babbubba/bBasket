@@ -18,8 +18,16 @@ public sealed record ReceiptReviewDetails(IReadOnlyList<string> Warnings, IReadO
     IReadOnlyList<ReceiptFieldEvidence> Evidence, IReadOnlyList<ReceiptExtractionLineSource>? LineSources = null,
     IReadOnlyList<ReceiptAnomaly>? Anomalies = null, string? MerchantStoreCode = null,
     bBasket.Infrastructure.Resolution.ReceiptResolutionReview? Resolution = null, string? MerchantLegalName = null,
-    IReadOnlyList<ReceiptExtractionLineSource>? LineAnnotations = null, IReadOnlyList<string>? ActiveWarnings = null);
+    IReadOnlyList<ReceiptExtractionLineSource>? LineAnnotations = null, IReadOnlyList<string>? ActiveWarnings = null,
+    IReadOnlyList<ReceiptExtractionLineLink>? LineLinks = null);
 public sealed record ReceiptExtractionLineSource(Guid LineIdentityId, Guid LineVersionId, IReadOnlyList<Guid> FragmentIds);
+/// <summary>
+/// Visual link of an article (<paramref name="LineIdentityId"/>) to printed rows that belong to it (GEO-G3, contract B): Kind is
+/// <see cref="ReceiptLineLinkRule.Discount"/> or <see cref="ReceiptLineLinkRule.QuantityDetail"/>. LinkedLineIdentityId is the
+/// linked draft line when the linked row is one, null when it is printed text only (a discount is a ledger component, not a
+/// draft line). Evidence only: it never changes amounts, the ledger or anomalies. Absent (null) = no link.
+/// </summary>
+public sealed record ReceiptExtractionLineLink(Guid LineIdentityId, Guid? LinkedLineIdentityId, IReadOnlyList<Guid> FragmentIds, string Kind);
 
 public sealed class ReceiptExtractionSegment : IWorkspaceOwned
 {
