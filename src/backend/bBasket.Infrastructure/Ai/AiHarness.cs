@@ -123,13 +123,16 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
         // ending of a call that went out, including a timeout or a cancellation without any result (ADR-35).
         var trace = new AiDispatchTrace();
         var providerDuration = new Stopwatch();
+        // The pinned generation budget (reasoning + visible output); legacy pins and local defaults use the contract's. Never raised here.
+        var maxOutputTokens = AiReasoningPolicy.EffectiveMaxOutputTokens(pin, contract.MaxOutputTokens);
         try
         {
             timeout.Token.ThrowIfCancellationRequested();
             // Local monthly budget applies to cloud calls only; the refusal is audited and consumes no call budget.
             if (usage is not null && await usage.IsBudgetExhaustedAsync(pin.Provider))
             {
-                await usage.RecordNotDispatchedAsync(operation, contract.Specialist, pin, contract.Version, AiFailureCode.BudgetExceeded);
+                await usage.RecordNotDispatchedAsync(operation, contract.Specialist, pin, contract.Version, AiFailureCode.BudgetExceeded,
+                    maxOutputTokens);
                 return AiResult<T>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
             }
             if (!await reserve(timeout.Token)) return AiResult<T>.Fail(new AiFailure(AiFailureCode.BudgetExceeded));
@@ -137,13 +140,13 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
             if (usage is not null)
             {
                 // Never dispatch without a durable ledger row.
-                handle = await usage.BeginAsync(operation, contract.Specialist, pin, contract.Version);
+                handle = await usage.BeginAsync(operation, contract.Specialist, pin, contract.Version, maxOutputTokens);
                 if (handle is null) return AiResult<T>.Fail(new AiFailure(AiFailureCode.Unavailable, true));
             }
             providerDuration.Start();
             dispatched = true;
             response = await provider.InvokeAsync(new AiRequest(pin, correlationId, contract.Instructions,
-                contract.Schema, input, contract.MaxOutputTokens, settingsVersion, trace), timeout.Token);
+                contract.Schema, input, maxOutputTokens, settingsVersion, trace), timeout.Token);
             providerDuration.Stop();
             var (result, discarded) = Map(contract, input, response);
             if (observe is not null) await ObserveAsync(observe, contract, pin, input, response);
@@ -189,7 +192,7 @@ public sealed class AiHarness(IAiProvider provider, ILogger<AiHarness> logger,
     }
 
     /// <summary>The validated result and the number of items discarded because they referenced an ID the request did not offer.</summary>
-    private static (AiResult<T> Result, int Discarded) Map<T>(AiContract<T> contract, AiInput input, AiProviderResult response) where T : class
+    internal static (AiResult<T> Result, int Discarded) Map<T>(AiContract<T> contract, AiInput input, AiProviderResult response) where T : class
     {
         if (response.Failure is not null) return (AiResult<T>.Fail(response.Failure), 0);
         if (string.IsNullOrWhiteSpace(response.Text)) return (AiResult<T>.Fail(new AiFailure(AiFailureCode.MalformedOutput)), 0);

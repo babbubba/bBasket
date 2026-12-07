@@ -12,10 +12,11 @@ public sealed record AiProbeCheck(string Name, bool Passed);
 /// report one. No prompt, answer text or key is included.
 /// </summary>
 public sealed record AiProbeResult(bool Passed, string? FailureCode, IReadOnlyList<AiProbeCheck> Checks, string ContractVersion,
-    string? ActualModel, long? InputTokens, long? OutputTokens, decimal? CostUsd, int LatencyMs, string? GenerationId);
+    string? ActualModel, long? InputTokens, long? OutputTokens, decimal? CostUsd, int LatencyMs, string? GenerationId,
+    string Kind = AiModelProbe.ReachabilityKind);
 
 /// <summary>
-/// Manual compatibility probe of ONE selected OpenRouter model for ONE specialist (OR08). One minimal billed call with the same
+/// Manual reachability probe (label "reachability", distinct from the contract verification) of ONE selected OpenRouter model for ONE specialist (OR08). One minimal billed call with the same
 /// request path as production: the specialist's pin (structured output flag, response_format, fixed provider policy) and, for
 /// vision specialists, one synthetic solid-colour image. It checks that the model answers valid JSON, honours the announced
 /// schema and really sees the image; it does not prove extraction quality. No retry, no fallback to another model or provider.
@@ -32,6 +33,8 @@ public sealed class AiModelProbe
 {
     public static readonly TimeSpan MinInterval = TimeSpan.FromSeconds(10);
     public const string ContractVersion = "probe-v1";
+    /// <summary>Label of this check in the API: it proves the model answers a minimal request (reachability), not that it fits a specialist contract (see AiContractVerification).</summary>
+    public const string ReachabilityKind = "reachability";
     private const int MaxOutputTokens = 512;
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(60);
 
@@ -86,7 +89,8 @@ public sealed class AiModelProbe
     {
         var vision = AiContracts.RequiresVision(pin.Specialist);
         var operationId = Guid.NewGuid();
-        var handle = await usage.BeginAsync(new AiUsageOperation(AiOperationKind.Probe, operationId), pin.Specialist, pin, ContractVersion)
+        var handle = await usage.BeginAsync(new AiUsageOperation(AiOperationKind.Probe, operationId), pin.Specialist, pin, ContractVersion,
+                MaxOutputTokens)
             ?? throw new AiConfigurationException(503, "usage_ledger_unavailable");
         // Same metering as the harness: the policy the probe was sent with is recorded even when it times out (ADR-35).
         var trace = new AiDispatchTrace();

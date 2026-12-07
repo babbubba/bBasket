@@ -15,7 +15,13 @@ public sealed class AiConfigurationRevision
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-public sealed record AiSelection(AiSpecialist Specialist, string? Model, AiProviderKind? Provider, string? ContractVersion);
+/// <summary>
+/// Reasoning and MaxOutputTokens are what the revision pinned (null = legacy revision saved before they existed: no reasoning parameter
+/// is sent and the contract's default budget applies). ReasoningCode is the stable text code (see AiReasoningPolicy.Code); EffectiveMaxOutputTokens
+/// is the budget a call sends (pinned value, else the contract default).
+/// </summary>
+public sealed record AiSelection(AiSpecialist Specialist, string? Model, AiProviderKind? Provider, string? ContractVersion,
+    AiReasoningSetting? Reasoning = null, int? MaxOutputTokens = null, string? ReasoningCode = null, int? EffectiveMaxOutputTokens = null);
 public sealed record AiConfigurationView(long Version, IReadOnlyList<AiSelection> Selections);
 public sealed class AiConfigurationException(int status, string code) : Exception
 {
@@ -30,7 +36,7 @@ public sealed record AiModelPricing(decimal? PromptPerMillion, decimal? Completi
 public sealed record AiModelEntry(string Model, AiProviderKind Provider, string? Name, IReadOnlyList<AiSpecialist> Specialists,
     bool VisionVerified, bool StructuredOutput, IReadOnlyList<string> InputModalities, IReadOnlyList<string> OutputModalities,
     int? ContextLength, int? MaxCompletionTokens, AiModelPricing? Pricing, IReadOnlyList<AiSpecialistCompatibility> Compatibility,
-    AiDataPolicy? DataPolicy = null);
+    AiDataPolicy? DataPolicy = null, AiReasoningCapability? Reasoning = null);
 
 /// <summary>Reason is a sanitized code (never an HTTP detail or secret). CatalogFetchedAt/Stale apply to catalog-based providers.</summary>
 public sealed record AiProviderStatus(AiProviderKind Kind, bool Enabled, bool Configured, bool Available, string? Reason,
@@ -216,15 +222,22 @@ public sealed class AiConfigurationStore
         return new AiCatalogRefreshOutcome(StatusOf(provider), result.Throttled, (int)Math.Ceiling(result.RetryAfter.TotalSeconds));
     }
 
-    public async Task<AiConfigurationView> SaveAsync(AiSpecialist specialist, AiProviderKind? requestedProvider, string model,
+    public Task<AiConfigurationView> SaveAsync(AiSpecialist specialist, AiProviderKind? requestedProvider, string model,
         long expectedVersion, Guid actorId, string? securityStamp, CancellationToken cancellationToken)
+        => SaveAsync(specialist, requestedProvider, model, null, null, expectedVersion, actorId, securityStamp, cancellationToken);
+
+    /// <param name="reasoning">Requested reasoning setting; null = explicit Off (the default of a new selection).</param>
+    /// <param name="maxOutputTokens">Requested generation budget (reasoning + visible output); null = the contract's default.</param>
+    public async Task<AiConfigurationView> SaveAsync(AiSpecialist specialist, AiProviderKind? requestedProvider, string model,
+        AiReasoningSetting? reasoning, int? maxOutputTokens, long expectedVersion, Guid actorId, string? securityStamp,
+        CancellationToken cancellationToken)
     {
         // A legacy request names no provider: it means the deployment's local provider (Fake or Sparky alias), never the cloud.
         var provider = requestedProvider ?? providers.DefaultKind;
         if (!providers.IsAvailable(provider)) throw new AiConfigurationException(409, "provider_unavailable");
         var pin = provider == AiProviderKind.OpenRouter
-            ? await OpenRouterPinAsync(specialist, model, cancellationToken)
-            : await LocalPinAsync(provider, specialist, model, cancellationToken);
+            ? await OpenRouterPinAsync(specialist, model, reasoning, maxOutputTokens, cancellationToken)
+            : await LocalPinAsync(provider, specialist, model, reasoning, maxOutputTokens, cancellationToken);
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({ConfigurationLock})", cancellationToken);
@@ -249,16 +262,42 @@ public sealed class AiConfigurationStore
     }
 
     private async Task<AiModelPin> LocalPinAsync(AiProviderKind provider, AiSpecialist specialist, string modelAlias,
-        CancellationToken cancellationToken)
+        AiReasoningSetting? reasoning, int? maxOutputTokens, CancellationToken cancellationToken)
     {
         if (!providers.Models.Any(model => model.Alias == modelAlias && model.Supports(specialist)))
             throw new AiConfigurationException(422, "model_incompatible");
+        // Local providers keep the deployment's reasoning behaviour (Sparky DisableThinking): only Off is accepted and nothing is pinned.
+        var (_, budget) = AiReasoningPolicy.ResolveForSave(provider, specialist, reasoning, maxOutputTokens, null);
         var model = (await AvailableAsync(cancellationToken)).SingleOrDefault(model => model.Alias == modelAlias);
         if (model is null) throw new AiConfigurationException(409, "model_unavailable");
-        return model.Pin(specialist, provider);
+        return model.Pin(specialist, provider) with { MaxOutputTokens = budget };
     }
 
+    /// <summary>
+    /// Pin for the manual reachability probe: the same selection checks as saving, with reasoning Off where the model allows it (the
+    /// probe's small budget must not be spent thinking) and the model's own default where reasoning is mandatory.
+    /// </summary>
     internal async Task<AiModelPin> OpenRouterPinAsync(AiSpecialist specialist, string slug, CancellationToken cancellationToken)
+    {
+        var entry = await OpenRouterEntryAsync(specialist, slug, cancellationToken);
+        var off = entry.Reasoning is not { Mandatory: true };
+        return new AiModelPin(specialist, AiProviderKind.OpenRouter, entry.Id, entry.Id, entry.Supports("structured_outputs"),
+            AiContracts.VersionFor(specialist, AiProviderKind.OpenRouter),
+            new AiReasoningSetting(off ? AiReasoningMode.Off : AiReasoningMode.ModelDefault));
+    }
+
+    /// <summary>Pin of a selection to save: reasoning and budget validated against the catalog capabilities of the model.</summary>
+    internal async Task<AiModelPin> OpenRouterPinAsync(AiSpecialist specialist, string slug, AiReasoningSetting? reasoning,
+        int? maxOutputTokens, CancellationToken cancellationToken)
+    {
+        var entry = await OpenRouterEntryAsync(specialist, slug, cancellationToken);
+        var (setting, budget) = AiReasoningPolicy.ResolveForSave(AiProviderKind.OpenRouter, specialist, reasoning, maxOutputTokens, entry);
+        // On OpenRouter the transcriber uses the JSON contract receipt-layout-json-v1 (OR07), so it can use structured output too.
+        return new AiModelPin(specialist, AiProviderKind.OpenRouter, entry.Id, entry.Id, entry.Supports("structured_outputs"),
+            AiContracts.VersionFor(specialist, AiProviderKind.OpenRouter), setting, budget);
+    }
+
+    private async Task<OpenRouterModel> OpenRouterEntryAsync(AiSpecialist specialist, string slug, CancellationToken cancellationToken)
     {
         if (!OpenRouterCatalog.IsValidSlug(slug)) throw new AiConfigurationException(422, "model_incompatible");
         var snapshot = await CatalogAsync(cancellationToken);
@@ -268,9 +307,7 @@ public sealed class AiConfigurationStore
         if (entry is null) throw new AiConfigurationException(409, "model_unavailable");
         if (OpenRouterCompatibility.Evaluate(entry, specialist, clock.GetUtcNow()).Status == AiCompatibilityStatus.Incompatible)
             throw new AiConfigurationException(422, "model_incompatible");
-        // On OpenRouter the transcriber uses the JSON contract receipt-layout-json-v1 (OR07), so it can use structured output too.
-        return new AiModelPin(specialist, AiProviderKind.OpenRouter, entry.Id, entry.Id,
-            entry.Supports("structured_outputs"), AiContracts.VersionFor(specialist, AiProviderKind.OpenRouter));
+        return entry;
     }
 
     private async Task<IEnumerable<AiModelEntry>> DiscoverLocalAsync(AiProviderKind kind, CancellationToken cancellationToken)
@@ -301,7 +338,7 @@ public sealed class AiConfigurationStore
                 false, model.Supports("structured_outputs"), model.InputModalities, model.OutputModalities, model.ContextLength,
                 model.MaxCompletionTokens, new AiModelPricing(PerMillion(model.Pricing.Prompt), PerMillion(model.Pricing.Completion),
                     PerMillion(model.Pricing.InputCacheRead), model.Pricing.Image, model.Pricing.Request), compatibility,
-                OpenRouterDataPolicy.Evaluate(model, zdr, mode));
+                OpenRouterDataPolicy.Evaluate(model, zdr, mode), AiReasoningPolicy.CapabilityOf(model));
         });
     }
 
@@ -354,6 +391,9 @@ public sealed class AiConfigurationStore
         Enum.GetValues<AiSpecialist>().Select(specialist =>
         {
             var profile = profiles.SingleOrDefault(item => item.Specialist == specialist);
-            return new AiSelection(specialist, profile?.Model, profile?.Provider, profile?.Version);
+            return profile is null ? new AiSelection(specialist, null, null, null)
+                : new AiSelection(specialist, profile.Model, profile.Provider, profile.Version, profile.Reasoning, profile.MaxOutputTokens,
+                    AiReasoningPolicy.Code(profile.Provider, profile.Reasoning),
+                    profile.MaxOutputTokens ?? AiContracts.DefaultMaxOutputTokens(specialist, profile.Provider));
         }).ToArray());
 }
