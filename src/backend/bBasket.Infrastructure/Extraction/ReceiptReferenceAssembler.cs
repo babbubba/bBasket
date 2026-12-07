@@ -129,6 +129,29 @@ internal static class ReceiptReferenceAssembler
         foreach (var fact in answer.Facts)
         {
             var refs = WithLabel(fact, Refs(fact.Refs));
+            // A total naming the amount of a payment row (see PaymentRowToken) leaves that token to the payment: one printed amount is
+            // never two economic claims, and a total read from its own payment would only confirm itself. The total takes the amount
+            // printed on its own labelled row among its cited rows (see TotalRowToken), or is recovered like a total cited by its
+            // label only (its other cited rows printing no amount); otherwise it is reported.
+            if (fact.Kind == "Total" && refs is not null && PaymentRowToken(fact.Token) is { } paymentToken)
+            {
+                var rest = refs.Where(id => id != paymentToken.FragmentId).ToArray();
+                if (!facts.ContainsKey(fact.Kind) && TotalRowToken(rest, paymentToken) is { } own && used.Add(own.Id))
+                {
+                    facts[fact.Kind] = ([own.FragmentId], own);
+                    covered.Add(own.FragmentId);
+                    warnings.Add("AmountFromCitedFragment");
+                    continue;
+                }
+                if (rest.Length > 0 && pendingTotal is null && !PrintsMoney(rest))
+                {
+                    pendingTotal = (fact, rest, "TokenAlreadyUsed");
+                    continue;
+                }
+                warnings.Add("DroppedReference");
+                Anomaly(ReceiptAnomalyCodes.DroppedField, fact.Kind, Cited(fact, fact.Refs), [fact.Token], "TokenAlreadyUsed", true);
+                continue;
+            }
             // The printed total, like an event, may name its amount in the fragment beside its label (ADR-36, D3).
             if (fact.Kind == "Total") refs = Widen(refs, fact.Token);
             var tokenless = fact.Kind is "Merchant" or "LegalName" or "Address";
@@ -817,6 +840,35 @@ internal static class ReceiptReferenceAssembler
 
         bool PrintsMoney(string[] refs) => refs.Any(id => tokensByFragment[id].Any(token => token.Form == "money"));
 
+        // The money token the answer names as the total when it belongs to a payment: an applied payment or tender of the answer
+        // names it as its amount and cites its row, and that row's own printed label names one payment method and no total
+        // ("PAGAMENTO ELETTRONICO 24,49"). Printed words and references only; amounts never decide. Any other case (a row naming a
+        // total, "TOTALE CARTA 24,49", an amount box without label, no payment naming the token) is not one: the total keeps it.
+        EvidenceToken? PaymentRowToken(string? id)
+        {
+            if (id is null || !evidence.Tokens.TryGetValue(Canonical(id), out var token) || token.Form != "money") return null;
+            var label = evidence.Fragments[token.FragmentId].Text.ToUpperInvariant();
+            if (PaymentLabel.MethodOf(label) is null || PaymentLabel.NamesTotal(label)) return null;
+            return answer.Events.Any(item => item.Kind is "AppliedPayment" or "Tendered" && item.Amount is { } amount &&
+                Canonical(amount) == token.Id && Refs(item.Refs) is { } cited && cited.Contains(token.FragmentId)) ? token : null;
+        }
+
+        // The amount of the total's own row, when the total named a payment's amount (PaymentRowToken): among the other rows the
+        // total cites, those whose printed label names a total and no payment method ("TOTALE COMPLESSIVO 24,49") and that no event
+        // of the answer cites print exactly one money token, unused and of the value the total named. Never a payment summary
+        // ("IMPORTO PAGATO" names no total), never a row an event claims, never a value the interpreter did not name.
+        EvidenceToken? TotalRowToken(string[] rows, EvidenceToken named)
+        {
+            var printed = rows.Where(id =>
+                {
+                    var label = evidence.Fragments[id].Text.ToUpperInvariant();
+                    return PaymentLabel.NamesTotal(label) && PaymentLabel.MethodOf(label) is null &&
+                        !answer.Events.Any(item => Refs(item.Refs) is { } cited && cited.Contains(id));
+                })
+                .SelectMany(id => tokensByFragment[id].Where(token => token.Form == "money")).ToArray();
+            return printed is [var only] && only.Value is not null && only.Value == named.Value && !used.Contains(only.Id) ? only : null;
+        }
+
         // Recovery of the amount of an event or of the printed total whose cited rows print no amount (description or label only):
         // the single unused money token of the uncited fragments on the verified visual row of a cited fragment, when no uncited
         // fragment that may lie on that row (depending on the box tolerance) prints another one. For the total only, when the
@@ -940,9 +992,11 @@ internal static class ReceiptReferenceAssembler
                 : Sum(answer.Events.Where(item => PurchaseKinds.Contains(item.Kind) || item.Kind is "Discount" or "Rounding"), _ => 1m);
             var payers = answer.Events.Where(item => item.Kind is "AppliedPayment" or "Tendered" or "Change").ToArray();
             var paid = payers.Length == 0 ? null : Sum(payers, item => item.Kind == "Change" ? -1m : 1m);
-            // EVR3 (risk B): the printed total the answer names, when it names a readable money token.
+            // EVR3 (risk B): the printed total the answer names, when it names a readable money token that is not a payment's own
+            // amount (PaymentRowToken): a payment never confirms a total read from itself.
             var statedTotal = answer.Facts.Where(fact => fact.Kind == "Total").Select(fact => fact.Token is { } id &&
-                evidence.Tokens.TryGetValue(Canonical(id), out var printed) && printed.Form == "money" ? printed.Value : null).FirstOrDefault();
+                evidence.Tokens.TryGetValue(Canonical(id), out var printed) && printed.Form == "money" && PaymentRowToken(id) is null
+                    ? printed.Value : null).FirstOrDefault();
             foreach (var (source, kind, cited, tokenId) in economic.Where(entry => entry.Kind is "Total" or "AppliedPayment" or "Tendered" or "Change"))
             {
                 if (AdoptableLabel(source, kind, cited, tokenId) is not { } label) continue;
@@ -1135,6 +1189,7 @@ internal static class PaymentLabel
     ];
 
     private static readonly Regex Change = new(@"\b(RESTO|CHANGE)\b", RegexOptions.CultureInvariant);
+    private static readonly Regex Total = new(@"\b(TOTAL[EI]?|TOT)\b", RegexOptions.CultureInvariant);
     private static readonly Regex DetailHeading = new(@"\bDETTAGLIO\s+(FORME\s+DI\s+)?PAGAMENT", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     /// <summary>The single method the label names, or null when it names none or more than one.</summary>
@@ -1145,6 +1200,9 @@ internal static class PaymentLabel
     }
 
     public static bool IsChange(string upperLabel) => Change.IsMatch(upperLabel);
+
+    /// <summary>Whether the label names a total ("TOTALE", "TOT."): such a row is never read as a payment row only.</summary>
+    public static bool NamesTotal(string upperLabel) => Total.IsMatch(upperLabel);
 
     public static bool IsDetailHeading(string text) => DetailHeading.IsMatch(text);
 }
