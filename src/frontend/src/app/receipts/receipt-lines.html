@@ -83,12 +83,14 @@
     @if (sheetRow(); as row) {
       <header class="sheet-head">
         <button class="icon-button" type="button" aria-label="Riga precedente" [disabled]="sheetIndex() <= 0" (click)="sheetStep(-1)">‹</button>
-        <h2 id="line-sheet-title">{{ row.name || 'Nuova riga' }}</h2>
+        <h2 id="line-sheet-title" tabindex="-1">{{ row.name || 'Nuova riga' }}</h2>
         <span class="muted sheet-position" aria-live="polite">{{ sheetIndex() + 1 }}/{{ rows().length }}</span>
         <button class="icon-button" type="button" aria-label="Riga successiva" [disabled]="sheetIndex() >= rows().length - 1"
           (click)="sheetStep(1)">›</button>
       </header>
       <div class="sheet-body">
+        @if (feedback()) { <p class="receipt-feedback sheet-message" role="alert">{{ feedback() }}</p> }
+        @else if (notice()) { <p class="receipt-feedback success sheet-message" role="status">{{ notice() }}</p> }
         <ng-container *ngTemplateOutlet="details; context: { $implicit: row, sheet: true }" />
         <div class="sheet-fields">
           <label class="sheet-field full">
@@ -180,7 +182,7 @@
         <p class="muted">Anomalia: {{ ref.text }} <button class="text-button" type="button" (click)="anomaly.emit(ref.index)">Vedi anomalia</button></p>
       }
     }
-    @if (row.badge === 'Suggerito dall’AI') {
+    @if (row.ai) {
       <p class="muted">Nome suggerito dall’AI: non è un collegamento verificato al catalogo.</p>
     } @else if (row.badge) {
       <p class="muted">Nome: {{ row.badge }}</p>

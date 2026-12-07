@@ -202,6 +202,13 @@ export class ReceiptEvidence {
       quality: 'Estimated', exact: false, lines, direct, segmentOnly: true }];
   }
 
+  /** The image did not decode: a normalized page falls back to the original (same as a failed download). */
+  protected imageFailed(): void {
+    const normalized = this.geometryFor(this.page());
+    if (normalized) this.failed.update(failed => new Set(failed).add(normalized.href));
+    else this.message.set('Immagine non leggibile.');
+  }
+
   /** Valid normalized image of a page when the normalized view is chosen and its image did not fail to load. */
   private geometryFor(page: number): NormalizedImage | null {
     if (this.imageView() !== 'normalized') return null;

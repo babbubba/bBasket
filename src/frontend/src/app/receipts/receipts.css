@@ -194,8 +194,8 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 }
 .image-mark:not(.uncertain-mark).selected-mark { outline-width: 3px; background: rgb(249 115 22 / 32%); }
 .image-mark:not(.uncertain-mark).linked-mark { outline-color: #9a3412; background: rgb(249 115 22 / 12%); }
-.image-mark.uncertain-mark:is(:hover, .lit-mark) { z-index: 1; }
-.image-mark.uncertain-mark:is(:hover, .lit-mark)::before {
+.image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible) { z-index: 1; }
+.image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible)::before {
   content: "";
   position: absolute;
   inset-block: 0;
@@ -205,7 +205,7 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
   background: repeating-linear-gradient(to bottom, #9a3412 0 5px, transparent 5px 8px);
   box-shadow: 0 0 0 2px rgb(255 255 255 / 85%);
 }
-.image-mark.uncertain-mark:is(:hover, .lit-mark)::after {
+.image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible)::after {
   content: "posizione stimata";
   position: absolute;
   /* Sopra la banda, non sulla riga stampata: il testo da confrontare resta leggibile. */
@@ -237,6 +237,13 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
   background: transparent;
 }
 .marks-off .image-mark, .marks-off .mark-shapes { visibility: hidden; }
+/* Fuoco da tastiera su un riquadro: anello scuro fisso con alone bianco, visibile su carta chiara in ogni stato e tema (S8). */
+.image-layer .image-mark.image-mark:focus-visible {
+  z-index: 3;
+  outline: 3px solid #111827;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 5px #fff;
+}
 /* Pannello dell'originale: barra da 36 px, anteprima che riempie lo spazio, striscia del frammento selezionato. */
 .evidence {
   display: flex;
@@ -253,6 +260,7 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 .evidence-bar {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   align-items: center;
   gap: .375rem;
   min-height: 2.25rem;

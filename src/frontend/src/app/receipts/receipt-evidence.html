@@ -2,7 +2,7 @@
   <div class="evidence-bar">
     @if (normalizedAvailable()) {
       <h2 id="original-title" class="sr-only">Foto dello scontrino</h2>
-      <span class="view-switch" role="group" aria-label="Immagine mostrata">
+      <span class="view-switch" role="group" aria-label="Immagine dello scontrino da mostrare">
         <button type="button" [attr.aria-pressed]="space() === 'normalized'" [disabled]="normalizedFailed()"
           [attr.title]="normalizedFailed() ? 'Immagine normalizzata non disponibile: è mostrato l’originale' : 'Pagina raddrizzata e corretta in prospettiva'"
           (click)="imageView.set('normalized')">Normalizzata</button>
@@ -40,7 +40,8 @@
     @if (original()) {
       <div class="image-layer" [style.width.%]="zoom()">
         <img #picture [src]="original()" [class.normalized-image]="space() === 'normalized'"
-          [alt]="(space() === 'normalized' ? 'Pagina normalizzata ' : 'Originale pagina ') + (page() + 1)" (load)="center()">
+          [alt]="(space() === 'normalized' ? 'Pagina normalizzata ' : 'Originale pagina ') + (page() + 1)" (load)="center()"
+          (error)="imageFailed()">
         @let active = lit();
         @if (space() === 'normalized') {
           <!-- Boxes known only on the original, carried onto the normalized page: drawn as quadrilaterals (contract C). -->

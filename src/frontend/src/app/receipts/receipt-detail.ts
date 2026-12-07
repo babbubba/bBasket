@@ -238,6 +238,8 @@ export class ReceiptDetail implements OnInit {
   protected readonly flaggedOnly = signal(this.preferences.flaggedOnly);
   /** Immagine nel pannello: normalizzata per default quando esiste, originale se scelto (contratto C). */
   protected readonly imageView = signal(this.preferences.imageView);
+  /** Detail opened by the last Alt+Shift step: closed when the next step moves on. */
+  private steppedOpen: string | null = null;
   protected readonly wideReview = signal(this.desktopMedia.matches);
   /** Smartphone: elenco a due righe e foglio dal basso al posto della tabella. */
   protected readonly mobile = signal(this.mobileMedia.matches);
@@ -327,7 +329,11 @@ export class ReceiptDetail implements OnInit {
     return result;
   });
   /** Collegamenti visivi sconto/dettaglio quantità → articolo (contratto B), letti in modo tollerante. */
-  protected readonly lineLinks = computed(() => readLineLinks(this.extraction()?.review));
+  protected readonly lineLinks = computed(() => {
+    // A link whose article is not a line of this draft (stale extraction, removed line) is never shown or selectable (S6).
+    const keys = new Set(this.lines().map(line => line.key));
+    return readLineLinks(this.extraction()?.review).filter(link => keys.has(link.lineIdentityId));
+  });
   /**
    * Frammenti che si accendono insieme a una riga senza esserne la fonte: annotazioni stampate sotto l'articolo, sconti e dettagli
    * quantità collegati. Il collegamento vale nei due sensi: la riga collegata (lo sconto) accende anche l'articolo.
@@ -504,8 +510,11 @@ export class ReceiptDetail implements OnInit {
       untracked(() => {
         if (!dialog) return;
         if (open && !dialog.open) {
-          dialog.showModal();
-          dialog.querySelector<HTMLElement>('h2')?.focus();
+          afterNextRender({ write: () => {
+            if (!this.action() || dialog.open) return;
+            dialog.showModal();
+            dialog.querySelector<HTMLElement>('h2')?.focus();
+          } }, { injector: this.injector });
         } else if (!open && dialog.open) dialog.close();
       });
     });
@@ -797,7 +806,7 @@ export class ReceiptDetail implements OnInit {
   }
 
   /** Riga successiva o precedente fra quelle visibili; con `flaggedOnly` solo fra quelle da verificare, con il dettaglio aperto. */
-  protected step(direction: 1 | -1, flaggedOnly = false): void {
+  protected step(direction: 1 | -1, flaggedOnly = false, focus = true): void {
     const visible = this.visibleRows();
     const candidates = flaggedOnly ? visible.filter(row => row.flagged) : visible;
     if (!candidates.length) return;
@@ -812,8 +821,13 @@ export class ReceiptDetail implements OnInit {
     }
     const next = candidates[Math.min(candidates.length - 1, Math.max(0, index + direction))];
     if (!next) return;
-    if (flaggedOnly && !this.mobile()) this.expanded.update(open => new Set(open).add(next.key));
-    this.chooseLine(next.key, true);
+    // The detail opened by the previous step closes: only the row reached stays open (nit 3).
+    if (flaggedOnly && !this.mobile()) {
+      const previous = this.steppedOpen;
+      this.expanded.update(open => { const set = new Set(open); if (previous && previous !== next.key) set.delete(previous); return set.add(next.key); });
+      this.steppedOpen = next.key;
+    }
+    this.chooseLine(next.key, true, focus);
   }
 
   protected toggleDetail(key: string): void {
@@ -863,7 +877,9 @@ export class ReceiptDetail implements OnInit {
       popover.style.inset = '';
     }
     popover.showPopover();
-    popover.querySelector<HTMLElement>('input, textarea, button:not([disabled])')?.focus();
+    const target = popover.querySelector<HTMLElement>(':is(input, textarea, select, button):not(:disabled)')
+      ?? popover.querySelector<HTMLElement>('h2[tabindex]');
+    target?.focus();
   }
 
   /** Chiusura di un popover: il fuoco torna al pulsante che l'ha aperto, se non è già andato altrove. */
@@ -884,12 +900,21 @@ export class ReceiptDetail implements OnInit {
   protected async confirmDraft(mode: 'Normal' | 'Discrepancy'): Promise<void> {
     await this.confirm(mode);
     const popover = this.confirmPopover()?.nativeElement;
-    if (popover?.matches(':popover-open') && this.tab() !== 'draft') popover.hidePopover();
+    if (this.tab() !== 'draft') {
+      if (popover?.matches(':popover-open')) popover.hidePopover();
+      // The popover leaves with the draft view, possibly before its toggle event: the state must not stay «open».
+      this.confirmOpen.set(false);
+    }
   }
 
   protected attestLine(key: string): void {
     const line = this.lines().find(item => item.key === key);
     if (line) void this.attestAmount(line);
+  }
+
+  /** Esc on the action dialog: ignored while its operation runs, so the result is never lost (nit 5). */
+  protected cancelAction(event: Event): void {
+    if (this.busy()) event.preventDefault();
   }
 
   protected chooseAction(popover: HTMLElement, action: Action): void {
@@ -908,12 +933,18 @@ export class ReceiptDetail implements OnInit {
     if (modal && !modal.classList.contains('review-photo')) return;
     const key = event.key;
     if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && key.toLowerCase() === 's') {
+      // The browser's «Save page» is replaced only when there is something to save (nit 1).
+      if (!this.canSave()) return;
       event.preventDefault();
-      if (this.canSave()) void this.save();
+      void this.save();
       return;
     }
     if (event.altKey && !event.ctrlKey && !event.metaKey) {
       if (key === 'ArrowDown' || key === 'ArrowUp') {
+        // Only on the item list, and never inside a native control that uses Alt+arrows itself (select, date and time).
+        const target = event.target as HTMLElement | null;
+        if (this.reviewSection() !== 'items'
+          || target?.closest('select, input:is([type=date], [type=time], [type=datetime-local], [type=month], [type=week])')) return;
         event.preventDefault();
         this.step(key === 'ArrowDown' ? 1 : -1, event.shiftKey);
       } else if (key === 'Enter' && !event.shiftKey) {

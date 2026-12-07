@@ -52,7 +52,7 @@
 .receipt-feedback { margin: var(--space-1) 0 var(--space-2); padding: .375rem .625rem; font-size: var(--fs-meta); }
 .receipt-feedback .text-button { min-height: 1.75rem; padding-block: 0; }
 .receipt-feedback.success { color: var(--color-success); }
-.notice-close { float: inline-end; font-size: 1.125rem; }
+.notice-close { float: inline-end; min-inline-size: 1.5rem; min-block-size: 1.5rem; font-size: 1.125rem; }
 
 /* Area di lavoro: originale | separatore | revisione. */
 .review-workspace { display: grid; min-width: 0; gap: var(--space-2); align-items: start; }
@@ -214,6 +214,9 @@ details.secondary > summary {
 .review-popover .field { margin-block-end: .5rem; }
 .review-popover textarea { min-height: 4rem; }
 .confirm-status { margin: 0 0 .375rem; font-size: var(--fs-meta); }
+.popover-feedback { margin: 0 0 .375rem; }
+.review-popover h2[tabindex]:focus { outline: none; }
+.review-popover h2[tabindex]:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .popover-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2); margin-block-start: var(--space-2); }
 .keys-popover:popover-open { inset: 5rem 1rem auto auto; }
 .keys-popover dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem .75rem; margin: 0 0 .5rem; font-size: var(--fs-meta); }
@@ -280,8 +283,7 @@ details.secondary > summary {
   inline-size: 4px;
   block-size: 2.25rem;
   border-radius: 4px;
-  background: var(--color-control-border);
-  opacity: .6;
+  background: var(--color-text-secondary);
   translate: -50% -50%;
 }
 .review-splitter:hover::before, .review-splitter:focus-visible::before, .review-splitter.dragging::before { background: var(--color-selected-bg); }
@@ -350,7 +352,8 @@ details.secondary > summary {
   .review-editor { border-inline: 0; border-radius: 0; }
   .review-toolbar { border-radius: 0; }
   .tb-row { flex-wrap: nowrap; gap: var(--space-2); padding-inline: .5rem; }
-  .tb-actions, .quad-title, .quad-badge, .status-line { display: none; }
+  .tb-actions, .quad-title, .status-line { display: none; }
+  .quad-badge { padding: 0 .375rem; font-size: .6875rem; }
   .delta-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .delta-short { display: inline; }
   .quad { flex-wrap: nowrap; gap: .5rem; }

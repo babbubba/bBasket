@@ -72,6 +72,9 @@ export class ReceiptLines {
   /** La conferma dell'importo è bloccata (modifiche da salvare, operazione in corso…). */
   readonly locked = input(false);
   readonly dirty = input(false);
+  /** Error and notice of the review, repeated inside the modal sheet (the page behind it is inert, S3). */
+  readonly feedback = input('');
+  readonly notice = input('');
   readonly kinds = input.required<Kinds>();
   // Output names never shadow native DOM events: `select` (text selection) and `toggle` bubble or reach the host element and
   // would call the parent handler with an Event (review B2).
@@ -96,8 +99,13 @@ export class ReceiptLines {
       const open = !!this.sheetRow();
       untracked(() => {
         if (!dialog) return;
-        if (open && !dialog.open) dialog.showModal();
-        else if (!open && dialog.open) dialog.close();
+        if (open && !dialog.open) {
+          afterNextRender({ write: () => {
+            if (!this.sheetRow() || dialog.open) return;
+            dialog.showModal();
+            dialog.querySelector<HTMLElement>('h2')?.focus();
+          } }, { injector: this.injector });
+        } else if (!open && dialog.open) dialog.close();
       });
     });
     // Il foglio è solo per lo smartphone: passando al desktop si chiude, la riga resta selezionata.
