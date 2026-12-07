@@ -115,11 +115,12 @@ public sealed class NormalizedCoordinateTests
     [Fact]
     public void Every_box_of_an_extraction_is_mapped()
     {
-        // Guard: the boxes the mapper rewrites are exactly the boxes the extraction type graph can carry. A new box property
-        // added to the extraction types must be mapped too, or this test fails.
+        // Guard: the boxes the mapper rewrites (Bbox, RawBbox) and the exact boxes it produces (NormalizedBbox, GEO-G4b) are
+        // exactly the boxes the extraction type graph can carry. A new box property must be handled too, or this test fails.
         var found = new SortedSet<string>(StringComparer.Ordinal);
         Collect(typeof(AiReceiptExtraction), found, []);
-        Assert.Equal(["AiEvidence.Bbox", "AiReceiptFragment.Bbox", "AiReceiptFragment.RawBbox"], found);
+        Assert.Equal(["AiEvidence.Bbox", "AiEvidence.NormalizedBbox", "AiReceiptFragment.Bbox", "AiReceiptFragment.NormalizedBbox",
+            "AiReceiptFragment.RawBbox"], found);
 
         var box = new AiBoundingBox(0.2m, 0.2m, 0.1m, 0.1m);
         AiEvidence[] Evidence() => [new AiEvidence("field", 0, "x", box, "Read")];
@@ -129,16 +130,57 @@ public sealed class NormalizedCoordinateTests
             [new AiReceiptLine(1, "x", "Product", null, "Unknown", null, null, "Unknown", "1.00", null, null, 0, ["f"], Evidence())],
             [new AiReceiptAdjustment(["f"], "x", 1, "-0.10", "Discount", "Counted", "Unknown", Evidence())],
             [new AiReceiptPayment(["f"], "Cash", "1.00", null, null, "x", Evidence())], []);
-        var segment = new ReceiptSegmentGeometry(0, 0, 1000, 0, 1000, 1);
-        var mapped = NormalizedSegmentMapper.ToBand(value, segment, 1000, segment, 1000, Homography.Translation(50, 0));
+        // Second segment of a 1000 px page: rows 500..1000.
+        var segment = new ReceiptSegmentGeometry(0, 1, 1000, 500, 500, 1);
+        var mapped = NormalizedSegmentMapper.ToBand(value, segment, 1000, segment, 1000, Homography.Translation(50, 0), "geometry-v1");
         var expected = new AiBoundingBox(0.25m, 0.2m, 0.1m, 0.1m);
+        // The exact box as read, on the whole normalized page: y 500 + 0.2·500 = 600 → 0.6, height 0.1·500 = 50 → 0.05.
+        var exact = new AiBoundingBox(0.2m, 0.6m, 0.1m, 0.05m);
         Assert.All(mapped.Merchant.Evidence.Concat(mapped.Document.Evidence).Concat(mapped.Lines.SelectMany(line => line.Evidence))
                 .Concat(mapped.Adjustments.SelectMany(row => row.Evidence)).Concat(mapped.Payments.SelectMany(row => row.Evidence)),
-            evidence => AssertClose(expected, evidence.Bbox));
+            evidence =>
+            {
+                AssertClose(expected, evidence.Bbox);
+                Assert.Equal(exact, evidence.NormalizedBbox);
+                Assert.Equal("geometry-v1", evidence.GeometryVersion);
+            });
         AssertClose(expected, mapped.Fragments[0].Bbox);
         AssertClose(expected, mapped.Fragments[0].RawBbox);
+        Assert.Equal(exact, mapped.Fragments[0].NormalizedBbox);
+        Assert.Equal("geometry-v1", mapped.Fragments[0].GeometryVersion);
         // Everything that is not a box is untouched.
         Assert.Equal(value.Lines[0] with { Evidence = mapped.Lines[0].Evidence }, mapped.Lines[0]);
+    }
+
+    [Fact]
+    public void Exact_normalized_box_maps_inside_its_enclosing_original_box()
+    {
+        // GEO-G4b round trip: the corners of normalizedBox, taken through toDerivative, lie inside originalBox (the enclosing
+        // rectangle), and touch it: originalBox is the tightest rectangle around them (up to the outward rounding).
+        var normalizedSegment = new ReceiptSegmentGeometry(0, 1, NormalizedHeight, 896, 1024, 1);
+        var band = NormalizedSegmentMapper.DerivativeBand(normalizedSegment, NormalizedWidth, DerivativeWidth, DerivativeHeight,
+            ToDerivative);
+        foreach (var read in new[] { new AiBoundingBox(0.1m, 0.4m, 0.5m, 0.03m), new AiBoundingBox(0.62m, 0.05m, 0.3m, 0.02m),
+                     new AiBoundingBox(0.05m, 0.9m, 0.9m, 0.04m) })
+        {
+            var exact = Assert.IsType<AiBoundingBox>(NormalizedSegmentMapper.ToPage(read, normalizedSegment));
+            var stored = NormalizedSegmentMapper.ToBand(read, normalizedSegment, NormalizedWidth, band, DerivativeWidth, ToDerivative);
+            var original = Assert.IsType<AiBoundingBox>(ReceiptExtractionTiles.ToOriginal(stored, band));
+            var corners = new[] { (exact.X, exact.Y), (exact.X + exact.Width, exact.Y), (exact.X + exact.Width, exact.Y + exact.Height),
+                    (exact.X, exact.Y + exact.Height) }
+                .Select(corner => ToDerivative.Map((double)corner.Item1 * NormalizedWidth, (double)corner.Item2 * NormalizedHeight))
+                .Select(point => (X: point.X / DerivativeWidth, Y: point.Y / DerivativeHeight)).ToArray();
+            const double tolerance = 1e-5; // 6-decimal rounding of both boxes, far below a pixel
+            Assert.All(corners, point =>
+            {
+                Assert.InRange(point.X, (double)original.X - tolerance, (double)(original.X + original.Width) + tolerance);
+                Assert.InRange(point.Y, (double)original.Y - tolerance, (double)(original.Y + original.Height) + tolerance);
+            });
+            Assert.InRange(corners.Min(point => point.X) - (double)original.X, -tolerance, tolerance);
+            Assert.InRange((double)(original.Y + original.Height) - corners.Max(point => point.Y), -tolerance, tolerance);
+        }
+        Assert.Null(NormalizedSegmentMapper.ToPage(null, normalizedSegment));
+        Assert.Null(NormalizedSegmentMapper.ToPage(new AiBoundingBox(0, 0, 0, 0), normalizedSegment));
     }
 
     /// <summary>Equal up to the outward rounding of the mapper (1e-6 per side).</summary>

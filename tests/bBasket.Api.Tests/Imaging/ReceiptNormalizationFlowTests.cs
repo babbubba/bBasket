@@ -109,7 +109,36 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
                 var stored = fragment.Bbox!;
                 Assert.InRange(cx / data.DerivedWidth, (double)stored.X, (double)(stored.X + stored.Width));
                 Assert.InRange((cy - band.Top) / band.Height, (double)stored.Y, (double)(stored.Y + stored.Height));
+                // GEO-G4b: the checkpoint keeps the exact box as read, on the whole normalized page, with the geometry version.
+                Assert.Equal(NormalizedSegmentMapper.ToPage(FixtureBox, normalizedSegment), fragment.NormalizedBbox);
+                Assert.Equal(PageGeometry.CurrentVersion, fragment.GeometryVersion);
             }
+
+            // GEO-G4b: review.evidence[] carries normalizedBox (unit, normalized page) + geometryVersion beside the unchanged
+            // originalBox; the exact box taken through toDerivative lies inside originalBox, its enclosing rectangle.
+            var extraction = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}/extraction");
+            var boxed = extraction.GetProperty("review").GetProperty("evidence").EnumerateArray()
+                .Where(item => item.GetProperty("originalBox").ValueKind == JsonValueKind.Object).ToArray();
+            Assert.Equal(planned.Count, boxed.Length);
+            foreach (var item in boxed)
+            {
+                Assert.Equal(PageGeometry.CurrentVersion, item.GetProperty("geometryVersion").GetString());
+                var exact = Box(item.GetProperty("normalizedBox"));
+                var original = Box(item.GetProperty("originalBox"));
+                var segmentIndex = item.GetProperty("segmentIndex").GetInt32();
+                Assert.Equal(NormalizedSegmentMapper.ToPage(FixtureBox, planned[segmentIndex]), exact);
+                foreach (var (u, v) in new[] { (exact.X, exact.Y), (exact.X + exact.Width, exact.Y), (exact.X + exact.Width,
+                             exact.Y + exact.Height), (exact.X, exact.Y + exact.Height) })
+                {
+                    var (px, py) = toDerivative.Map((double)u * geometry.NormalizedWidth!.Value, (double)v * geometry.NormalizedHeight!.Value);
+                    // EXIF origin 1 (synthetic JPEG): fractions of the original = fractions of the derivative.
+                    Assert.InRange(px / data.DerivedWidth, (double)original.X - 1e-5, (double)(original.X + original.Width) + 1e-5);
+                    Assert.InRange(py / data.DerivedHeight, (double)original.Y - 1e-5, (double)(original.Y + original.Height) + 1e-5);
+                }
+            }
+            // Isolation unchanged: another workspace does not see the extraction review.
+            using (var hidden = await foreign.GetAsync($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}/extraction"))
+                Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
 
             // Contract C view on the draft: href and unit matrices consistent with the stored pixel homography.
             var view = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}");
@@ -207,6 +236,18 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             var observation = JsonSerializer.Deserialize<ReceiptSegmentObservation>(segment.ParsedJson, JsonSerializerOptions.Web)!;
             Assert.Equal(ReceiptExtractionTiles.Plan(image).Single(), observation.Geometry);
             Assert.Equal(FixtureBox, Assert.Single(observation.Value!.Fragments).Bbox);
+            Assert.Null(observation.Value!.Fragments[0].NormalizedBbox);
+            Assert.DoesNotContain("normalizedBbox", segment.ParsedJson, StringComparison.Ordinal);
+
+            // GEO-G4b: nothing normalized on a page read as stored; originalBox as before.
+            var extraction = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}/extraction");
+            var evidence = extraction.GetProperty("review").GetProperty("evidence").EnumerateArray().ToArray();
+            Assert.Contains(evidence, item => item.GetProperty("originalBox").ValueKind == JsonValueKind.Object);
+            Assert.All(evidence, item =>
+            {
+                Assert.False(item.TryGetProperty("normalizedBox", out var box) && box.ValueKind != JsonValueKind.Null);
+                Assert.False(item.TryGetProperty("geometryVersion", out var version) && version.ValueKind != JsonValueKind.Null);
+            });
 
             var view = await client.GetFromJsonAsync<JsonElement>($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}");
             Assert.False(HasNormalized(Assert.Single(view.GetProperty("images").EnumerateArray())));
@@ -218,6 +259,9 @@ public sealed class ReceiptNormalizationFlowTests(IdentityDatabase factory)
             fixtures.Remove(workspace);
         }
     }
+
+    private static AiBoundingBox Box(JsonElement box) => new(box.GetProperty("x").GetDecimal(), box.GetProperty("y").GetDecimal(),
+        box.GetProperty("width").GetDecimal(), box.GetProperty("height").GetDecimal());
 
     private static bool HasNormalized(JsonElement image)
         => image.TryGetProperty("normalized", out var normalized) && normalized.ValueKind != JsonValueKind.Null;
