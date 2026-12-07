@@ -244,7 +244,7 @@ internal sealed class ReceiptExtractorStage(BasketDbContext db, WorkspaceScope s
             {
                 Geometry = stored,
                 Value = NormalizedSegmentMapper.ToBand(value, observation.Geometry, page.Source.DerivedWidth, stored,
-                    page.Image.Data.DerivedWidth, toDerivative)
+                    page.Image.Data.DerivedWidth, toDerivative, page.GeometryVersion ?? PageGeometry.CurrentVersion)
             }
             : observation with { Geometry = stored };
 
