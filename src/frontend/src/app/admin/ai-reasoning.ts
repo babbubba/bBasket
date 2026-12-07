@@ -118,7 +118,8 @@ export function capabilitySummary(model: ModelDto | undefined): string[] {
   return parts;
 }
 
-export interface ReasoningFields { mode: ReasoningMode; effort: string; budget: string; maxOut: string }
+/** mode null = no explicit choice yet (legacy revision): the admin must pick one before saving. */
+export interface ReasoningFields { mode: ReasoningMode | null; effort: string; budget: string; maxOut: string }
 
 /** Parses a token field: empty is "absent" (null), anything that is not an integer is invalid (undefined). */
 export function parseTokens(value: string): number | null | undefined {
@@ -128,9 +129,16 @@ export function parseTokens(value: string): number | null | undefined {
   return Number(text);
 }
 
-/** Local validation with Italian messages; the server stays the authority (same limits). Returns '' when fine. */
-export function validateFields(fields: ReasoningFields, cloud: boolean): string {
+/**
+ * Local validation with Italian messages; the server stays the authority (same limits). Returns '' when fine.
+ * allowed = the modes the model's capabilities allow; defaultMax = the contract default, used as the upper bound when the
+ * generation budget is empty (null when unknown: the server decides).
+ */
+export function validateFields(fields: ReasoningFields, cloud: boolean, allowed: ModeOption[], defaultMax: number | null): string {
   if (!cloud) return '';
+  if (fields.mode === null) return 'Scegli il reasoning: la revisione precedente non ha un’impostazione esplicita.';
+  const option = allowed.find(item => item.mode === fields.mode);
+  if (!option || option.disabled) return `Il reasoning scelto non è disponibile per questo modello${option?.reason ? ': ' + option.reason : ''}.`;
   const out = parseTokens(fields.maxOut);
   if (out === undefined) return 'Il budget di generazione deve essere un numero intero di token.';
   if (out !== null && (out < MIN_TOKENS || out > MAX_OUTPUT)) return codeText('max_output_tokens_out_of_range');
@@ -139,13 +147,16 @@ export function validateFields(fields: ReasoningFields, cloud: boolean): string 
     const budget = parseTokens(fields.budget);
     if (budget === null || budget === undefined) return 'Indica il budget di reasoning come numero intero di token.';
     if (budget < MIN_TOKENS) return codeText('reasoning_budget_out_of_range');
-    if (out !== null && budget > out - MIN_TOKENS) return codeText('reasoning_budget_leaves_no_output_room');
+    const bound = out ?? defaultMax;
+    if (bound !== null && budget > bound - MIN_TOKENS) return codeText('reasoning_budget_leaves_no_output_room');
   }
   return '';
 }
 
-export function reasoningRequest(fields: ReasoningFields): ReasoningRequest {
+/** Only call with a chosen mode (validateFields rejects null). */
+export function reasoningRequest(fields: ReasoningFields): ReasoningRequest | null {
   switch (fields.mode) {
+    case null: return null;
     case 'Effort': return { mode: 'Effort', effort: fields.effort };
     case 'Budget': return { mode: 'Budget', maxTokens: parseTokens(fields.budget) };
     default: return { mode: fields.mode };
@@ -154,7 +165,7 @@ export function reasoningRequest(fields: ReasoningFields): ReasoningRequest {
 
 export function fieldsFromSelection(reasoning: { mode: string; effort: string | null; maxTokens: number | string | null } | null,
   maxOutputTokens: number | string | null): ReasoningFields {
-  const mode = (['Off', 'Effort', 'Budget', 'ModelDefault'] as const).find(item => item === reasoning?.mode) ?? 'Off';
+  const mode = (['Off', 'Effort', 'Budget', 'ModelDefault'] as const).find(item => item === reasoning?.mode) ?? null;
   const budget = toNumber(reasoning?.maxTokens);
   const out = toNumber(maxOutputTokens);
   return { mode, effort: reasoning?.effort ?? '', budget: budget === null ? '' : String(budget), maxOut: out === null ? '' : String(out) };

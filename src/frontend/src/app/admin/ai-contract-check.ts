@@ -1,4 +1,4 @@
-import { Component, computed, inject, input, signal } from '@angular/core';
+import { Component, computed, effect, ElementRef, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { postApiV1AdminAiModelsProbe, postApiV1AdminAiModelsVerifyContract } from '../api/generated/sdk.gen';
 import type { AiProbeResult, AiVerificationResult, ReasoningRequest } from '../api/generated/types.gen';
 import { ApiClient, RequestFailed } from '../shared/api-client';
@@ -35,7 +35,11 @@ export class AiContractCheck {
   readonly disabled = input(false);
 
   protected readonly busy = signal<Busy>('');
-  protected readonly confirming = signal(false);
+  /** The exact request the admin was shown in the confirmation: the paid call runs from this snapshot, never from the live form. */
+  protected readonly pending = signal<CheckCandidate | null>(null);
+  private readonly confirmBox = viewChild<ElementRef<HTMLElement>>('confirmBox');
+  private readonly verifyButton = viewChild<ElementRef<HTMLButtonElement>>('verifyButton');
+  private readonly candidateKey = computed(() => JSON.stringify(this.candidate()));
   protected readonly feedback = signal('');
   protected readonly probe = signal<{ model: string; result: AiProbeResult } | null>(null);
   protected readonly verification = signal<{ model: string; result: AiVerificationResult } | null>(null);
@@ -55,6 +59,14 @@ export class AiContractCheck {
     return '';
   });
 
+  constructor() {
+    // Any change of the form closes a confirmation made for different values (the checks sit outside the disabled fieldset).
+    effect(() => {
+      this.candidateKey();
+      untracked(() => { if (this.pending()) this.cancel('I valori del modulo sono cambiati: la verifica a pagamento è stata annullata. Riprova per confermarla.'); });
+    });
+  }
+
   protected cost(value: unknown): string {
     const amount = toNumber(value);
     return amount === null ? 'N/D' : amount === 0 ? 'Gratuito ($0)' : usd(amount);
@@ -72,8 +84,19 @@ export class AiContractCheck {
   }
 
   protected ask(): void {
-    if (this.busy() || this.disabled() || this.candidate().invalid || !this.verifiable()) return;
-    this.confirming.set(true);
+    if (this.busy() || this.disabled()) return;
+    const snapshot = this.candidate();
+    if (!this.verifiable() || !snapshot.model) return;
+    if (snapshot.invalid) { this.feedback.set(`Correggi i valori del modulo prima della verifica: ${snapshot.invalid}`); return; }
+    this.feedback.set('');
+    this.pending.set(snapshot);
+    setTimeout(() => this.confirmBox()?.nativeElement.focus());
+  }
+
+  protected cancel(message = ''): void {
+    this.pending.set(null);
+    if (message) this.feedback.set(message);
+    setTimeout(() => this.verifyButton()?.nativeElement.focus());
   }
 
   protected async runProbe(): Promise<void> {
@@ -81,7 +104,7 @@ export class AiContractCheck {
     if (this.busy() || this.disabled() || !target.model) return;
     this.busy.set('probe');
     this.feedback.set('');
-    this.confirming.set(false);
+    this.pending.set(null);
     try {
       const { data } = await this.client.mutate(undefined, undefined, headers =>
         postApiV1AdminAiModelsProbe({ ...this.client.options(60_000), headers,
@@ -95,11 +118,16 @@ export class AiContractCheck {
   }
 
   protected async runVerify(): Promise<void> {
-    const target = this.candidate();
-    if (this.busy() || this.disabled() || !target.model || target.invalid || !this.verifiable()) return;
+    const target = this.pending();
+    if (!target) return;
+    if (this.busy() || this.disabled()) return;
+    if (!target.model || target.invalid || target.provider !== 'OpenRouter' || target.specialist !== 'ReceiptExtractor') {
+      this.cancel('I valori da verificare non sono più validi: la verifica non è stata eseguita.');
+      return;
+    }
     this.busy.set('verify');
     this.feedback.set('');
-    this.confirming.set(false);
+    this.pending.set(null);
     try {
       const { data } = await this.client.mutate(undefined, undefined, headers =>
         postApiV1AdminAiModelsVerifyContract({ ...this.client.options(180_000), headers,

@@ -136,8 +136,25 @@ export class AiAdmin {
       ...fieldsFromSelection(selection.reasoning, selection.maxOutputTokens) };
   }
 
+  /**
+   * The form values: the admin's draft, or the saved selection made consistent with the model's capabilities (a saved effort the
+   * model no longer lists is replaced by one it does, so what the form shows is what is sent). A legacy revision keeps mode null.
+   */
   protected draftOf(selection: SelectionDto): Draft {
-    return this.draft()[selection.specialist] ?? this.baseDraft(selection);
+    const draft = this.draft()[selection.specialist];
+    if (draft) return draft;
+    const base = this.baseDraft(selection);
+    if (base.provider !== CLOUD) return { ...base, mode: 'Off' };
+    const efforts = this.models().find(item => item.provider === base.provider && item.model === base.model)?.reasoning?.supportedEfforts;
+    if (base.mode === 'Effort' && efforts?.length && !efforts.includes(base.effort)) return { ...base, effort: efforts[0] ?? '' };
+    return base;
+  }
+
+  /** Saved effort the model no longer offers: shown as a hint, the form already carries a valid one. */
+  protected effortStale(selection: SelectionDto): boolean {
+    const saved = this.baseDraft(selection);
+    const efforts = this.modelInfo(selection)?.reasoning?.supportedEfforts;
+    return !this.draft()[selection.specialist] && saved.provider === CLOUD && saved.mode === 'Effort' && !!efforts?.length && !efforts.includes(saved.effort);
   }
 
   protected providerOf(selection: SelectionDto): string { return this.draftOf(selection).provider; }
@@ -162,7 +179,10 @@ export class AiAdmin {
   }
 
   protected fieldsError(selection: SelectionDto): string {
-    return validateFields(this.draftOf(selection), this.isCloud(selection));
+    const effective = toNumber(selection.effectiveMaxOutputTokens);
+    // The contract default bounds the reasoning budget only while no generation budget is pinned (an empty field means that default).
+    const defaultMax = selection.maxOutputTokens === null ? effective : null;
+    return validateFields(this.draftOf(selection), this.isCloud(selection), this.modes(selection), defaultMax);
   }
 
   protected modes(selection: SelectionDto): ModeOption[] {
@@ -174,6 +194,7 @@ export class AiAdmin {
   }
 
   protected setMode(selection: SelectionDto, value: string): void {
+    if (!value) return;
     const mode = value as ReasoningMode;
     const efforts = this.efforts(selection);
     const effort = this.draftOf(selection).effort;
@@ -212,9 +233,10 @@ export class AiAdmin {
   protected candidate(selection: SelectionDto): CheckCandidate {
     const draft = this.draftOf(selection);
     const cloud = draft.provider === CLOUD;
+    const invalid = this.fieldsError(selection);
     return { specialist: selection.specialist, provider: draft.provider, model: draft.model,
-      reasoning: cloud ? reasoningRequest(draft) : null, maxOutputTokens: cloud ? parseTokens(draft.maxOut) ?? null : null,
-      invalid: this.fieldsError(selection) };
+      reasoning: cloud && !invalid ? reasoningRequest(draft) : null, maxOutputTokens: cloud ? parseTokens(draft.maxOut) ?? null : null,
+      invalid };
   }
 
   /** The model's warnings for this specialist, in Italian. Advisory: they never block saving. */
@@ -239,6 +261,7 @@ export class AiAdmin {
   }
 
   protected chooseProvider(selection: SelectionDto, provider: string): void {
+    if (provider === this.providerOf(selection)) return;
     this.draft.update(current => ({ ...current, [selection.specialist]: { provider, model: '', mode: 'Off', effort: '', budget: '', maxOut: '' } }));
     this.pickerFor.set(provider === CLOUD ? selection.specialist : null);
     this.shown.set(PAGE_SIZE);
@@ -249,7 +272,8 @@ export class AiAdmin {
     const info = this.models().find(item => item.provider === provider && item.model === model);
     const draft = this.draftOf(selection);
     // A mode or effort the new model cannot take is reset where the form shows it, never carried over silently.
-    const mode = allowedMode(draft.mode, modeOptions(info?.reasoning, provider === CLOUD));
+    // A legacy selection stays without a mode until the admin picks one.
+    const mode = draft.mode === null ? null : allowedMode(draft.mode, modeOptions(info?.reasoning, provider === CLOUD));
     const efforts = info?.reasoning?.supportedEfforts ?? [];
     const effort = mode !== 'Effort' || efforts.includes(draft.effort) ? draft.effort : efforts[0] ?? '';
     this.patch(selection, { model, mode, effort });
@@ -397,6 +421,7 @@ export class AiAdmin {
     if (provider === CLOUD) {
       const draft = this.draftOf(selection);
       body.reasoning = reasoningRequest(draft);
+      if (!body.reasoning) { this.feedback.set('Scegli il reasoning prima di salvare.'); return; }
       body.maxOutputTokens = parseTokens(draft.maxOut);
     }
     this.saving.set(selection.specialist);
