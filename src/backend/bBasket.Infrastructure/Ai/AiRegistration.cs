@@ -44,6 +44,10 @@ public static class AiRegistration
             provider.GetRequiredService<AiProviderRouter>(), provider.GetRequiredService<AiUsageRecorder>(),
             provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<AiProbeThrottle>(),
             provider.GetRequiredService<ILogger<AiModelProbe>>()));
+        services.AddScoped(provider => new AiContractVerification(provider.GetRequiredService<AiConfigurationStore>(),
+            provider.GetRequiredService<AiProviderRouter>(), provider.GetRequiredService<AiUsageRecorder>(),
+            provider.GetRequiredService<TimeProvider>(), provider.GetRequiredService<AiProbeThrottle>(),
+            provider.GetRequiredService<ILogger<AiContractVerification>>()));
         // Always the real lookup: it reads the current settings at every call and reports Available=false while OpenRouter is
         // disabled or has no key (ADR-34). Own transport like the chat and catalog ones: verified TLS, public addresses only,
         // no redirects, no proxy, bounded body.
@@ -148,7 +152,8 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
         var models = CreateOpenRouterTransport(16 * 1024 * 1024, TimeSpan.FromSeconds(30));
         Func<AiProviderConnection?> connection = () => this.settings.Connection(AiProviderKind.OpenRouter);
         OpenRouterCatalog = new OpenRouterCatalog(models, connection, clock ?? TimeProvider.System);
-        openRouter = new OpenRouterProvider(chat, connection, OpenRouterCatalog.SupportsTemperature, openRouterLogger);
+        openRouter = new OpenRouterProvider(chat, connection, OpenRouterCatalog.SupportsTemperature, openRouterLogger,
+            OpenRouterCatalog.SupportsReasoning, OpenRouterCatalog.HasCompliantEndpointAsync);
         this.settings.Changed += OnSettingsChanged;
     }
 
@@ -230,8 +235,9 @@ internal sealed class AiProviderRouter : IAiProvider, IDisposable
                 // Only explicitly pinned fake jobs use the fake provider, including after a runtime mode change.
                 return fake.InvokeAsync(request, cancellationToken);
             case AiProviderKind.Sparky:
+                // The allowlist defines the model; reasoning and budget are admin choices pinned on top of it (Sparky ignores reasoning).
                 if (Sparky(out var sparkyVersion) is not { } sparky || !Models.Any(model => model.Supports(request.Pin.Specialist) &&
-                        model.Pin(request.Pin.Specialist, AiProviderKind.Sparky) == request.Pin))
+                        model.Pin(request.Pin.Specialist, AiProviderKind.Sparky) == (request.Pin with { Reasoning = null, MaxOutputTokens = null })))
                 {
                     return Task.FromResult(AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable)));
                 }

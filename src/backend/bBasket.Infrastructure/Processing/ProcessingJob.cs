@@ -47,7 +47,15 @@ public enum ProcessingError
 {
     TargetChanged, AuthorizationRevoked, Transient, StageFailed, BudgetExceeded, DeadlineExpired, RecoveryMissing,
     /// <summary>No segment could be read because the provider has no endpoint compliant with the data policy for the model.</summary>
-    NoCompliantEndpoint
+    NoCompliantEndpoint,
+    /// <summary>No segment could be read: the model spent the generation budget reasoning and returned no answer.</summary>
+    ReasoningBudgetExhausted,
+    /// <summary>No segment could be read: the answer was cut at the generation budget (truncated).</summary>
+    ExtractionTruncated,
+    /// <summary>No segment could be read: the answer did not satisfy the contract (malformed JSON, schema or references).</summary>
+    InvalidOutput,
+    /// <summary>No segment could be read: the provider failed (error, unavailable, unsupported capability) without a transient retry.</summary>
+    ProviderFailure
 }
 public enum ProcessingOutcome { Succeeded, TransientFailure, Failed }
 

@@ -27,6 +27,33 @@ export type AiProbeResult = {
     costUsd: null | number | string;
     latencyMs: number | string;
     generationId: null | string;
+    kind?: string;
+};
+
+export type AiVerificationResult = {
+    kind: string;
+    passed: boolean;
+    failureCode: null | string;
+    checks: Array<AiProbeCheck>;
+    warnings: Array<string>;
+    specialist: string;
+    contractVersion: string;
+    reasoning: string;
+    maxOutputTokens: number | string;
+    finishReason: null | string;
+    schemaValid: boolean;
+    actualModel: null | string;
+    upstreamProvider: null | string;
+    inputTokens: null | number | string;
+    outputTokens: null | number | string;
+    reasoningTokens: null | number | string;
+    visibleOutputTokens: null | number | string;
+    visibleOutputMeasured: null | boolean;
+    headroomTokens: null | number | string;
+    headroomPercent: null | number | string;
+    costUsd: null | number | string;
+    latencyMs: number | string;
+    generationId: null | string;
 };
 
 export type AliasCandidateView = {
@@ -213,6 +240,10 @@ export type CallDto = {
     reconciledCostUsd?: null | number | string;
     costDiscrepancyUsd?: null | number | string;
     dataPolicy?: null | string;
+    maxOutputTokensRequested?: null | number | string;
+    reasoningRequested?: null | string;
+    visibleOutputTokens?: null | number | string;
+    visibleOutputMeasured?: null | boolean;
 };
 
 export type CallsPage = {
@@ -291,6 +322,7 @@ export type CompatibilityDto = {
     specialist: string;
     status: string;
     reason: null | string;
+    warnings: Array<string>;
 };
 
 export type CompleteReceiptUploadInput = {
@@ -523,6 +555,7 @@ export type ModelDto = {
     pricing: null | PricingDto;
     compatibility: Array<CompatibilityDto>;
     dataPolicy: null | DataPolicyDto;
+    reasoning: null | ReasoningCapabilityDto;
 };
 
 export type ModelRow = {
@@ -1071,6 +1104,26 @@ export type ProviderSettingsDto = {
     dataPolicy: null | ProviderDataPolicyDto;
 };
 
+export type ReasoningCapabilityDto = {
+    supported: boolean;
+    mandatory: boolean;
+    defaultEnabled: boolean;
+    supportsMaxTokens: boolean;
+    supportedEfforts: Array<string>;
+};
+
+export type ReasoningDto = {
+    mode: string;
+    effort: null | string;
+    maxTokens: null | number | string;
+};
+
+export type ReasoningRequest = {
+    mode: null | string;
+    effort?: null | string;
+    maxTokens?: null | number | string;
+};
+
 export type ReceiptAmountAttestationResponse = {
     receiptId: string;
     draftId: string;
@@ -1132,6 +1185,10 @@ export type ReceiptDraftView = {
     basePublishedRevisionId: null | string;
     previousWorkingDraftId: null | string;
     payments?: null | Array<ReceiptPaymentView>;
+    extractionJobId?: null | string;
+    extractionOutcome?: null | string;
+    extractionErrorCode?: null | string;
+    extractionFailure?: null | ReceiptExtractionFailureView;
 };
 
 export type ReceiptDuplicateView = {
@@ -1139,6 +1196,18 @@ export type ReceiptDuplicateView = {
     candidateReceiptIds: Array<string>;
     decision?: null | string;
     candidateReceiptId?: null | string;
+};
+
+export type ReceiptExtractionFailureView = {
+    specialist: null | string;
+    provider: null | string;
+    model: null | string;
+    contractVersion: null | string;
+    failureCode: null | string;
+    finishReason: null | string;
+    outputTokens: null | number | string;
+    reasoningTokens: null | number | string;
+    segmentErrors: Array<string>;
 };
 
 export type ReceiptExtractionLineSource = {
@@ -1203,6 +1272,8 @@ export type ReceiptJobView = {
     attempt: number | string;
     nextAttemptAt: null | string;
     errorCode: null | string;
+    extractionOutcome?: null | string;
+    failure?: null | ReceiptExtractionFailureView;
 };
 
 export type ReceiptLifecycleResponse = {
@@ -1289,6 +1360,7 @@ export type ReceiptListItem = {
     workingDraftId: null | string;
     merchantName: null | string;
     purchaseDate: null | string;
+    workingDraftStatus?: null | string;
 };
 
 export type ReceiptMerchandiseSuggestion = {
@@ -1540,6 +1612,40 @@ export type RelinkTargetView = {
     formatId: null | string;
 };
 
+export type ReprocessFailedJobView = {
+    jobId: string;
+    draftId: string;
+    errorCode: null | string;
+    failedAt: string;
+    failure: null | ReceiptExtractionFailureView;
+};
+
+export type ReprocessPreviewView = {
+    receiptId: string;
+    available: boolean;
+    unavailableReason: null | string;
+    configurationVersion: number | string;
+    specialists: Array<ReprocessSpecialistView>;
+    lastFailedJob: null | ReprocessFailedJobView;
+    sameAsLastFailed: boolean;
+};
+
+export type ReprocessReasoningView = {
+    mode: string;
+    effort: null | string;
+    maxTokens: null | number | string;
+};
+
+export type ReprocessSpecialistView = {
+    specialist: string;
+    phase: string;
+    provider: string;
+    model: string;
+    contractVersion: string;
+    reasoning: null | ReprocessReasoningView;
+    maxOutputTokens: null | number | string;
+};
+
 export type RetailChainInput = {
     canonicalName: null | string;
     country: null | string;
@@ -1666,6 +1772,8 @@ export type SaveProviderSettings = {
 export type SaveSelection = {
     provider: null | string;
     model: null | string;
+    reasoning?: null | ReasoningRequest;
+    maxOutputTokens?: null | number | string;
 };
 
 export type SelectionDto = {
@@ -1673,6 +1781,10 @@ export type SelectionDto = {
     model: null | string;
     provider: null | string;
     contractVersion: null | string;
+    reasoning: null | ReasoningDto;
+    maxOutputTokens: null | number | string;
+    reasoningCode: null | string;
+    effectiveMaxOutputTokens: null | number | string;
 };
 
 export type SessionResponse = {
@@ -1944,6 +2056,14 @@ export type UploadTarget = {
     receiptId?: null | string;
     draftId?: null | string;
     expectedDraftVersion?: null | number | string;
+};
+
+export type VerifyRequest = {
+    specialist: null | string;
+    provider: null | string;
+    model: null | string;
+    reasoning?: null | ReasoningRequest;
+    maxOutputTokens?: null | number | string;
 };
 
 export type GetCsrfData = {
@@ -2839,6 +2959,37 @@ export type ReviseReceiptResponses = {
 
 export type ReviseReceiptResponse = ReviseReceiptResponses[keyof ReviseReceiptResponses];
 
+export type PreviewReceiptReprocessData = {
+    body?: never;
+    path: {
+        receiptId: string;
+    };
+    query?: never;
+    url: '/api/v1/receipts/{receiptId}/reprocess-preview';
+};
+
+export type PreviewReceiptReprocessErrors = {
+    /**
+     * Not Found
+     */
+    404: ProblemDetails;
+    /**
+     * Conflict
+     */
+    409: ProblemDetails;
+};
+
+export type PreviewReceiptReprocessError = PreviewReceiptReprocessErrors[keyof PreviewReceiptReprocessErrors];
+
+export type PreviewReceiptReprocessResponses = {
+    /**
+     * OK
+     */
+    200: ReprocessPreviewView;
+};
+
+export type PreviewReceiptReprocessResponse = PreviewReceiptReprocessResponses[keyof PreviewReceiptReprocessResponses];
+
 export type ReprocessReceiptData = {
     body: ReceiptReasonInput;
     headers: {
@@ -3138,6 +3289,22 @@ export type PostApiV1AdminAiModelsProbeResponses = {
 };
 
 export type PostApiV1AdminAiModelsProbeResponse = PostApiV1AdminAiModelsProbeResponses[keyof PostApiV1AdminAiModelsProbeResponses];
+
+export type PostApiV1AdminAiModelsVerifyContractData = {
+    body?: null | VerifyRequest;
+    path?: never;
+    query?: never;
+    url: '/api/v1/admin/ai/models/verify-contract';
+};
+
+export type PostApiV1AdminAiModelsVerifyContractResponses = {
+    /**
+     * OK
+     */
+    200: AiVerificationResult;
+};
+
+export type PostApiV1AdminAiModelsVerifyContractResponse = PostApiV1AdminAiModelsVerifyContractResponses[keyof PostApiV1AdminAiModelsVerifyContractResponses];
 
 export type GetApiV1AdminAiSpecialistsData = {
     body?: never;

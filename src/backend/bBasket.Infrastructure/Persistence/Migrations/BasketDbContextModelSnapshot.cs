@@ -404,6 +404,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("latency_ms");
 
+                    b.Property<int?>("MaxOutputTokensRequested")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_output_tokens_requested");
+
                     b.Property<DateTimeOffset?>("MeteredAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("metered_at");
@@ -433,6 +437,11 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("provider_outcome");
+
+                    b.Property<string>("ReasoningRequested")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("reasoning_requested");
 
                     b.Property<long?>("ReasoningTokens")
                         .HasColumnType("bigint")
@@ -476,6 +485,14 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("validation_outcome");
 
+                    b.Property<bool?>("VisibleOutputMeasured")
+                        .HasColumnType("boolean")
+                        .HasColumnName("visible_output_measured");
+
+                    b.Property<long?>("VisibleOutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("visible_output_tokens");
+
                     b.Property<Guid?>("WorkspaceId")
                         .HasColumnType("uuid")
                         .HasColumnName("workspace_id");
@@ -504,6 +521,10 @@ namespace bBasket.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("ck_ai_usage_calls_cost", "cost_usd IS NULL OR cost_usd >= 0");
 
                             t.HasCheckConstraint("ck_ai_usage_calls_data_policy", "data_policy IS NULL OR data_policy IN ('protected', 'permissive')");
+
+                            t.HasCheckConstraint("ck_ai_usage_calls_generation_budget", "max_output_tokens_requested IS NULL OR max_output_tokens_requested > 0");
+
+                            t.HasCheckConstraint("ck_ai_usage_calls_visible_tokens", "(visible_output_tokens IS NULL) = (visible_output_measured IS NULL) AND (visible_output_tokens IS NULL OR visible_output_tokens >= 0)");
                         });
                 });
 

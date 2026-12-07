@@ -9,7 +9,7 @@ using Quartz;
 namespace bBasket.Infrastructure.Ai;
 
 // Values are persisted by name: never rename or reorder existing members.
-public enum AiOperationKind { ReceiptJob, NutritionJob, Probe, Direct }
+public enum AiOperationKind { ReceiptJob, NutritionJob, Probe, Direct, Verification }
 public enum AiProviderOutcome { Pending, Succeeded, Failed, NotDispatched, Unknown }
 
 /// <summary>
@@ -60,6 +60,17 @@ public sealed class AiUsageCall
     /// aborted before an answer or a transport error was observed) and for rows written before ADR-35.
     /// </summary>
     public string? DataPolicy { get; set; }
+    /// <summary>Generation budget the request asked for (max_tokens: reasoning + visible output); null for rows written before the budget was recorded.</summary>
+    public int? MaxOutputTokensRequested { get; set; }
+    /// <summary>
+    /// Reasoning setting the request asked for, a stable text code: off, effort:{level}, budget:{tokens}, model-default, legacy-unset (revision
+    /// saved before the setting existed), sparky-deploy (the deployment's DisableThinking flag decides). Null for Fake and for older rows.
+    /// </summary>
+    public string? ReasoningRequested { get; set; }
+    /// <summary>Tokens of the visible answer (output minus reasoning); null when unknown.</summary>
+    public long? VisibleOutputTokens { get; set; }
+    /// <summary>True = the provider reported the visible tokens; false = derived as output minus reasoning (OpenRouter reports only the two totals); null with no value.</summary>
+    public bool? VisibleOutputMeasured { get; set; }
     public DateTimeOffset StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
     public DateTimeOffset? MeteredAt { get; set; }
@@ -88,6 +99,9 @@ internal static class AiUsageModel
             {
                 table.HasCheckConstraint("ck_ai_usage_calls_cost", "cost_usd IS NULL OR cost_usd >= 0");
                 table.HasCheckConstraint("ck_ai_usage_calls_data_policy", "data_policy IS NULL OR data_policy IN ('protected', 'permissive')");
+                table.HasCheckConstraint("ck_ai_usage_calls_generation_budget", "max_output_tokens_requested IS NULL OR max_output_tokens_requested > 0");
+                table.HasCheckConstraint("ck_ai_usage_calls_visible_tokens",
+                    "(visible_output_tokens IS NULL) = (visible_output_measured IS NULL) AND (visible_output_tokens IS NULL OR visible_output_tokens >= 0)");
             });
             call.HasKey(row => row.Id);
             call.Property(row => row.Id).ValueGeneratedNever();
@@ -108,6 +122,7 @@ internal static class AiUsageModel
             call.Property(row => row.FinishReason).HasMaxLength(64);
             call.Property(row => row.ErrorCode).HasMaxLength(32);
             call.Property(row => row.DataPolicy).HasMaxLength(16);
+            call.Property(row => row.ReasoningRequested).HasMaxLength(32);
             call.HasIndex(row => new { row.Provider, row.ExternalGenerationId }).IsUnique()
                 .HasFilter("external_generation_id IS NOT NULL").HasDatabaseName("ux_ai_usage_calls_generation");
             call.HasIndex(row => row.StartedAt).HasDatabaseName("ix_ai_usage_calls_started");
@@ -234,9 +249,10 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
     }
 
     /// <summary>Durable Pending row written BEFORE the provider is called. Null means the caller must not dispatch.</summary>
-    internal async Task<AiUsageHandle?> BeginAsync(AiUsageOperation operation, AiSpecialist specialist, AiModelPin pin, string contractVersion)
+    internal async Task<AiUsageHandle?> BeginAsync(AiUsageOperation operation, AiSpecialist specialist, AiModelPin pin, string contractVersion,
+        int? maxOutputTokens = null)
     {
-        var row = NewRow(operation, specialist, pin, contractVersion);
+        var row = NewRow(operation, specialist, pin, contractVersion, maxOutputTokens);
         row.CostStatus = AiCostStatus.Pending;
         row.ProviderOutcome = AiProviderOutcome.Pending;
         return await InsertAsync(row) ? new AiUsageHandle(row.Id, pin.Provider, row.StartedAt) : null;
@@ -244,9 +260,9 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
 
     /// <summary>Audit row for a call that was refused before dispatch (budget). Best effort.</summary>
     internal async Task RecordNotDispatchedAsync(AiUsageOperation operation, AiSpecialist specialist, AiModelPin pin,
-        string contractVersion, AiFailureCode reason)
+        string contractVersion, AiFailureCode reason, int? maxOutputTokens = null)
     {
-        var row = NewRow(operation, specialist, pin, contractVersion);
+        var row = NewRow(operation, specialist, pin, contractVersion, maxOutputTokens);
         row.CostStatus = AiCostStatus.NotApplicable;
         row.ProviderOutcome = AiProviderOutcome.NotDispatched;
         row.ErrorCode = reason.ToString();
@@ -254,8 +270,11 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
         await InsertAsync(row);
     }
 
-    private AiUsageCall NewRow(AiUsageOperation operation, AiSpecialist specialist, AiModelPin pin, string contractVersion) => new()
+    private AiUsageCall NewRow(AiUsageOperation operation, AiSpecialist specialist, AiModelPin pin, string contractVersion,
+        int? maxOutputTokens) => new()
     {
+        MaxOutputTokensRequested = maxOutputTokens ?? pin.MaxOutputTokens,
+        ReasoningRequested = AiReasoningPolicy.Code(pin.Provider, pin.Reasoning),
         Id = Guid.NewGuid(),
         OperationKind = operation.Kind,
         OperationId = operation.OperationId,
@@ -297,6 +316,14 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
         string? sentDataPolicy = null)
     {
         var providerFailed = response.Failure is not null;
+        // A cloud call that failed without any request leaving (no data policy recorded at send time, no usage or tokens: preflight
+        // refusal, provider not configured) was never dispatched: no cost can exist, so it is not an Unknown-cost call.
+        if (handle.Provider == AiProviderKind.OpenRouter && providerFailed && sentDataPolicy is null && response.Usage is null &&
+            response.InputTokens is null && response.OutputTokens is null)
+        {
+            return FinishAsync(handle, response, AiProviderOutcome.NotDispatched, null, failure?.Code.ToString(), null,
+                dispatched: false, sentDataPolicy);
+        }
         return FinishAsync(handle, response, providerFailed ? AiProviderOutcome.Failed : AiProviderOutcome.Succeeded,
             providerFailed ? null : failure is null ? "Validated" : failure.Code.ToString(),
             failure?.Code.ToString(), latencyMs, dispatched: true, sentDataPolicy);
@@ -341,6 +368,10 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
         var cacheWriteTokens = usage?.CacheWriteTokens;
         int? latency = latencyMs is null ? null : (int)Math.Min(latencyMs.Value, int.MaxValue);
         decimal? costValue = cost;
+        // The provider reports output and reasoning totals only: the visible part is derived (a floor of 0 guards a provider that counts
+        // reasoning outside the output total). Without both numbers it stays unknown.
+        long? visibleTokens = outputTokens is { } output && reasoningTokens is { } thinking ? Math.Max(0, output - thinking) : null;
+        bool? visibleMeasured = visibleTokens is null ? null : false;
         // A repeated generation id would violate the unique index and leave the row pending: retry once without it.
         for (var attempt = 0; attempt < 2; attempt++)
         {
@@ -359,6 +390,8 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
                     .SetProperty(row => row.OutputTokens, outputTokens)
                     .SetProperty(row => row.TotalTokens, totalTokens)
                     .SetProperty(row => row.ReasoningTokens, reasoningTokens)
+                    .SetProperty(row => row.VisibleOutputTokens, visibleTokens)
+                    .SetProperty(row => row.VisibleOutputMeasured, visibleMeasured)
                     .SetProperty(row => row.CachedTokens, cachedTokens)
                     .SetProperty(row => row.CacheWriteTokens, cacheWriteTokens)
                     .SetProperty(row => row.CostUsd, costValue)
@@ -455,6 +488,11 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
             var upstreamProvider = Clip(details.UpstreamProvider, 128);
             if (row.CostStatus == AiCostStatus.Unknown && row.CostUsd is null)
             {
+                // The visible share is derived in the same update from whatever output and reasoning figures the row ends up with.
+                var outputTotal = row.OutputTokens ?? outputTokens;
+                var reasoningTotal = row.ReasoningTokens ?? reasoningTokens;
+                long? visible = row.VisibleOutputTokens is null && outputTotal is { } o && reasoningTotal is { } r ? Math.Max(0, o - r) : null;
+                bool? visibleMeasured = visible is null ? null : false;
                 var updated = await db.Set<AiUsageCall>()
                     .Where(item => item.Id == id && item.CostStatus == AiCostStatus.Unknown && item.CostUsd == null)
                     .ExecuteUpdateAsync(update => update
@@ -464,6 +502,8 @@ public sealed class AiUsageRecorder(IServiceScopeFactory scopes, TimeProvider cl
                         .SetProperty(item => item.InputTokens, item => item.InputTokens ?? inputTokens)
                         .SetProperty(item => item.OutputTokens, item => item.OutputTokens ?? outputTokens)
                         .SetProperty(item => item.ReasoningTokens, item => item.ReasoningTokens ?? reasoningTokens)
+                        .SetProperty(item => item.VisibleOutputTokens, item => item.VisibleOutputTokens ?? visible)
+                        .SetProperty(item => item.VisibleOutputMeasured, item => item.VisibleOutputMeasured ?? visibleMeasured)
                         .SetProperty(item => item.CachedTokens, item => item.CachedTokens ?? cachedTokens)
                         .SetProperty(item => item.ActualModel, item => item.ActualModel ?? actualModel)
                         .SetProperty(item => item.UpstreamProvider, item => item.UpstreamProvider ?? upstreamProvider), token);

@@ -262,6 +262,17 @@ public static class AiContracts
         => specialist == AiSpecialist.ReceiptTranscriber && provider == AiProviderKind.OpenRouter
             ? ReceiptLayoutJson.Version : VersionFor(specialist);
 
+    /// <summary>Default generation budget (reasoning + visible output) of the specialist's contract on the provider; the pin may override it.</summary>
+    public static int DefaultMaxOutputTokens(AiSpecialist specialist, AiProviderKind provider) => specialist switch
+    {
+        AiSpecialist.ReceiptExtractor => Receipt.MaxOutputTokens,
+        AiSpecialist.ProductResolver => Products.MaxOutputTokens,
+        AiSpecialist.MerchandiseClassifier => Merchandise.MaxOutputTokens,
+        AiSpecialist.NutritionExtractor => Nutrition.MaxOutputTokens,
+        AiSpecialist.ReceiptTranscriber => provider == AiProviderKind.OpenRouter ? ReceiptLayoutJson.MaxOutputTokens : ReceiptLayout.MaxOutputTokens,
+        _ => throw new ArgumentOutOfRangeException(nameof(specialist))
+    };
+
     public static bool RequiresVision(AiSpecialist specialist)
         => specialist is AiSpecialist.ReceiptTranscriber or AiSpecialist.NutritionExtractor;
 }

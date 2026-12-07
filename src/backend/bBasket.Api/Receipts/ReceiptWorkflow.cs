@@ -150,8 +150,9 @@ internal sealed class ReceiptWorkflow(
     {
         var job = await db.ProcessingJobs.AsNoTracking().SingleOrDefaultAsync(row => row.Id == jobId, ct)
             ?? throw new ReceiptApiException(404, "not_found");
+        var extraction = await ReceiptExtractionStatus.ForJobAsync(db, job, ct);
         return new ReceiptJobView(job.Id, job.ReceiptId, job.DraftId, job.Status.ToString(), job.Attempt,
-            job.NextAttemptAt, job.LastError?.ToString());
+            job.NextAttemptAt, job.LastError?.ToString(), extraction?.Outcome, extraction?.Failure);
     }
 
     internal Task<ReceiptOperationResult<ReceiptMutationResponse>> DecideAsync(Guid receiptId, Guid draftId,
@@ -285,13 +286,15 @@ internal sealed class ReceiptWorkflow(
         var payments = await db.ReceiptPayments.AsNoTracking().Where(row => row.DraftId == draft.Id)
             .OrderBy(row => row.Kind).ThenByDescending(row => row.AppliedAmount).ThenBy(row => row.Id).ToArrayAsync(ct);
         var lineContext = await ReceiptDraftLines.LoadContextAsync(db, draft.Id, lines, ct);
+        var extraction = await ReceiptExtractionStatus.ForDraftAsync(db, draft.Id, ct);
         return new ReceiptDraftView(draft.ReceiptId, draft.Id, draft.Version, draft.Status.ToString(), header,
             lines.Select(row => ReceiptDraftLines.View(row, lineContext)).ToArray(),
             images.Select(row => new ReceiptImageView(row.Id, row.PageIndex, row.MimeType, row.Bytes,
                 $"/api/v1/receipt-images/{row.Id}")).ToArray(), await DuplicateAsync(draft, ct),
             draft.BasePublishedRevisionId, draft.PreviousWorkingDraftId,
             payments.Select(row => new ReceiptPaymentView(row.Kind.ToString(), ReceiptInput.Format(row.AppliedAmount, 2)!,
-                ReceiptInput.Format(row.Tendered, 2), ReceiptInput.Format(row.Change, 2))).ToArray());
+                ReceiptInput.Format(row.Tendered, 2), ReceiptInput.Format(row.Change, 2))).ToArray(),
+            extraction?.JobId, extraction?.Outcome, extraction?.ErrorCode, extraction?.Failure);
     }
 
     private async Task<ReceiptOperationResult<ReceiptMutationResponse>> ResultAsync(Receipt receipt, ReceiptDraft draft,

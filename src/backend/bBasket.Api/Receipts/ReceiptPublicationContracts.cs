@@ -16,7 +16,7 @@ internal sealed record ReceiptLifecycleResponse(Guid ReceiptId, long ReceiptVers
     Guid? PublishedRevisionId, Guid? WorkingDraftId);
 internal sealed record ReceiptCollectionResponse(ReceiptListItem[] Items, string? NextCursor);
 internal sealed record ReceiptListItem(Guid ReceiptId, long ReceiptVersion, string Status, Guid? PublishedRevisionId,
-    Guid? WorkingDraftId, string? MerchantName, DateOnly? PurchaseDate);
+    Guid? WorkingDraftId, string? MerchantName, DateOnly? PurchaseDate, string? WorkingDraftStatus = null);
 internal sealed record ReceiptRevisionSummary(Guid RevisionId, int RevisionNumber, Guid? PreviousRevisionId,
     string ReconciliationStatus, DateTimeOffset PublishedAt, string? Reason);
 internal sealed record ReceiptHistoryResponse(Guid ReceiptId, string ReceiptStatus,

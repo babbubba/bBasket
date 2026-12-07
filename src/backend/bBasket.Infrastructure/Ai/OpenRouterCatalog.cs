@@ -9,11 +9,22 @@ namespace bBasket.Infrastructure.Ai;
 /// <summary>Prices are USD as published by the catalog (per token, per image, per request); null = missing, never zero.</summary>
 internal sealed record OpenRouterPricing(decimal? Prompt, decimal? Completion, decimal? Image, decimal? Request, decimal? InputCacheRead);
 
+/// <summary>
+/// The catalog's <c>reasoning</c> object of a model: Mandatory = reasoning cannot be turned off, DefaultEnabled = the model reasons
+/// when the request says nothing, SupportsMaxTokens = a reasoning token budget is accepted, SupportedEfforts = effort levels the
+/// model declares (empty when it declares none).
+/// </summary>
+internal sealed record OpenRouterReasoning(bool Mandatory, bool DefaultEnabled, bool SupportsMaxTokens, IReadOnlyList<string> SupportedEfforts);
+
 internal sealed record OpenRouterModel(string Id, string Name, IReadOnlyList<string> InputModalities,
     IReadOnlyList<string> OutputModalities, IReadOnlyList<string> SupportedParameters, int? ContextLength,
-    int? MaxCompletionTokens, OpenRouterPricing Pricing, DateTimeOffset? ExpirationDate, string? CanonicalSlug = null)
+    int? MaxCompletionTokens, OpenRouterPricing Pricing, DateTimeOffset? ExpirationDate, string? CanonicalSlug = null,
+    OpenRouterReasoning? Reasoning = null)
 {
     public bool Supports(string parameter) => SupportedParameters.Contains(parameter, StringComparer.Ordinal);
+
+    /// <summary>True when the model accepts the unified <c>reasoning</c> request parameter (declared object or parameter).</summary>
+    public bool SupportsReasoning => Reasoning is not null || Supports("reasoning");
 }
 
 /// <summary>Stale = the last refresh failed and this is the previous answer; FetchedAt is when it was actually fetched.</summary>
@@ -34,6 +45,21 @@ public sealed record AiDataPolicy(AiDataPolicyStatus Status, string? Reason);
 
 internal static class OpenRouterDataPolicy
 {
+    /// <summary>
+    /// The ZDR list is keyed by permaslug. A list entry belongs to the model when it equals the model id or canonical slug, or is that id
+    /// followed by a date-like suffix ("vendor/model" vs "vendor/model-2026-05-01", "vendor/model-20260501"): a version-pinned permaslug of the same model.
+    /// </summary>
+    internal static bool ModelMatches(string endpointModelId, string baseId, string? canonicalSlug)
+        => IsSame(endpointModelId, baseId) || (canonicalSlug is not null && IsSame(endpointModelId, canonicalSlug));
+
+    private static bool IsSame(string endpointModelId, string id)
+    {
+        if (string.Equals(endpointModelId, id, StringComparison.OrdinalIgnoreCase)) return true;
+        if (endpointModelId.Length <= id.Length + 1 || !endpointModelId.StartsWith(id + "-", StringComparison.OrdinalIgnoreCase)) return false;
+        var suffix = endpointModelId[(id.Length + 1)..];
+        return suffix.Length >= 4 && suffix.All(character => char.IsAsciiDigit(character) || character == '-');
+    }
+
     public static AiDataPolicy Evaluate(OpenRouterModel model, IReadOnlyList<OpenRouterZdrEndpoint>? zdr,
         AiDataMode mode = AiDataMode.Protected)
     {
@@ -46,9 +72,7 @@ internal static class OpenRouterDataPolicy
         var baseId = variant > 0 ? model.Id[..variant] : model.Id;
         var free = variant > 0 && string.Equals(model.Id[(variant + 1)..], "free", StringComparison.OrdinalIgnoreCase);
         // A ":free" variant is served only by the zero-priced endpoints of the model; the other variants route over the paid ones.
-        var endpoints = zdr.Where(endpoint => (string.Equals(endpoint.ModelId, baseId, StringComparison.OrdinalIgnoreCase) ||
-                model.CanonicalSlug is { } slug && string.Equals(endpoint.ModelId, slug, StringComparison.OrdinalIgnoreCase)) &&
-            endpoint.Free == free).ToArray();
+        var endpoints = zdr.Where(endpoint => ModelMatches(endpoint.ModelId, baseId, model.CanonicalSlug) && endpoint.Free == free).ToArray();
         if (endpoints.Length == 0) return new(AiDataPolicyStatus.NoCompliantEndpoint, free ? "no_zdr_endpoint_free_variant" : "no_zdr_endpoint");
         // require_parameters: the endpoint must accept what the adapter sends (response_format, json_schema, temperature).
         var required = new List<string> { "response_format" };
@@ -74,7 +98,9 @@ internal sealed class OpenRouterCatalogException : Exception
 /// </summary>
 public enum AiCompatibilityStatus { Incompatible, Declared, Verified }
 
-public sealed record AiSpecialistCompatibility(AiSpecialist Specialist, AiCompatibilityStatus Status, string? Reason);
+/// <summary>Warnings are advisory sanitized codes (reasoning default on, mandatory reasoning, budget above the model limit, ...); never blocking.</summary>
+public sealed record AiSpecialistCompatibility(AiSpecialist Specialist, AiCompatibilityStatus Status, string? Reason,
+    IReadOnlyList<string>? Warnings = null);
 
 internal static class OpenRouterCompatibility
 {
@@ -89,10 +115,28 @@ internal static class OpenRouterCompatibility
             return new(specialist, AiCompatibilityStatus.Incompatible, "image_input_missing");
         if (model.ContextLength is < MinContextTokens)
             return new(specialist, AiCompatibilityStatus.Incompatible, "context_too_small");
+        var warnings = Warnings(model, specialist);
         if (specialist == AiSpecialist.ReceiptTranscriber)
-            return new(specialist, AiCompatibilityStatus.Declared, "transcriber_contract_unverified");
+            return new(specialist, AiCompatibilityStatus.Declared, "transcriber_contract_unverified", warnings);
         return new(specialist, AiCompatibilityStatus.Declared, model.Supports("structured_outputs") ? "structured_outputs"
-            : model.Supports("response_format") ? "json_object" : "plain_text_json");
+            : model.Supports("response_format") ? "json_object" : "plain_text_json", warnings);
+    }
+
+    public const string ReasoningDefaultOn = "reasoning_default_on";
+    public const string ReasoningMandatory = "reasoning_mandatory_off_incompatible";
+    public const string MaxCompletionBelowBudget = "max_completion_below_contract_budget";
+    public const string NoStructuredOutputs = "structured_outputs_unsupported";
+
+    /// <summary>Warning codes of the reasoning and generation budget for a model on a specialist (advisory, never an incompatibility).</summary>
+    public static string[] Warnings(OpenRouterModel model, AiSpecialist specialist)
+    {
+        var warnings = new List<string>();
+        if (model.Reasoning is { Mandatory: true }) warnings.Add(ReasoningMandatory);
+        else if (model.Reasoning is { DefaultEnabled: true }) warnings.Add(ReasoningDefaultOn);
+        if (model.MaxCompletionTokens is { } max && max < AiContracts.DefaultMaxOutputTokens(specialist, AiProviderKind.OpenRouter))
+            warnings.Add(MaxCompletionBelowBudget);
+        if (!model.Supports("structured_outputs")) warnings.Add(NoStructuredOutputs);
+        return warnings.ToArray();
     }
 }
 
@@ -203,6 +247,40 @@ internal sealed partial class OpenRouterCatalog
     public bool SupportsTemperature(string modelId)
         => cache?.Models.FirstOrDefault(model => model.Id == modelId) is { } found && found.Supports("temperature");
 
+    /// <summary>True/false from the cached catalog entry; null = the model is not (yet) in the cache, which the adapter treats as "send it".</summary>
+    public bool? SupportsReasoning(string modelId)
+        => cache?.Models.FirstOrDefault(model => model.Id == modelId) is { } found ? found.SupportsReasoning : null;
+
+    /// <summary>The cached catalog entry of a model, without any network call.</summary>
+    public OpenRouterModel? CachedModel(string modelId) => cache?.Models.FirstOrDefault(model => model.Id == modelId);
+
+    /// <summary>
+    /// Protected-mode preflight (ADR-35). The public ZDR list is advisory (keyed by permaslug, may lag), and OpenRouter enforces
+    /// zdr:true and data_collection:deny server-side on every request, so this refuses a call (false) only when the answer is definite:
+    /// the catalog is fresh (not stale), the model is positively listed in it, the ZDR list was fetched fresh, and no ZDR endpoint
+    /// matches the model (see <see cref="OpenRouterDataPolicy.ModelMatches"/>). Anything else (no cached entry, stale catalog, ZDR list
+    /// unavailable or timed out, permissive mode) returns true and OpenRouter decides. A timeout is remembered for the minimum
+    /// refresh interval so later calls do not wait again.
+    /// </summary>
+    public async Task<bool> HasCompliantEndpointAsync(string modelId, AiDataMode mode, CancellationToken cancellationToken)
+    {
+        if (mode == AiDataMode.Permissive) return true;
+        if (Current is not { Stale: false }) return true;
+        if (CachedModel(modelId) is not { } entry) return true;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        IReadOnlyList<OpenRouterZdrEndpoint>? zdr;
+        try { zdr = await GetZdrEndpointsAsync(timeout.Token); }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            zdrCache = (null, clock.GetUtcNow());
+            return true;
+        }
+        var policy = OpenRouterDataPolicy.Evaluate(entry, zdr, mode);
+        return !(policy.Status == AiDataPolicyStatus.NoCompliantEndpoint && policy.Reason is { } reason &&
+                 reason.StartsWith("no_zdr_endpoint", StringComparison.Ordinal));
+    }
+
     /// <summary>Fresh cache, or one refresh when the TTL expired. On failure returns the stale cache; without a cache throws.</summary>
     public async Task<OpenRouterCatalogSnapshot> GetAsync(CancellationToken cancellationToken)
     {
@@ -307,11 +385,25 @@ internal sealed partial class OpenRouterCatalog
                 Strings(architecture, "output_modalities"), Strings(item, "supported_parameters"), Integer(item, "context_length"),
                 Integer(topProvider, "max_completion_tokens"),
                 new OpenRouterPricing(Price(pricing, "prompt"), Price(pricing, "completion"), Price(pricing, "image"),
-                    Price(pricing, "request"), Price(pricing, "input_cache_read")), Expiry(item), Text(item, "canonical_slug"));
+                    Price(pricing, "request"), Price(pricing, "input_cache_read")), Expiry(item), Text(item, "canonical_slug"),
+                ReadReasoning(item));
             if (IsActivatable(model)) models.Add(model);
         }
         return models;
     }
+
+    /// <summary>The <c>reasoning</c> capability object; null when the model declares none (an absent or non-object value).</summary>
+    internal static OpenRouterReasoning? ReadReasoning(JsonElement item)
+    {
+        if (!item.TryGetProperty("reasoning", out var reasoning) || reasoning.ValueKind != JsonValueKind.Object) return null;
+        bool Flag(string name) => reasoning.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
+        // Effort names are lowercase words ("low", "medium", "high", "minimal", "xhigh", ...): anything else is ignored, never forwarded.
+        var efforts = Strings(reasoning, "supported_efforts").Where(effort => EffortPattern().IsMatch(effort)).Distinct().ToArray();
+        return new OpenRouterReasoning(Flag("mandatory"), Flag("default_enabled"), Flag("supports_max_tokens"), efforts);
+    }
+
+    [GeneratedRegex("^[a-z]{3,16}$", RegexOptions.CultureInvariant)]
+    private static partial Regex EffortPattern();
 
     /// <summary>
     /// A slash-qualified, bounded slug that produces text. Meta routers ("openrouter/..."), models without a vendor prefix and

@@ -53,7 +53,9 @@ public sealed class OpenAiCompatibleProvider(OpenAIClient client) : IAiProvider
             }
             if (response.FinishReason == ChatFinishReason.Length)
             {
-                return AiProviderResult.Failed(new AiFailure(AiFailureCode.Truncated));
+                // llama.cpp does not report reasoning tokens today; where a server does, thinking that ate the budget is named as such.
+                var thinkingOnly = string.IsNullOrWhiteSpace(response.Text) && response.Usage?.ReasoningTokenCount is > 0;
+                return AiProviderResult.Failed(new AiFailure(thinkingOnly ? AiFailureCode.ReasoningBudgetExhausted : AiFailureCode.Truncated));
             }
             if (response.FinishReason != ChatFinishReason.Stop || response.Messages.Any(message =>
                     message.Contents.OfType<FunctionCallContent>().Any()))

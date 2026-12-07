@@ -175,16 +175,12 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
                     return true;
                 }
 
-                if (result.Extraction is { } partial && !job.ExtractionApplied)
-                    ReceiptExtractionMapper.Apply(db, draft, job, partial, now);
-                Finish(job, draft, ProcessingJobStatus.Failed, ProcessingError.DeadlineExpired, now, review: result.Extraction is not null);
+                if (result.Extraction is { } partial && !job.ExtractionApplied) ApplyOrRecord(db, draft, job, partial, now);
+                Finish(job, draft, ProcessingJobStatus.Failed, ProcessingError.DeadlineExpired, now, review: HasRead(result.Extraction));
                 return false;
             }
 
-            if (result.Extraction is { } extraction && !job.ExtractionApplied)
-            {
-                ReceiptExtractionMapper.Apply(db, draft, job, extraction, now);
-            }
+            if (result.Extraction is { } extraction && !job.ExtractionApplied) ApplyOrRecord(db, draft, job, extraction, now);
 
             switch (result.Outcome)
             {
@@ -204,16 +200,30 @@ public sealed class ProcessingJobStore(IServiceScopeFactory scopes, TimeProvider
                     }
                     break;
                 case ProcessingOutcome.TransientFailure:
-                    var error = job.CallsUsed >= job.CallBudget ? ProcessingError.BudgetExceeded : ProcessingError.Transient;
-                    Finish(job, draft, ProcessingJobStatus.Failed, error, now, review: result.Extraction is not null);
+                    // Retries exhausted with nothing read: the provider kept failing, which is the cause worth showing.
+                    var error = job.CallsUsed >= job.CallBudget ? ProcessingError.BudgetExceeded
+                        : result.Extraction is not null && !HasRead(result.Extraction) ? ProcessingError.ProviderFailure : ProcessingError.Transient;
+                    Finish(job, draft, ProcessingJobStatus.Failed, error, now, review: HasRead(result.Extraction));
                     break;
                 default:
                     Finish(job, draft, ProcessingJobStatus.Failed, result.Error ?? ProcessingError.StageFailed, now,
-                        review: result.Extraction is not null);
+                        review: HasRead(result.Extraction));
                     break;
             }
             return false;
         }, ct);
+
+    /// <summary>True when at least one segment was read: only then is there anything to review.</summary>
+    private static bool HasRead(ReceiptExtractionOutput? extraction) => extraction?.Segments.Any(item => item.Value is not null) == true;
+
+    // An extraction that read nothing is never applied and writes no review row: the row would become the latest applied
+    // extraction of the draft (evidence, suggested names, store code, recompute) and shadow a previous good one. The failed
+    // segments stay in receipt_extraction_segments and the cause on the job; the draft ends Failed.
+    private static void ApplyOrRecord(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput extraction,
+        DateTimeOffset now)
+    {
+        if (HasRead(extraction)) ReceiptExtractionMapper.Apply(db, draft, job, extraction, now);
+    }
 
     internal Task<bool> CancelAsync(Guid jobId, Guid workspaceId, CancellationToken ct)
         => WithLockedJobAsync(jobId, workspaceId, (_, job, receipt, draft, _, now) =>

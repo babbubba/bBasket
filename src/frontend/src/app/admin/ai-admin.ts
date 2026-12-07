@@ -1,23 +1,32 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import {
-  getApiV1AdminAiModels, getApiV1AdminAiProviders, getApiV1AdminAiSpecialists,
+  getApiV1AdminAiModels, getApiV1AdminAiProviders, getApiV1AdminAiProvidersByProviderSettings, getApiV1AdminAiSpecialists,
   postApiV1AdminAiModelsRefresh, putApiV1AdminAiSpecialistsBySpecialist,
 } from '../api/generated/sdk.gen';
-import type { CompatibilityDto, ConfigurationDto, ModelDto, ProviderDto, SelectionDto } from '../api/generated/types.gen';
+import type {
+  CompatibilityDto, ConfigurationDto, ModelDto, ProviderDataPolicyDto, ProviderDto, SaveSelection, SelectionDto,
+} from '../api/generated/types.gen';
 import { ApiClient, RequestFailed } from '../shared/api-client';
 import { EmptyState } from '../shared/ui/empty-state';
 import { PageHeader } from '../shared/ui/page-header';
 import { AiAdminTabs } from './ai-admin-tabs';
+import { AiContractCheck, type CheckCandidate } from './ai-contract-check';
 import { count, dateTime, toNumber, usd } from './ai-format';
+import {
+  allowedMode, capabilitySummary, fieldsFromSelection, MAX_OUTPUT, MIN_TOKENS, modeOptions, MODE_LABEL, parseTokens, reasoningCodeLabel,
+  reasoningRequest, saveCodeMessage, validateFields, warningLabel, type ModeOption, type ReasoningFields, type ReasoningMode,
+} from './ai-reasoning';
 
 const CLOUD = 'OpenRouter';
 const PAGE_SIZE = 40;
 
-type Draft = { provider: string; model: string };
+type Draft = ReasoningFields & { provider: string; model: string };
 type SortKey = 'price' | 'context' | 'name';
 
 function explainAdmin(error: unknown): string {
   if (!(error instanceof RequestFailed)) return 'Operazione non riuscita. Puoi riprovare.';
+  const reasoning = saveCodeMessage(error);
+  if (reasoning) return reasoning;
   switch (error.code) {
     case 'provider_unavailable': return 'Il provider scelto non è disponibile al momento.';
     case 'model_unavailable': return 'Il modello non è presente nel catalogo del provider. Aggiorna il catalogo e scegli di nuovo.';
@@ -51,7 +60,7 @@ function providerReason(reason: string | null): string {
 
 @Component({
   selector: 'basket-ai-admin',
-  imports: [EmptyState, PageHeader, AiAdminTabs],
+  imports: [EmptyState, PageHeader, AiAdminTabs, AiContractCheck],
   providers: [ApiClient],
   templateUrl: './ai-admin.html',
   styleUrls: ['../catalog/catalog-ui.css', './ai-admin.css'],
@@ -63,6 +72,8 @@ export class AiAdmin {
   protected readonly providers = signal<ProviderDto[]>([]);
   protected readonly models = signal<ModelDto[]>([]);
   protected readonly config = signal<ConfigurationDto | null>(null);
+  /** Effective OpenRouter data policy (ADR-35); null when the settings could not be read: no badge rather than a guess. */
+  protected readonly cloudPolicy = signal<ProviderDataPolicyDto | null>(null);
   protected readonly selections = computed<SelectionDto[]>(() => this.config()?.selections ?? []);
   protected readonly draft = signal<Record<string, Draft>>({});
   protected readonly loading = signal(false);
@@ -85,6 +96,10 @@ export class AiAdmin {
   protected readonly count = count;
   protected readonly dateTime = dateTime;
   protected readonly providerReason = providerReason;
+  protected readonly modeLabel = MODE_LABEL;
+  protected readonly capabilitySummary = capabilitySummary;
+  protected readonly minTokens = MIN_TOKENS;
+  protected readonly maxOutput = MAX_OUTPUT;
   protected discoveryDown(kind: string): boolean {
     return this.providers().some(item => item.kind === kind && item.reason === 'model_discovery_unavailable');
   }
@@ -116,18 +131,117 @@ export class AiAdmin {
 
   constructor() { void this.load(); }
 
-  protected providerOf(selection: SelectionDto): string {
-    return this.draft()[selection.specialist]?.provider ?? selection.provider ?? this.localProvider();
+  private baseDraft(selection: SelectionDto): Draft {
+    return { provider: selection.provider ?? this.localProvider(), model: selection.model ?? '',
+      ...fieldsFromSelection(selection.reasoning, selection.maxOutputTokens) };
   }
 
-  protected modelOf(selection: SelectionDto): string {
+  /**
+   * The form values: the admin's draft, or the saved selection made consistent with the model's capabilities (a saved effort the
+   * model no longer lists is replaced by one it does, so what the form shows is what is sent). A legacy revision keeps mode null.
+   */
+  protected draftOf(selection: SelectionDto): Draft {
     const draft = this.draft()[selection.specialist];
-    return draft ? draft.model : selection.model ?? '';
+    if (draft) return draft;
+    const base = this.baseDraft(selection);
+    if (base.provider !== CLOUD) return { ...base, mode: 'Off' };
+    const efforts = this.models().find(item => item.provider === base.provider && item.model === base.model)?.reasoning?.supportedEfforts;
+    if (base.mode === 'Effort' && efforts?.length && !efforts.includes(base.effort)) return { ...base, effort: efforts[0] ?? '' };
+    return base;
+  }
+
+  /** Saved effort the model no longer offers: shown as a hint, the form already carries a valid one. */
+  protected effortStale(selection: SelectionDto): boolean {
+    const saved = this.baseDraft(selection);
+    const efforts = this.modelInfo(selection)?.reasoning?.supportedEfforts;
+    return !this.draft()[selection.specialist] && saved.provider === CLOUD && saved.mode === 'Effort' && !!efforts?.length && !efforts.includes(saved.effort);
+  }
+
+  protected providerOf(selection: SelectionDto): string { return this.draftOf(selection).provider; }
+
+  protected modelOf(selection: SelectionDto): string { return this.draftOf(selection).model; }
+
+  protected isCloud(selection: SelectionDto): boolean { return this.providerOf(selection) === CLOUD; }
+
+  private patch(selection: SelectionDto, change: Partial<Draft>): void {
+    const next = { ...this.draftOf(selection), ...change };
+    this.draft.update(current => ({ ...current, [selection.specialist]: next }));
   }
 
   protected changed(selection: SelectionDto): boolean {
-    const model = this.modelOf(selection);
-    return !!model && (model !== selection.model || this.providerOf(selection) !== (selection.provider ?? this.localProvider()));
+    const draft = this.draftOf(selection);
+    if (!draft.model) return false;
+    const base = this.baseDraft(selection);
+    if (draft.model !== base.model || draft.provider !== base.provider) return true;
+    if (draft.provider !== CLOUD) return false;
+    return draft.mode !== base.mode || draft.maxOut.trim() !== base.maxOut
+      || (draft.mode === 'Effort' && draft.effort !== base.effort) || (draft.mode === 'Budget' && draft.budget.trim() !== base.budget);
+  }
+
+  protected fieldsError(selection: SelectionDto): string {
+    const effective = toNumber(selection.effectiveMaxOutputTokens);
+    // The contract default bounds the reasoning budget only while no generation budget is pinned (an empty field means that default).
+    const defaultMax = selection.maxOutputTokens === null ? effective : null;
+    return validateFields(this.draftOf(selection), this.isCloud(selection), this.modes(selection), defaultMax);
+  }
+
+  protected modes(selection: SelectionDto): ModeOption[] {
+    return modeOptions(this.modelInfo(selection)?.reasoning, this.isCloud(selection));
+  }
+
+  protected efforts(selection: SelectionDto): string[] {
+    return this.modelInfo(selection)?.reasoning?.supportedEfforts ?? [];
+  }
+
+  protected setMode(selection: SelectionDto, value: string): void {
+    if (!value) return;
+    const mode = value as ReasoningMode;
+    const efforts = this.efforts(selection);
+    const effort = this.draftOf(selection).effort;
+    this.patch(selection, { mode, effort: mode === 'Effort' && !efforts.includes(effort) ? efforts[0] ?? '' : effort });
+  }
+
+  protected setEffort(selection: SelectionDto, value: string): void { this.patch(selection, { effort: value }); }
+  protected setBudget(selection: SelectionDto, value: string): void { this.patch(selection, { budget: value }); }
+  protected setMaxOut(selection: SelectionDto, value: string): void { this.patch(selection, { maxOut: value }); }
+
+  /** The saved reasoning in Italian. A legacy revision (reasoning null) is "not specified", never shown as Off. */
+  protected currentReasoning(selection: SelectionDto): string {
+    if (!selection.model) return '';
+    if (selection.reasoningCode) return reasoningCodeLabel(selection.reasoningCode);
+    return selection.reasoning === null ? 'non specificato (revisione precedente)' : reasoningCodeLabel(null);
+  }
+
+  protected currentBudget(selection: SelectionDto): string {
+    const effective = toNumber(selection.effectiveMaxOutputTokens);
+    if (effective === null) return '';
+    return `${count(effective)} token${selection.maxOutputTokens === null ? ' (default del contratto)' : ''}`;
+  }
+
+  protected maxOutPlaceholder(selection: SelectionDto): string {
+    const effective = toNumber(selection.effectiveMaxOutputTokens);
+    return selection.maxOutputTokens === null && effective !== null ? String(effective) : 'default del contratto';
+  }
+
+  protected maxOutHint(selection: SelectionDto): string {
+    const effective = toNumber(selection.effectiveMaxOutputTokens);
+    const contract = selection.maxOutputTokens === null && effective !== null ? ` (${count(effective)} token)` : '';
+    return `Vuoto = default del contratto${contract}. Valori ammessi: ${this.minTokens}–${count(this.maxOutput)}.`;
+  }
+
+  /** What the checks panel sends: the form values, saved or not. */
+  protected candidate(selection: SelectionDto): CheckCandidate {
+    const draft = this.draftOf(selection);
+    const cloud = draft.provider === CLOUD;
+    const invalid = this.fieldsError(selection);
+    return { specialist: selection.specialist, provider: draft.provider, model: draft.model,
+      reasoning: cloud && !invalid ? reasoningRequest(draft) : null, maxOutputTokens: cloud ? parseTokens(draft.maxOut) ?? null : null,
+      invalid };
+  }
+
+  /** The model's warnings for this specialist, in Italian. Advisory: they never block saving. */
+  protected warnings(model: ModelDto | undefined, specialist: string): string[] {
+    return (model ? this.compat(model, specialist)?.warnings ?? [] : []).map(code => warningLabel(code));
   }
 
   protected providerOptions(selection: SelectionDto): ProviderDto[] {
@@ -147,13 +261,22 @@ export class AiAdmin {
   }
 
   protected chooseProvider(selection: SelectionDto, provider: string): void {
-    this.draft.update(current => ({ ...current, [selection.specialist]: { provider, model: '' } }));
+    if (provider === this.providerOf(selection)) return;
+    this.draft.update(current => ({ ...current, [selection.specialist]: { provider, model: '', mode: 'Off', effort: '', budget: '', maxOut: '' } }));
     this.pickerFor.set(provider === CLOUD ? selection.specialist : null);
     this.shown.set(PAGE_SIZE);
   }
 
   protected chooseModel(selection: SelectionDto, model: string): void {
-    this.draft.update(current => ({ ...current, [selection.specialist]: { provider: this.providerOf(selection), model } }));
+    const provider = this.providerOf(selection);
+    const info = this.models().find(item => item.provider === provider && item.model === model);
+    const draft = this.draftOf(selection);
+    // A mode or effort the new model cannot take is reset where the form shows it, never carried over silently.
+    // A legacy selection stays without a mode until the admin picks one.
+    const mode = draft.mode === null ? null : allowedMode(draft.mode, modeOptions(info?.reasoning, provider === CLOUD));
+    const efforts = info?.reasoning?.supportedEfforts ?? [];
+    const effort = mode !== 'Effort' || efforts.includes(draft.effort) ? draft.effort : efforts[0] ?? '';
+    this.patch(selection, { model, mode, effort });
   }
 
   protected pickCloud(selection: SelectionDto, model: ModelDto): void {
@@ -254,6 +377,8 @@ export class AiAdmin {
         .then(result => this.providers.set(result.data), error => { errors.providers = explainAdmin(error); }),
       this.client.read(getApiV1AdminAiModels(this.client.options()))
         .then(result => this.models.set(result.data), error => { errors.models = explainAdmin(error); }),
+      this.client.read(getApiV1AdminAiProvidersByProviderSettings({ ...this.client.options(), path: { provider: CLOUD } }))
+        .then(result => this.cloudPolicy.set(result.data.dataPolicy ?? null), () => this.cloudPolicy.set(null)),
       this.client.read(getApiV1AdminAiSpecialists(this.client.options()))
         .then(result => { this.config.set(result.data); this.etag = result.etag; this.draft.set({}); },
           error => { errors.config = explainAdmin(error); }),
@@ -289,13 +414,23 @@ export class AiAdmin {
     const model = this.modelOf(selection);
     const provider = this.providerOf(selection);
     if (this.loading() || this.saving() || !model) return;
+    const invalid = this.fieldsError(selection);
+    if (invalid) { this.feedback.set(invalid); this.notice.set(''); return; }
+    // Sparky/Fake pin no reasoning and no budget (the deploy setting applies): only OpenRouter sends them.
+    const body: SaveSelection = { provider: provider || null, model };
+    if (provider === CLOUD) {
+      const draft = this.draftOf(selection);
+      body.reasoning = reasoningRequest(draft);
+      if (!body.reasoning) { this.feedback.set('Scegli il reasoning prima di salvare.'); return; }
+      body.maxOutputTokens = parseTokens(draft.maxOut);
+    }
     this.saving.set(selection.specialist);
     this.feedback.set('');
     this.notice.set('');
     try {
       const { data, etag } = await this.client.mutate(undefined, this.etag, headers =>
         putApiV1AdminAiSpecialistsBySpecialist({ ...this.client.options(), headers,
-          path: { specialist: selection.specialist }, body: { provider: provider || null, model } }));
+          path: { specialist: selection.specialist }, body }));
       this.config.set(data);
       this.etag = etag;
       this.draft.update(current => Object.fromEntries(Object.entries(current).filter(([key]) => key !== selection.specialist)));

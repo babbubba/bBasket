@@ -59,8 +59,21 @@ public enum AiFailureCode
     InvalidInput, Unavailable, Timeout, Cancelled, ContextLimit, InvalidSchema, MalformedOutput,
     UnsupportedCapability, RateLimited, BudgetExceeded, Truncated, ProviderFailure, InvalidOutputReference,
     /// <summary>The provider has no endpoint for the model that satisfies the configured data policy (ADR-35: ZDR and no data collection by default, required parameters).</summary>
-    NoCompliantEndpoint
+    NoCompliantEndpoint,
+    /// <summary>The output budget ran out while the model was still reasoning: no usable answer (finish=length, reasoning took the budget).</summary>
+    ReasoningBudgetExhausted
 }
+
+/// <summary>
+/// How a specialist's model may reason (pinned in the AI configuration revision). Off = bBasket default: no reasoning, sent explicitly
+/// where the provider supports it. Effort / Budget = reasoning enabled with an effort level or a reasoning token budget, only when the
+/// model declares that capability. ModelDefault = the model's own default, sent as "no reasoning parameter".
+/// </summary>
+public enum AiReasoningMode { Off, Effort, Budget, ModelDefault }
+
+/// <param name="Effort">Effort level for <see cref="AiReasoningMode.Effort"/> (one of the model's supported efforts); null otherwise.</param>
+/// <param name="MaxTokens">Reasoning token budget for <see cref="AiReasoningMode.Budget"/>; null otherwise.</param>
+public sealed record AiReasoningSetting(AiReasoningMode Mode, string? Effort = null, int? MaxTokens = null);
 
 public sealed record AiFailure(AiFailureCode Code, bool Transient = false, TimeSpan? RetryAfter = null, string? Detail = null);
 public sealed record AiImage(ReadOnlyMemory<byte> Bytes, string MimeType);
@@ -70,8 +83,11 @@ public sealed record AiInput(string Text, IReadOnlyList<AiImage> Images, IReadOn
     public override string ToString() => nameof(AiInput);
 }
 
+/// <param name="Reasoning">Pinned reasoning setting; null = revision saved before per-specialist reasoning existed (legacy: no reasoning
+/// parameter is sent, Sparky keeps the deployment's DisableThinking behaviour).</param>
+/// <param name="MaxOutputTokens">Pinned generation budget (reasoning + visible output); null = the contract's default budget.</param>
 public sealed record AiModelPin(AiSpecialist Specialist, AiProviderKind Provider, string Model,
-    string ServerModelId, bool StructuredOutput, string Version);
+    string ServerModelId, bool StructuredOutput, string Version, AiReasoningSetting? Reasoning = null, int? MaxOutputTokens = null);
 
 /// <param name="SettingsVersion">
 /// Version of the provider settings the job was pinned with and that the harness verified (ADR-34). The provider compares it with the

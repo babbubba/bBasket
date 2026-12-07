@@ -5,17 +5,19 @@ import { RouterLink } from '@angular/router';
 import { IonButton, IonIcon, IonProgressBar } from '@ionic/angular';
 import { closeOutline, imageOutline } from 'ionicons/icons';
 import { attestReceiptLineAmount, cancelReceiptDraft, confirmReceiptDraft, createProposalFromLine, decideReceiptDuplicate, editReceiptDraft, getApiV1ReceiptsById,
-  listProposalBundles, listReceiptRevisions, readReceiptDraft, recomputeReceiptResolution, readReceiptExtraction, readReceiptJob, readReceiptRevision,
+  listProposalBundles, listReceiptRevisions, previewReceiptReprocess, readReceiptDraft, recomputeReceiptResolution, readReceiptExtraction, readReceiptJob, readReceiptRevision,
   reprocessReceipt, reviseReceipt, reviewReceiptDraft, submitProposalBundle, voidReceipt } from '../api/generated/sdk.gen';
 import type { DuplicateDecisionInput, ExtractionView, ReceiptAnomaly, ReceiptConfirmationInput, ReceiptDraftView, ReceiptHeaderInput,
   ReceiptHistoryResponse, ReceiptJobView, ReceiptLineInput, ReceiptLineView, ReceiptReviewResponse, ReceiptRevisionView,
-  ReceiptStatusResponse } from '../api/generated/types.gen';
+  ReceiptStatusResponse, ReprocessPreviewView } from '../api/generated/types.gen';
 import { Session } from '../auth/session';
 import { ApiClient, RequestFailed } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
 import { storeSection } from '../shared/receipt-link';
 import { LineEvidence, ReceiptEvidence } from './receipt-evidence';
 import { anomalyExtras, isResolvedAnomaly, lineExtras, nameSourceLabels, reviewExtras } from './receipt-extras';
+import { budgetLabel, extractionWarningTexts, failureDetail, incompleteBanner, jobErrorText, reasoningLabel, specialistName,
+  unavailableText } from './receipt-failure';
 import { explain } from './receipt-problems';
 import { AcceptEvent, ProposeEvent, ProposeOutcome, ReceiptResolution } from './receipt-resolution';
 import { ReceiptStore } from './receipt-store';
@@ -68,7 +70,7 @@ const terminalJobs = new Set(['Succeeded', 'Failed', 'Cancelled']);
 const labels: Record<string, string> = {
   MissingDate: 'Inserisci la data dello scontrino.', MissingCurrency: 'Inserisci la valuta.',
   UnsupportedCurrency: 'Valuta non supportata.', MissingTotal: 'Inserisci il totale stampato.',
-  DuplicateCandidate: 'Verifica il possibile duplicato.', IncompleteCoverage: 'Copertura delle voci da verificare.',
+  DuplicateCandidate: 'Verifica il possibile duplicato.',
   MissingEconomicComponent: 'Manca un importo da contabilizzare.', MissingLineAmount: 'Manca l’importo di una riga.',
   UnknownEconomicKind: 'Verifica le voci da classificare.', UnknownInclusion: 'Non è chiaro se la voce sia inclusa nel totale.',
   InvalidComponent: 'Componente economica non valida.', DuplicateCanonicalEvent: 'Una voce economica ricorre più volte.',
@@ -231,9 +233,29 @@ export class ReceiptDetail implements OnInit {
   protected readonly duplicateDecision = signal('KeepBoth');
   protected readonly duplicateReason = signal('');
   protected readonly action = signal<Action | null>(null);
+  protected readonly manualEntry = signal(false);
+  protected readonly preview = signal<ReprocessPreviewView | null>(null);
+  protected readonly previewState = signal<'idle' | 'loading' | 'error'>('idle');
+  protected readonly incompleteBanner = incompleteBanner;
+  protected readonly jobErrorText = jobErrorText;
+  protected readonly specialistName = specialistName;
+  protected readonly reasoningLabel = reasoningLabel;
+  protected readonly budgetLabel = budgetLabel;
+  protected readonly unavailableText = unavailableText;
   protected readonly actionReason = signal('');
   protected readonly kinds = kinds;
   protected readonly editable = computed(() => editableStatuses.has(this.draft()?.data.status ?? ''));
+  protected readonly extractionFailure = computed(() => this.draft()?.data.extractionFailure ?? this.job()?.failure ?? null);
+  protected readonly failureCode = computed(() => this.draft()?.data.extractionErrorCode ?? this.job()?.errorCode
+    ?? this.extractionFailure()?.failureCode ?? null);
+  protected readonly failureDetail = computed(() => failureDetail(this.extractionFailure()));
+  /** Estrazione non riuscita e ancora nessuna riga: stato a sé, non la revisione ordinaria con un elenco vuoto. */
+  protected readonly failedView = computed(() => {
+    const draft = this.draft()?.data;
+    return !!draft && draft.status === 'Failed' && !draft.lines.length && !this.manualEntry();
+  });
+  protected readonly extractionFailed = computed(() => this.draft()?.data.extractionOutcome === 'Failed');
+  protected readonly incomplete = computed(() => this.draft()?.data.extractionOutcome === 'Incomplete');
   protected readonly itemPublished = computed(() => this.document()?.data.publishedRevisionId != null);
   protected readonly dirty = computed(() => {
     const base = this.draft()?.data;
@@ -249,8 +271,11 @@ export class ReceiptDetail implements OnInit {
   protected readonly resolvedAnomalies = computed(() => this.anomalies().filter(anomaly => isResolvedAnomaly(anomaly)));
   protected readonly originalWarnings = computed(() => this.extraction()?.review.warnings ?? []);
   protected readonly hasActiveWarnings = computed(() => reviewExtras(this.extraction()?.review).activeWarnings != null);
-  protected readonly activeWarnings = computed(() => (reviewExtras(this.extraction()?.review).activeWarnings ?? this.originalWarnings())
-    .filter(warning => warning !== 'IncompleteCoverage'));
+  // IncompleteCoverage resta visibile (lettura incompleta); un avviso con lo stesso codice di un'anomalia di conferma non si ripete.
+  protected readonly activeWarnings = computed(() => {
+    const issueCodes = new Set(this.review()?.issues.map(issue => issue.code) ?? []);
+    return (reviewExtras(this.extraction()?.review).activeWarnings ?? this.originalWarnings()).filter(warning => !issueCodes.has(warning));
+  });
   protected readonly hasActiveIssues = computed(() => !!this.review()?.issues.length || this.activeWarnings().length > 0
     || this.openAnomalies().length > 0 || this.job()?.status === 'Failed');
   protected readonly hasIssueSections = computed(() => this.hasActiveIssues() || this.resolvedAnomalies().length > 0
@@ -304,7 +329,7 @@ export class ReceiptDetail implements OnInit {
         if (!this.attested()) reasons.push('Spunta «Ho verificato tutte le pagine e le voci».');
         continue;
       }
-      reasons.push(this.label(issue.code));
+      reasons.push(this.issueLabel(issue.code));
     }
     if (review.computedDue === null && this.attested()) reasons.push('Il totale calcolato non è disponibile: controlla gli importi delle righe.');
     return [...new Set(reasons)];
@@ -351,7 +376,12 @@ export class ReceiptDetail implements OnInit {
     void this.reload();
   }
 
-  protected label(value: string): string { return labels[value] ?? unknownLabel; }
+  protected label(value: string): string { return labels[value] ?? extractionWarningTexts[value] ?? unknownLabel; }
+
+  /** Testo di un'anomalia di conferma: `IncompleteCoverage` qui significa attestazione di copertura mancante, non lettura incompleta. */
+  protected issueLabel(code: string): string {
+    return code === 'IncompleteCoverage' ? 'Copertura delle voci da verificare: spunta «Ho verificato tutte le pagine e le voci».' : this.label(code);
+  }
 
   /** Testi distinti di un elenco di codici: più codici non ancora tradotti non ripetono lo stesso testo generico. */
   protected labelsOf(codes: readonly string[]): string[] { return [...new Set(codes.map(code => this.label(code)))]; }
@@ -916,6 +946,37 @@ export class ReceiptDetail implements OnInit {
   protected prepare(action: Action): void {
     this.action.set(action);
     this.actionReason.set('');
+    this.preview.set(null);
+    this.previewState.set('idle');
+    if (action === 'reprocess') void this.loadPreview();
+    window.requestAnimationFrame(() => {
+      const panel = this.host.nativeElement.querySelector<HTMLElement>('.action-panel');
+      panel?.scrollIntoView({ block: 'nearest' });
+      panel?.querySelector<HTMLElement>('h2')?.focus();
+    });
+  }
+
+  /** Anteprima di sola lettura della configurazione che il reprocess userebbe (nessuna bozza né job creati). */
+  protected async loadPreview(): Promise<void> {
+    this.previewState.set('loading');
+    try {
+      const { data } = await this.client.read(previewReceiptReprocess({ ...this.client.options(), path: { receiptId: this.receiptId() } }));
+      if (this.action() !== 'reprocess') return;
+      this.preview.set(data);
+      this.previewState.set('idle');
+    } catch {
+      if (this.action() === 'reprocess') this.previewState.set('error');
+    }
+  }
+
+  /** «Riprova l'estrazione» dallo stato di fallimento: stesso dialogo (motivo e anteprima) della rielaborazione. */
+  protected retryExtraction(): void { this.prepare('reprocess'); }
+
+  /** «Inserisci le righe a mano»: passa alla modifica ordinaria con una riga vuota pronta. */
+  protected enterManually(): void {
+    this.manualEntry.set(true);
+    this.selectReviewSection('items');
+    this.addLine();
   }
 
   protected async applyAction(): Promise<void> {
@@ -923,7 +984,7 @@ export class ReceiptDetail implements OnInit {
     const document = this.document();
     const draft = this.draft();
     const reason = this.actionReason().trim();
-    if (!action || !document || !reason || this.dirty()) return;
+    if (!action || !document || !reason || this.dirty() || (action === 'reprocess' && this.preview()?.available === false)) return;
     await this.run(async () => {
       const receiptId = this.receiptId();
       const body = { reason };
@@ -967,6 +1028,7 @@ export class ReceiptDetail implements OnInit {
     this.duplicateReason.set('');
     this.action.set(null);
     this.actionReason.set('');
+    this.manualEntry.set(false);
   }
 
   private schedulePoll(): void {

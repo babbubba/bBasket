@@ -14,6 +14,7 @@ internal static class ReceiptEndpoints
         services.AddScoped<ReceiptPublicationWorkflow>();
         services.AddScoped<ReceiptHistory>();
         services.AddScoped<ReceiptAmountAttestation>();
+        services.AddScoped<ReceiptReprocessPreview>();
     }
 
     public static void MapReceiptIntake(this RouteGroupBuilder api)
