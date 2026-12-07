@@ -69,7 +69,8 @@ public sealed class AttestationAuditMigrationTests
             {
                 await db.GetService<IMigrator>().MigrateAsync(Previous);
                 Assert.Empty(await Names(db, "SELECT table_name AS \"Value\" FROM information_schema.tables WHERE table_name = 'receipt_amount_attestation_audit'"));
-                Assert.Equal(["20261205011424_AttestationAudit"], await db.Database.GetPendingMigrationsAsync());
+                // Later migrations (AiReasoningTelemetry) only add columns elsewhere: the audit table is still the one change this migration makes.
+                Assert.Equal(["20261205011424_AttestationAudit", "20261207015450_AiReasoningTelemetry"], await db.Database.GetPendingMigrationsAsync());
                 tablesBefore = await AllTables(db);
             }
 
