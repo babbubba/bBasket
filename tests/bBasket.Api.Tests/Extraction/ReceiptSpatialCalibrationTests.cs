@@ -21,7 +21,7 @@ public sealed class ReceiptSpatialCalibrationTests
     [Fact]
     public void Spatial_v2_tolerances_follow_the_box_quality()
     {
-        Assert.Equal("spatial-v3", ReceiptSpatialRules.Version);
+        Assert.Equal("spatial-v2", ReceiptSpatialRules.Version);
         Assert.Equal((.10m, .15m, .50m, .50m), (ReceiptSpatialRules.Tolerance("Refined"), ReceiptSpatialRules.Tolerance("Detected"),
             ReceiptSpatialRules.Tolerance("Estimated"), ReceiptSpatialRules.Tolerance(null)));
     }

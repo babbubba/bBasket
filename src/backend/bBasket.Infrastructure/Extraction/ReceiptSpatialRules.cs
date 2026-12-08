@@ -17,16 +17,10 @@ namespace bBasket.Infrastructure.Extraction;
 /// Every evidence line counts, cited or not. Security never depends on the interpreter's prompt: this check runs on every
 /// association, cited explicitly or recovered.
 /// </para>
-/// <para>
-/// spatial-v3 (GEO G1): same relations and tolerances; what changes is which boxes are Refined. ReceiptBoxRefiner now aligns the
-/// transcribed rows of a region to the detected printed rows in order (rows on two lines, unread rows, rows cut by the tile) and
-/// marks a box Refined only when that assignment is unique by a clear margin and on the local pitch grid, so a Refined box (the
-/// 0.10 tolerance) is a measured row, never a guess.
-/// </para>
 /// </summary>
 internal static class ReceiptSpatialRules
 {
-    public const string Version = "spatial-v3";
+    public const string Version = "spatial-v2";
 
     public const decimal RefinedTolerance = 0.10m;
     public const decimal DetectedTolerance = 0.15m;

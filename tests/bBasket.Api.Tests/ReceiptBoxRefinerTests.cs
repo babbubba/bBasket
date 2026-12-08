@@ -147,24 +147,22 @@ public sealed class ReceiptBoxRefinerTests
     }
 
     [Theory]
-    [InlineData(0.2)]
-    [InlineData(0.7)]
-    public void A_shifted_region_with_as_many_rows_as_lines_aligns_in_order(double shiftInPitches)
+    [InlineData(0.2, true)]
+    [InlineData(0.7, false)]
+    public void A_line_may_move_by_at_most_half_a_pitch(double shiftInPitches, bool refined)
     {
-        // spatial-v3 (GEO G1): the even split is not trusted for positions, only the order and the count are. Six lines, six
-        // printed rows: whatever the drift of the declared region, line i is printed row i.
+        // Same six bands, region moved by a fraction of the 40 px pitch: coherent below half a pitch, rejected above it.
         var layout = new AiReceiptLayout(Share(300 - shiftInPitches * 40, 40, 6), false);
         var result = ReceiptBoxRefiner.Refine(Image(SixRows()), layout);
-        var rows = SixRows();
-        Assert.All(result.Lines, line => Assert.Equal(AiBoxQuality.Refined, line.Quality));
-        for (var i = 0; i < rows.Count; i++) Assert.True(Iou(result.Lines[i].Bbox!, rows[i]) >= 0.6, $"line {i}");
+        if (refined) Assert.All(result.Lines, line => Assert.Equal(AiBoxQuality.Refined, line.Quality));
+        else AssertUnchanged(layout, result);
     }
 
     [Fact]
-    public void Fused_bands_on_crumpled_paper_never_put_a_line_on_a_neighbours_row()
+    public void Fused_bands_on_crumpled_paper_snap_only_the_regular_rows_above_and_stay_estimated()
     {
-        // Rows 1, 2 and 3 overlap or touch (no paper between them): the ink cannot tell them apart. The lines printed there stay
-        // Estimated with their box unchanged; any line that is refined is on its own row.
+        // Rows 3 and 4 touch (no paper between them): fewer bands than lines. The regular rows above the fused band snap onto
+        // their ink; the rows from the fused band down share the rest of the region. Nothing becomes Refined.
         var rows = SixRows();
         rows[2] = rows[2] with { Top = 358, Bottom = 400 };
         rows[3] = rows[3] with { Top = 401, Bottom = 440 };
@@ -173,12 +171,14 @@ public sealed class ReceiptBoxRefinerTests
         var result = ReceiptBoxRefiner.Refine(Image(rows), layout);
 
         AssertSameShape(layout, result);
-        for (var i = 0; i < rows.Count; i++)
-        {
-            if (result.Lines[i].Quality == AiBoxQuality.Refined) Assert.True(Iou(result.Lines[i].Bbox!, rows[i]) >= 0.5, $"line {i}");
-            else Assert.Equal(layout.Lines[i], result.Lines[i]);
-        }
-        Assert.All(result.Lines.Skip(1).Take(2), line => Assert.Equal(AiBoxQuality.Estimated, line.Quality));
+        Assert.All(result.Lines, line => Assert.Equal(AiBoxQuality.Estimated, line.Quality));
+        // Row 2 as drawn (358..400) also overlaps row 1 (352..378): rows 1..3 make one fused band, so only row 0 is regular.
+        Assert.True(Iou(result.Lines[0].Bbox!, rows[0]) >= 0.75);
+        var restTop = (double)(result.Lines[0].Bbox!.Y + result.Lines[0].Bbox!.Height) * Height;
+        // The snapped box carries a small padding below its band; the shared rest starts right under the band.
+        Assert.All(result.Lines.Skip(1), line => Assert.True((double)line.Bbox!.Y * Height >= restTop - 4));
+        Assert.All(result.Lines.Skip(1), line => Assert.Equal(result.Lines[1].Bbox!.Height, line.Bbox!.Height));
+        Assert.Equal(540, (double)(result.Lines[5].Bbox!.Y + result.Lines[5].Bbox!.Height) * Height, 1);
     }
 
     [Fact]
@@ -239,13 +239,9 @@ public sealed class ReceiptBoxRefinerTests
         var rows = SixRows();
         rows[2] = rows[2] with { Top = 358, Bottom = 400 };
         rows[3] = rows[3] with { Top = 401, Bottom = 440 };
-        // Lines left Estimated keep their box and no raw box; refined ones carry the transcriber's box (spatial-v3: no partial snap).
         var partial = ReceiptBoxRefiner.Refine(Image(rows), new AiReceiptLayout(good, false));
-        for (var i = 0; i < good.Length; i++)
-        {
-            if (partial.Lines[i].Quality == AiBoxQuality.Estimated) Assert.Equal(good[i], partial.Lines[i]);
-            else Assert.Equal(good[i].Bbox, partial.Lines[i].RawBbox);
-        }
+        Assert.All(partial.Lines, line => Assert.Equal(AiBoxQuality.Estimated, line.Quality));
+        Assert.Equal(good[0].Bbox, partial.Lines[0].RawBbox);
     }
 
     [Fact]

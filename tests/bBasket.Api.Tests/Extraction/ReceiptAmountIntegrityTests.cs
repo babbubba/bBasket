@@ -370,7 +370,7 @@ public sealed class ReceiptAmountIntegrityTests
         var a = s.Article("ARTICOLO ALFA", "2,50", Row(0));
         var wire = s.Run([], Ev("Item", [a.Description, a.Price], a.Amount));
         Assert.Equal(ReceiptSpatialRules.Version, wire.SpatialRule);
-        Assert.Equal("spatial-v3", ReceiptExtractionWireMapper.ToCheckpoint(wire).SpatialRule);
+        Assert.Equal("spatial-v2", ReceiptExtractionWireMapper.ToCheckpoint(wire).SpatialRule);
     }
 
     // ---- 10: Assemble -> checkpoint -> persisted association -> eligibility, without a database ------------------------------------

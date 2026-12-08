@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using bBasket.Infrastructure.Ai;
-using bBasket.Infrastructure.Imaging;
 using bBasket.Infrastructure.Persistence;
 using SkiaSharp;
 
@@ -79,21 +78,9 @@ internal static class ReceiptExtractionTiles
     /// <summary>Crops full-width horizontal bands of an encoded segment, decoding it once. Bands must lie inside the image.</summary>
     public static IReadOnlyList<byte[]> CropBands(byte[] source, IReadOnlyList<TranscriptionBand> bands)
     {
-        using var pixels = Decode(source);
-        return CropBands(pixels, bands);
-    }
-
-    /// <summary>The decoded pixels of an encoded segment.</summary>
-    public static SKBitmap Decode(byte[] source)
-    {
         using var data = SKData.CreateCopy(source);
         using var codec = SKCodec.Create(data) ?? throw new IOException("Unable to read the receipt segment.");
-        return SKBitmap.Decode(codec) ?? throw new IOException("Unable to decode the receipt segment.");
-    }
-
-    /// <summary>Crops full-width horizontal bands of a decoded segment, each encoded as the transcriber receives it (JPEG 90).</summary>
-    public static IReadOnlyList<byte[]> CropBands(SKBitmap pixels, IReadOnlyList<TranscriptionBand> bands)
-    {
+        using var pixels = SKBitmap.Decode(codec) ?? throw new IOException("Unable to decode the receipt segment.");
         var crops = new List<byte[]>(bands.Count);
         foreach (var band in bands)
         {
@@ -132,101 +119,6 @@ internal static class ReceiptExtractionTiles
 internal sealed record TileLayout(TranscriptionBand Band, AiReceiptLayout Layout);
 
 /// <summary>
-/// Where the tiles of a tall segment are cut (tiling tiles-v2, GEO G2). The balanced plan of <see cref="ReceiptTranscriptionOptions"/>
-/// fixes how many tiles and roughly where; each cut is then moved into the whitespace between two printed rows, found by
-/// <see cref="ReceiptRowDetector"/> on the whole segment before cropping: the bottom edge of the upper tile and the top edge of
-/// the lower tile each lie inside a row gap. A horizontal edge in a gap is clean when no printed row crosses it (tilt across the
-/// row included); on tilted dense print the ends of the neighbouring rows may still reach it, and the edge with the least
-/// clipping wins, never one that cuts deeper than half a row (that is cutting through the row, as the planned cut may). The
-/// tile count never changes (the call budget is fixed from it); an edge moves outward only within the slack the aspect limit
-/// leaves, and the overlap keeps at least half of its configured height, so a row clipped at an edge lies near it and belongs,
-/// by the middle rule of the merge, to the other tile, which sees it whole. When no gap qualifies the planned cut is kept, and
-/// the trace says why.
-/// </summary>
-internal static class ReceiptTileCuts
-{
-    public const string Version = "tiles-v2";
-    /// <summary>Both edges of the overlap in whitespace that no printed row crosses.</summary>
-    public const string Gap = "gap";
-    /// <summary>Both edges in a row gap, but the ends of tilted rows reach an edge (less than half a row, the least possible).</summary>
-    public const string ClippedGap = "gap:tilted-rows-clipped";
-    public const string NoRows = "fixed:no-rows";
-    public const string NoGap = "fixed:no-gap";
-    /// <summary>Rows on paper curled beyond the detector's angle range may tilt this much: their envelope is taken this wide.</summary>
-    private const double CurledAngleDegrees = 8;
-    /// <summary>An edge cutting a row deeper than this share of its height cuts through the row.</summary>
-    private const double MaxClip = 0.5;
-
-    public static (IReadOnlyList<TranscriptionBand> Bands, AiTilingTrace Trace) Place(GrayImage segment, IReadOnlyList<TranscriptionBand> planned,
-        ReceiptTranscriptionOptions options)
-    {
-        if (planned.Count < 2) return (planned, new AiTilingTrace(Version, []));
-        var model = ReceiptRowDetector.Detect(segment);
-        if (model.Rows.Count == 0 || model.Gaps.Count == 0) return (planned, new AiTilingTrace(Version, [.. Enumerable.Repeat(NoRows, planned.Count - 1)]));
-        var height = segment.Height;
-        var (inGap, clip) = Lines(model, height);
-        var tile = planned.Max(band => band.Height);
-        var maxTile = Math.Max(tile, (int)Math.Floor(segment.Width * options.MaxAspect));
-        var overlap = options.OverlapPixels;
-        var minOverlap = (overlap + 1) / 2;
-        var slack = Math.Min(overlap / 4, Math.Max(0, (maxTile - tile) / 2));
-        var tops = planned.Select(band => band.Top).ToArray();
-        var bottoms = planned.Select(band => band.Top + band.Height).ToArray();
-        var cuts = new string[planned.Count - 1];
-        for (var cut = 0; cut < cuts.Length; cut++)
-        {
-            var (plannedBottom, plannedTop) = (bottoms[cut], tops[cut + 1]);
-            (double Worst, double Sum, int Distance, int Bottom, int Top)? best = null;
-            for (var bottom = Math.Max(tops[cut] + 1, plannedBottom - overlap / 2); bottom <= Math.Min(height - 1, plannedBottom + slack); bottom++)
-            {
-                if (!inGap[bottom] || clip[bottom] >= MaxClip) continue;
-                for (var top = Math.Max(tops[cut] + 1, plannedTop - slack); top <= Math.Min(plannedTop + overlap / 2, bottom - minOverlap); top++)
-                {
-                    if (!inGap[top] || clip[top] >= MaxClip) continue;
-                    var candidate = (Math.Max(clip[bottom], clip[top]), clip[bottom] + clip[top],
-                        Math.Abs(bottom - plannedBottom) + Math.Abs(top - plannedTop), bottom, top);
-                    if (best is null || candidate.CompareTo(best.Value) < 0) best = candidate;
-                }
-            }
-            // The planned edges stay when no gap does better than them.
-            if (best is not { } found || found.Worst >= Math.Max(clip[plannedBottom], clip[plannedTop]))
-            {
-                cuts[cut] = clip[plannedBottom] == 0 && clip[plannedTop] == 0 ? Gap : NoGap;
-                continue;
-            }
-            (bottoms[cut], tops[cut + 1]) = (found.Bottom, found.Top);
-            cuts[cut] = found.Worst == 0 ? Gap : ClippedGap;
-        }
-        var bands = tops.Select((top, index) => new TranscriptionBand(top, bottoms[index] - top)).ToArray();
-        return (bands, new AiTilingTrace(Version, cuts));
-    }
-
-    /// <summary>
-    /// For every horizontal line y (the boundary above pixel row y): whether it lies inside a gap between two printed rows at the
-    /// centre of the segment, and how deep it cuts into the rows it crosses (the deepest, as a share of the row height), each row
-    /// taken with its ink extent widened by its tilt across its width.
-    /// </summary>
-    private static (bool[] InGap, double[] Clip) Lines(PrintedRowModel model, int height)
-    {
-        var inGap = new bool[height + 1];
-        foreach (var gap in model.Gaps)
-            for (var y = Math.Max(0, (int)Math.Ceiling(gap.Top)); y <= Math.Min(height, (int)Math.Floor(gap.Bottom)); y++)
-                inGap[y] = true;
-        var clip = new double[height + 1];
-        foreach (var row in model.Rows)
-        {
-            var angle = row.Confidence > 0 ? row.AngleDegrees : CurledAngleDegrees;
-            var drift = Math.Abs(Math.Tan(angle * Math.PI / 180)) * (row.Right - row.Left) / 2;
-            var (top, bottom) = (row.Top - drift, row.Bottom + drift);
-            var rowHeight = Math.Max(1, row.Bottom - row.Top);
-            for (var y = Math.Max(0, (int)Math.Floor(top) + 1); y <= Math.Min(height, (int)Math.Ceiling(bottom) - 1); y++)
-                clip[y] = Math.Max(clip[y], Math.Min(y - top, bottom - y) / rowHeight);
-        }
-        return (inGap, clip);
-    }
-}
-
-/// <summary>
 /// Transcription of one segment: one call when the segment is not much taller than wide, otherwise balanced overlapping
 /// tiles, one call each, whose layouts are merged deterministically. Nothing is deduplicated by text alone.
 /// </summary>
@@ -234,8 +126,7 @@ internal static partial class ReceiptTranscription
 {
     /// <summary>
     /// Reads the segment through <paramref name="read"/> (one transcriber call per image, parsed into a layout), refines every
-    /// tile's boxes against its own image and returns the layout in segment coordinates. The tiles are cut in the whitespace
-    /// between printed rows where possible (<see cref="ReceiptTileCuts"/>); the merged layout carries the tiling trace. A failing tile fails the segment
+    /// tile's boxes against its own image and returns the layout in segment coordinates. A failing tile fails the segment
     /// with that tile's failure, exactly like the single call of an untiled segment.
     /// <paramref name="observeTile"/> (optional, ADR-36 diagnostics seam) is called once per successfully read tile, in order,
     /// with the tile index (0 for an untiled segment), the layout as parsed and the layout after refinement, both in tile
@@ -258,14 +149,7 @@ internal static partial class ReceiptTranscription
             return AiResult<AiReceiptLayout>.Success(refined);
         }
 
-        // One decode of the segment: the cuts are placed in the whitespace between printed rows, then the tiles are cropped.
-        IReadOnlyList<byte[]> crops;
-        AiTilingTrace trace;
-        using (var pixels = ReceiptExtractionTiles.Decode(bytes))
-        {
-            (bands, trace) = ReceiptTileCuts.Place(GrayImage.FromBitmap(pixels), bands, options);
-            crops = ReceiptExtractionTiles.CropBands(pixels, bands);
-        }
+        var crops = ReceiptExtractionTiles.CropBands(bytes, bands);
         var tiles = new List<TileLayout>(bands.Count);
         for (var index = 0; index < bands.Count; index++)
         {
@@ -276,7 +160,7 @@ internal static partial class ReceiptTranscription
             observeTile?.Invoke(index, part.Value, refined);
             tiles.Add(new TileLayout(bands[index], refined));
         }
-        return AiResult<AiReceiptLayout>.Success(Merge(tiles, height) with { Tiling = trace });
+        return AiResult<AiReceiptLayout>.Success(Merge(tiles, height));
     }
 
     private sealed class Entry(AiLayoutLine line, decimal? center, decimal height, int tile, decimal tileTop, decimal tileBottom)
@@ -296,9 +180,8 @@ internal static partial class ReceiptTranscription
     /// <summary>
     /// Merges tile layouts (ordered from the top) into one layout in segment coordinates, boxes normalized to the segment.
     /// In an overlap the upper tile keeps the rows whose box center is above the middle of the band and the lower tile those
-    /// below it. Rows are never merged because their text is equal: the reads of the two tiles in the overlap are paired by
-    /// sequence (see <see cref="Align"/>): two precise boxes whose centers are closer than half a row height are one row
-    /// whatever their text (the role is compared, not required); a pair with an Estimated box needs a similar text too. Two equal reads, or one strictly fuller than the
+    /// below it. Rows are never merged because their text is equal: only a row read by both tiles at the cut, centers closer
+    /// than half a row height, is one row (the role is compared, not required). Two equal reads, or one strictly fuller than the
     /// other (a price omitted at the top edge of the lower tile), give one row without conflict. Two discordant reads of the same
     /// physical row always give exactly one row, whichever side of the cut their boxes fall on: the one the cut kept, or, when the
     /// cut kept both or neither, the one seen farther from its own tile edge (the upper on a tie); the other read travels as a
@@ -340,22 +223,20 @@ internal static partial class ReceiptTranscription
             if (cuts[cut].Bottom <= cuts[cut].Top) continue;
             var upper = InBand(entries[cut], cuts[cut].Top, cuts[cut].Bottom);
             var lower = InBand(entries[cut + 1], cuts[cut].Top, cuts[cut].Bottom);
-            var pairs = Align(upper, lower);
-            var partner = new Dictionary<Entry, Entry>();
-            foreach (var (a, b) in pairs) (partner[a], partner[b]) = (b, a);
+            var pairs = (from a in upper
+                from b in lower
+                where SamePlace(a, b)
+                orderby Math.Abs(a.Center!.Value - b.Center!.Value)
+                select (A: a, B: b)).ToList();
             var used = new HashSet<Entry>();
             foreach (var (a, b) in pairs)
             {
                 if (used.Contains(a) || used.Contains(b)) continue;
                 // One physical row read whole by one tile and split into several boxes by the other (a table row against its
                 // label and amount boxes): the reads of each side at the same place are compared as one row, so a difference
-                // of structure alone is never an economic disagreement (EVR1 addendum A). The boxes of a row are found in their
-                // own tile (same place as the paired read), never through the other tile's position, and a box the sequence
-                // paired with a read of another row stays with that row.
-                bool Sibling(Entry x, Entry own, Entry other)
-                    => x != own && !used.Contains(x) && SamePlace(x, own) && (!partner.TryGetValue(x, out var mate) || mate == other || SamePlace(mate, other));
-                var groupA = upper.Where(x => x == a || Sibling(x, a, b)).ToArray();
-                var groupB = lower.Where(y => y == b || Sibling(y, b, a)).ToArray();
+                // of structure alone is never an economic disagreement (EVR1 addendum A).
+                var groupA = upper.Where(x => x == a || (!used.Contains(x) && x != a && SamePlace(x, b) && !lower.Any(y => y != b && !used.Contains(y) && Closer(x, y, b)))).ToArray();
+                var groupB = lower.Where(y => y == b || (!used.Contains(y) && y != b && SamePlace(a, y) && !upper.Any(x => x != a && !used.Contains(x) && Closer(y, x, a)))).ToArray();
                 if (groupA.Length > 1 || groupB.Length > 1)
                 {
                     foreach (var entry in groupA.Concat(groupB)) used.Add(entry);
@@ -391,15 +272,12 @@ internal static partial class ReceiptTranscription
 
             // A read the cut drops that no read of the other tile can stand for (none at the same place, none with the same
             // text among those its box overlaps) is the only evidence of its row: kept, flagged. Misaligned tiles shift a row
-            // onto its neighbour's box without making it the same row (m7): a read the sequence paired with another row never
-            // stands for this one, and an Estimated place alone (an even share) never makes two different texts one row.
+            // onto its neighbour's box without making it the same row (m7).
             foreach (var (side, others) in new[] { (upper, lower), (lower, upper) })
                 foreach (var entry in side)
                     if (!entry.Keep && !used.Contains(entry) &&
-                        !others.Any(other => !partner.ContainsKey(other) &&
-                            Math.Abs(other.Center!.Value - entry.Center!.Value) < (other.Height + entry.Height) / 2 &&
-                            ((SamePlace(entry, other) && entry.Line.Quality != AiBoxQuality.Estimated && other.Line.Quality != AiBoxQuality.Estimated) ||
-                                SameText(entry, other))))
+                        !others.Any(other => Math.Abs(other.Center!.Value - entry.Center!.Value) < (other.Height + entry.Height) / 2 &&
+                            (SamePlace(entry, other) || SameText(entry, other))))
                     {
                         entry.Keep = true;
                         incomplete = true;
@@ -480,6 +358,10 @@ internal static partial class ReceiptTranscription
     private static string Joined(IEnumerable<Entry> group)
         => string.Join(' ', group.OrderBy(entry => entry.Line.Bbox?.X ?? 0).Select(entry => entry.Line.Text));
 
+    /// <summary>True when <paramref name="entry"/> is closer to <paramref name="rival"/> than to <paramref name="partner"/>.</summary>
+    private static bool Closer(Entry entry, Entry rival, Entry partner)
+        => SamePlace(entry, rival) && Math.Abs(entry.Center!.Value - rival.Center!.Value) < Math.Abs(entry.Center!.Value - partner.Center!.Value);
+
     /// <summary>The printed money amounts of a text, signs included, by the evidence tokenizer (m1): a sorted multiset.</summary>
     private static decimal[] Money(string text)
         => [.. ReceiptEvidence.Read(text).Where(token => token.Form == "money").Select(token => token.Value!.Value).Order()];
@@ -491,87 +373,8 @@ internal static partial class ReceiptTranscription
         Conflicts = entry.Conflicts.Count == 0 ? entry.Line.Conflicts : [.. entry.Line.Conflicts ?? [], .. entry.Conflicts]
     };
 
-    /// <summary>
-    /// Reads of a tile that may show a row of the overlap: centre inside it, or, for an Estimated box (an even share of its
-    /// region, off by up to a row), within its own height of it.
-    /// </summary>
     private static Entry[] InBand(List<Entry> entries, decimal top, decimal bottom)
-        => [.. entries.Where(entry => entry.Center is { } center && (entry.Line.Quality == AiBoxQuality.Estimated
-            ? center >= top - entry.Height && center <= bottom + entry.Height : center >= top && center <= bottom))];
-
-    /// <summary>
-    /// Pairs the reads of the two tiles in an overlap by sequence (tiling tiles-v2): an ordered alignment, top to bottom, that never
-    /// crosses (the k-th row of one tile can only pair with the row the k-th row of the other is on, never with a later one).
-    /// Two precise boxes (Detected, Refined) pair when they are at the same place, whatever their text: their positions are
-    /// trusted. A pair with an Estimated box needs a similar text as well (equal, fuller, or most words in common) within a
-    /// wider position tolerance, because an even share can be off by a row: equal text alone never pairs two reads far apart, and
-    /// a neighbouring row at the same estimated place is never taken for the same row. Among the alignments the one with most
-    /// pairs wins, then the most similar texts, then the closest positions.
-    /// </summary>
-    private static List<(Entry A, Entry B)> Align(Entry[] upper, Entry[] lower)
-    {
-        var u = upper.OrderBy(entry => entry.Center).ThenBy(entry => entry.Line.Bbox?.X ?? 0).ToArray();
-        var l = lower.OrderBy(entry => entry.Center).ThenBy(entry => entry.Line.Bbox?.X ?? 0).ToArray();
-        var score = new decimal[u.Length + 1, l.Length + 1];
-        var gain = new decimal?[u.Length, l.Length];
-        for (var i = 0; i < u.Length; i++)
-            for (var j = 0; j < l.Length; j++)
-                gain[i, j] = Gain(u[i], l[j]);
-        for (var i = 1; i <= u.Length; i++)
-            for (var j = 1; j <= l.Length; j++)
-            {
-                var best = Math.Max(score[i - 1, j], score[i, j - 1]);
-                if (gain[i - 1, j - 1] is { } value) best = Math.Max(best, score[i - 1, j - 1] + value);
-                score[i, j] = best;
-            }
-        var pairs = new List<(Entry A, Entry B)>();
-        for (int i = u.Length, j = l.Length; i > 0 && j > 0;)
-        {
-            if (gain[i - 1, j - 1] is { } value && score[i, j] == score[i - 1, j - 1] + value)
-            {
-                pairs.Add((u[i - 1], l[j - 1]));
-                (i, j) = (i - 1, j - 1);
-            }
-            else if (score[i, j] == score[i - 1, j]) i--;
-            else j--;
-        }
-        pairs.Reverse();
-        return pairs;
-    }
-
-    /// <summary>What pairing two reads is worth (null = they cannot be one row): one per pair, plus text similarity and closeness.</summary>
-    private static decimal? Gain(Entry a, Entry b)
-    {
-        var distance = Math.Abs(a.Center!.Value - b.Center!.Value);
-        var estimated = a.Line.Quality == AiBoxQuality.Estimated || b.Line.Quality == AiBoxQuality.Estimated;
-        var tolerance = estimated ? EstimatedTolerance * Math.Max(a.Height, b.Height) : Math.Min(a.Height, b.Height) / 2;
-        if (tolerance <= 0 || distance >= tolerance) return null;
-        var similarity = Similarity(a, b);
-        if (estimated && similarity < MinSimilarity) return null;
-        return 1 + similarity + 0.25m * (1 - distance / tolerance);
-    }
-
-    /// <summary>An Estimated read may lie this many box heights from the other read of its row.</summary>
-    private const decimal EstimatedTolerance = 1.25m;
-    /// <summary>Least text similarity for a pair with an Estimated box (Dice coefficient of the words; equal or fuller = 1).</summary>
-    private const decimal MinSimilarity = 0.5m;
-
-    /// <summary>1 for equal or fuller reads, otherwise the share of words in common (Dice coefficient of the word multisets).</summary>
-    private static decimal Similarity(Entry a, Entry b)
-    {
-        if (SameText(a, b) || (a.Line.Role == b.Line.Role && Fuller(a, b) is not null)) return 1;
-        var (left, right) = (Words(a.Line.Text), Words(b.Line.Text));
-        if (left.Length + right.Length == 0) return 0;
-        var counts = left.GroupBy(word => word, StringComparer.Ordinal).ToDictionary(group => group.Key, group => group.Count(), StringComparer.Ordinal);
-        var common = 0;
-        foreach (var word in right)
-            if (counts.TryGetValue(word, out var count) && count > 0)
-            {
-                counts[word] = count - 1;
-                common++;
-            }
-        return 2m * common / (left.Length + right.Length);
-    }
+        => [.. entries.Where(entry => entry.Center is { } center && center >= top && center <= bottom)];
 
     private static bool SamePlace(Entry a, Entry b)
         => Math.Abs(a.Center!.Value - b.Center!.Value) < Math.Min(a.Height, b.Height) / 2;
