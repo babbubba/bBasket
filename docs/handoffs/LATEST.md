@@ -1,6 +1,8 @@
-# Ultimo checkpoint — PR #3 (GEO senza G1/G2) in bozza, integrità approvata solo in parte (2026-12-08 sera)
+# Ultimo checkpoint — PR #3 (GEO senza G1/G2) al gate di approvazione (2026-12-08 notte)
 
-Branch `integration/geo-safe`, [PR #3](https://github.com/babbubba/bBasket/pull/3). Verifiche, sicurezza, backup e restore drill fatti; **integrità degli importi: MERGEABLE WITH RESIDUALS, parziale** (R1 e R2 preesistenti, W1 nuovo non economico), CI da leggere. [Handoff](20261208-GEO-consolidation-coordinator.md), [piano di deploy e G1/G2](../execution/GEO-NEXT-PLAN.md). Nessun merge né deploy.
+Branch `integration/geo-safe`, [PR #3](https://github.com/babbubba/bBasket/pull/3) pronta per la decisione del committente. Verifiche, sicurezza, backup e restore drill fatti; **integrità degli importi: MERGEABLE WITH RESIDUALS**, completa sui casi sintetici ([report](../reviews/20261208-GEO-consolidated-amount-integrity.md)): nessun caso economicamente peggiore di `dev`, bloccanti B1–B4 di G1/G2 rimossi. [Handoff](20261208-GEO-consolidation-coordinator.md), [piano di deploy, residui e G1/G2](../execution/GEO-NEXT-PLAN.md). Nessun merge né deploy.
+
+**Attenzione:** R1, R2 e R3 (importo della riga vicina approvato, riga contata due volte) esistono già nel codice precedente a GEO, quindi **anche nella demo di oggi**. Il revisore chiede di correggerli prima di affidarsi alla pubblicazione automatica dei prezzi (task GEO-INT).
 
 ---
 

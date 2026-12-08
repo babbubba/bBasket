@@ -12,17 +12,16 @@
 - Backup fresco della demo (`~/.local/share/bbasket/backups/bbasket_dev-20261208-geo-gate`), restore drill isolato PASS (80 tabelle, 98 blob, chiavi provider decifrabili), aggiornamento 28→30 con dati economici invariati e ritorno alle immagini precedenti PASS. Demo riavviata per circa 10 s, non ridistribuita.
 - Copia cifrata pronta in `~/.local/share/bbasket/offhost/` (passphrase nel file omonimo), **non ancora copiata fuori da bStation**.
 
-## Integrità degli importi (arrivata a handoff già scritto)
-- **MERGEABLE WITH RESIDUALS, parziale** ([report](../reviews/20261208-GEO-consolidated-amount-integrity.md)): 54 casi sintetici su entrambi gli alberi, nessun nuovo `Verified` falso, riga persa, duplicato o doppio conteggio.
-- Peggiore della baseline (non economico): W1, una pagina normalizzata lunga può lasciare un ultimo segmento di solo piè di pagina e la bozza va in revisione.
-- Già nella baseline: R1 (`Verified` falso a circa −3°, può raggiungere i prezzi condivisi), R2 (riga contata due volte nella sovrapposizione, segnalata solo dal confronto col totale).
-- Non eseguiti: 60 casi sul candidato (compresi gli scatti ravvicinati), casi registrati del 7/12, test di retry al cambio di normalizzazione.
+## Integrità degli importi (completata nella ripresa delle 22:55)
+- **MERGEABLE WITH RESIDUALS** ([report](../reviews/20261208-GEO-consolidated-amount-integrity.md), [handoff del revisore](20261208-GEO-amount-integrity.md)): 60 casi differenziali, 36 casi registrati del 7/12 su tre alberi, 5 scenari di retry. Nessun caso economicamente peggiore della baseline; B1–B4 rimossi dal rollback.
+- Peggiore della baseline (non economico): W1, 6 casi su 60.
+- Già nella baseline: R1, R2, R3 (nuovo), S2, S3, F2b. Vedi GEO-NEXT-PLAN §3 e GEO-INT sulla board.
+- Verifica del coordinatore: letti report e handoff, ricontati gli esiti E7c e i casi TL-* sugli output; i run non sono stati ripetuti. Non provati: due job distinti sulla stessa ricevuta, modello reale.
 
 ## Residui noti
 - N1: `ResolvePinnedAsync` ripiega sul derivato anche per errori transitori di database (riletture pagate perse, nessun importo falso). N2: rilevatore di righe sincrono, fino a ~3 s in Debug. N3, N4 informativi.
-- Difetti preesistenti nella baseline segnalati dalla review G1/G2 (S1 a 2,5–3°, S3): da confermare con la review di integrità.
 
 ## Ripresa
-1. CI della PR verde su `5b486b7` e `4d92839` (ultimo commit che tocca il codice); i commit successivi sono solo documenti: ricontrollare con `gh pr checks 3`.
-2. Eseguire i casi di integrità non eseguiti, poi togliere la bozza e chiedere l'approvazione.
-3. Seguire [GEO-NEXT-PLAN](../execution/GEO-NEXT-PLAN.md). Nessun merge, deploy o chiamata AI senza autorizzazione.
+1. PR tolta dalla bozza: attende l'approvazione del committente. Nessun merge, deploy o chiamata AI senza autorizzazione.
+2. Dopo il merge: CI di `dev`, poi [GEO-NEXT-PLAN](../execution/GEO-NEXT-PLAN.md).
+3. Copia cifrata del backup da portare fuori da bStation (committente).

@@ -1,0 +1,223 @@
+using System.Collections.Concurrent;
+using System.Net;
+using System.Net.Http.Json;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using bBasket.Api.Tests.Imaging;
+using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Imaging;
+using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Processing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using SkiaSharp;
+using Xunit;
+
+namespace bBasket.Api.Tests.IntegrityProbe;
+
+/// <summary>
+/// Review 2026-12-08, part 3 (candidate only). End-to-end probe of the ECONOMIC result of a job whose page-space decision could
+/// change between two attempts: attempt 1 reads segment p0-s0 (checkpointed) and fails transiently on p0-s1; between the two
+/// attempts the normalization switch is flipped (in the live singleton the worker uses) or the pinned geometry row disappears.
+/// The fixture transcriber reads three printed lines: one only in s0, one in the s0/s1 overlap band (read by both segments,
+/// same text, same physical place), one only in s1. Truth: 3 lines, 1,00 + 2,50 + 3,00 = 6,50. A double count shows as 4 lines
+/// or a sum above 6,50; a silent loss as fewer lines without an incomplete/mismatch flag.
+/// </summary>
+[Collection(nameof(IdentityDatabase))]
+public sealed class RetrySettingChangeProbe(IdentityDatabase factory)
+{
+    private static readonly string Out = Environment.GetEnvironmentVariable("PROBE_OUT") ?? "/tmp/retry-probe.txt";
+    private static readonly JsonSerializerOptions WireJson = new(JsonSerializerOptions.Web) { Converters = { new WireBox() } };
+
+    [PostgresTheory]
+    [InlineData("normalized-retry", 31)]
+    [InlineData("normalized-then-switch-off", 32)]
+    [InlineData("switch-off-then-on", 33)]
+    [InlineData("normalized-geometry-row-lost", 34)]
+    [InlineData("normalized-object-lost", 35)]
+    public async Task Probe(string scenario, int seed)
+    {
+        var owner = await factory.NewOwnerAsync();
+        var workspace = owner.WorkspaceId!.Value;
+        using var client = factory.CreateBrowser();
+        await IdentityHttpTests.LoginAsync(client, owner);
+        var token = await IdentityHttpTests.GetCsrfAsync(client);
+        var fixtures = factory.Services.GetRequiredService<ReceiptExtractionFixtures>();
+        var options = factory.Services.GetRequiredService<ReceiptNormalizationOptions>();
+        var original = options.Enabled;
+        var calls = new ConcurrentDictionary<string, int>();
+        var heights = new ConcurrentDictionary<string, int>();
+        var photo = Photo(seed);
+        var derivedHash = (string?)null;
+        fixtures.Set(workspace, async (input, _) =>
+        {
+            var segment = System.Text.RegularExpressions.Regex.Match(input.Text, "segmentId=(p[0-9]+-s[0-9]+)").Groups[1].Value;
+            var count = calls.AddOrUpdate(segment, 1, (_, previous) => previous + 1);
+            using var crop = SKBitmap.Decode(input.Images[0].Bytes.ToArray());
+            heights[$"{segment}#{count}"] = crop.Height;
+            if (segment == "p0-s1" && count == 1)
+            {
+                // Between attempt 1 and attempt 2.
+                switch (scenario)
+                {
+                    case "normalized-then-switch-off": SetEnabled(options, false); break;
+                    case "switch-off-then-on": SetEnabled(options, true); break;
+                    case "normalized-geometry-row-lost":
+                    case "normalized-object-lost":
+                        await using (var scope = Scoped(workspace))
+                        {
+                            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+                            var image = await db.ReceiptImages.AsNoTracking().SingleAsync(row => row.WorkspaceId == workspace);
+                            derivedHash = image.Data.DerivedSha256;
+                            if (scenario == "normalized-geometry-row-lost")
+                                await db.ReceiptPageGeometries.Where(row => row.DerivedSha256 == derivedHash).ExecuteDeleteAsync();
+                            else
+                            {
+                                var record = await db.ReceiptPageGeometries.AsNoTracking().SingleAsync(row => row.DerivedSha256 == derivedHash);
+                                var storage = scope.ServiceProvider.GetRequiredService<bBasket.Infrastructure.Storage.IObjectStorage>();
+                                storage.Delete(new bBasket.Infrastructure.Storage.StoredObject(workspace, record.NormalizedKey!.Value, false));
+                            }
+                        }
+                        break;
+                }
+                return AiProviderResult.Failed(new AiFailure(AiFailureCode.Unavailable, Transient: true));
+            }
+            return new AiProviderResult(JsonSerializer.Serialize(Layout(segment, crop.Height, heights), WireJson), null);
+        });
+        if (scenario == "switch-off-then-on") SetEnabled(options, false);
+        string result;
+        try
+        {
+            var run = await StartAsync(client, token, photo);
+            var status = await WaitAsync(workspace, run.JobId);
+            await using var scope = Scoped(workspace);
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            var job = await db.ProcessingJobs.AsNoTracking().SingleAsync(row => row.Id == run.JobId);
+            var lines = await db.ReceiptLineVersions.AsNoTracking().Where(row => row.SnapshotId == run.DraftId)
+                .OrderBy(row => row.Sequence).ToArrayAsync();
+            var components = await db.EconomicComponents.AsNoTracking().Where(row => row.SnapshotId == run.DraftId).ToArrayAsync();
+            var segments = await db.ReceiptExtractionSegments.AsNoTracking().Where(row => row.JobId == run.JobId)
+                .OrderBy(row => row.SegmentIndex).ToArrayAsync();
+            var observations = segments.Select(row => JsonSerializer.Deserialize<bBasket.Infrastructure.Extraction.ReceiptSegmentObservation>(
+                row.ParsedJson, JsonSerializerOptions.Web)!).ToArray();
+            var extraction = await client.GetStringAsync($"/api/v1/receipts/{run.ReceiptId}/drafts/{run.DraftId}/extraction");
+            var flags = new[] { "CheckpointMismatch", "DerivedImageUnavailable", "UnresolvedOverlap", "Incomplete", "incomplete\":true" }
+                .Where(flag => extraction.Contains(flag, StringComparison.Ordinal));
+            var counted = components.Where(row => row.Inclusion == EconomicInclusion.Counted).Sum(row => row.SignedAmount ?? 0);
+            var duplicates = lines.GroupBy(row => row.RawText).Where(group => group.Count() > 1).Select(group => $"{group.Key}x{group.Count()}");
+            result = $"{scenario}: status {status} attempt {job.Attempt} pin {job.PageSpaceJson} | segments " +
+                string.Join(' ', observations.Select(item => $"s{item.Geometry.SegmentIndex}@{item.Geometry.Top}+{item.Geometry.Height}" +
+                    $"{(item.Error is null ? "" : "!" + item.Error)}(frags {item.Value?.Fragments.Count ?? 0}, normalizedBox {item.Value?.Fragments.Count(f => f.NormalizedBbox is not null) ?? 0})")) +
+                $" | crops {string.Join(',', heights.OrderBy(item => item.Key).Select(item => $"{item.Key}={item.Value}"))}" +
+                $" | lines {lines.Length} [{string.Join("; ", lines.Select(row => $"{row.RawText}={row.PrintedAmount}"))}] printedSum {lines.Sum(row => row.PrintedAmount ?? 0)}" +
+                $" countedComponents {counted} dup [{string.Join(',', duplicates)}] flags [{string.Join(',', flags)}]" +
+                $" | truth 3 lines, 6.50";
+        }
+        catch (Exception exception)
+        {
+            result = $"{scenario}: EXCEPTION {exception.GetType().Name}: {exception.Message}";
+        }
+        finally
+        {
+            SetEnabled(options, original);
+            fixtures.Remove(workspace);
+        }
+        lock (Out) File.AppendAllText(Out, result + "\n");
+    }
+
+    private static void SetEnabled(ReceiptNormalizationOptions options, bool value)
+        => typeof(ReceiptNormalizationOptions).GetField("<Enabled>k__BackingField", BindingFlags.NonPublic | BindingFlags.Instance)!
+            .SetValue(options, value);
+
+    /// <summary>Segment-relative boxes of the three printed lines; the overlap line sits 64 px above the end of s0 (128 px overlap).</summary>
+    private static AiReceiptWireExtraction Layout(string segment, int height, ConcurrentDictionary<string, int> heights)
+    {
+        var fragments = new List<AiReceiptWireFragment>();
+        var lines = new List<AiReceiptWireLine>();
+        void Add(string text, string amount, decimal top)
+        {
+            var id = $"f{fragments.Count}";
+            fragments.Add(new AiReceiptWireFragment(id, 0, segment, fragments.Count, text,
+                new AiBoundingBox(0.1m, top / height, 0.7m, 40m / height)));
+            lines.Add(new AiReceiptWireLine(lines.Count + 1, text, "Product", null, "Unknown", null, null, "Unknown", amount, null, null, 0, [id]));
+        }
+        if (segment == "p0-s0")
+        {
+            Add("ITEM A 1,00", "1.00", 200);
+            Add("ITEM OVERLAP 2,50", "2.50", height - 64 - 20);
+        }
+        else
+        {
+            Add("ITEM OVERLAP 2,50", "2.50", 64 - 20);
+            Add("ITEM B 3,00", "3.00", Math.Min(height - 60, 400));
+        }
+        return new(new AiReceiptWireMerchant(null, null, null, null, null, []),
+            new AiReceiptWireDocument(null, null, null, null, null, null, null, new(null, null)), new AiReceiptCoverage([0], false),
+            fragments, lines, [], [], []);
+    }
+
+    private static byte[] Photo(int seed)
+    {
+        using var scene = SyntheticReceiptPhoto.Render(800, 2400, [(180, -50), (560, -15), (535, 2450), (215, 2425)],
+            SyntheticReceiptPhoto.Wood, seed: seed);
+        using var encoded = scene.Bitmap.Encode(SKEncodedImageFormat.Jpeg, 92);
+        return encoded.ToArray();
+    }
+
+    private static string Hash(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    private AsyncServiceScope Scoped(Guid workspace)
+    {
+        var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<WorkspaceScope>().Bind(workspace);
+        return scope;
+    }
+
+    private async Task<ProcessingJobStatus> WaitAsync(Guid workspace, Guid jobId)
+    {
+        await using var scope = Scoped(workspace);
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        while (true)
+        {
+            var observed = await db.ProcessingJobs.AsNoTracking().Where(row => row.Id == jobId).Select(row => row.Status).SingleAsync(deadline.Token);
+            if (observed is ProcessingJobStatus.Succeeded or ProcessingJobStatus.Failed or ProcessingJobStatus.Cancelled) return observed;
+            await Task.Delay(75, deadline.Token);
+        }
+    }
+
+    private static async Task<(Guid ReceiptId, Guid DraftId, Guid JobId)> StartAsync(HttpClient client, string token, byte[] image)
+    {
+        using var create = await ReceiptStorageTests.CreateAsync(client, token, Guid.NewGuid().ToString("N"));
+        var location = create.Headers.Location!.OriginalString;
+        using var put = await ReceiptStorageTests.PutAsync(client, location, image, token);
+        Assert.Equal(HttpStatusCode.NoContent, put.StatusCode);
+        using var request = new HttpRequestMessage(HttpMethod.Post, location + "/complete")
+        {
+            Content = JsonContent.Create(new { mode = "Ai", pageHashes = new[] { Hash(image) } })
+        };
+        request.Headers.Add("X-CSRF-TOKEN", token);
+        request.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString("N"));
+        request.Headers.Add("If-Match", "\"2\"");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return (body.RootElement.GetProperty("receiptId").GetGuid(), body.RootElement.GetProperty("draftId").GetGuid(),
+            body.RootElement.GetProperty("jobId").GetGuid());
+    }
+
+    private sealed class WireBox : System.Text.Json.Serialization.JsonConverter<AiBoundingBox>
+    {
+        public override AiBoundingBox Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => throw new NotSupportedException();
+
+        public override void Write(Utf8JsonWriter writer, AiBoundingBox value, JsonSerializerOptions options)
+        {
+            writer.WriteStartArray();
+            foreach (var corner in new[] { value.X, value.Y, value.X + value.Width, value.Y + value.Height })
+                writer.WriteNumberValue((int)Math.Round(corner * 1000m, MidpointRounding.AwayFromZero));
+            writer.WriteEndArray();
+        }
+    }
+}

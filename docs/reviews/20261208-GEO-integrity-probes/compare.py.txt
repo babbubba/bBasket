@@ -1,0 +1,22 @@
+import re,sys
+S=sys.argv[1]
+def summ(l):
+    m=re.search(r'lines (\S+) V(\d+) U(\d+) C(\d+) N\d+ lost (\d+) dup (\d+) wrong (\d+) FALSEV (\d+) extra (\d+); declared (\S+) ledger (\S+) due (\S+) coverage (\S+) anomalies \[([^\]]*)\] warnings \[([^\]]*)\]',l)
+    notes=re.search(r' :: (.*?) \| boxes',l)
+    box=re.search(r'boxes checked (\d+) ownCentreOutside (\d+) coverOtherRowCentre (\d+) \(max (\d+)\) medianHeight/band (\S+) max (\S+)',l)
+    space=re.search(r'\[(derivative|normalized)',l).group(1)
+    return m.groups(), (notes.group(1) if notes else ''), box.groups(), space
+base={}
+for l in open(f"{S}/geo-base.txt"):
+    base[l.split(' [')[0]]=l
+cand={}; forced={}
+for l in open(f"{S}/geo-cand.txt"):
+    if l.startswith('  forced-derivative: '):
+        x=l[len('  forced-derivative: '):]; forced[x.split(' [')[0]]=x
+    else: cand[l.split(' [')[0]]=l
+print("case | space | base: lines V/U/C lost dup FALSEV ledger cov | cand: ... | ownCentreOutside(base/cand) coverOther(base/cand) medH(base/cand)")
+for name in sorted(base):
+    b=summ(base[name]); c=summ(cand[name]); f=summ(forced[name])
+    same_forced = (b[0]==f[0] and b[1]==f[1])
+    def s(x): g=x[0]; return f"{g[0]} V{g[1]}/U{g[2]}/C{g[3]} lost{g[4]} dup{g[5]} wrong{g[6]} FV{g[7]} {g[10]} {g[12]} due{g[11]}"
+    print(f"{name} | {c[3]} | {s(b)} | {s(c)} | {b[2][1]}/{c[2][1]} {b[2][2]}/{c[2][2]} {b[2][4]}/{c[2][4]} | forcedEqBase={same_forced}")

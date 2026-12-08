@@ -1,3 +1,4 @@
+#pragma warning disable xUnit1031
 using System.Globalization;
 using System.Text;
 using bBasket.Infrastructure.Ai;
@@ -231,6 +232,29 @@ public sealed class RecordedCasesProbe
         Attest("E7b unrefined", new AiReceiptLayout([.. descriptions, .. amounts], false), texts.Length, priced);
     }
 
+    [Theory]
+    [InlineData(0.8)]
+    [InlineData(1.0)]
+    [InlineData(1.1)]
+    [InlineData(-1.1)]
+    public void E7c_description_region_shifted_a_full_pitch_attests_neighbour_amount(double shiftPitches)
+    {
+        // Added 2026-12-08: E2/E3/E4 show the CURRENT refiner still snaps regions shifted by ~1 pitch onto the wrong rows (Refined).
+        // Does that reach a false Verified when descriptions and prices are separate cells? 10 printed rows (row 0 header-like at
+        // top, 8 articles, a total row); the description column (8 lines) is drawn shiftPitches too low; prices are exact.
+        var rows = Uniform(10);
+        var texts = Enumerable.Range(1, 8).Select(index => $"DESC {index}").ToArray();
+        var top = 188 + 24 + shiftPitches * 24;
+        var descriptions = Split(top, top + 8 * 24, texts).Select(line => line with { Bbox = line.Bbox! with { Width = 0.4m } }).ToArray();
+        int[] priced = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+        var amounts = priced.Select(index => new AiLayoutLine($"1,{index}0",
+            new AiBoundingBox(0.74m, (decimal)((rows[index].Center - 8) / 900), 0.11m, 16m / 900))).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(rows), new AiReceiptLayout([.. descriptions, .. amounts], false));
+        Log($"E7c shift {shiftPitches}: truth DESC k on row k (k=1..8), amount 1,k0 on row k");
+        Log("E7c got  :" + Describe(result, rows));
+        Attest($"E7c shift {shiftPitches}", result, texts.Length, priced);
+    }
+
     [Fact]
     public void E4b_overlapping_regions_claim_the_same_printed_row()
     {
@@ -334,15 +358,28 @@ public sealed class RecordedCasesProbe
         var failures = new List<string>();
         decimal[] values = [-5m, -0.5m, 0m, 0.0001m, 0.001m, 0.5m, 0.999m, 1m, 1.5m, 50m, 1000000m, 0.000001m];
         var random = new Random(7);
+        var slow = 0;
         for (var round = 0; round < 1500; round++)
         {
             decimal V() => values[random.Next(values.Length)];
             var count = random.Next(1, 5);
             var (x, y, w, h) = (V(), V(), V(), V());
             var lines = Enumerable.Range(0, count).Select(i => new AiLayoutLine($"A {i} 1,00", new AiBoundingBox(x, y + h * i, w, h), AiBoxQuality.Estimated)).ToArray();
-            try { ReceiptBoxRefiner.Refine(image, new AiReceiptLayout(lines, false)); }
-            catch (Exception exception) { failures.Add($"{x} {y} {w} {h} x{count}: {exception.GetType().Name}"); }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var work = Task.Run(() => ReceiptBoxRefiner.Refine(image, new AiReceiptLayout(lines, false)));
+            try
+            {
+                if (!work.Wait(TimeSpan.FromSeconds(10)))
+                {
+                    Log($"F2b SLOW (>10 s, abandoned) round {round}: x={x} y={y} w={w} h={h} lines={count}");
+                    slow++;
+                    if (slow >= 3) break;
+                    continue;
+                }
+            }
+            catch (AggregateException exception) { failures.Add($"{x} {y} {w} {h} x{count}: {exception.InnerException?.GetType().Name}"); }
+            if (watch.ElapsedMilliseconds > 1000) Log($"F2b took {watch.ElapsedMilliseconds} ms round {round}: x={x} y={y} w={w} h={h} lines={count}");
         }
-        Log("F2b failures (Refine(byte[])): " + failures.Count + " " + string.Join(" | ", failures.Distinct().Take(5)));
+        Log("F2b failures (Refine(byte[])): " + failures.Count + " slow " + slow + " " + string.Join(" | ", failures.Distinct().Take(5)));
     }
 }

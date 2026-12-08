@@ -54,3 +54,17 @@ Poi, nell'ordine:
 - Ogni caso della review diventa un test di regressione.
 - Resta vero il vincolo di costo di ADR-37 §10: `tiles(w, h, MaxAspect·P/w) ≤ tiles(P, h, MaxAspect)`.
 - Suite completa con PostgreSQL e smoke Compose verdi: condizione necessaria, non sufficiente.
+- I casi E1–E10, E5* ed E7c sono test in CI e discriminano: il caso falso deve fallire sul codice rifiutato (`201b5f6`).
+- La matrice differenziale della [review del 2026-12-08](../reviews/20261208-GEO-consolidated-amount-integrity.md) (inclinazione ±3°, keystone, jitter, celle separate, interprete che prende la riga vicina) non peggiora, su pagina normalizzata e non.
+- Un solo proprietario per riga stampata; `Refined` solo con evidenza fisica su entrambi i lati.
+
+## 3. Residui di integrità degli importi (GEO-INT)
+
+R1, R2, R3 e F2b sono già nel codice precedente a GEO (quindi nella demo attuale); W1 è introdotto dalla normalizzazione. Ordine proposto, per rischio:
+
+1. **R3:** il raffinatore conferma come `Refined` una colonna di descrizioni disegnata 0,8–1,1 righe fuori posto; con i prezzi in celle separate approva l'importo della riga vicina. Vale anche sulla pagina normalizzata.
+2. **R1 / R2:** foto ravvicinate non normalizzabili: importo della riga vicina `Verified` a circa −3°; riga nella sovrapposizione contata due volte, segnalata solo dal confronto col totale.
+3. **W1:** un segmento di solo piè di pagina non deve marcare incompleta una ricevuta che quadra (6 casi su 60, importi invariati).
+4. **F2b:** limite di dimensione o tempo in `ReceiptBoxRefiner`; oggi l'input non è raggiungibile dal provider.
+
+R1–R3 si sovrappongono a S1–S3 di G1/G2: conviene trattarli insieme. Non provato: rielaborazione della stessa ricevuta con due job distinti dopo un cambio di normalizzazione; comportamento di un modello reale.
