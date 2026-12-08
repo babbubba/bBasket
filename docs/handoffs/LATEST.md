@@ -1,4 +1,35 @@
-# Ultimo checkpoint — OR12 chiuso: reasoning per specialista, prova Qwen3.8 Flash, pagamento conservato
+# Ultimo checkpoint — GEO messo al sicuro su GitHub; `origin/dev` ancora a prima di GEO (2026-12-08)
+
+**Stato Git** ([handoff](20261208-GEO-recovery-coordinator.md)):
+
+- `origin/dev` = `bcaa78d` (contratti GEO-UX), invariato. `main` = `948cf78` (v0.1.0-beta.3).
+- `feature/geo-checkpoint-20261208`: tutto il `dev` locale di bStation (`201b5f6`, GEO-G0/G3/G4/G4b/G4c/G5/UX e G1/G2) più questo checkpoint.
+- `feature/geo-rows-fix` (`b43500a`): correzione G1/G2 interrotta, **WIP non verificato**, più le sonde delle review in `docs/reviews/20261207-GEO-probes/`.
+- `fix/geo-g1g2-rollback` (`e75d517`): candidato che toglie allineamento e unione di G1/G2 e tiene il rilevatore di righe usato da G5. Non unito.
+
+**Verificato il 2026-12-08 su `201b5f6`:** build Release `-warnaserror` ok; suite con PostgreSQL 1342/1342; frontend lint, typecheck, api:check, build ok; npm audit (soglia high) e restore NuGet bloccato ok; gitleaks ok; smoke Compose HTTPS PASS (prima esecuzione su bStation, con tag immagine separati: la demo non è stata toccata).
+
+**Non a posto:**
+
+- **G1/G2:** i casi della [review di integrità](../reviews/20261207-GEO-G1-G2-integrity-review.md) si riproducono sul codice attuale, compresi importi `Verified` sulla riga vicina.
+- **WIP G1/G2:** unito a `dev` compila ma ha 8 test falliti su 1382; non tocca `ReceiptExtractionTiles` (B4, S4, S6 non iniziati).
+- **Revert di G1/G2:** il revert completo del merge `92f774e` non compila (G5 usa `PrintedRowModel`). Quello parziale passa 1308/1308.
+- **G4c:** la ri-verifica di sicurezza indipendente si è fermata sul limite d'uso, senza esito.
+- **Demo `bbasket_dev`:** esegue ancora la build precedente a GEO. Nessuna parte di GEO è stata provata dal vivo.
+
+**Prossimi passi, in ordine:**
+
+1. Decidere come portare GEO su `origin/dev`. Raccomandato: unire `fix/geo-g1g2-rollback` e questo checkpoint in `dev`, push, CI verde.
+2. Ri-verifica di sicurezza di G4c (sonda salvata); poi chiudere G4 e G5.
+3. Ridistribuire la demo (previa autorizzazione e dump): due migrazioni additive, `GeoPageGeometry` e `GeoPageSpacePin`; normalizzazione attiva di default. Collaudo su scontrini reali di revisione compatta, sconti collegati e immagine normalizzata.
+4. Rifare G1/G2 su un branch da `dev`, partendo dal WIP: 8 test, B4/S4/S6, sonde, nuova review di integrità.
+5. Backlog: UX-CR1, EV-TOT1, CAT-N1. Bloccati invariati: G6/T03/T35 (telefono), OR-G2–G4 e OR08 (chiave e autorizzazione).
+
+**Fuori da Git, solo su bStation:** database, blob e key ring della demo, `~/.local/share/bbasket/` (backup ed evidenze private, restore mai provato), ref `refs/checkpoints/recovery-20261201/*`.
+
+---
+
+# Checkpoint precedente — OR12 chiuso: reasoning per specialista, prova Qwen3.8 Flash, pagamento conservato
 
 **OR12 (2026-12-07, su `dev` `87cad9f`, pushato; demo aggiornata):** corretta la regressione della revisione AI 6 ([report](../evidence/20261207-OR-extractor-regression.md)). Causa: su OpenRouter il ragionamento di `qwen/qwen3.8-flash` era attivo di default e consumava tutti i 4096 token del contratto. Interventi P1–P7 approvati:
 
