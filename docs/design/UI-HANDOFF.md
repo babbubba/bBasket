@@ -1,5 +1,33 @@
 # UI handoff — chiusura controllata
 
+## Sessione dell'8 dicembre 2026 — riverifica sull'albero corrente
+
+**Premessa: il lavoro richiesto era gia' fatto.** Il prompt di questa sessione indicava `dev` `fca6673d`, `feature/ui-redesign` `313a7e3` e `feature/x3-review-catalog` `ebc4691`. Verificato su `origin`: i due rami di feature non esistono piu', entrambi integrati; `dev` e' a `bcaa78d`, circa cinquanta commit oltre il merge del redesign `2229267` del 2 dicembre. UI01–UI10 erano gia' chiusi o in REVIEW per motivi che non dipendono dal codice. Non c'era quindi nessuna riconciliazione UI/X2/X3 da fare: la sessione e' servita a riverificare l'albero corrente e a chiudere i residui ancora aperti.
+
+**Cosa era davvero scoperto.** Fra `2229267` e `bcaa78d` sono arrivate circa 22 000 righe di frontend nuovo — rilegatura e proposta del punto vendita, filtro per insegna, spesa per punto vendita, stati di estrazione fallita — mai passate da una verifica visiva. Il controllo statico dei file nuovi non trova colori cablati, gradienti ne' serif: usano i token del design system.
+
+**Gate statici su `bcaa78d`.** `npm run lint` (con `routes:check`), `npm run typecheck`, `npm run api:check`, `npm run build`: tutti exit 0.
+
+**Ambiente di collaudo.** Stack isolato `bbasket-ui-5db8e0205f6c` su `https://localhost:58721`, worktree `bBasket-ui-close`, branch `docs/ui-close-20261208` da `origin/dev`. Avviato con `Start-UiStack.ps1 -Port 58721 -ApiBaseImage ghcr.io/babbubba/bbasket-api:0.1.0-beta.2 -BuiltFrontendPath src/frontend/dist/bbasket/browser`. L'immagine API e' stata scelta dopo aver confrontato le operazioni OpenAPI fra `c8cd245` (beta.2) e `bcaa78d`: 124 contro 127, nessuna rimossa, tre aggiunte (`GET /receipts/{id}/reprocess-preview`, `POST /admin/ai/models/verify-contract`, `POST …/lines/{id}/amount-attestation`). Le schermate catturate non le usano; chi dovra' verificarle avra' bisogno di un'immagine API ricostruita da `dev`. AI fake, fixture sintetiche, due account con capability distinte. Stato in `%LOCALAPPDATA%\bBasket\private\ui-redesign\stacks\87bb7d526b8b\stack.json`.
+
+**Esiti.** `seed-ui-data.mjs` exit 0. `capture-ui-shots.mjs`: prima esecuzione **120/140 con exit 1**, dopo le correzioni **140/140 con exit 0**, nessuna eccedenza orizzontale in nessuna delle 140 catture (1440×900, 1920×1080, 768×1024, 390×844, 375×812, chiaro e scuro). Screenshot sintetici in `…\87bb7d526b8b\bbasket-ui-5db8e0205f6c\shots\2026-12-08T18-50-17-505Z`.
+
+**Difetti trovati e corretti**, con il dettaglio in [UI-TASKBOARD](UI-TASKBOARD.md):
+
+- **Lo smoke era cieco sui due ambiti di «Prezzi».** I passi `acquisti` e `mercato` attendevano intestazioni che la pagina non ha piu' dopo X4, e `open()` pretendeva che l'URL finale coincidesse con quello richiesto — impossibile per due rotte di redirect. Venti catture su centoquaranta fallivano e i due ambiti non venivano mai guardati. Corretti i passi e `open()`.
+- **Etichetta del risultato di ricerca troncata** proprio dove porta la disambiguazione fra famiglie omonime, perche' la select stava in una colonna da 10,5 rem. La select dei risultati occupa ora l'intera riga, come «Serie confrontabile» nell'ambito personale.
+- **«Famiglia di prodotto» troncato** nella select «Cerca per»: il campo occupa due colonne da 64 rem in su.
+
+**UI02 chiuso.** Rasterizzazione del monogramma a 16/24/28/32/48 px, ingrandita 8x, nei due temi. La variante a tre fessure e' pulita da 24 px in su e leggibile ai 28 px dell'header; a 16 px le fessure si impastano. Le varianti a due fessure (`favicon.svg`, `monogram-micro.svg`) reggono anche a 16 px, e `favicon.svg` e' gia' quella usata per l'icona della scheda. Nessun difetto da correggere. `monogram-micro.svg` non e' referenziato da nessuna parte.
+
+**Lasciato a GEO-UX di proposito.** Il verde dei riquadri in `receipts.css` contraddice «niente pannelli verdi» del design system, ma il [piano GEO-UX](../execution/GEO-UX-PLAN.md) §2 — approvato il 7 dicembre, con contratti congelati — ha gia' deciso che va rimosso o riallineato insieme alla geometria dei riquadri. Stessa ragione per `#9a3412` cablato nei bordi dei riquadri di `receipt-detail.css` e per il footer sticky che copre l'ultima riga delle anomalie a 375 px. Entrare in quei file ora significherebbe anticipare un piano approvato e creare conflitti con la sua sessione.
+
+**Risorse.** All'avvio 1,3 GiB liberi su 31,3 GiB e sette container di un altro progetto in esecuzione; nessuno e' stato fermato. Build sull'host, stack e browser serializzati; lo stack e' stato fermato subito dopo le catture (`Stop-UiStack.ps1` exit 0, volumi conservati). Il worktree principale contiene il WIP EV07 non committato di un'altra sessione, non toccato.
+
+**Non fatto.** Smoke di salvataggio, conferma, rettifica e annullamento: le catture coprono navigazione, revisione, prezzi, catalogo, curatela e autorizzazioni, non il ciclo completo di mutazione. Installazione PWA standalone, avvio da launcher e verifica su Android: nessuna pipeline nativa, resta UI09 in REVIEW. Aggiornamento della demo `bbasket-personal`: non eseguito, perche' il frontend di `dev` chiama tre endpoint che l'API installata non espone, quindi la sostituzione della sola immagine web non sarebbe compatibile e servirebbe una preview completa. UI-G1 resta sospeso all'accettazione visiva del committente.
+
+---
+
 ## Sessione del 2 dicembre 2026 — riconciliazione e collaudo visivo
 
 Stato di partenza verificato: `origin/dev` `cb3b652` contiene gia' X2 e X3 per intero (`feature/x2-payments`, `feature/x2-acquisition-fixes`, `feature/x3-review-catalog` e `feature/x3-proposals-review` risultano antenati di `dev`). Restava fuori il solo `feature/ui-redesign` `313a7e3`, 8 commit avanti e 40 indietro. Gli HEAD indicati nel prompt della sessione erano superati.

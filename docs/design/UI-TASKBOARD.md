@@ -1,16 +1,16 @@
 # UI taskboard — indipendente dal parser
 
-Owner unico coordinatore UI. Aggiornato il 2 dicembre 2026. X2 e X3 sono gia' integrati in `dev` (`cb3b652`). Il ramo UI e' stato riconciliato su `dev` nel worktree `bBasket-ui-integration`, branch `feature/ui-redesign-integ`. [Evidenze e ripresa](UI-HANDOFF.md).
+Owner unico coordinatore UI. Aggiornato l'8 dicembre 2026. X2 e X3 sono gia' integrati in `dev` (`cb3b652`); il redesign e' integrato dal merge `2229267` del 2 dicembre, e i rami `feature/ui-redesign` e `feature/x3-review-catalog` non esistono piu' su `origin`. [Evidenze e ripresa](UI-HANDOFF.md).
 
 | ID | Stato | Note |
 |---|---|---|
 | UI01 | DONE | Inter 4.1 + OFL, palette e contrasti. Resa verificata in browser su 5 viewport e due temi. |
-| UI02 | REVIEW | Tavola light/dark e asset SVG/PNG/ICO. Monogramma verificato alle dimensioni di login e header; taglie 16/24/32 px non ispezionate singolarmente. |
+| UI02 | DONE | Tavola light/dark e asset SVG/PNG/ICO. Monogramma ispezionato a 16/24/28/32/48 px nei due temi (rasterizzazione ingrandita 8x): leggibile da 24 px in su; a 16 px tengono solo le varianti a due fessure, ed e' quella che l'app usa come favicon. Vedi sotto. |
 | UI03 | DONE | Shell desktop/tablet/mobile, sidebar, bottom nav, Account e tema verificati in browser. |
 | UI04 | DONE | Componenti `shared/ui` adottati nelle schermate catturate. |
 | UI05 | DONE | Panoramica, scontrini e acquisizione verificate in browser. |
 | UI06 | DONE | Editor riconciliato con la semantica X3. Split view, quadratura sticky, quattro schede, foto mobile e azioni verificate a 1440/1920/768/390/375 in chiaro e scuro. |
-| UI07 | DONE | Spesa, storico e mercato. Il mercato era bloccato: difetto corretto, vedi sotto. |
+| UI07 | DONE | Spesa, storico e mercato. Riverificati l'8 dicembre sull'albero corrente: i due ambiti di «Prezzi» erano fuori dallo smoke da settimane, vedi sotto. |
 | UI08 | DONE | Catalogo, proposte, nutrizione, curatela, admin AI, login e impostazioni catturate senza eccedenza orizzontale. |
 | UI09 | REVIEW | Fallback shell per le route client integrata (`ngsw-config.json`). Installazione PWA standalone e launcher Android non provati. |
 | UI10 | DONE | Smoke sintetico allineato: 140/140 catture PASS, exit 0, nessuna eccedenza orizzontale. |
@@ -27,5 +27,21 @@ Owner unico coordinatore UI. Aggiornato il 2 dicembre 2026. X2 e X3 sono gia' in
 | Mercato bloccato: la ricerca restituiva due famiglie con etichetta identica, nessuna selezione automatica e «Mostra prezzi» sempre disabilitato | `market.ts` | Etichette ambigue distinte con base di confronto, stato o prefisso id; la selezione passa da `changeProduct` |
 | Smoke del mercato dipendente dalla selezione automatica del risultato unico | `capture-ui-shots.mjs` | Il passo seleziona esplicitamente il primo risultato |
 | `paymentKinds` dichiarato due volte dall'auto-merge | `receipt-detail.ts` | Tenuta la mappa X2 piu' ricca |
+
+## Sessione dell'8 dicembre 2026 — riverifica sull'albero corrente
+
+`origin/dev` `bcaa78d`. Dal merge del redesign (`2229267`) sono arrivati circa 22 000 righe di frontend nuovo (rilegatura del punto vendita, filtri insegna, spesa per punto vendita, stati di estrazione fallita) mai passate da una verifica visiva. Controllo statico dei file nuovi: nessun colore cablato, nessun gradiente, nessun serif; usano i token del design system.
+
+| Difetto | Dove | Correzione |
+|---|---|---|
+| Lo smoke falliva 20/140: i passi `acquisti` e `mercato` attendevano intestazioni («Storico degli acquisti», «Prezzi osservati») che la pagina «Prezzi» non ha piu' dopo X4, e `open()` pretendeva che l'URL finale fosse quello richiesto, impossibile per due rotte di redirect. I due ambiti dei prezzi erano quindi fuori dalla cattura | `capture-ui-shots.mjs` | `open()` accetta la rotta attesa dopo le guardie; i passi riconoscono l'ambito dai propri filtri e la ricerca di mercato usa `bb-product-search` (tipo «Famiglia di prodotto», pulsante «Cerca nel catalogo», select «Risultati») |
+| Etichetta del risultato di ricerca troncata a meta' («Pomodori pelati · #4ab4…») proprio dove porta la disambiguazione fra famiglie omonime, perche' la select stava in una colonna da 10,5 rem | `product-search.ts` | La select dei risultati occupa l'intera riga, come «Serie confrontabile» nell'ambito personale |
+| «Famiglia di prodotto» troncato nella select «Cerca per» | `product-search.ts` | Il campo occupa due colonne da 64 rem in su |
+
+**Monogramma alle taglie piccole (UI02).** Rasterizzazione delle sorgenti a 16/24/28/32/48 px, ingrandita 8x, nei due temi. `monogram.svg` (tre fessure, tratto 5) e' pulito da 24 px in su e leggibile ai 28 px dell'header; a 16 px le tre fessure si impastano in entrambi i temi. `favicon.svg` e `monogram-micro.svg` (due fessure, tratto 8) restano distinti anche a 16 px. L'app non scende mai sotto i 28 px con la variante a tre fessure e usa `favicon.svg` per l'icona della scheda, quindi non c'e' difetto da correggere. `monogram-micro.svg` non e' referenziato da nessuna parte: resta disponibile se servira' una taglia piu' piccola.
+
+**Non toccato di proposito.** Il verde dei riquadri in `receipts.css` (`#227240`, `#1f7338`) contraddice «niente pannelli verdi» del design system, e il [piano GEO-UX](../execution/GEO-UX-PLAN.md) §2 — approvato e con contratti congelati — ha gia' deciso che «va rimosso o riallineato» insieme alla geometria dei riquadri. Stessa ragione per `#9a3412` cablato nei bordi dei riquadri di `receipt-detail.css` e per il footer sticky che copre l'ultima riga delle anomalie a 375 px: sono dentro il perimetro GEO-UX, non di questa sessione.
+
+**Pulsanti pieni in tema scuro.** Restano arancione scuro con testo bianco invece dell'arancione chiaro della tavola: e' la scelta documentata in `styles.css` (5,2:1 misurato), non un difetto.
 
 Il completamento dei task richiede le evidenze applicabili. UI-G1 resta sospeso.

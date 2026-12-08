@@ -21,7 +21,7 @@ const catalogStatuses: Record<string, string> = {
   template: `
     <div class="product-search" role="search" [attr.aria-label]="label()">
       @if (allowFamily()) {
-        <label class="field">Cerca per
+        <label class="field kind-field">Cerca per
           <select #type [value]="kind()" (change)="changeKind(type.value)">
             <option value="product">Prodotto specifico</option>
             <option value="family">Famiglia di prodotto</option>
@@ -40,7 +40,7 @@ const catalogStatuses: Record<string, string> = {
       <p class="product-search-note muted" role="status">Nessun prodotto verificato trovato. Prova con un altro nome.</p>
     }
     @if (choices().length) {
-      <label class="field">Risultati
+      <label class="field results-field">Risultati
         <select #pick [value]="selected()" (change)="choose(pick.value)">
           <option value="">Scegli un risultato</option>
           @for (row of choices(); track row.id) { <option [value]="row.id" [selected]="row.id === selected()">{{ row.label }}</option> }
@@ -54,9 +54,13 @@ const catalogStatuses: Record<string, string> = {
     .product-search .field { margin: 0; font-weight: 600; min-width: 0; }
     .product-search .field input, .product-search .field select, .field select { font-weight: 400; min-width: 0; }
     .product-search-note { grid-column: 1 / -1; margin: 0; }
+    /* L'etichetta del risultato porta la disambiguazione (base di confronto, stato, prefisso id):
+       su una colonna sola verrebbe troncata proprio dove distingue due omonimi. */
+    .results-field { grid-column: 1 / -1; }
     .field { margin: 0; font-weight: 600; min-width: 0; }
     .btn { justify-self: start; }
-    @media (min-width: 64rem) { .search-field { grid-column: span 2; } }
+    /* «Famiglia di prodotto» non entra in una colonna sola della griglia dei filtri. */
+    @media (min-width: 64rem) { .search-field, .kind-field { grid-column: span 2; } }
     @media (max-width: 47.99rem) { .btn { justify-self: stretch; } }
     @media (min-width: 23rem) and (max-width: 47.99rem) { .search-field, .btn { grid-column: 1 / -1; } }
   `,

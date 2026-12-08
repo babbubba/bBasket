@@ -8,12 +8,14 @@ const viewports = [
   { width: 390, height: 844 }, { width: 375, height: 812 },
 ];
 
-async function open(page, origin, path, heading) {
+// `settled` è la rotta attesa dopo le guardie: i percorsi legacy /acquisti e /mercato
+// sono redirect verso l'ambito corrispondente di /prezzi, quindi l'URL finale non è quello richiesto.
+async function open(page, origin, path, heading, settled = path) {
   const url = new URL(path, origin).href;
   const navigation = await page.goto(url, { waitUntil: 'domcontentloaded' });
   assert.equal(navigation?.status(), 200, 'UI route HTML');
   await page.getByRole('heading', { name: heading, exact: true }).first().waitFor();
-  assert.equal(page.url(), url, 'UI route after app guards');
+  assert.equal(page.url(), new URL(settled, origin).href, 'UI route after app guards');
 }
 
 async function waitForRender(page, theme) {
@@ -42,8 +44,8 @@ async function capture(stack, playwrightModule, baseline) {
     ['acquisisci', baseline ? '/' : '/?vista=acquisisci', baseline ? 'I miei scontrini' : 'Acquisisci scontrino'],
     ['revisione', detail, 'Quadratura'],
     ['spesa', '/spesa', 'La mia spesa'],
-    ['acquisti', '/acquisti', /^Storico (degli )?acquisti$/],
-    ['mercato', '/mercato', 'Prezzi osservati'],
+    ['acquisti', '/acquisti', 'Prezzi', '/prezzi?ambito=personali'],
+    ['mercato', '/mercato', 'Prezzi', '/prezzi?ambito=mercato'],
     ['catalogo', '/catalogo', /^(Catalogo|Prodotti)$/],
     ['nutrizione', '/nutrizione', 'Nutrizione'],
     ['proposte', '/proposte', /^((Le mie )?[Pp]roposte)$/],
@@ -119,9 +121,9 @@ async function capture(stack, playwrightModule, baseline) {
             continue;
           }
 
-          for (const [name, path, heading] of routes) {
+          for (const [name, path, heading, settled] of routes) {
             await record(name, async () => {
-              await open(page, stack.origin, path, heading);
+              await open(page, stack.origin, path, heading, settled);
               if (baseline && name === 'acquisisci') {
                 await page.getByRole('button', { name: 'Acquisisci foto', exact: true }).click();
                 await page.getByRole('heading', { name: 'Acquisisci scontrino', exact: true }).waitFor();
@@ -132,16 +134,22 @@ async function capture(stack, playwrightModule, baseline) {
                 await page.waitForFunction(() => Array.from(document.images)
                   .some(image => image.alt === 'Originale pagina 1' && image.complete && image.naturalWidth > 0));
               }
+              // Ambito «I miei prezzi»: l'intestazione «Prezzi» è comune ai due ambiti,
+              // quindi l'ambito si riconosce dai propri filtri.
+              if (name === 'acquisti') await page.locator('form[aria-label="Filtri dei miei prezzi"]').waitFor();
               if (name === 'mercato') {
-                await page.getByRole('searchbox', { name: 'Nome', exact: true }).fill(seed.merchandiseName);
-                await page.getByRole('button', { name: 'Cerca', exact: true }).click();
+                await page.locator('section[aria-label="Cerca un prodotto nel catalogo"]').waitFor();
+                // Il seed pubblica le osservazioni su una famiglia merceologica, non su un prodotto specifico.
+                await page.getByRole('combobox', { name: 'Cerca per', exact: true }).selectOption('family');
+                await page.getByRole('searchbox', { name: 'Nome del prodotto', exact: true }).fill(seed.merchandiseName);
+                await page.getByRole('button', { name: 'Cerca nel catalogo', exact: true }).click();
                 // Il nome cercato può corrispondere a più famiglie: scegli la prima voce reale
                 // invece di affidarsi alla selezione automatica del risultato unico.
-                const choice = page.locator('form[aria-label="Filtri osservazioni"] select').first();
+                const choice = page.getByRole('combobox', { name: 'Risultati', exact: true });
                 await choice.waitFor();
                 await choice.selectOption({ index: 1 });
                 await page.getByRole('button', { name: 'Mostra prezzi', exact: true }).click();
-                await page.getByRole('heading', { name: 'Osservazioni', exact: true }).waitFor();
+                await page.getByRole('heading', { name: 'Osservazioni condivise', exact: true }).waitFor();
               }
               if (name === 'catalogo') {
                 await page.getByRole('searchbox', { name: 'Nome o alias', exact: true }).fill(seed.productName);
