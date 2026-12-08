@@ -1,6 +1,6 @@
-# Ultimo checkpoint — PR #3 (GEO senza G1/G2) in bozza, manca la review di integrità (2026-12-08 sera)
+# Ultimo checkpoint — PR #3 (GEO senza G1/G2) in bozza, integrità approvata solo in parte (2026-12-08 sera)
 
-Branch `integration/geo-safe`, [PR #3](https://github.com/babbubba/bBasket/pull/3). Verifiche, sicurezza, backup e restore drill fatti; **integrità degli importi non ancora giudicata**, CI da leggere. [Handoff](20261208-GEO-consolidation-coordinator.md), [piano di deploy e G1/G2](../execution/GEO-NEXT-PLAN.md). Nessun merge né deploy.
+Branch `integration/geo-safe`, [PR #3](https://github.com/babbubba/bBasket/pull/3). Verifiche, sicurezza, backup e restore drill fatti; **integrità degli importi: MERGEABLE WITH RESIDUALS, parziale** (R1 e R2 preesistenti, W1 nuovo non economico), CI da leggere. [Handoff](20261208-GEO-consolidation-coordinator.md), [piano di deploy e G1/G2](../execution/GEO-NEXT-PLAN.md). Nessun merge né deploy.
 
 ---
 
