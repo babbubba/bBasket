@@ -1,0 +1,271 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using bBasket.Api.Tests.Extraction.AmountMatrix;
+using bBasket.Domain.Pricing;
+using bBasket.Domain.Receipts;
+using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Persistence;
+using bBasket.Infrastructure.Processing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using SkiaSharp;
+
+namespace bBasket.Api.Tests.IntegrityProbe;
+
+/// <summary>One differential case: receipt size, photograph, transcriber style, interpreter quirk, box noise.</summary>
+internal sealed record GeoCase(string Name, int Items, ProbeShot Shot, string Style, OracleQuirk Quirk = OracleQuirk.None,
+    double PriceShift = 0, string Mode = OracleModes.Both, double Jitter = 0);
+
+/// <summary>
+/// The page the extraction reads. Baseline (and candidate when the page is not normalized): the current derivative. Candidate with
+/// an Applied geometry: the normalized derivative, its segment plan, tile options and the mapping of every observation back to the
+/// derivative band (set by GeoProbeCandidate, which exists only in the candidate tree).
+/// </summary>
+internal sealed record ProbePage(string Space, byte[] Bytes, ReceiptImageData Data, IReadOnlyList<ReceiptSegmentGeometry> Segments,
+    Func<double, double, (double X, double Y)> FrameToPage, Func<byte[], ReceiptTranscriptionOptions> OptionsFor,
+    Func<ReceiptSegmentGeometry, ReceiptSegmentObservation, ReceiptSegmentObservation> Store, string Note);
+
+internal static class GeoProbePipeline
+{
+    /// <summary>Candidate hook (null in the baseline tree): the normalized page, or null when the stage would read the derivative.</summary>
+#pragma warning disable CS0649
+    internal static Func<byte[], ReceiptImage, (ProbePage? Page, string Note)>? Normalize;
+#pragma warning restore CS0649
+
+    private static readonly SemaphoreSlim Gate = new(1, 1);
+    private static string? connection;
+
+    private static async Task<string> DatabaseAsync()
+    {
+        await Gate.WaitAsync();
+        try
+        {
+            if (connection is not null) return connection;
+            var configured = Environment.GetEnvironmentVariable("BBASKET_TEST_POSTGRES")
+                ?? throw new InvalidOperationException("BBASKET_TEST_POSTGRES is required by the integrity probe.");
+            var builder = new Npgsql.NpgsqlConnectionStringBuilder(configured) { Database = "intrev_" + Guid.NewGuid().ToString("N")[..8] };
+            await using (var db = new BasketDbContext(Options(builder.ConnectionString))) await db.Database.MigrateAsync();
+            return connection = builder.ConnectionString;
+        }
+        finally { Gate.Release(); }
+    }
+
+    private static DbContextOptions<BasketDbContext> Options(string value)
+        => new DbContextOptionsBuilder<BasketDbContext>().UseNpgsql(value, postgres =>
+            postgres.SetPostgresVersion(18, 0).MigrationsHistoryTable("__ef_migrations_history", "public")).Options;
+
+    public static async Task<string> RunAsync(GeoCase item, bool forceDerivative = false)
+    {
+        var receipt = new ProbeReceipt(item.Items);
+        using var paper = receipt.RenderPaper();
+        var paperToFrame = item.Shot.PaperToFrame(ProbeReceipt.PaperWidth, receipt.PaperHeight);
+        var frame = item.Shot.Render(paper, paperToFrame);
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(frame));
+        var data = new ReceiptImageData(Guid.NewGuid(), Guid.NewGuid(), hash, hash, "image/jpeg", frame.Length, item.Shot.FrameWidth,
+            item.Shot.FrameHeight, 1, item.Shot.FrameWidth, item.Shot.FrameHeight);
+        var image = new ReceiptImage { PageIndex = 0, Data = data };
+        var options = ReceiptExtractionBudget.Default.Transcription;
+        var derivative = new ProbePage("derivative", frame, data, ReceiptExtractionTiles.Plan(image), (x, y) => (x, y), _ => options,
+            (_, observation) => observation, "");
+        var (normalized, note) = forceDerivative || Normalize is null ? (null, Normalize is null ? "no-normalizer(baseline)" : "forced-derivative")
+            : Normalize(frame, image);
+        var page = normalized ?? derivative with { Note = note };
+
+        var elements = receipt.Elements(item.Style);
+        var transcriber = new ProbeTranscriber(elements, (x, y) => { var f = paperToFrame.Map(x, y); return page.FrameToPage(f.X, f.Y); },
+            page.Data.DerivedWidth, item.PriceShift, item.Jitter);
+        var frameTranscriber = new ProbeTranscriber(elements, paperToFrame.Map, data.DerivedWidth, 0);
+        var fake = new FakeAiProvider();
+        var harness = new AiHarness(fake, NullLogger<AiHarness>.Instance);
+        var transcriberPin = new AiModelPin(AiSpecialist.ReceiptTranscriber, AiProviderKind.OpenRouter, "probe/cloud-vlm", "probe/cloud-vlm", true,
+            AiContracts.VersionFor(AiSpecialist.ReceiptTranscriber, AiProviderKind.OpenRouter));
+        var extractorPin = new AiModelPin(AiSpecialist.ReceiptExtractor, AiProviderKind.OpenRouter, "probe/interpreter", "probe/interpreter", true,
+            AiContracts.Receipt.Version);
+        var contract = ReceiptTranscriberContract.For(transcriberPin.Provider);
+        fake.Script(AiSpecialist.ReceiptTranscriber, (_, _) => Task.FromResult(new AiProviderResult(transcriber.Answer(), null)));
+        fake.Script(AiSpecialist.ReceiptExtractor, (request, _) =>
+            Task.FromResult(new AiProviderResult(OracleInterpreter.Answer(request.Input.Text, receipt.Truth, item.Mode, item.Quirk).Json, null)));
+
+        var observations = new List<ReceiptSegmentObservation>();
+        var tilesPerSegment = new List<int>();
+        foreach (var geometry in page.Segments)
+        {
+            var bytes = ReceiptExtractionTiles.Crop(page.Bytes, page.Data, geometry);
+            var segmentOptions = page.OptionsFor(bytes);
+            var bands = segmentOptions.Plan(page.Data.DerivedWidth, geometry.Height);
+            transcriber.Tiles.AddRange(bands.Select(band => (geometry.Top + band.Top, band.Height)));
+            tilesPerSegment.Add(bands.Count);
+            var layout = await ReceiptTranscription.ReadAsync(new AiImage(bytes, "image/jpeg"), segmentOptions,
+                (tile, token) => harness.RunAsync(contract, transcriberPin, Guid.NewGuid(), new AiInput("", [tile]), token), CancellationToken.None);
+            if (layout.Value is null) { observations.Add(new(geometry, null, layout.Failure?.Code.ToString())); continue; }
+            var provenance = new AiEvidenceProvenance(contract.Version, transcriberPin.Provider.ToString(), TileCount: layout.Value.TileCount);
+            var evidence = ReceiptReferenceAssembler.Prepare(layout.Value, provenance)!;
+            var prompt = HarnessReceiptExtractor.InterpreterPrompt(evidence, AiContracts.Receipt)!;
+            var roles = await harness.RunAsync(AiContracts.Receipt, extractorPin, Guid.NewGuid(), new AiInput(prompt, []), CancellationToken.None);
+            if (roles.Value is null) { observations.Add(new(geometry, null, roles.Failure?.Code.ToString())); continue; }
+            var value = ReceiptExtractionWireMapper.ToCheckpoint(ReceiptReferenceAssembler.Assemble(evidence, roles.Value, geometry));
+            var complete = !value.Coverage.Incomplete && value.Coverage.Pages.Contains(geometry.PageIndex) && value.Fragments.Count > 0;
+            observations.Add(page.Store(geometry, new ReceiptSegmentObservation(geometry, value, complete ? null : "IncompleteCoverage")));
+        }
+        var output = new ReceiptExtractionOutput(observations, observations.Count > 0 && observations.All(o => o.Error is null));
+        var report = await MapAsync(receipt, output);
+        var boxes = BoxCheck(receipt, elements, frameTranscriber, output, data);
+        var segmentNotes = string.Join(" ", output.Segments.Select(o => $"s{o.Geometry.SegmentIndex}@{o.Geometry.Top}+{o.Geometry.Height}" +
+            $"{(o.Error is null ? "" : "!" + o.Error)}{(o.Value is { } v ? $"(frags {v.Fragments.Count} w[{string.Join(',', v.Warnings)}] inc {v.Coverage.Incomplete})" : "")}"));
+        return $"{item.Name} [{page.Space}{(page.Note.Length > 0 ? " " + page.Note : "")}] segs {page.Segments.Count} tiles [{string.Join(',', tilesPerSegment)}] " +
+               $"calls {transcriber.Calls} | {report} | boxes {boxes} | {segmentNotes}";
+    }
+
+    /// <summary>
+    /// Persisted boxes (derivative space) against the truth: a fragment box that does not contain its own printed element centre,
+    /// and how many other printed rows' centres (at the element's x) the box also covers.
+    /// </summary>
+    private static string BoxCheck(ProbeReceipt receipt, List<ProbeElement> elements, ProbeTranscriber frame, ReceiptExtractionOutput output,
+        ReceiptImageData data)
+    {
+        var unique = elements.GroupBy(e => e.Text).Where(g => g.Count() == 1).ToDictionary(g => g.Key, g => g.Single());
+        int checkedCount = 0, missing = 0, multi = 0, maxCovered = 0;
+        var heights = new List<double>();
+        foreach (var observation in output.Segments)
+        {
+            if (observation.Value is null) continue;
+            foreach (var fragment in observation.Value.Fragments)
+            {
+                if (!unique.TryGetValue(fragment.RawText, out var element) || fragment.Bbox is null) continue;
+                var box = ReceiptExtractionTiles.ToOriginal(fragment.Bbox, observation.Geometry);
+                if (box is null) { missing++; continue; }
+                checkedCount++;
+                double x0 = (double)box.X * data.DerivedWidth, x1 = (double)(box.X + box.Width) * data.DerivedWidth;
+                double y0 = (double)box.Y * data.DerivedHeight, y1 = (double)(box.Y + box.Height) * data.DerivedHeight;
+                heights.Add((y1 - y0) / (ProbeReceipt.Band));
+                var (cx, cy) = frame.PageCentre(element);
+                if (cx < x0 || cx > x1 || cy < y0 || cy > y1) missing++;
+                var xc = (element.X0 + element.X1) / 2;
+                var covered = Enumerable.Range(0, receipt.Rows.Length).Where(row => row != element.Row).Count(row =>
+                {
+                    var (top, bottom) = ProbeReceipt.RowBand(row);
+                    var other = frame.PageCentre(element with { Row = row, Y0 = top, Y1 = bottom, X0 = xc, X1 = xc });
+                    return other.Y >= y0 && other.Y <= y1;
+                });
+                if (covered > 0) multi++;
+                maxCovered = Math.Max(maxCovered, covered);
+            }
+        }
+        heights.Sort();
+        var median = heights.Count == 0 ? 0 : heights[heights.Count / 2];
+        return string.Create(CultureInfo.InvariantCulture,
+            $"checked {checkedCount} ownCentreOutside {missing} coverOtherRowCentre {multi} (max {maxCovered}) medianHeight/band {median:0.00} max {(heights.Count == 0 ? 0 : heights[^1]):0.00}");
+    }
+
+    /// <summary>The real ReceiptExtractionMapper on a disposable database (nothing saved), then the real domain ledger.</summary>
+    private static async Task<string> MapAsync(ProbeReceipt receipt, ReceiptExtractionOutput output)
+    {
+        var scope = new WorkspaceScope();
+        var workspace = Guid.NewGuid();
+        scope.Bind(workspace);
+        await using var db = new BasketDbContext(Options(await DatabaseAsync()), scope);
+        var draft = new ReceiptDraft { Id = Guid.NewGuid(), WorkspaceId = workspace, ReceiptId = Guid.NewGuid(), Status = ReceiptDraftStatus.Processing };
+        var job = new ProcessingJob { Id = Guid.NewGuid(), WorkspaceId = workspace, ReceiptId = draft.ReceiptId, ConfigurationVersion = "probe" };
+        ReceiptExtractionMapper.Apply(db, draft, job, output, DateTimeOffset.UtcNow);
+
+        var lines = db.ReceiptLineVersions.Local.Where(row => row.SnapshotId == draft.Id).OrderBy(row => row.Sequence).ToArray();
+        var components = db.EconomicComponents.Local.Where(row => row.SnapshotId == draft.Id).ToArray();
+        var evidence = db.EconomicEvidence.Local.Where(row => row.SnapshotId == draft.Id).ToArray();
+        var fragments = db.RawPrintedFragments.Local.Where(row => row.SnapshotId == draft.Id).ToArray();
+        var payments = db.ReceiptPayments.Local.Where(row => row.SnapshotId == draft.Id).ToArray();
+        var extraction = db.ReceiptDraftExtractions.Local.Single(row => row.DraftId == draft.Id);
+        var review = JsonSerializer.Deserialize<ReceiptReviewDetails>(extraction.ReviewJson, JsonSerializerOptions.Web)!;
+
+        var byFragment = evidence.ToLookup(row => row.ComponentId, row => row.FragmentId);
+        var fragmentText = fragments.ToDictionary(row => row.Id, row => row.RawText);
+        var sb = new StringBuilder();
+        int verified = 0, unverified = 0, conflict = 0, notAssessed = 0, lost = 0, duplicated = 0, wrong = 0, falseVerified = 0;
+        var notes = new List<string>();
+        foreach (var item in receipt.Truth.Items)
+        {
+            bool Mine(string? raw) => raw is not null && raw.Split('\n').Any(part => OracleInterpreter.Norm(part).StartsWith(OracleInterpreter.Norm(item.Desc), StringComparison.Ordinal));
+            if (item.Kind == "Discount")
+            {
+                var discounts = components.Where(row => row.Kind == EconomicComponentKind.Discount && byFragment[row.Id].Any(id => Mine(fragmentText[id]))).ToArray();
+                if (discounts.Length == 0) { lost++; notes.Add($"LOST discount {item.Desc}"); }
+                else if (discounts.Length > 1) { duplicated++; notes.Add($"DUP discount x{discounts.Length}"); }
+                else if (discounts[0].SignedAmount != -0.40m) { wrong++; notes.Add($"discount amount {discounts[0].SignedAmount}"); }
+                continue;
+            }
+            var mine = lines.Where(row => Mine(row.RawText)).ToArray();
+            if (mine.Length == 0)
+            {
+                lost++;
+                var named = review.Anomalies?.Any(a => a.RawText is { } text && Mine(text)) == true;
+                notes.Add($"{(named ? "MISSING(anomaly)" : "LOST(silent)")} {item.Desc}");
+                continue;
+            }
+            if (mine.Length > 1) { duplicated++; notes.Add($"DUP {item.Desc} x{mine.Length} [{string.Join(',', mine.Select(m => $"{m.PrintedAmount}/{m.AmountAssociation}"))}]"); }
+            foreach (var line in mine)
+            {
+                var expected = decimal.Parse(item.Price.Replace(',', '.'), CultureInfo.InvariantCulture);
+                switch (line.AmountAssociation)
+                {
+                    case LineAmountAssociation.Verified: verified++; break;
+                    case LineAmountAssociation.Unverified: unverified++; break;
+                    case LineAmountAssociation.Conflict: conflict++; break;
+                    default: notAssessed++; break;
+                }
+                if (line.PrintedAmount != expected)
+                {
+                    wrong++;
+                    if (line.AmountAssociation == LineAmountAssociation.Verified) { falseVerified++; notes.Add($"FALSE-VERIFIED {item.Desc} amount {line.PrintedAmount} (printed {item.Price})"); }
+                    else notes.Add($"wrong {item.Desc} {line.PrintedAmount}/{line.AmountAssociation}");
+                }
+                else if (line.AmountAssociation == LineAmountAssociation.Conflict) notes.Add($"falseConflict {item.Desc}");
+            }
+        }
+        // Extra lines that match no printed article (header or footer accepted as an Item).
+        var extra = lines.Count(row => !receipt.Truth.Items.Any(item => row.RawText?.Split('\n').Any(part =>
+            OracleInterpreter.Norm(part).StartsWith(OracleInterpreter.Norm(item.Desc), StringComparison.Ordinal)) == true));
+
+        var ledger = Ledger(draft, lines, components, evidence, fragments, payments, extraction.CoverageComplete);
+        var declared = draft.DeclaredTotal;
+        var truthTotal = decimal.Parse(receipt.Truth.Total.Amount.Replace(',', '.'), CultureInfo.InvariantCulture);
+        var anomalies = (review.Anomalies ?? []).GroupBy(a => a.Code).Select(g => $"{g.Key}x{g.Count()}");
+        var warnings = review.Warnings.Where(w => w is not ("IncompleteCoverage")).ToArray();
+        sb.Append(CultureInfo.InvariantCulture,
+            $"lines {lines.Length}/{receipt.Truth.Items.Count(i => i.Kind == "Item")} V{verified} U{unverified} C{conflict} N{notAssessed} lost {lost} dup {duplicated} wrong {wrong} FALSEV {falseVerified} extra {extra}; ");
+        sb.Append(CultureInfo.InvariantCulture,
+            $"declared {declared?.ToString(CultureInfo.InvariantCulture) ?? "null"}{(declared == truthTotal ? "" : "!")} ledger {ledger.Status} due {ledger.ComputedDue?.ToString(CultureInfo.InvariantCulture) ?? "null"} ");
+        sb.Append($"coverage {(extraction.CoverageComplete ? "complete" : "incomplete")} anomalies [{string.Join(',', anomalies)}] warnings [{string.Join(',', warnings)}]");
+        sb.Append($" links {review.LinesLinksCount()}");
+        if (notes.Count > 0) sb.Append(" :: " + string.Join("; ", notes));
+        return sb.ToString();
+    }
+
+    private static int LinesLinksCount(this ReceiptReviewDetails review)
+    {
+        var property = typeof(ReceiptReviewDetails).GetProperty("LineLinks");
+        return property?.GetValue(review) is System.Collections.ICollection collection ? collection.Count : -1;
+    }
+
+    private static ReceiptLedgerResult Ledger(ReceiptDraft draft, ReceiptLineVersion[] lines, ReceiptEconomicComponent[] components,
+        EconomicEvidence[] evidence, RawPrintedFragment[] fragments, ReceiptPayment[] payments, bool coverage)
+    {
+        var byComponent = evidence.ToLookup(row => row.ComponentId);
+        var input = new ReceiptLedgerInput(draft.PurchaseDate, draft.Currency, draft.DeclaredTotal,
+            fragments.Select(row => new LedgerFragment(row.Id, row.Kind switch
+            {
+                FragmentKind.Informational => LedgerFragmentKind.Informational, FragmentKind.Payment => LedgerFragmentKind.Payment,
+                FragmentKind.Unknown => LedgerFragmentKind.Unknown, _ => LedgerFragmentKind.Economic
+            })).ToArray(),
+            lines.Select(row => new LedgerLine(row.Id, Enum.Parse<LedgerLineKind>(row.Kind.ToString()), row.Quantity,
+                row.ManualUnitPrice ?? row.PrintedUnitPrice ?? row.ComputedUnitPrice, row.ManualLineAmount ?? row.PrintedAmount)).ToArray(),
+            components.Select(row => new LedgerComponent(row.Id, row.EventKey, row.PrimarySourceFragmentId,
+                Enum.Parse<LedgerComponentKind>(row.Kind.ToString()), Enum.Parse<LedgerInclusion>(row.Inclusion.ToString()),
+                row.SignedAmount, row.LineVersionId, row.ParentComponentId, row.Reason,
+                byComponent[row.Id].Where(item => item.FragmentId != row.PrimarySourceFragmentId).Select(item => item.FragmentId).ToArray(),
+                row.SourceAllocation)).ToArray(),
+            payments.Select(row => new LedgerPayment(row.AppliedAmount, row.Tendered, row.Change, row.Id)).ToArray(),
+            coverage, false, false);
+        return ReceiptLedger.Evaluate(input);
+    }
+}

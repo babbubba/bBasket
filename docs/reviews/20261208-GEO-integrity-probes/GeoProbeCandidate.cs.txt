@@ -1,0 +1,58 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Imaging;
+using bBasket.Infrastructure.Persistence;
+using SkiaSharp;
+
+namespace bBasket.Api.Tests.IntegrityProbe;
+
+// CANDIDATE TREE ONLY (829ec71): the G4 path of ReceiptExtractorStage replayed without storage: the real analyzer
+// (OpenCvReceiptGeometryAnalyzer, default ReceiptNormalizationOptions = Enabled), the normalized JPEG encoded as the normalizer does,
+// NoCostlier, the stage's own Plan, TranscriptionFor, and the Stored/ToStored mapping (NormalizedSegmentMapper.DerivativeBand/ToBand).
+internal static class GeoProbeCandidate
+{
+    [ModuleInitializer]
+    internal static void Register() => GeoProbePipeline.Normalize = Normalize;
+
+    private static (ProbePage? Page, string Note) Normalize(byte[] frame, ReceiptImage image)
+    {
+        var analyzer = new OpenCvReceiptGeometryAnalyzer(new ReceiptNormalizationOptions());
+        using var bitmap = SKBitmap.Decode(frame);
+        using var analysis = analyzer.Analyze(bitmap);
+        var geometry = analysis.Geometry;
+        var metrics = geometry.Metrics;
+        var note = string.Create(CultureInfo.InvariantCulture,
+            $"geometry {geometry.Status}{(geometry.Reason is null ? "" : ":" + geometry.Reason)} residual {metrics.CentreResidual?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"} after [{string.Join(',', (metrics.StripAnglesAfter ?? []).Select(a => a?.ToString("0.00", CultureInfo.InvariantCulture) ?? "-"))}]");
+        if (geometry.Status != PageGeometryStatus.Applied || analysis.Normalized is not { } normalized) return (null, note);
+        byte[] jpeg;
+        using (var encoded = normalized.Encode(SKEncodedImageFormat.Jpeg, ReceiptPageNormalizer.JpegQuality)) jpeg = encoded.ToArray();
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(jpeg));
+        var toDerivative = Homography.FromArray(geometry.ToDerivative!);
+        var toNormalized = Homography.FromArray(geometry.ToNormalized!);
+        var page = new TranscriptionPage(image, image.Data with
+        {
+            DerivedKey = Guid.NewGuid(), DerivedSha256 = hash, DerivedWidth = geometry.NormalizedWidth!.Value, DerivedHeight = geometry.NormalizedHeight!.Value
+        }, toDerivative, geometry.GeometryVersionOrCurrent(), jpeg);
+        var chosen = ReceiptExtractorStage.NoCostlier(page, ReceiptExtractionBudget.Default);
+        if (!chosen.Normalized) return (null, note + " NoCostlier->derivative");
+        var segments = ReceiptExtractorStage.Plan(chosen);
+        var version = chosen.GeometryVersion ?? PageGeometry.CurrentVersion;
+        ReceiptSegmentGeometry Band(ReceiptSegmentGeometry planned) => NormalizedSegmentMapper.DerivativeBand(planned, chosen.Source.DerivedWidth,
+            image.Data.DerivedWidth, image.Data.DerivedHeight, toDerivative);
+        var options = ReceiptExtractionBudget.Default.Transcription;
+        return (new ProbePage("normalized " + chosen.Source.DerivedWidth + "x" + chosen.Source.DerivedHeight, jpeg, chosen.Source, segments,
+            (x, y) => toNormalized.Map(x, y),
+            bytes => HarnessReceiptExtractor.TranscriptionFor(options, new bBasket.Infrastructure.Ai.AiImage(bytes, "image/jpeg"), chosen.PlanningWidth),
+            (planned, observation) =>
+            {
+                var stored = Band(planned);
+                return observation.Value is { } value
+                    ? observation with { Geometry = stored, Value = NormalizedSegmentMapper.ToBand(value, planned, chosen.Source.DerivedWidth, stored,
+                        image.Data.DerivedWidth, toDerivative, version) }
+                    : observation with { Geometry = stored };
+            }, note), note);
+    }
+
+    private static string GeometryVersionOrCurrent(this PageGeometry geometry) => geometry.Version;
+}

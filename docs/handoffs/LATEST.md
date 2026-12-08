@@ -1,4 +1,10 @@
-# Ultimo checkpoint — GEO messo al sicuro su GitHub; `origin/dev` ancora a prima di GEO (2026-12-08)
+# Ultimo checkpoint — PR #3 (GEO senza G1/G2) in bozza, manca la review di integrità (2026-12-08 sera)
+
+Branch `integration/geo-safe`, [PR #3](https://github.com/babbubba/bBasket/pull/3). Verifiche, sicurezza, backup e restore drill fatti; **integrità degli importi non ancora giudicata**, CI da leggere. [Handoff](20261208-GEO-consolidation-coordinator.md), [piano di deploy e G1/G2](../execution/GEO-NEXT-PLAN.md). Nessun merge né deploy.
+
+---
+
+# Checkpoint precedente — GEO messo al sicuro su GitHub; `origin/dev` ancora a prima di GEO (2026-12-08)
 
 **Stato Git** ([handoff](20261208-GEO-recovery-coordinator.md)):
 
