@@ -64,7 +64,7 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
 
     /// <summary>
     /// G4c (ADR-37, M2): the tile plan of a segment cut from a normalized page. The tiling bands a segment against
-    /// <c>width × MaxAspect</c> (band plan and cut placement alike); a normalized segment is narrower than the derivative it
+    /// <c>width × MaxAspect</c> (<see cref="ReceiptTranscriptionOptions.Plan"/>); a normalized segment is narrower than the derivative it
     /// replaces, so its aspect is widened by derivative width / image width, rounded up: the band limit is the derivative's
     /// (<c>planningWidth × MaxAspect</c>) and the segment never needs more tiles, i.e. calls, than the derivative would. Unchanged
     /// when no planning width is given, when it is not wider than the image, or when the image size cannot be read.

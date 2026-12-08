@@ -1,0 +1,231 @@
+#pragma warning disable CS0618
+using System.Diagnostics;
+using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Imaging;
+using bBasket.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using SkiaSharp;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace bBasket.Api.Tests.Imaging;
+
+/// <summary>Scratch probe of the G4c security re-verification (not committed).</summary>
+[Collection(nameof(ImagingPerformance))]
+public sealed class ZzSecRevProbe(ITestOutputHelper output)
+{
+    private static readonly OpenCvReceiptGeometryAnalyzer Analyzer = new(new ReceiptNormalizationOptions());
+    private static readonly Dictionary<(int, int), byte[]> JpegCache = new();
+
+    private static byte[] Jpeg(int width, int height)
+    {
+        if (JpegCache.TryGetValue((width, height), out var cached)) return cached;
+        using var bitmap = new SKBitmap(width, height);
+        using (var canvas = new SKCanvas(bitmap)) canvas.Clear(SKColors.White);
+        using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 30);
+        return JpegCache[(width, height)] = encoded.ToArray();
+    }
+
+    private static TranscriptionPage Page(int derivedWidth, int derivedHeight, int normalizedWidth, int normalizedHeight)
+    {
+        var data = new ReceiptImageData(Guid.NewGuid(), Guid.NewGuid(), "o", "d", "image/jpeg", 1, derivedWidth, derivedHeight, 1,
+            derivedWidth, derivedHeight);
+        var image = new ReceiptImage { Id = Guid.NewGuid(), PageIndex = 0, Data = data };
+        var source = data with { DerivedKey = Guid.NewGuid(), DerivedSha256 = "n", DerivedWidth = normalizedWidth, DerivedHeight = normalizedHeight };
+        return new TranscriptionPage(image, source, Homography.Scale((double)derivedWidth / normalizedWidth,
+            (double)derivedHeight / normalizedHeight), PageGeometry.CurrentVersion);
+    }
+
+    /// <summary>
+    /// M2 on the reverted tiling: for a grid of derivative/normalized shapes and several transcription configurations, the calls
+    /// actually made by ReceiptTranscription.ReadAsync (real crop, real TranscriptionFor) on each normalized segment, summed per
+    /// page, never exceed the derivative's planned cost, and never exceed what the stage subtracts from its remaining budget.
+    /// </summary>
+    [Fact]
+    public async Task M2_grid_actual_calls_never_exceed_derivative_cost()
+    {
+        var configurations = new[]
+        {
+            new ReceiptTranscriptionOptions(), new ReceiptTranscriptionOptions(1m, 0), new ReceiptTranscriptionOptions(1m, 512),
+            new ReceiptTranscriptionOptions(1.4m, 512), new ReceiptTranscriptionOptions(3m, 96), new ReceiptTranscriptionOptions(10m, 0)
+        };
+        var derivatives = new[] { (400, 2400), (640, 2400), (800, 2400), (1080, 1920), (1200, 2400), (1440, 1920), (1800, 2400), (2400, 2400), (2400, 1350), (900, 1600) };
+        var widthFactors = new[] { 0.31, 0.42, 0.5, 0.61, 0.75, 0.9, 1.0 };
+        var heightFactors = new[] { 0.7, 0.85, 1.0, 1.05, 1.2, 1.35 };
+        int cases = 0, accepted = 0, violations = 0, stageViolations = 0, fallbacks = 0;
+        var clock = Stopwatch.StartNew();
+        foreach (var options in configurations)
+        {
+            var budget = ReceiptExtractionBudget.Default with { Transcription = options };
+            foreach (var (dw, dh) in derivatives)
+            foreach (var wf in widthFactors)
+            foreach (var hf in heightFactors)
+            {
+                var (nw, nh) = ((int)Math.Round(dw * wf), Math.Min(2400, (int)Math.Round(dh * hf)));
+                if ((long)nw * nh > (long)dw * dh) continue; // the analyzer never outputs more pixels than the derivative
+                cases++;
+                var page = ReceiptExtractorStage.NoCostlier(Page(dw, dh, nw, nh), budget);
+                if (!page.Normalized) { fallbacks++; continue; }
+                accepted++;
+                var derivativeCost = ReceiptExtractorStage.Cost(new TranscriptionPage(page.Image, page.Image.Data), budget);
+                var actual = 0;
+                foreach (var segment in ReceiptExtractorStage.Plan(page))
+                {
+                    var bytes = Jpeg(nw, segment.Height);
+                    var image = new AiImage(bytes, "image/jpeg");
+                    var transcription = HarnessReceiptExtractor.TranscriptionFor(options, image, page.PlanningWidth);
+                    var reads = 0;
+                    var result = await ReceiptTranscription.ReadAsync(image, transcription, (_, _) =>
+                    {
+                        reads++;
+                        return Task.FromResult(AiResult<AiReceiptLayout>.Success(new AiReceiptLayout([], false)));
+                    }, default);
+                    Assert.NotNull(result.Value);
+                    var segmentCalls = budget.CallsFor(reads);
+                    var subtracted = budget.CallsFor(budget.TilesFor(page.PlanningWidth, segment.Height));
+                    if (segmentCalls > subtracted)
+                    {
+                        stageViolations++;
+                        output.WriteLine($"STAGE VIOLATION {options} d={dw}x{dh} n={nw}x{nh} seg h={segment.Height}: {segmentCalls} > {subtracted}");
+                    }
+                    actual += segmentCalls;
+                }
+                if (actual > derivativeCost.Calls)
+                {
+                    violations++;
+                    output.WriteLine($"VIOLATION {options} d={dw}x{dh} n={nw}x{nh}: actual {actual} > derivative {derivativeCost}");
+                }
+            }
+        }
+        output.WriteLine($"cases {cases}, normalized accepted {accepted}, derivative fallback {fallbacks}, violations {violations}, " +
+            $"stage violations {stageViolations}, {clock.ElapsedMilliseconds} ms");
+        Assert.Equal(0, violations);
+        Assert.Equal(0, stageViolations);
+    }
+
+    /// <summary>M1 error path: a database failure while resolving a pinned normalized page silently moves the page to the derivative.</summary>
+    [Fact]
+    public async Task M1_pinned_resolution_falls_back_to_derivative_on_database_error()
+    {
+        await using var db = new BasketDbContext(new DbContextOptionsBuilder<BasketDbContext>()
+            .UseNpgsql("Host=127.0.0.1;Port=1;Database=x;Username=x;Password=x;Timeout=2").Options);
+        var log = new List<string>();
+        var normalizer = new ReceiptPageNormalizer(db, null!, null!, new ReceiptNormalizationOptions(), TimeProvider.System,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<ReceiptPageNormalizer>.Instance);
+        var data = new ReceiptImageData(Guid.NewGuid(), Guid.NewGuid(), "o", "d", "image/jpeg", 1, 800, 2400, 1, 800, 2400);
+        var image = new ReceiptImage { Id = Guid.NewGuid(), PageIndex = 0, Data = data };
+        var pin = new PageSpacePin(0, "d", PageGeometry.CurrentVersion, "n");
+        var page = await normalizer.ResolvePinnedAsync(Guid.NewGuid(), image, pin, default);
+        output.WriteLine($"pinned normalized, database unreachable -> page.Normalized={page.Normalized}");
+        Assert.False(page.Normalized);
+    }
+
+    [Fact]
+    public void Rotation_sweep()
+    {
+        foreach (var degrees in new[] { 0.0, 6, 10, 14, 15.5, 20, 30, -14, -16 })
+        {
+            var t = degrees * Math.PI / 180;
+            (double X, double Y) P(double dx, double dy) => (750 + dx * Math.Cos(t) - dy * Math.Sin(t), 950 + dx * Math.Sin(t) + dy * Math.Cos(t));
+            using var scene = SyntheticReceiptPhoto.Render(1500, 1900, [P(-210, -714), P(210, -714), P(210, 714), P(-210, 714)],
+                SyntheticReceiptPhoto.Wood, paperHeight: 1700, seed: 3);
+            using var analysis = Analyzer.Analyze(scene.Bitmap);
+            var g = analysis.Geometry;
+            output.WriteLine($"rot {degrees,5}: {g.Status} {g.Reason} out={g.NormalizedWidth}x{g.NormalizedHeight} L={g.Metrics.LeftEdgeAngle}");
+            if (g.Status == PageGeometryStatus.Applied)
+                Assert.True(Math.Abs(g.Metrics.LeftEdgeAngle!.Value) <= 15.0001 && Math.Abs(g.Metrics.RightEdgeAngle!.Value) <= 15.0001);
+        }
+    }
+
+    [Fact]
+    public void Fuzz()
+    {
+        var statuses = new Dictionary<string, int>();
+        long worst = 0, worstRows = 0; string worstCase = "", worstRowsCase = "";
+        var sizes = new[] { (64, 64), (64, 2400), (2400, 64), (2400, 2400), (1080, 1920), (801, 799), (2449, 2449), (2400, 2500), (500, 2400) };
+        var cases = 0;
+        for (var seed = 0; seed < 14; seed++)
+        foreach (var (w, h) in sizes)
+        foreach (var kind in new[] { "noise", "checker", "quad", "vlines", "white", "black", "paperNoise", "hstripes" })
+        {
+            if ((long)w * h > 3_000_000 && seed > 1) continue;
+            var random = new Random(seed * 7919 + w * 31 + h + kind.Length);
+            using var bitmap = new SKBitmap(new SKImageInfo(w, h, seed % 2 == 0 ? SKColorType.Rgba8888 : SKColorType.Bgra8888, SKAlphaType.Premul));
+            using (var canvas = new SKCanvas(bitmap))
+            using (var paint = new SKPaint { IsAntialias = false })
+            {
+                canvas.Clear(kind == "white" ? SKColors.White : kind == "black" ? SKColors.Black : new SKColor(120, 80, 50));
+                if (kind is "quad" or "vlines" or "paperNoise" or "hstripes")
+                {
+                    paint.Color = new SKColor(245, 244, 240);
+                    using var path = new SKPath();
+                    double x0 = w * (0.1 + 0.3 * random.NextDouble()), x1 = w * (0.6 + 0.35 * random.NextDouble());
+                    double skewTop = w * (random.NextDouble() - 0.5) * 0.3, skewBottom = w * (random.NextDouble() - 0.5) * 0.3;
+                    double pinch = 0.8 + 0.4 * random.NextDouble();
+                    path.MoveTo((float)(x0 + skewTop), -10); path.LineTo((float)(x0 + skewTop + (x1 - x0) * pinch), -10);
+                    path.LineTo((float)(x1 + skewBottom), h + 10); path.LineTo((float)(x0 + skewBottom), h + 10); path.Close();
+                    canvas.DrawPath(path, paint);
+                    paint.Color = SKColors.Black;
+                    if (kind == "vlines")
+                        for (var x = 1; x < w; x += 2 + random.Next(0, 3) * 2)
+                            for (var y = 5; y < h - 20; y += 22) canvas.DrawRect(x, y, 1, 12, paint);
+                    if (kind == "hstripes")
+                        for (var y = 5; y < h - 20; y += 9) canvas.DrawRect(0, y, w, 3, paint);
+                }
+            }
+            if (kind is "noise" or "paperNoise" or "checker")
+            {
+                var pixels = bitmap.GetPixelSpan();
+                if (kind == "checker") { for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) { var v = (byte)(((x + y) & 1) * 255); var o = (y * w + x) * 4; pixels[o] = v; pixels[o + 1] = v; pixels[o + 2] = v; pixels[o + 3] = 255; } }
+                else
+                {
+                    var buffer = new byte[pixels.Length]; random.NextBytes(buffer);
+                    for (var i = 0; i < buffer.Length; i += 4)
+                    {
+                        if (kind == "paperNoise" && pixels[i] < 200) continue;
+                        if (kind == "paperNoise" && buffer[i] > 90) continue;
+                        pixels[i] = buffer[i]; pixels[i + 1] = kind == "paperNoise" ? buffer[i] : buffer[i + 1]; pixels[i + 2] = kind == "paperNoise" ? buffer[i] : buffer[i + 2]; pixels[i + 3] = 255;
+                    }
+                }
+            }
+            var clock = Stopwatch.StartNew();
+            string key;
+            try
+            {
+                using var analysis = Analyzer.Analyze(bitmap);
+                key = $"{analysis.Geometry.Status}/{analysis.Geometry.Reason}";
+                _ = System.Text.Json.JsonSerializer.Serialize(analysis.Geometry.Metrics);
+                if (analysis.Geometry.Status == PageGeometryStatus.Applied)
+                {
+                    Assert.All(analysis.Geometry.ToNormalized!, value => Assert.True(double.IsFinite(value)));
+                    Assert.True(Math.Abs(analysis.Geometry.Metrics.LeftEdgeAngle!.Value) <= 15.0001);
+                }
+            }
+            catch (Exception exception) { key = "EXC:" + exception.GetType().Name + ":" + kind + ":" + w + "x" + h; }
+            if (clock.ElapsedMilliseconds > worst) (worst, worstCase) = (clock.ElapsedMilliseconds, $"{kind} {w}x{h} seed {seed}");
+            if (w <= 2400 && h <= 2400)
+            {
+                try
+                {
+                    using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+                    var jpeg = encoded.ToArray();
+                    clock.Restart();
+                    var rows = NormalizedPageRows.Detect(jpeg);
+                    var rowsMs = clock.ElapsedMilliseconds;
+                    if (rowsMs > worstRows) (worstRows, worstRowsCase) = (rowsMs, $"{kind} {w}x{h} seed {seed} rows {rows?.Rows.Count}");
+                    var json = rows is null ? "" : System.Text.Json.JsonSerializer.Serialize(rows, System.Text.Json.JsonSerializerOptions.Web);
+                    statuses["ROWS:ok"] = statuses.GetValueOrDefault("ROWS:ok") + 1;
+                    if (json.Length > 200_000) { var big = "ROWS:json>200k:" + kind + ":" + w + "x" + h + ":" + json.Length; statuses[big] = statuses.GetValueOrDefault(big) + 1; }
+                }
+                catch (Exception exception) { var rk = "ROWS-EXC:" + exception.GetType().Name + ":" + kind + ":" + w + "x" + h; statuses[rk] = statuses.GetValueOrDefault(rk) + 1; }
+            }
+            cases++;
+            statuses[key] = statuses.GetValueOrDefault(key) + 1;
+        }
+        using var process = Process.GetCurrentProcess();
+        output.WriteLine($"cases {cases}; analyzer worst {worst} ms ({worstCase}); rows worst {worstRows} ms ({worstRowsCase}); peak WS {process.PeakWorkingSet64 / (1024 * 1024)} MB");
+        foreach (var pair in statuses.OrderByDescending(pair => pair.Value)) output.WriteLine($"{pair.Value,5}  {pair.Key}");
+        Assert.DoesNotContain(statuses.Keys, k => k.StartsWith("EXC:", StringComparison.Ordinal));
+    }
+}
