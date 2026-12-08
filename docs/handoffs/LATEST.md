@@ -1,5 +1,7 @@
 # Ultimo checkpoint — OR12 chiuso: reasoning per specialista, prova Qwen3.8 Flash, pagamento conservato
 
+**Aggiornamento 2026-12-08 (esecuzione pianificata epic OR):** OR01–OR07 DONE. OR05 chiuso con verifica in browser su API simulata di ricerca, filtri, prezzi, selezione e salvataggio dei modelli ([handoff](20261208-OR05-catalog-browser.md)); nessuna modifica al codice. **OR08 resta BLOCKED**: lo smoke live richiede una chiave dedicata con limite e un'autorizzazione scritta di spesa (modelli, MaxCalls, MaxSpendUsd), come da [handoff OR08](20261202-OR08-liveprep.md). Prossimo task eseguibile per l'epic: OR08 live, solo dopo quell'autorizzazione; OR11 resta in REVIEW in attesa di accettazione del committente.
+
 **OR12 (2026-12-07, su `dev` `87cad9f`, pushato; demo aggiornata):** corretta la regressione della revisione AI 6 ([report](../evidence/20261207-OR-extractor-regression.md)). Causa: su OpenRouter il ragionamento di `qwen/qwen3.8-flash` era attivo di default e consumava tutti i 4096 token del contratto. Interventi P1–P7 approvati:
 
 - **Reasoning e budget per specialista:** versionati nella revisione AI (`Off`/`Effort`/`Budget`/`ModelDefault`; `null` = revisione precedente, Sparky invariato). Validati contro le capacità del catalogo e inviati come `reasoning` nel body.
