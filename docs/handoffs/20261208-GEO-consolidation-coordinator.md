@@ -23,6 +23,6 @@
 - Difetti preesistenti nella baseline segnalati dalla review G1/G2 (S1 a 2,5–3°, S3): da confermare con la review di integrità.
 
 ## Ripresa
-1. `gh pr checks 3`.
+1. CI della PR verde su `5b486b7` e `4d92839` (ultimo commit che tocca il codice); i commit successivi sono solo documenti: ricontrollare con `gh pr checks 3`.
 2. Eseguire i casi di integrità non eseguiti, poi togliere la bozza e chiedere l'approvazione.
 3. Seguire [GEO-NEXT-PLAN](../execution/GEO-NEXT-PLAN.md). Nessun merge, deploy o chiamata AI senza autorizzazione.
