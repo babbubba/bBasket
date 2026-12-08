@@ -1210,6 +1210,13 @@ export type ReceiptExtractionFailureView = {
     segmentErrors: Array<string>;
 };
 
+export type ReceiptExtractionLineLink = {
+    lineIdentityId: string;
+    linkedLineIdentityId: null | string;
+    fragmentIds: Array<string>;
+    kind: string;
+};
+
 export type ReceiptExtractionLineSource = {
     lineIdentityId: string;
     lineVersionId: string;
@@ -1225,6 +1232,8 @@ export type ReceiptFieldEvidence = {
     originalBox: null | AiBoundingBox;
     readStatus: string;
     boxQuality?: null | string;
+    normalizedBox?: null | AiBoundingBox;
+    geometryVersion?: null | string;
 };
 
 export type ReceiptHeaderInput = {
@@ -1254,6 +1263,7 @@ export type ReceiptImageView = {
     mimeType: string;
     bytes: number | string;
     href: string;
+    normalized?: null | ReceiptNormalizedImageView;
 };
 
 export type ReceiptIssueView = {
@@ -1390,6 +1400,15 @@ export type ReceiptNextDraftResponse = {
     previousDraftId: null | string;
 };
 
+export type ReceiptNormalizedImageView = {
+    href: string;
+    geometryVersion: string;
+    toDerivative: Array<number | string>;
+    fromDerivative: Array<number | string>;
+    width: number | string;
+    height: number | string;
+};
+
 export type ReceiptPaymentView = {
     kind: string;
     appliedAmount: string;
@@ -1460,6 +1479,7 @@ export type ReceiptReviewDetails = {
     merchantLegalName?: null | string;
     lineAnnotations?: null | Array<ReceiptExtractionLineSource>;
     activeWarnings?: null | Array<string>;
+    lineLinks?: null | Array<ReceiptExtractionLineLink>;
 };
 
 export type ReceiptReviewResponse = {
@@ -2525,6 +2545,22 @@ export type GetApiV1ReceiptImagesByIdData = {
 };
 
 export type GetApiV1ReceiptImagesByIdResponses = {
+    /**
+     * OK
+     */
+    200: unknown;
+};
+
+export type GetApiV1ReceiptImagesByIdNormalizedData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/receipt-images/{id}/normalized';
+};
+
+export type GetApiV1ReceiptImagesByIdNormalizedResponses = {
     /**
      * OK
      */

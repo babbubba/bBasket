@@ -50,6 +50,9 @@
     <ion-progress-bar [value]="progress() / (pages().length || 1)" aria-label="Pagine caricate" />
   }
   @if (feedback()) { <p role="alert">{{ feedback() }}</p> }
+  @if (lowResolution() && !stage()) {
+    <p class="capture-hint" role="status">Una pagina ha una risoluzione bassa: per una lettura migliore usa «Scatta foto» o l’originale della fotocamera, non uno screenshot o una copia ricevuta in chat. Per gli scontrini lunghi scatta più pagine sovrapposte.</p>
+  }
   <div class="capture-actions capture-footer">
     <button class="btn btn-primary" type="button" (click)="upload('Ai')"
       [disabled]="busy() || !pages().length || mode() === 'Manual'">Carica ed estrai</button>

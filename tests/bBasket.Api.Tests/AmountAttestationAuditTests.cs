@@ -69,8 +69,10 @@ public sealed class AttestationAuditMigrationTests
             {
                 await db.GetService<IMigrator>().MigrateAsync(Previous);
                 Assert.Empty(await Names(db, "SELECT table_name AS \"Value\" FROM information_schema.tables WHERE table_name = 'receipt_amount_attestation_audit'"));
-                // Later migrations (AiReasoningTelemetry) only add columns elsewhere: the audit table is still the one change this migration makes.
-                Assert.Equal(["20261205011424_AttestationAudit", "20261207015450_AiReasoningTelemetry"], await db.Database.GetPendingMigrationsAsync());
+                // Later migrations (AiReasoningTelemetry columns, GeoPageGeometry table, GeoPageSpacePin column) change other objects
+                // only: the audit table is still the one change this migration makes.
+                Assert.Equal(["20261205011424_AttestationAudit", "20261207015450_AiReasoningTelemetry", "20261207063741_GeoPageGeometry",
+                    "20261207081126_GeoPageSpacePin"], await db.Database.GetPendingMigrationsAsync());
                 tablesBefore = await AllTables(db);
             }
 
@@ -103,8 +105,10 @@ public sealed class AttestationAuditMigrationTests
                 Assert.Equal(["ck_receipt_amount_attestation_audit_immutable"], await Names(db, $"""
                     SELECT tgname AS "Value" FROM pg_trigger WHERE tgrelid = 'personal.{Table}'::regclass AND NOT tgisinternal
                     """));
-                // Nothing else changed: the new table is the only difference between the two heads.
-                Assert.Equal([$"personal.{Table}"], (await AllTables(db)).Except(tablesBefore).ToArray());
+                // Nothing else changed: the new table is the only difference between the two heads (besides the later GeoPageGeometry
+                // table, covered by its own migration test).
+                Assert.Equal([$"personal.{Table}"], (await AllTables(db)).Except(tablesBefore)
+                    .Except(["personal.receipt_page_geometries"]).ToArray());
                 Assert.Empty(tablesBefore.Except(await AllTables(db)));
             }
 

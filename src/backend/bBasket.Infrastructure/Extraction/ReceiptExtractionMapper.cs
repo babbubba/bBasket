@@ -29,6 +29,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     private string? storeCode;
     private string? legalName;
     private readonly Dictionary<Guid, (Guid LineVersionId, HashSet<Guid> Fragments)> annotations = [];
+    // Visual links (GEO-G3, ReceiptLineLinkRule) by line identity, kind and printed fragments; never part of the ledger.
+    private readonly List<(Guid LineIdentityId, string Kind, Guid[] Fragments)> lineLinks = [];
 
     public static void Apply(BasketDbContext db, ReceiptDraft draft, ProcessingJob job, ReceiptExtractionOutput output, DateTimeOffset now)
         => new ReceiptExtractionMapper(db, draft, now).Apply(job, output);
@@ -65,7 +67,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         if (!complete) warnings.Add("IncompleteCoverage");
         var review = new ReceiptReviewDetails(warnings.ToArray(), ordered.Select(item =>
             new ReceiptSegmentReview(item.Geometry, item.Error is null, item.Error)).ToArray(), evidence.ToArray(), ReadLineSources(),
-            anomalies.ToArray(), storeCode, null, legalName, ReadLineAnnotations());
+            anomalies.ToArray(), storeCode, null, legalName, ReadLineAnnotations(), LineLinks: ReadLineLinks());
         db.ReceiptDraftExtractions.Add(new ReceiptDraftExtraction
         {
             WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, DraftId = draft.Id, JobId = job.Id,
@@ -143,6 +145,26 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         => annotations.Count == 0 ? null : annotations.Select(row =>
             new ReceiptExtractionLineSource(row.Key, row.Value.LineVersionId, row.Value.Fragments.ToArray())).ToArray();
 
+    /// <summary>
+    /// The visual links of the draft (GEO-G3). Segments that overlap may derive the same link twice (kept once). A printed fragment
+    /// linked to two different lines, or that is the own evidence or annotation of any line, is ambiguous: every link naming it is
+    /// dropped. A discount or a quantity detail is not a draft line, so <see cref="ReceiptExtractionLineLink.LinkedLineIdentityId"/>
+    /// stays null: the link names its printed fragments.
+    /// </summary>
+    private ReceiptExtractionLineLink[]? ReadLineLinks()
+    {
+        if (lineLinks.Count == 0) return null;
+        var own = ReadLineSources().SelectMany(row => row.FragmentIds)
+            .Concat(annotations.Values.SelectMany(row => row.Fragments)).ToHashSet();
+        var distinct = lineLinks.Select(row => (row.LineIdentityId, row.Kind, Fragments: row.Fragments.Order().ToArray()))
+            .DistinctBy(row => (row.LineIdentityId, row.Kind, string.Join(',', row.Fragments))).ToArray();
+        var contested = distinct.SelectMany(row => row.Fragments.Select(id => (id, row.LineIdentityId))).GroupBy(row => row.id)
+            .Where(group => group.Select(row => row.LineIdentityId).Distinct().Count() > 1).Select(group => group.Key).ToHashSet();
+        var kept = distinct.Where(row => !row.Fragments.Any(id => contested.Contains(id) || own.Contains(id)))
+            .Select(row => new ReceiptExtractionLineLink(row.LineIdentityId, null, row.Fragments, row.Kind)).ToArray();
+        return kept.Length == 0 ? null : kept;
+    }
+
     private ReceiptExtractionLineSource[] ReadLineSources()
     {
         var components = db.EconomicComponents.Local.Where(row => row.SnapshotId == draft.Id && row.LineVersionId.HasValue)
@@ -168,7 +190,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             var overlaps = fragments.Where(prior => prior.Geometry.PageIndex == geometry.PageIndex &&
                 prior.Geometry.SegmentIndex != geometry.SegmentIndex && prior.Geometry.Top + prior.Geometry.Height > geometry.Top &&
                 prior.Fragment.RawText == fragment.RawText).ToArray();
-            var samePosition = overlaps.FirstOrDefault(prior => OverlapRatio(prior.Box, box) >= 0.8m);
+            var samePosition = overlaps.FirstOrDefault(prior => PositionOverlap(prior.Box, prior.NormalizedBox, prior.GeometryVersion, box,
+                fragment.NormalizedBbox, fragment.GeometryVersion) >= 0.8m);
             var row = samePosition?.Fragment;
             if (row is null)
             {
@@ -180,7 +203,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
                     Origin = FragmentOrigin.Printed, RawText = fragment.RawText, Kind = kind
                 };
                 db.RawPrintedFragments.Add(row);
-                fragments.Add(new PrintedSource(row, geometry, box));
+                fragments.Add(new PrintedSource(row, geometry, box, fragment.NormalizedBbox,
+                    fragment.NormalizedBbox is null ? null : fragment.GeometryVersion));
             }
             else if (row.Kind == FragmentKind.Unknown) row.Kind = kind;
             else if (kind != FragmentKind.Unknown && row.Kind != kind) MarkIncomplete("ConflictingOverlapClaims");
@@ -188,7 +212,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             // The box is the model's estimate of the printed line position; no box means position unknown, never invented.
             if (fragment.Bbox is not null)
                 AddEvidence([new AiEvidence("rawText", geometry.PageIndex, fragment.RawText, fragment.Bbox,
-                    box is null ? "Unknown" : "Exact")], geometry, row.Id, boxQuality: fragment.BoxQuality);
+                    box is null ? "Unknown" : "Exact", fragment.NormalizedBbox, fragment.GeometryVersion)], geometry, row.Id,
+                    boxQuality: fragment.BoxQuality);
         }
         return mapped;
     }
@@ -277,6 +302,13 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
                 _ => DiscountAttribution.Unknown
             };
             AddComponent(refs, primary, kind, amount, inclusion, parent.Line, parent.Component, attribution);
+        }
+
+        // Visual evidence only (GEO-G3): computed from the assembled segment after every economic decision above, never feeding one.
+        foreach (var link in ReceiptLineLinkRule.Derive(value))
+        {
+            if (!parents.TryGetValue(link.LineSequence, out var article) || link.FragmentIds.Any(id => !sources.ContainsKey(id))) continue;
+            lineLinks.Add((article.Line.LineIdentityId, link.Kind, link.FragmentIds.Select(id => sources[id].Id).Distinct().ToArray()));
         }
 
         foreach (var item in value.Payments)
@@ -387,8 +419,10 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
             if (item.Bbox is not null && original is null) warnings.Add("InvalidBoundingBox");
             var quality = boxQuality ?? (item.Bbox is null ? null : printed?.FirstOrDefault(row =>
                 row.Bbox == item.Bbox && row.RawText == item.PrintedText)?.BoxQuality);
+            // GEO-G4b: the exact box on the normalized page travels with its geometry version (null on pages read as stored).
             evidence.Add(new ReceiptFieldEvidence(item.FieldPath, fragmentId, geometry.PageIndex, geometry.SegmentIndex,
-                item.PrintedText, original, item.ReadStatus, quality));
+                item.PrintedText, original, item.ReadStatus, quality, item.NormalizedBbox,
+                item.NormalizedBbox is null ? null : item.GeometryVersion));
         }
     }
 
@@ -493,6 +527,16 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
 
     private static decimal? NonNegative(decimal? value) => value >= 0 ? value : null;
 
+    /// <summary>
+    /// How much two reads of the same printed text overlap. G4c (review L1): reads of a normalized page are compared on their exact
+    /// boxes there when both carry one of the same geometry version (the enclosing rectangles in the derivative grow with the page
+    /// rotation); otherwise on the boxes of the stored page.
+    /// </summary>
+    internal static decimal PositionOverlap(AiBoundingBox? priorBox, AiBoundingBox? priorExact, string? priorVersion, AiBoundingBox? box,
+        AiBoundingBox? exact, string? version)
+        => priorExact is not null && exact is not null && version is not null && priorVersion == version
+            ? OverlapRatio(priorExact, exact) : OverlapRatio(priorBox, box);
+
     private static decimal OverlapRatio(AiBoundingBox? left, AiBoundingBox? right)
     {
         if (left is null || right is null) return 0;
@@ -501,7 +545,8 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         return intersection / (left.Width * left.Height + right.Width * right.Height - intersection);
     }
 
-    private sealed record PrintedSource(RawPrintedFragment Fragment, ReceiptSegmentGeometry Geometry, AiBoundingBox? Box);
+    private sealed record PrintedSource(RawPrintedFragment Fragment, ReceiptSegmentGeometry Geometry, AiBoundingBox? Box,
+        AiBoundingBox? NormalizedBox = null, string? GeometryVersion = null);
     private sealed record HeaderClaims(string? Name, string? Address, string? Vat, string? Number, string? Date,
         string? Time, string? Currency, string? Total, string? StoreCode = null, string? LegalName = null);
 }

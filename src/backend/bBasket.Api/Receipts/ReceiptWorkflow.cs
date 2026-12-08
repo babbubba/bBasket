@@ -1,6 +1,7 @@
 using System.Data;
 using bBasket.Api.Security;
 using bBasket.Domain.Catalog;
+using bBasket.Infrastructure.Imaging;
 using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Storage;
@@ -282,15 +283,18 @@ internal sealed class ReceiptWorkflow(
         var lines = await db.ReceiptLineVersions.AsNoTracking().Where(row => row.DraftId == draft.Id)
             .OrderBy(row => row.Sequence).ToArrayAsync(ct);
         var images = await db.ReceiptImages.AsNoTracking().Where(row => row.DraftId == draft.Id)
-            .OrderBy(row => row.PageIndex).Select(row => new { row.Id, row.PageIndex, row.Data.MimeType, row.Data.Bytes }).ToArrayAsync(ct);
+            .OrderBy(row => row.PageIndex).Select(row => new { row.Id, row.PageIndex, row.Data.MimeType, row.Data.Bytes, row.Data.DerivedSha256 })
+            .ToArrayAsync(ct);
+        var imageViews = await ReceiptNormalizedImages.AttachAsync(db, services.GetService<ReceiptNormalizationOptions>(),
+            images.Select(row => (new ReceiptImageView(row.Id, row.PageIndex, row.MimeType, row.Bytes, $"/api/v1/receipt-images/{row.Id}"),
+                row.DerivedSha256)).ToArray(), ct);
         var payments = await db.ReceiptPayments.AsNoTracking().Where(row => row.DraftId == draft.Id)
             .OrderBy(row => row.Kind).ThenByDescending(row => row.AppliedAmount).ThenBy(row => row.Id).ToArrayAsync(ct);
         var lineContext = await ReceiptDraftLines.LoadContextAsync(db, draft.Id, lines, ct);
         var extraction = await ReceiptExtractionStatus.ForDraftAsync(db, draft.Id, ct);
         return new ReceiptDraftView(draft.ReceiptId, draft.Id, draft.Version, draft.Status.ToString(), header,
             lines.Select(row => ReceiptDraftLines.View(row, lineContext)).ToArray(),
-            images.Select(row => new ReceiptImageView(row.Id, row.PageIndex, row.MimeType, row.Bytes,
-                $"/api/v1/receipt-images/{row.Id}")).ToArray(), await DuplicateAsync(draft, ct),
+            imageViews, await DuplicateAsync(draft, ct),
             draft.BasePublishedRevisionId, draft.PreviousWorkingDraftId,
             payments.Select(row => new ReceiptPaymentView(row.Kind.ToString(), ReceiptInput.Format(row.AppliedAmount, 2)!,
                 ReceiptInput.Format(row.Tendered, 2), ReceiptInput.Format(row.Change, 2))).ToArray(),

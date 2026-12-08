@@ -23,6 +23,7 @@ internal static class ProcessingModel
             job.Property(row => row.Checkpoint).HasConversion<string>().HasMaxLength(24);
             job.Property(row => row.Kind).HasConversion<string>().HasMaxLength(16).HasDefaultValue(ProcessingJobKind.Extraction);
             job.Property(row => row.RequestJson).HasColumnType("text");
+            job.Property(row => row.PageSpaceJson).HasColumnType("jsonb");
             job.Property(row => row.LastError).HasConversion<string>().HasMaxLength(32);
             job.Property(row => row.ConfigurationVersion).HasMaxLength(64);
             job.Property(row => row.ExecutionGeneration).IsConcurrencyToken();
