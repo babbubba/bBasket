@@ -291,8 +291,9 @@ details.secondary > summary {
 
 /* Editor stretto (separatore spostato o finestra piccola): la barra si accorcia senza perdere informazioni. */
 @container review-editor (width < 46rem) {
-  .quad-title, .status-line { display: none; }
-  .delta-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .status-line { display: none; }
+  /* Nascosti solo alla vista: il titolo resta nella navigazione per intestazioni. */
+  .quad-title, .delta-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .delta-short { display: inline; }
 }
 @container review-editor (width < 30rem) {
@@ -352,9 +353,9 @@ details.secondary > summary {
   .review-editor { border-inline: 0; border-radius: 0; }
   .review-toolbar { border-radius: 0; }
   .tb-row { flex-wrap: nowrap; gap: var(--space-2); padding-inline: .5rem; }
-  .tb-actions, .quad-title, .status-line { display: none; }
+  .tb-actions, .status-line { display: none; }
   .quad-badge { padding: 0 .375rem; font-size: .6875rem; }
-  .delta-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .quad-title, .delta-long { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .delta-short { display: inline; }
   .quad { flex-wrap: nowrap; gap: .5rem; }
   .quad dt { font-size: .6875rem; }
