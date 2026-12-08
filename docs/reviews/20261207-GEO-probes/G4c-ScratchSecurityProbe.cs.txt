@@ -1,0 +1,122 @@
+#pragma warning disable CS0618
+using System.Diagnostics;
+using bBasket.Infrastructure.Imaging;
+using SkiaSharp;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace bBasket.Api.Tests.Imaging;
+
+[Collection(nameof(ImagingPerformance))]
+public sealed class ScratchSecurityProbe(ITestOutputHelper output)
+{
+    private static readonly OpenCvReceiptGeometryAnalyzer Analyzer = new(new ReceiptNormalizationOptions());
+
+    [Fact]
+    public void Rotation_sweep()
+    {
+        foreach (var degrees in new[] { 0.0, 6, 10, 14, 15.5, 20, 30, -14, -16 })
+        {
+            var t = degrees * Math.PI / 180;
+            (double X, double Y) P(double dx, double dy) => (750 + dx * Math.Cos(t) - dy * Math.Sin(t), 950 + dx * Math.Sin(t) + dy * Math.Cos(t));
+            using var scene = SyntheticReceiptPhoto.Render(1500, 1900, [P(-210, -714), P(210, -714), P(210, 714), P(-210, 714)],
+                SyntheticReceiptPhoto.Wood, paperHeight: 1700, seed: 3);
+            using var analysis = Analyzer.Analyze(scene.Bitmap);
+            var g = analysis.Geometry;
+            output.WriteLine($"rot {degrees,5}: {g.Status} {g.Reason} out={g.NormalizedWidth}x{g.NormalizedHeight} L={g.Metrics.LeftEdgeAngle}");
+        }
+    }
+
+    [Fact]
+    public void Fuzz()
+    {
+        var statuses = new Dictionary<string, int>();
+        long worst = 0, worstRows = 0; string worstCase = "", worstRowsCase = "";
+        var sizes = new[] { (64, 64), (64, 2400), (2400, 64), (2400, 2400), (1080, 1920), (801, 799), (2449, 2449), (2400, 2500), (500, 2400) };
+        var cases = 0;
+        for (var seed = 0; seed < 14; seed++)
+        foreach (var (w, h) in sizes)
+        foreach (var kind in new[] { "noise", "checker", "quad", "vlines", "white", "black", "paperNoise", "hstripes" })
+        {
+            if ((long)w * h > 3_000_000 && seed > 1) continue;
+            var random = new Random(seed * 7919 + w * 31 + h + kind.Length);
+            using var bitmap = new SKBitmap(new SKImageInfo(w, h, seed % 2 == 0 ? SKColorType.Rgba8888 : SKColorType.Bgra8888, SKAlphaType.Premul));
+            using (var canvas = new SKCanvas(bitmap))
+            using (var paint = new SKPaint { IsAntialias = false })
+            {
+                canvas.Clear(kind == "white" ? SKColors.White : kind == "black" ? SKColors.Black : new SKColor(120, 80, 50));
+                if (kind is "quad" or "vlines" or "paperNoise" or "hstripes")
+                {
+                    paint.Color = new SKColor(245, 244, 240);
+                    using var path = new SKPath();
+                    double x0 = w * (0.1 + 0.3 * random.NextDouble()), x1 = w * (0.6 + 0.35 * random.NextDouble());
+                    double skewTop = w * (random.NextDouble() - 0.5) * 0.3, skewBottom = w * (random.NextDouble() - 0.5) * 0.3;
+                    double pinch = 0.8 + 0.4 * random.NextDouble();
+                    path.MoveTo((float)(x0 + skewTop), -10); path.LineTo((float)(x0 + skewTop + (x1 - x0) * pinch), -10);
+                    path.LineTo((float)(x1 + skewBottom), h + 10); path.LineTo((float)(x0 + skewBottom), h + 10); path.Close();
+                    canvas.DrawPath(path, paint);
+                    paint.Color = SKColors.Black;
+                    if (kind == "vlines")
+                        for (var x = 1; x < w; x += 2 + random.Next(0, 3) * 2)
+                            for (var y = 5; y < h - 20; y += 22) canvas.DrawRect(x, y, 1, 12, paint);
+                    if (kind == "hstripes")
+                        for (var y = 5; y < h - 20; y += 9) canvas.DrawRect(0, y, w, 3, paint);
+                }
+            }
+            if (kind is "noise" or "paperNoise" or "checker")
+            {
+                var pixels = bitmap.GetPixelSpan();
+                if (kind == "checker") { for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) { var v = (byte)(((x + y) & 1) * 255); var o = (y * w + x) * 4; pixels[o] = v; pixels[o + 1] = v; pixels[o + 2] = v; pixels[o + 3] = 255; } }
+                else
+                {
+                    var buffer = new byte[pixels.Length]; random.NextBytes(buffer);
+                    for (var i = 0; i < buffer.Length; i += 4)
+                    {
+                        if (kind == "paperNoise" && pixels[i] < 200) continue;
+                        if (kind == "paperNoise" && buffer[i] > 90) continue;
+                        pixels[i] = buffer[i]; pixels[i + 1] = kind == "paperNoise" ? buffer[i] : buffer[i + 1]; pixels[i + 2] = kind == "paperNoise" ? buffer[i] : buffer[i + 2]; pixels[i + 3] = 255;
+                    }
+                }
+            }
+            var clock = Stopwatch.StartNew();
+            string key;
+            try
+            {
+                using var analysis = Analyzer.Analyze(bitmap);
+                key = $"{analysis.Geometry.Status}/{analysis.Geometry.Reason}";
+                _ = System.Text.Json.JsonSerializer.Serialize(analysis.Geometry.Metrics);
+                if (analysis.Geometry.Status == PageGeometryStatus.Applied)
+                {
+                    Assert.All(analysis.Geometry.ToNormalized!, value => Assert.True(double.IsFinite(value)));
+                    Assert.True(Math.Abs(analysis.Geometry.Metrics.LeftEdgeAngle!.Value) <= 15.0001);
+                }
+            }
+            catch (Exception exception) { key = "EXC:" + exception.GetType().Name + ":" + kind + ":" + w + "x" + h; }
+            if (clock.ElapsedMilliseconds > worst) (worst, worstCase) = (clock.ElapsedMilliseconds, $"{kind} {w}x{h} seed {seed}");
+            // G5: the row detector on the same content (as if it were a normalized page), JSON as the normalizer stores it.
+            if (w <= 2400 && h <= 2400)
+            {
+                clock.Restart();
+                try
+                {
+                    using var encoded = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+                    var jpeg = encoded.ToArray();
+                    clock.Restart();
+                    var rows = NormalizedPageRows.Detect(jpeg);
+                    var rowsMs = clock.ElapsedMilliseconds;
+                    if (rowsMs > worstRows) (worstRows, worstRowsCase) = (rowsMs, $"{kind} {w}x{h} seed {seed} rows {rows?.Rows.Count}");
+                    var json = rows is null ? "" : System.Text.Json.JsonSerializer.Serialize(rows, System.Text.Json.JsonSerializerOptions.Web);
+                    var rk = "ROWS:ok";
+                    statuses[rk] = statuses.GetValueOrDefault(rk) + 1;
+                    if (json.Length > 200_000) { var big = "ROWS:json>200k:" + kind + ":" + w + "x" + h + ":" + json.Length; statuses[big] = statuses.GetValueOrDefault(big) + 1; }
+                }
+                catch (Exception exception) { var rk = "ROWS-EXC:" + exception.GetType().Name + ":" + kind + ":" + w + "x" + h; statuses[rk] = statuses.GetValueOrDefault(rk) + 1; }
+            }
+            cases++;
+            statuses[key] = statuses.GetValueOrDefault(key) + 1;
+        }
+        using var process = Process.GetCurrentProcess();
+        output.WriteLine($"cases {cases}; analyzer worst {worst} ms ({worstCase}); rows worst {worstRows} ms ({worstRowsCase}); peak WS {process.PeakWorkingSet64 / (1024 * 1024)} MB");
+        foreach (var pair in statuses.OrderByDescending(pair => pair.Value)) output.WriteLine($"{pair.Value,5}  {pair.Key}");
+    }
+}

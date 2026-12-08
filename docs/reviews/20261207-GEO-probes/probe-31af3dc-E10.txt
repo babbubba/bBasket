@@ -1,0 +1,5 @@
+OLD E10 angle 2: refined desc 10/10, price 10/10;
+OLD E10 angle 1: refined desc 10/10, price 10/10; D0+P0=Verified D1+P1=Verified D2+P2=Verified D3+P3=Verified D4+P4=Verified D5+P5=Verified D6+P6=Verified D7+P7=Verified D8+P8=Verified D9+P9=Verified
+OLD E10 angle 3: refined desc 10/10, price 10/10; D0+P0=Conflict D1+P0=Verified D1+P1=Conflict D2+P1=Verified D2+P2=Conflict D3+P2=Verified D3+P3=Conflict D4+P3=Verified D4+P4=Conflict D5+P4=Verified D5+P5=Conflict D6+P5=Verified D6+P6=Conflict D7+P6=Verified D7+P7=Conflict D8+P7=Verified D8+P8=Conflict D9+P8=Verified D9+P9=Verified
+OLD E10 angle 2,5: refined desc 10/10, price 10/10; D1+P0=Verified D2+P1=Verified D3+P2=Verified D4+P3=Verified D5+P4=Verified D6+P5=Verified D6+P6=Conflict D7+P6=Verified D7+P7=Conflict D8+P7=Verified D8+P8=Conflict D9+P8=Verified D9+P9=Verified
+OLD E10 angle -3: refined desc 10/10, price 10/10; D0+P1=Verified D1+P1=Conflict D1+P2=Verified D2+P2=Conflict D2+P3=Verified D3+P3=Conflict D3+P4=Verified D4+P4=Conflict D4+P5=Verified D5+P5=Conflict D5+P6=Verified D6+P6=Conflict D6+P7=Verified D7+P7=Conflict D7+P8=Verified D8+P8=Conflict D8+P9=Verified D9+P9=Conflict

@@ -13,14 +13,21 @@ namespace bBasket.Infrastructure.Imaging;
 /// profile is sharpest is the local slope, interpolated between strips. It is reported within ±3°; a strip whose sharpest angle
 /// lies beyond (curled paper) gives its rows confidence 0.</item>
 /// <item>Rows: bands of the deskewed projection profile; a band is split at an ink valley when both halves are glyph-tall and
-/// the valley does not cut through the glyphs (fused rows of crumpled paper, not the thin middle of a row of digits), and two pieces too thin to be rows are joined (accents, two-tone print). Bands far taller
-/// than the others and denser than text (QR, logo) are dropped.</item>
+/// the valley does not cut through the glyphs (fused rows of crumpled paper, not the thin middle of a row of digits), and two
+/// pieces too thin to be rows are joined (accents, two-tone print). A split through glyphs much taller than the typical glyph
+/// (a double-height row, or rows fused through blur) is uncertain: both pieces get at most <see cref="UncertainConfidence"/>
+/// and no gap between them. Glyphs that no band holds (a row of one or two characters, too light for the profile) make a row
+/// of their own: a missed row is worse than a doubtful one. Bands far taller than the others and denser than text (QR, logo)
+/// are dropped.</item>
 /// </list>
 /// Any change of behaviour bumps <see cref="Version"/>.
 /// </summary>
 public static class ReceiptRowDetector
 {
-    public const string Version = "rows-v1";
+    public const string Version = "rows-v2";
+
+    /// <summary>Highest confidence of the pieces of a row split through glyphs much taller than the typical glyph.</summary>
+    public const double UncertainConfidence = 0.1;
 
     private const double MaxAngleDegrees = 3.0;
     /// <summary>
@@ -129,18 +136,56 @@ public static class ReceiptRowDetector
         for (var bin = threshold + 1; bin < RatioBins; bin++) deviations[Math.Abs(bin - (int)Math.Round(paperMedian))] += ratios[bin];
         var paperSigma = 1.4826 * Percentile(deviations, 0, RatioBins - 1, 0.5);
         var cut = paperMedian - Math.Max(0.2 * (paperMean.Value - inkMean.Value), 3 * paperSigma);
-        // A neighbourhood much darker than the bright paper of the region is not paper (background around the receipt).
-        var paperFloor = 0.5 * Percentile(brightness, 0, 255, 0.95);
+        // A neighbourhood whose paper (its bright end, not its mean: dense text darkens the mean) is much darker than the bright
+        // paper of the region is not paper (background around the receipt). The floor is low enough for paper in a shadow
+        // (about a third of the brightest paper still counts): a row lost in a shadow is a row the refiner cannot see, while
+        // background mistaken for paper only adds doubtful rows.
+        var paperFloor = 0.35 * Percentile(brightness, 0, 255, 0.95);
+        var paper = BlockPaper(image, rect, radius);
+        var columns = (rect.Width + radius - 1) / radius;
         var ink = new Ink(rect.Width, rect.Height);
         for (var y = rect.Y; y < rect.Y + rect.Height; y++)
         {
             for (var x = rect.X; x < rect.X + rect.Width; x++)
             {
                 var at = (y - rect.Y) * rect.Width + x - rect.X;
-                ink.Mask[at] = means[at] > paperFloor && RatioBin(pixels[y * image.Width + x], means[at]) < cut;
+                ink.Mask[at] = paper[(y - rect.Y) / radius * columns + (x - rect.X) / radius] > paperFloor &&
+                    RatioBin(pixels[y * image.Width + x], means[at]) < cut;
             }
         }
         return ink;
+    }
+
+    /// <summary>The paper of each block (radius x radius) of the region: the 90th percentile of its luminance.</summary>
+    private static byte[] BlockPaper(GrayImage image, PixelRect rect, int radius)
+    {
+        var pixels = image.Span;
+        var columns = (rect.Width + radius - 1) / radius;
+        var rows = (rect.Height + radius - 1) / radius;
+        var paper = new byte[columns * rows];
+        var histogram = new int[256];
+        for (var by = 0; by < rows; by++)
+        {
+            for (var bx = 0; bx < columns; bx++)
+            {
+                Array.Clear(histogram);
+                var (x0, y0) = (rect.X + bx * radius, rect.Y + by * radius);
+                var (x1, y1) = (Math.Min(rect.X + rect.Width, x0 + radius), Math.Min(rect.Y + rect.Height, y0 + radius));
+                for (var y = y0; y < y1; y++)
+                    for (var x = x0; x < x1; x++)
+                        histogram[pixels[y * image.Width + x]]++;
+                var target = 0.9 * (x1 - x0) * (y1 - y0);
+                var seen = 0;
+                var level = 0;
+                for (; level < 255; level++)
+                {
+                    seen += histogram[level];
+                    if (seen >= target) break;
+                }
+                paper[by * columns + bx] = (byte)level;
+            }
+        }
+        return paper;
     }
 
     private static int RatioBin(byte value, float mean)
@@ -385,6 +430,9 @@ public static class ReceiptRowDetector
         public int Right = int.MinValue;
         /// <summary>A dropped band (QR, logo) lies between this band and the previous kept one: no whitespace between them.</summary>
         public bool AfterDropped;
+        /// <summary>Split from the next band through glyphs much taller than the typical glyph: one row or two, not known.</summary>
+        public bool FusedBelow;
+        public bool FusedAbove;
         public double Center => (Top + Bottom + 1) / 2.0;
         public int Height => Bottom - Top + 1;
     }
@@ -436,15 +484,25 @@ public static class ReceiptRowDetector
         // Single glyphs on the deskewed axis: where their centres lie and which bins they cross. A valley crossed by most of the
         // glyphs around it is the inside of one row of text (digits are thin in the middle), never a boundary between two rows.
         // Components much taller than a glyph (two rows fused through blur) are no evidence either way.
+        // Glyphs much taller than the typical one (a double-height row, or two rows fused through blur) are counted apart: a
+        // valley they cross may be either, so a split there is uncertain.
         var centers = new int[size];
         var crossing = new int[size];
-        foreach (var glyph in glyphs.Where(glyph => glyph.Height >= 0.5 * glyphHeight && glyph.Height <= 1.5 * glyphHeight))
+        var tallCenters = new int[size];
+        var tallCrossing = new int[size];
+        foreach (var glyph in glyphs.Where(glyph => glyph.Height >= 0.5 * glyphHeight && glyph.Height <= 2.6 * glyphHeight))
+        {
+            var (top, bottom) = Deskewed(glyph);
+            var tall = glyph.Height > 1.5 * glyphHeight;
+            var middle = (int)Math.Round((top + bottom) / 2);
+            if (middle >= 0 && middle < size) (tall ? tallCenters : centers)[middle]++;
+            for (var bin = Math.Max(0, (int)Math.Ceiling(top + 1)); bin <= Math.Min(size - 1, (int)Math.Floor(bottom - 1)); bin++)
+                (tall ? tallCrossing : crossing)[bin]++;
+        }
+        (double Top, double Bottom) Deskewed(Glyph glyph)
         {
             var dy = rect.Y - pad + tangentOfRow[Math.Clamp((int)Math.Round(glyph.CenterY) - rect.Y, 0, rect.Height - 1)] * (glyph.CenterX - centerX);
-            var (top, bottom) = (glyph.Top - dy, glyph.Bottom + 1 - dy);
-            var middle = (int)Math.Round((top + bottom) / 2);
-            if (middle >= 0 && middle < size) centers[middle]++;
-            for (var bin = Math.Max(0, (int)Math.Ceiling(top + 1)); bin <= Math.Min(size - 1, (int)Math.Floor(bottom - 1)); bin++) crossing[bin]++;
+            return (glyph.Top - dy, glyph.Bottom + 1 - dy);
         }
 
         // Runs above the floor, then split at deep valleys while both pieces stay glyph-tall.
@@ -454,7 +512,7 @@ public static class ReceiptRowDetector
             if (smooth[y] <= floor) { y++; continue; }
             var start = y;
             while (y < size && smooth[y] > floor) y++;
-            bands.AddRange(Split(smooth, centers, crossing, start, y - 1, glyphHeight));
+            bands.AddRange(Split(smooth, new Crossings(centers, crossing, tallCenters, tallCrossing), start, y - 1, glyphHeight));
         }
         bands = JoinThin(bands, glyphHeight);
         foreach (var band in bands)
@@ -465,6 +523,8 @@ public static class ReceiptRowDetector
             while (band.Top < band.Bottom && smooth[band.Top] < edge) band.Top++;
             while (band.Bottom > band.Top && smooth[band.Bottom] < edge) band.Bottom--;
         }
+        bands = AddGlyphRows(bands, [.. glyphs.Where(glyph => glyph.Height >= 0.5 * glyphHeight && glyph.Height <= 1.5 * glyphHeight)
+            .Select(Deskewed)], smooth, glyphHeight);
 
         // Every glyph pixel belongs to the band holding its deskewed position (or the nearest one within half a glyph).
         var owner = new int[size];
@@ -514,6 +574,8 @@ public static class ReceiptRowDetector
                 continue;
             }
             band.AfterDropped = dropped && kept.Count > 0;
+            if (dropped && kept.Count > 0) kept[^1].FusedBelow = false;
+            if (dropped) band.FusedAbove = false;
             dropped = false;
             kept.Add(band);
         }
@@ -533,16 +595,19 @@ public static class ReceiptRowDetector
             var (angle, inRange) = angleAt(band.Center + origin);
             var shift = Math.Tan(angle * Math.PI / 180) * (middle - centerX);
             // Confidence: how clearly the row stands apart from its neighbours (1 - valley / peak), 0 where the paper is tilted
-            // beyond ±3° (the deskewed profile mixes neighbouring rows there). Amount column: a couple of glyphs' worth of pixels.
+            // beyond ±3° (the deskewed profile mixes neighbouring rows there), at most UncertainConfidence for a piece of a split
+            // through tall glyphs. Amount column: a couple of glyphs' worth of pixels.
+            var confidence = inRange ? Math.Clamp(1 - band.Valley / band.Peak, 0, 1) : 0;
+            if (band.FusedAbove || band.FusedBelow) confidence = Math.Min(confidence, UncertainConfidence);
             rows.Add(new PrintedRow(rows.Count, band.Top + origin + shift, band.Bottom + 1 + origin + shift, band.Left, band.Right,
-                Math.Round(angle, 3), inRange ? Math.Round(Math.Clamp(1 - band.Valley / band.Peak, 0, 1), 3) : 0,
-                band.AmountPixels >= 0.4 * glyphHeight * glyphHeight));
+                Math.Round(angle, 3), Math.Round(confidence, 3), band.AmountPixels >= 0.4 * glyphHeight * glyphHeight));
         }
-        // Whitespace between consecutive rows; none across a dropped band (a logo is not paper to cut through blindly).
+        // Whitespace between consecutive rows; none across a dropped band (a logo is not paper to cut through blindly), none
+        // inside what may be one double-height row.
         var gaps = new List<RowGap>();
         for (var index = 0; index + 1 < bands.Count; index++)
         {
-            if (bands[index + 1].AfterDropped) continue;
+            if (bands[index + 1].AfterDropped || bands[index].FusedBelow) continue;
             var top = bands[index].Bottom + 1;
             var bottom = Math.Max(top, bands[index + 1].Top);
             gaps.Add(new RowGap(top + origin, bottom + origin, index));
@@ -553,11 +618,15 @@ public static class ReceiptRowDetector
         return new PrintedRowModel(Version, rows, gaps, Math.Round(pitch, 3), Math.Round(Median(rows.Select(row => row.AngleDegrees)), 3));
     }
 
+    /// <summary>Per deskewed bin: centres of typical and of tall glyphs, and how many of each cross the bin.</summary>
+    private sealed record Crossings(int[] Centers, int[] Crossing, int[] TallCenters, int[] TallCrossing);
+
     /// <summary>
     /// A run of ink split at its deepest valley while the valley is clearly lower than both sides, both pieces are glyph-tall and
-    /// the glyphs of the run do not cross it (at most a quarter of them).
+    /// the typical glyphs of the run do not cross it (at most a quarter of them). When a quarter of the tall glyphs of the run
+    /// (at least two) cross the valley, the split is kept but marked uncertain on both sides.
     /// </summary>
-    private static IEnumerable<Band> Split(double[] profile, int[] centers, int[] crossing, int top, int bottom, double glyphHeight)
+    private static List<Band> Split(double[] profile, Crossings glyphs, int top, int bottom, double glyphHeight)
     {
         var minimum = (int)Math.Ceiling(0.6 * glyphHeight);
         if (bottom - top + 1 < 2 * minimum) return [new Band(top, bottom)];
@@ -572,12 +641,67 @@ public static class ReceiptRowDetector
             var peakBelow = Max(profile, y, bottom);
             if (profile[y] > depth * Math.Min(peakAbove, peakBelow)) continue;
             var glyphsOfRun = 0;
-            for (var bin = top; bin <= bottom; bin++) glyphsOfRun += centers[bin];
-            if (crossing[y] > 0.25 * glyphsOfRun) continue;
+            for (var bin = top; bin <= bottom; bin++) glyphsOfRun += glyphs.Centers[bin];
+            if (glyphs.Crossing[y] > 0.25 * glyphsOfRun) continue;
             (at, deepest) = (y, profile[y]);
         }
         if (at < 0) return [new Band(top, bottom)];
-        return Split(profile, centers, crossing, top, at - 1, glyphHeight).Concat(Split(profile, centers, crossing, at, bottom, glyphHeight));
+        var tallOfRun = 0;
+        for (var bin = top; bin <= bottom; bin++) tallOfRun += glyphs.TallCenters[bin];
+        var uncertain = tallOfRun >= 2 && glyphs.TallCrossing[at] >= 0.25 * tallOfRun;
+        var upper = Split(profile, glyphs, top, at - 1, glyphHeight);
+        var lower = Split(profile, glyphs, at, bottom, glyphHeight);
+        if (uncertain) (upper[^1].FusedBelow, lower[0].FusedAbove) = (true, true);
+        return [.. upper, .. lower];
+    }
+
+    /// <summary>
+    /// Glyphs (deskewed top and bottom) that no band holds, not even within half a glyph of its edges, grouped by their centres
+    /// into rows of their own: a row of one or two characters is too light for the profile, but it is a printed row.
+    /// </summary>
+    private static List<Band> AddGlyphRows(List<Band> bands, List<(double Top, double Bottom)> glyphs, double[] profile, double glyphHeight)
+    {
+        var size = profile.Length;
+        // A band trimmed thinner than a row (the faint profile of one or two glyphs) takes the extent of the glyphs it holds.
+        for (var index = 0; index < bands.Count; index++)
+        {
+            var band = bands[index];
+            if (band.Height >= Math.Max(2, 0.4 * glyphHeight)) continue;
+            var held = glyphs.Where(glyph => (glyph.Top + glyph.Bottom) / 2 >= band.Top - 0.5 * glyphHeight &&
+                (glyph.Top + glyph.Bottom) / 2 <= band.Bottom + 1 + 0.5 * glyphHeight).ToArray();
+            if (held.Length == 0) continue;
+            var floor = index > 0 ? bands[index - 1].Bottom + 1 : 0;
+            var ceiling = index + 1 < bands.Count ? bands[index + 1].Top - 1 : size - 1;
+            band.Top = Math.Clamp(Math.Min(band.Top, (int)Math.Floor(held.Min(glyph => glyph.Top))), floor, band.Top);
+            band.Bottom = Math.Clamp(Math.Max(band.Bottom, (int)Math.Ceiling(held.Max(glyph => glyph.Bottom)) - 1), band.Bottom, ceiling);
+        }
+        var loose = glyphs.Where(glyph =>
+        {
+            var middle = (glyph.Top + glyph.Bottom) / 2;
+            return middle >= 0 && middle < size &&
+                !bands.Any(band => middle >= band.Top - 0.5 * glyphHeight && middle <= band.Bottom + 1 + 0.5 * glyphHeight);
+        }).OrderBy(glyph => (glyph.Top + glyph.Bottom) / 2).ToList();
+        if (loose.Count == 0) return bands;
+        var added = new List<Band>();
+        for (var index = 0; index < loose.Count;)
+        {
+            var first = (loose[index].Top + loose[index].Bottom) / 2;
+            var (top, bottom) = (loose[index].Top, loose[index].Bottom);
+            var next = index + 1;
+            while (next < loose.Count && (loose[next].Top + loose[next].Bottom) / 2 - first <= 0.6 * glyphHeight)
+            {
+                (top, bottom) = (Math.Min(top, loose[next].Top), Math.Max(bottom, loose[next].Bottom));
+                next++;
+            }
+            index = next;
+            var band = new Band(Math.Clamp((int)Math.Floor(top), 0, size - 1), Math.Clamp((int)Math.Ceiling(bottom) - 1, 0, size - 1));
+            // Never inside or across a profile band (the glyph is then that band's).
+            if (band.Bottom < band.Top || bands.Any(other => band.Top <= other.Bottom && band.Bottom >= other.Top) ||
+                added.Any(other => band.Top <= other.Bottom && band.Bottom >= other.Top)) continue;
+            band.Peak = Math.Max(Max(profile, band.Top, band.Bottom), double.Epsilon);
+            added.Add(band);
+        }
+        return [.. bands.Concat(added).OrderBy(band => band.Top)];
     }
 
     /// <summary>Neighbouring pieces with a tiny gap that together are no taller than a glyph row are one printed row.</summary>
@@ -591,6 +715,7 @@ public static class ReceiptRowDetector
             if (thin && gap <= Math.Max(1, 0.15 * glyphHeight) && lower.Bottom - upper.Top + 1 <= 1.4 * glyphHeight)
             {
                 upper.Bottom = lower.Bottom;
+                upper.FusedBelow = lower.FusedBelow;
                 bands.RemoveAt(index + 1);
             }
             else index++;

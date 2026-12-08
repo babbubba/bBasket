@@ -1,0 +1,484 @@
+using System.Globalization;
+using System.Text;
+using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Extraction;
+using bBasket.Infrastructure.Imaging;
+using SkiaSharp;
+using Xunit;
+using static bBasket.Api.Tests.Extraction.SyntheticReceipt;
+
+namespace bBasket.Api.Tests.Extraction;
+
+public sealed class AdversarialProbe
+{
+    private const double Pitch = 24;
+    private static readonly string Out = Environment.GetEnvironmentVariable("PROBE_OUT") ?? "/tmp/probe.txt";
+    private static void Log(string text) => File.AppendAllText(Out, text + "\n");
+
+    /// <summary>For each line: quality and the index of the printed row(s) whose centre lies in its box.</summary>
+    private static string Describe(AiReceiptLayout result, IReadOnlyList<SyntheticRow> rows, int height = 900)
+    {
+        var sb = new StringBuilder();
+        for (var i = 0; i < result.Lines.Count; i++)
+        {
+            var line = result.Lines[i];
+            if (line.Bbox is null) { sb.Append(CultureInfo.InvariantCulture, $" {i}:-"); continue; }
+            var (top, bottom) = VerticalOf(line.Bbox, height);
+            var covered = rows.Select((row, at) => (row, at)).Where(item => item.row.Center >= top && item.row.Center <= bottom).Select(item => item.at);
+            sb.Append(CultureInfo.InvariantCulture, $" {i}:{line.Quality.ToString()[0]}[{string.Join(',', covered)}]");
+        }
+        return sb.ToString();
+    }
+
+    [Fact]
+    public void E1_quantity_detail_on_one_printed_row_plus_unread_priced_row()
+    {
+        // 11 printed priced rows. 10 lines read: printed row 7 was skipped by the transcriber. Line 2's text holds a quantity
+        // detail printed on the SAME row. Truth: line i -> row i (i<7), line i -> row i+1 (i>=7).
+        var rows = Uniform(11);
+        var texts = Articles(11).Where((_, i) => i != 7).ToArray();
+        texts[2] = "ARTICOLO 2 6 x 0,23 1,38";
+        var layout = new AiReceiptLayout(Split(188, 452, texts), false);
+        var result = ReceiptBoxRefiner.Refine(Render(rows), layout);
+        Log("E1 truth: 0..6 -> rows 0..6; 7,8,9 -> rows 8,9,10");
+        Log("E1 got  :" + Describe(result, rows));
+    }
+
+    [Fact]
+    public void E1b_quantity_detail_own_line_plus_unread_priced_row()
+    {
+        // The quantity detail is its own printed row AND its own transcribed line (line 3 = "6 x 0,23", no amount ink).
+        // Printed row 8 (priced) unread.
+        var rows = Uniform(12);
+        rows[3] = new SyntheticRow(rows[3].Center, Start: 150, End: 330, Amount: false);
+        var texts = Articles(12).Where((_, i) => i != 8).ToArray();
+        texts[3] = "6 x 0,23";
+        var layout = new AiReceiptLayout(Split(188, 188 + 12 * 24, texts), false);
+        var result = ReceiptBoxRefiner.Refine(Render(rows), layout);
+        Log("E1b truth: 0..7 -> rows 0..7; 8,9,10 -> rows 9,10,11");
+        Log("E1b got  :" + Describe(result, rows));
+    }
+
+    [Theory]
+    [InlineData(1.1)]
+    [InlineData(0.6)]
+    [InlineData(-1.1)]
+    public void E2_region_box_shifted_equal_counts(double shiftPitches)
+    {
+        // 14 printed rows (0 header-ish, 13 footer-ish), table lines 1..12 read (12 lines) but the table box is shifted.
+        var rows = Uniform(14);
+        var top = 188 + 24 + shiftPitches * 24; // true top of row 1 is 212
+        var layout = new AiReceiptLayout(Split(top, top + 12 * 24, Articles(12)), false);
+        var result = ReceiptBoxRefiner.Refine(Render(rows), layout);
+        Log($"E2 shift {shiftPitches}: truth line i -> row i+1");
+        Log("E2 got  :" + Describe(result, rows));
+    }
+
+    [Theory]
+    [InlineData(0.2)]
+    [InlineData(0.4)]
+    [InlineData(0.6)]
+    [InlineData(0.8)]
+    [InlineData(1.0)]
+    public void E3_single_cloud_line_box_off(double offPitches)
+    {
+        // A cloud layout: every line its own Estimated box (full row width, glyph tall), all shifted down by a fraction of the pitch.
+        var rows = Uniform(10);
+        var lines = rows.Select((row, i) => new AiLayoutLine($"ARTICOLO {i} 1,{i}0",
+            new AiBoundingBox(0.125m, (decimal)Math.Round((row.Center + offPitches * 24 - 8) / 900, 6), 0.75m, (decimal)Math.Round(16.0 / 900, 6)),
+            AiBoxQuality.Estimated)).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(rows), new AiReceiptLayout(lines, false));
+        Log($"E3 off {offPitches}: truth line i -> row i");
+        Log("E3 got  :" + Describe(result, rows));
+    }
+
+    [Fact]
+    public void E4_two_adjacent_estimated_regions_claim_the_same_row()
+    {
+        // Region A (6 lines) is drawn one row too low; region B (4 lines, the rows below) is drawn right.
+        var rows = Uniform(11);
+        var a = Split(188 + 24, 188 + 24 + 6 * 24, Articles(6));
+        var b = Split(188 + 7 * 24, 188 + 11 * 24, Articles(4, 7)).Select(line => line with { Bbox = line.Bbox! with { X = 0.13m } }).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(rows), new AiReceiptLayout([.. a, .. b], false));
+        Log("E4 truth: 0..5 -> rows 0..5 ; 6..9 -> rows 7..10 (row 6 unread)");
+        Log("E4 got  :" + Describe(result, rows));
+    }
+
+    [Fact]
+    public void E6_unread_row_and_undetected_short_row_equal_counts()
+    {
+        // 12 printed rows; row 3 is a very short row (2 glyphs: invisible to the profile floor?) that WAS read; row 8 was not read.
+        var rows = Uniform(12);
+        rows[3] = new SyntheticRow(rows[3].Center, Start: 120, End: 134, Amount: false);
+        var texts = Articles(12).Where((_, i) => i != 8).ToArray();
+        texts[3] = "KG";
+        var layout = new AiReceiptLayout(Split(188, 188 + 12 * 24, texts), false);
+        var gray = Gray(rows);
+        var model = ReceiptRowDetector.Detect(gray, new PixelRect(100, 116, 600, 500));
+        Log("E6 detector rows: " + string.Join(' ', model.Rows.Select(r => ((r.Top + r.Bottom) / 2).ToString("0", CultureInfo.InvariantCulture))));
+        var result = ReceiptBoxRefiner.Refine(Render(rows), layout);
+        Log("E6 truth: 0..7 -> rows 0..7; 8,9,10 -> rows 9,10,11");
+        Log("E6 got  :" + Describe(result, rows));
+    }
+
+    // ---- merge ----
+    private static readonly TranscriptionBand Upper = new(0, 1008);
+    private static readonly TranscriptionBand Lower = new(912, 1008);
+    private static AiLayoutLine At(string text, decimal centerPx, TranscriptionBand tile, AiBoxQuality quality = AiBoxQuality.Estimated)
+        => new(text, new AiBoundingBox(.1m, (centerPx - 12 - tile.Top) / tile.Height, .8m, 24m / tile.Height), quality);
+    private static AiReceiptLayout Merge(AiLayoutLine[] upper, AiLayoutLine[] lower)
+        => ReceiptTranscription.Merge([new TileLayout(Upper, new AiReceiptLayout(upper, false)), new TileLayout(Lower, new AiReceiptLayout(lower, false))], 1920);
+    private static string Show(AiReceiptLayout m) => $"lines {m.Lines.Count} incomplete {m.Incomplete}: " + string.Join(" | ", m.Lines.Select(l =>
+        $"{l.Text}@t{l.TileIndex}/{l.MergeOutcome}{(l.Conflicts is { Count: > 0 } c ? "!" + string.Join('+', c.Select(x => x.ToString())) : "")}"));
+
+    [Fact]
+    public void E5_identical_rows_run_through_the_overlap()
+    {
+        // Six identical printed rows at 900..1020. Upper tile sees 900..996, lower tile sees 924..1020, exact positions.
+        decimal[] u = [900, 924, 948, 972, 996];
+        decimal[] l = [924, 948, 972, 996, 1020];
+        var merged = Merge([.. u.Select(c => At("ACQUA 0,50", c, Upper))], [.. l.Select(c => At("ACQUA 0,50", c, Lower))]);
+        Log("E5 identical, estimated, exact positions: expected 6 lines. " + Show(merged));
+        var refined = Merge([.. u.Select(c => At("ACQUA 0,50", c, Upper, AiBoxQuality.Refined))], [.. l.Select(c => At("ACQUA 0,50", c, Lower, AiBoxQuality.Refined))]);
+        Log("E5 identical, refined: expected 6 lines. " + Show(refined));
+        var mixed = Merge([.. u.Select(c => At("ACQUA 0,50", c, Upper, AiBoxQuality.Refined))], [.. l.Select(c => At("ACQUA 0,50", c, Lower))]);
+        Log("E5 identical, upper refined / lower estimated: expected 6 lines. " + Show(mixed));
+    }
+
+    [Fact]
+    public void E5b_similar_rows_run_through_the_overlap()
+    {
+        string[] all = ["YOGURT FRAGOLA 0,59 A", "YOGURT BANANA 0,59 A", "YOGURT PESCA 0,59 A", "YOGURT CAFFE 0,59 A", "YOGURT COCCO 0,59 A", "YOGURT MIRTILLO 0,59 A"];
+        decimal[] c = [900, 924, 948, 972, 996, 1020];
+        var merged = Merge([.. Enumerable.Range(0, 5).Select(i => At(all[i], c[i], Upper))], [.. Enumerable.Range(1, 5).Select(i => At(all[i], c[i], Lower))]);
+        Log("E5b similar, estimated, exact positions: expected 6 lines no conflicts. " + Show(merged));
+    }
+
+    [Fact]
+    public void E5c_similar_rows_different_prices()
+    {
+        string[] all = ["YOGURT FRAGOLA A 0,59", "YOGURT BANANA A 0,69", "YOGURT PESCA A 0,79", "YOGURT CAFFE A 0,89", "YOGURT COCCO A 0,99", "YOGURT MIRTILLO A 1,09"];
+        decimal[] c = [900, 924, 948, 972, 996, 1020];
+        var merged = Merge([.. Enumerable.Range(0, 5).Select(i => At(all[i], c[i], Upper))], [.. Enumerable.Range(1, 5).Select(i => At(all[i], c[i], Lower))]);
+        Log("E5c similar (2 of 4 words), estimated: expected 6 lines no conflicts. " + Show(merged));
+    }
+
+    [Fact]
+    public void E5d_price_cells_dissimilar_same_place()
+    {
+        // The same price cell read differently by the two tiles (single word): previously a TileEconomicDisagreement.
+        var merged = Merge([At("1,29", 948, Upper)], [At("1,20", 948, Lower)]);
+        Log("E5d price cell discordant same place, estimated: " + Show(merged));
+        var merged2 = Merge([At("PANE1,29", 948, Upper)], [At("PANE 1,20", 948, Lower)]);
+        Log("E5d row discordant no common word, estimated: " + Show(merged2));
+    }
+
+    private static void Attest(string tag, AiReceiptLayout result, int descriptions, int[] amountRows)
+    {
+        var evidence = ReceiptEvidence.Build(result)!;
+        var lines = evidence.Fragments.Values.OrderBy(line => line.Order).ToArray();
+        var rows = ReceiptSpatialRules.VisualRows(lines);
+        Log(tag + " visual rows: " + string.Join(' ', lines.Select(l => $"{l.Text.Split(' ')[^1]}={rows[l.Id] ?? "?"}/{l.BoxQuality[0]}")));
+        var sb = new StringBuilder();
+        for (var d = 0; d < descriptions; d++)
+        {
+            var others = lines.Take(descriptions).Where((_, i) => i != d).ToArray();
+            for (var a = 0; a < amountRows.Length; a++)
+            {
+                var outcome = ReceiptSpatialRules.Assess(lines[descriptions + a], [lines[d]], others);
+                if (outcome.Association != AiAmountAssociation.Unverified)
+                    sb.Append(CultureInfo.InvariantCulture, $" desc{d}({lines[d].Text})+amountOnRow{amountRows[a]}={outcome.Association}{(outcome.Reason is null ? "" : ":" + outcome.Reason)}");
+            }
+        }
+        Log(tag + " assess:" + sb);
+    }
+
+    [Fact]
+    public void E7a_description_column_shifted_by_quantity_cue_attests_neighbour_amount()
+    {
+        // 10 printed rows; row 3 = quantity detail row (no amount). Description column read as an Estimated split of 9 lines:
+        // D0 D1 D2 "6 x 0,23" D4 D5 [row 6 unread] D7 D8 D9 -> wait: rows 0..9, row 6's description unread.
+        var rows = Uniform(10);
+        rows[3] = new SyntheticRow(rows[3].Center, Start: 150, End: 330, Amount: false);
+        string[] texts = ["DESC 0", "DESC 1", "DESC 2", "6 x 0,23", "DESC 4", "DESC 5", "DESC 7", "DESC 8", "DESC 9"];
+        var descriptions = Split(188, 188 + 10 * 24, texts).Select(line => line with { Bbox = line.Bbox! with { Width = 0.4m } }).ToArray();
+        int[] priced = [0, 1, 2, 4, 5, 6, 7, 8, 9];
+        var amounts = priced.Select(index => new AiLayoutLine($"1,{index}0",
+            new AiBoundingBox(0.74m, (decimal)((rows[index].Center - 8) / 900), 0.11m, 16m / 900))).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(rows), new AiReceiptLayout([.. descriptions, .. amounts], false));
+        Log("E7a truth: D0..D2 rows 0..2, qty row 3, D4 row 4, D5 row 5, D7 row 7, D8 row 8, D9 row 9");
+        Log("E7a got  :" + Describe(result, rows));
+        Attest("E7a", result, texts.Length, priced);
+    }
+
+    [Fact]
+    public void E7b_description_region_drawn_low_attests_neighbour_amount()
+    {
+        // 9 printed rows: 8 articles and a total row. The description column box is drawn 0.6 pitch too low.
+        var rows = Uniform(9);
+        var texts = Enumerable.Range(0, 8).Select(index => $"DESC {index}").ToArray();
+        var top = 188 + 0.6 * 24;
+        var descriptions = Split(top, top + 8 * 24, texts).Select(line => line with { Bbox = line.Bbox! with { Width = 0.4m } }).ToArray();
+        int[] priced = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+        var amounts = priced.Select(index => new AiLayoutLine($"1,{index}0",
+            new AiBoundingBox(0.74m, (decimal)((rows[index].Center - 8) / 900), 0.11m, 16m / 900))).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(rows), new AiReceiptLayout([.. descriptions, .. amounts], false));
+        Log("E7b truth: Dk on row k");
+        Log("E7b got  :" + Describe(result, rows));
+        Attest("E7b", result, texts.Length, priced);
+        // the same layout without refinement
+        Attest("E7b unrefined", new AiReceiptLayout([.. descriptions, .. amounts], false), texts.Length, priced);
+    }
+
+    [Fact]
+    public void E4b_overlapping_regions_claim_the_same_printed_row()
+    {
+        // Region A (6 lines, true rows 0..5) drawn one row low (covers rows 1..6); region B (4 lines, true rows 6..9) drawn right.
+        var rows = Uniform(10);
+        var a = Split(188 + 24, 188 + 24 + 6 * 24, Articles(6));
+        var b = Split(188 + 6 * 24, 188 + 10 * 24, Articles(4, 6)).Select(line => line with { Bbox = line.Bbox! with { X = 0.13m } }).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(rows), new AiReceiptLayout([.. a, .. b], false));
+        Log("E4b truth: 0..5 -> rows 0..5 ; 6..9 -> rows 6..9");
+        Log("E4b got  :" + Describe(result, rows));
+    }
+
+    [Fact]
+    public void E8_tile_top_edge_region_with_one_undetected_short_row()
+    {
+        // Lower tile: the table starts at the top edge. 10 printed rows all read (10 lines); row 4 is a 2-glyph row the detector
+        // does not see. Truth: line i -> row i.
+        var rows = Enumerable.Range(0, 10).Select(index => new SyntheticRow(14 + Pitch * index, End: 460 - index % 3 * 40)).ToList();
+        rows[4] = new SyntheticRow(rows[4].Center, Start: 120, End: 134, Amount: false);
+        var texts = Articles(10);
+        texts[4] = "KG";
+        var layout = new AiReceiptLayout(Split(2, 2 + 10 * 24, texts), false);
+        var result = ReceiptBoxRefiner.Refine(Render(rows), layout);
+        Log("E8 truth: line i -> row i");
+        Log("E8 got  :" + Describe(result, rows));
+    }
+
+    [Fact]
+    public void E8b_tile_bottom_edge_region_with_one_undetected_short_row()
+    {
+        const int height = 400;
+        var rows = Enumerable.Range(0, 10).Select(index => new SyntheticRow(170 + Pitch * index, End: 460 - index % 3 * 40)).ToList();
+        rows[5] = new SyntheticRow(rows[5].Center, Start: 120, End: 134, Amount: false);
+        var texts = Articles(10);
+        texts[5] = "KG";
+        var layout = new AiReceiptLayout(Split(158, 398, texts, height), false);
+        var result = ReceiptBoxRefiner.Refine(Render(rows, height), layout);
+        Log("E8b truth: line i -> row i");
+        Log("E8b got  :" + Describe(result, rows, height));
+    }
+
+    [Fact]
+    public void F1_fuzz_detector_and_cuts_for_exceptions()
+    {
+        var random = new Random(12345);
+        var failures = new List<string>();
+        for (var round = 0; round < 400; round++)
+        {
+            var width = random.Next(1, 4) switch { 1 => random.Next(1, 40), 2 => random.Next(40, 400), _ => random.Next(400, 1200) };
+            var height = random.Next(1, 4) switch { 1 => random.Next(1, 40), 2 => random.Next(40, 400), _ => random.Next(400, 2400) };
+            using var bitmap = new SKBitmap(width, height);
+            using (var canvas = new SKCanvas(bitmap))
+            {
+                var mode = random.Next(0, 7);
+                canvas.Clear(mode == 1 ? SKColors.Black : mode == 2 ? SKColors.Gray : SKColors.White);
+                using var paint = new SKPaint { Color = mode == 1 ? SKColors.White : SKColors.Black };
+                if (mode == 3) for (var k = 0; k < width * height / 3; k++) canvas.DrawPoint(random.Next(width), random.Next(height), paint);
+                if (mode == 4) for (var y = 0; y < height; y += 2) canvas.DrawRect(0, y, width, 1, paint);
+                if (mode == 5) for (var x = 0; x < width; x += 2) canvas.DrawRect(x, 0, 1, height, paint);
+                if (mode >= 5 || mode == 0)
+                {
+                    var pitch = random.Next(3, 60);
+                    var glyph = Math.Max(1, pitch * random.Next(2, 10) / 10);
+                    canvas.Save();
+                    canvas.RotateDegrees((float)(random.NextDouble() * 20 - 10), width / 2f, height / 2f);
+                    for (var y = random.Next(0, pitch); y < height; y += pitch)
+                        for (var x = random.Next(0, 20); x < width - 3; x += random.Next(3, 12)) canvas.DrawRect(x, y, random.Next(1, 6), glyph, paint);
+                    canvas.Restore();
+                }
+            }
+            var gray = GrayImage.FromBitmap(bitmap);
+            try
+            {
+                ReceiptRowDetector.Detect(gray);
+                ReceiptRowDetector.Detect(gray, new PixelRect(random.Next(-50, width + 50), random.Next(-50, height + 50), random.Next(-10, width + 100), random.Next(-10, height + 100)));
+                foreach (var overlap in new[] { 0, 1, 96, 512 })
+                    foreach (var aspect in new[] { 1m, 1.4m, 10m })
+                    {
+                        var options = new ReceiptTranscriptionOptions(aspect, overlap);
+                        var planned = options.Plan(width, height);
+                        var (bands, trace) = ReceiptTileCuts.Place(gray, planned, options);
+                        if (bands.Count != planned.Count) failures.Add($"count {width}x{height}");
+                        for (var i = 0; i < bands.Count; i++)
+                        {
+                            if (bands[i].Top < 0 || bands[i].Height < 1 || bands[i].Top + bands[i].Height > height) failures.Add($"bounds {width}x{height} o{overlap} a{aspect} band {bands[i]}");
+                            if (i > 0 && bands[i].Top > bands[i - 1].Top + bands[i - 1].Height) failures.Add($"hole {width}x{height} o{overlap} a{aspect}");
+                            if (i > 0 && bands[i - 1].Top + bands[i - 1].Height - bands[i].Top < Math.Min((overlap + 1) / 2, planned[i - 1].Top + planned[i - 1].Height - planned[i].Top)) failures.Add($"overlap {width}x{height} o{overlap} a{aspect}: {bands[i - 1].Top + bands[i - 1].Height - bands[i].Top}");
+                            if (bands[i].Height > Math.Max(planned.Max(b => b.Height), (int)Math.Floor(width * aspect))) failures.Add($"aspect {width}x{height} o{overlap} a{aspect}: {bands[i].Height}");
+                        }
+                        if (bands[0].Top != 0 || bands[^1].Top + bands[^1].Height != height) failures.Add($"cover {width}x{height}");
+                    }
+            }
+            catch (Exception exception)
+            {
+                failures.Add($"EXC {width}x{height} round {round}: {exception.GetType().Name} {exception.Message} {exception.StackTrace?.Split('\n').FirstOrDefault()}");
+            }
+        }
+        Log("F1 failures: " + failures.Count + "\n  " + string.Join("\n  ", failures.Take(25)));
+    }
+
+    [Fact]
+    public void F2_refiner_degenerate_boxes()
+    {
+        var gray = Gray(Uniform(12));
+        var failures = new List<string>();
+        decimal[] values = [-5m, -0.5m, 0m, 0.0001m, 0.001m, 0.5m, 0.999m, 1m, 1.5m, 50m, 1000000m, 0.000001m];
+        var random = new Random(7);
+        for (var round = 0; round < 3000; round++)
+        {
+            decimal V() => values[random.Next(values.Length)];
+            var count = random.Next(1, 5);
+            var (x, y, w, h) = (V(), V(), V(), V());
+            var lines = Enumerable.Range(0, count).Select(i => new AiLayoutLine($"A {i} 1,00", new AiBoundingBox(x, y + h * i, w, h), AiBoxQuality.Estimated)).ToArray();
+            try { ReceiptBoxRefiner.Refine(gray, new AiReceiptLayout(lines, false)); }
+            catch (Exception exception) { failures.Add($"{x} {y} {w} {h} x{count}: {exception.GetType().Name} {exception.StackTrace?.Split('\n').FirstOrDefault()}"); }
+        }
+        Log("F2 failures (direct Refine(GrayImage), not wrapped): " + failures.Count + "\n  " + string.Join("\n  ", failures.DistinctBy(f => f.Split(':')[1]).Take(10)));
+    }
+
+    [Fact]
+    public void P1_performance()
+    {
+        void Time(string name, SKBitmap bitmap)
+        {
+            var gray = GrayImage.FromBitmap(bitmap);
+            var before = GC.GetTotalAllocatedBytes(true);
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var model = ReceiptRowDetector.Detect(gray);
+            watch.Stop();
+            Log($"P1 {name} {bitmap.Width}x{bitmap.Height}: {watch.ElapsedMilliseconds} ms, rows {model.Rows.Count}, allocated {(GC.GetTotalAllocatedBytes(true) - before) / 1048576} MB");
+        }
+        SKBitmap Page(int width, int height, double angle, int pitch, int mode)
+        {
+            var bitmap = new SKBitmap(width, height);
+            using var canvas = new SKCanvas(bitmap);
+            canvas.Clear(SKColors.White);
+            using var paint = new SKPaint { Color = SKColors.Black };
+            var random = new Random(3);
+            if (mode == 1) { for (var k = 0; k < width * height / 3; k++) canvas.DrawPoint(random.Next(width), random.Next(height), paint); return bitmap; }
+            canvas.RotateDegrees((float)angle, width / 2f, height / 2f);
+            for (var y = -200; y < height + 200; y += pitch)
+                for (var x = -200; x < width + 200; x += 7) canvas.DrawRect(x, y, 3, pitch * 6 / 10, paint);
+            return bitmap;
+        }
+        using (var b = Page(2400, 2400, 0, 24, 0)) Time("dense straight", b);
+        using (var b = Page(2400, 2400, 6, 24, 0)) Time("dense tilted 6deg", b);
+        using (var b = Page(2400, 2400, 0, 10, 0)) Time("dense tiny pitch", b);
+        using (var b = Page(2400, 2400, 45, 12, 0)) Time("dense 45deg", b);
+        using (var b = Page(2400, 2400, 0, 24, 1)) Time("noise", b);
+        using (var b = Page(4800, 4800, 6, 24, 0)) Time("4800 tilted", b);
+    }
+
+    private static (SKBitmap Bitmap, List<double> Centers) TextPage(string[] lines, float size, int doubleAt = -1, int width = 800, int height = 900, float pitchFactor = 1.35f, double angle = 0)
+    {
+        var bitmap = new SKBitmap(width, height);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.White);
+        using var typeface = SKTypeface.FromFamilyName("monospace", SKFontStyle.Normal) ?? SKTypeface.Default;
+        using var paint = new SKPaint { Color = new SKColor(30, 30, 30), IsAntialias = true };
+        canvas.RotateDegrees((float)angle, width / 2f, height / 2f);
+        var centers = new List<double>();
+        float y = 120;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var s = i == doubleAt ? size * 2 : size;
+            using var font = new SKFont(typeface, s);
+            y += s * pitchFactor;
+            canvas.DrawText(lines[i], 110, y, SKTextAlign.Left, font, paint);
+            // right-aligned amount
+            centers.Add(y - s * 0.36);
+        }
+        return (bitmap, centers);
+    }
+
+    [Theory]
+    [InlineData(-1, 16f)]
+    [InlineData(6, 16f)]
+    [InlineData(-1, 12f)]
+    [InlineData(6, 12f)]
+    public void R1_real_font_rows_and_double_height(int doubleAt, float size)
+    {
+        string[] lines = ["LATTE INTERO PS 1L          1,29 B", "PANE COMUNE KG              2,10 A", "MELE GOLDEN                 3,05 A", "  0,574 kg x 1,99 EUR/kg",
+            "RISO ARBORIO 1KG            1,80 A", "ACQUA NAT 1,5L X6           1,74 C", "TOTALE EURO    10,98", "CONTANTI                   20,00", "RESTO                       9,02",
+            "YOGURT BIANCO 125G          0,59 A", "UOVA FRESCHE X6             1,99 A", "A", "BISCOTTI FROLLINI           2,35 B", "CAFFE MACINATO 250G         3,49 C"];
+        var (bitmap, centers) = TextPage(lines, size, doubleAt);
+        using (bitmap)
+        {
+            var gray = GrayImage.FromBitmap(bitmap);
+            var model = ReceiptRowDetector.Detect(gray);
+            Log($"R1 size {size} double@{doubleAt}: printed {lines.Length}, detected {model.Rows.Count}, pitch {model.Pitch}");
+            Log("   truth  : " + string.Join(' ', centers.Select(c => c.ToString("0", CultureInfo.InvariantCulture))));
+            Log("   rows   : " + string.Join(' ', model.Rows.Select(r => $"{(r.Top + r.Bottom) / 2:0}h{r.Bottom - r.Top:0}c{r.Confidence:0.00}{(r.AmountColumnInk ? "$" : "")}")));
+            Log("   gaps   : " + string.Join(' ', model.Gaps.Select(g => $"{g.Top:0}-{g.Bottom:0}")));
+        }
+    }
+
+    [Theory]
+    [InlineData(0.6, 0)]   // no printed row after the table
+    [InlineData(0.6, 1)]   // a printed row after the table, not in the layout (unread) or in another Estimated block
+    [InlineData(0.6, 2)]   // a printed row after the table, in the layout as a Detected line (accurate box)
+    [InlineData(0.55, 1)]
+    [InlineData(-0.6, 3)]  // box drawn high, a printed row above the table (header) not in the layout
+    public void E2b_region_shift_preconditions(double shiftPitches, int mode)
+    {
+        var rows = Uniform(mode == 0 ? 12 : 13, firstCenter: mode == 3 ? 200 - 24 : 200);
+        var first = mode == 3 ? 1 : 0;
+        var top = 188 + shiftPitches * 24;
+        var lines = Split(top, top + 12 * 24, Articles(12)).ToList();
+        if (mode == 2) lines.Add(new AiLayoutLine("TOTALE 9,99", new AiBoundingBox(0.125m, (decimal)((rows[12].Center - 8) / 900), 0.75m, 16m / 900)));
+        var result = ReceiptBoxRefiner.Refine(Render(rows), new AiReceiptLayout(lines, false));
+        Log($"E2b shift {shiftPitches} mode {mode}: truth line i -> row i+{first}");
+        Log("E2b got  :" + Describe(result, rows));
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(2.0)]
+    [InlineData(2.5)]
+    [InlineData(3.0)]
+    [InlineData(-3.0)]
+    public void E10_tilted_page_two_columns_refined_independently(double angle)
+    {
+        // Ten printed rows on a tilted page. The transcriber gives a description column block and a price column block, each an
+        // Estimated even split, each drawn exactly around its own ink (no region error, no unread row, no cue).
+        var rows = Uniform(10, firstCenter: 340).Select(row => row with { End = 400 }).ToList();
+        double Y(SyntheticRow row, double x) { var r = angle * Math.PI / 180; return 450 + (x - 400) * Math.Sin(r) + (row.Center - 450) * Math.Cos(r); }
+        var descTop = Y(rows[0], 260) - 12;
+        var priceTop = Y(rows[0], 640) - 12;
+        var descriptions = Split(descTop, descTop + 240, Enumerable.Range(0, 10).Select(i => $"DESC {i}").ToArray())
+            .Select(line => line with { Bbox = line.Bbox! with { X = 0.125m, Width = 0.4m } }).ToArray();
+        var prices = Split(priceTop, priceTop + 240, Enumerable.Range(0, 10).Select(i => $"1,{i}0").ToArray())
+            .Select(line => line with { Bbox = line.Bbox! with { X = 0.72m, Width = 0.16m } }).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(rows, angle: angle), new AiReceiptLayout([.. descriptions, .. prices], false));
+        var evidence = ReceiptEvidence.Build(result)!;
+        var lines = evidence.Fragments.Values.OrderBy(line => line.Order).ToArray();
+        var sb = new StringBuilder();
+        sb.Append(CultureInfo.InvariantCulture, $"refined desc {lines.Take(10).Count(l => l.BoxQuality == "Refined")}/10, price {lines.Skip(10).Count(l => l.BoxQuality == "Refined")}/10;");
+        for (var d = 0; d < 10; d++)
+        {
+            var others = lines.Take(10).Where((_, i) => i != d).ToArray();
+            for (var a = 0; a < 10; a++)
+            {
+                var outcome = ReceiptSpatialRules.Assess(lines[10 + a], [lines[d]], others);
+                if (outcome.Association == AiAmountAssociation.Verified || (a == d && outcome.Association != AiAmountAssociation.Unverified))
+                    sb.Append(CultureInfo.InvariantCulture, $" D{d}+P{a}={outcome.Association}");
+            }
+        }
+        var visual = ReceiptSpatialRules.VisualRows(lines);
+        Log($"E10 angle {angle}: " + sb);
+        Log("    visual rows: " + string.Join(' ', lines.Select((l, i) => $"{(i < 10 ? "D" : "P")}{i % 10}={visual[l.Id] ?? "?"}")));
+    }
+}

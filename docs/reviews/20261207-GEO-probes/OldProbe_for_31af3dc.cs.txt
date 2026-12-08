@@ -1,0 +1,116 @@
+using System.Globalization;
+using System.Text;
+using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Extraction;
+using SkiaSharp;
+using Xunit;
+
+namespace bBasket.Api.Tests.Extraction;
+
+public sealed class OldProbe
+{
+    private static readonly string Out = Environment.GetEnvironmentVariable("PROBE_OUT") ?? "/tmp/probe.txt";
+    private static void Log(string text) => File.AppendAllText(Out, text + "\n");
+    private static readonly TranscriptionBand Upper = new(0, 1008);
+    private static readonly TranscriptionBand Lower = new(912, 1008);
+    private static AiLayoutLine At(string text, decimal centerPx, TranscriptionBand tile, AiBoxQuality quality = AiBoxQuality.Estimated)
+        => new(text, new AiBoundingBox(.1m, (centerPx - 12 - tile.Top) / tile.Height, .8m, 24m / tile.Height), quality);
+    private static AiReceiptLayout Merge(AiLayoutLine[] upper, AiLayoutLine[] lower)
+        => ReceiptTranscription.Merge([new TileLayout(Upper, new AiReceiptLayout(upper, false)), new TileLayout(Lower, new AiReceiptLayout(lower, false))], 1920);
+    private static string Show(AiReceiptLayout m) => $"lines {m.Lines.Count} incomplete {m.Incomplete}: " + string.Join(" | ", m.Lines.Select(l =>
+        $"{l.Text}@t{l.TileIndex}/{l.MergeOutcome}{(l.Conflicts is { Count: > 0 } c ? "!" + string.Join('+', c.Select(x => x.ToString())) : "")}"));
+
+    [Fact]
+    public void Old_merge()
+    {
+        decimal[] u = [900, 924, 948, 972, 996];
+        decimal[] l = [924, 948, 972, 996, 1020];
+        Log("OLD E5 identical estimated: " + Show(Merge([.. u.Select(c => At("ACQUA 0,50", c, Upper))], [.. l.Select(c => At("ACQUA 0,50", c, Lower))])));
+        string[] all = ["YOGURT FRAGOLA 0,59 A", "YOGURT BANANA 0,59 A", "YOGURT PESCA 0,59 A", "YOGURT CAFFE 0,59 A", "YOGURT COCCO 0,59 A", "YOGURT MIRTILLO 0,59 A"];
+        decimal[] c6 = [900, 924, 948, 972, 996, 1020];
+        Log("OLD E5b similar estimated: " + Show(Merge([.. Enumerable.Range(0, 5).Select(i => At(all[i], c6[i], Upper))], [.. Enumerable.Range(1, 5).Select(i => At(all[i], c6[i], Lower))])));
+        Log("OLD E5d price cell: " + Show(Merge([At("1,29", 948, Upper)], [At("1,20", 948, Lower)])));
+        Log("OLD E5d row: " + Show(Merge([At("PANE1,29", 948, Upper)], [At("PANE 1,20", 948, Lower)])));
+    }
+
+    private static byte[] Render(double[] centers)
+    {
+        using var bitmap = new SKBitmap(800, 900);
+        using var canvas = new SKCanvas(bitmap);
+        canvas.Clear(SKColors.White);
+        using var ink = new SKPaint { Color = new SKColor(30, 30, 30), IsAntialias = true };
+        var n = 0;
+        foreach (var center in centers)
+        {
+            var top = (float)(center - 7);
+            var index = 0;
+            for (var x = 120; x + 3 <= 460 - n % 3 * 40; x += 7, index++)
+            {
+                if (index % 6 == 5) { x += 6; continue; }
+                var shortening = index % 4 == 1 ? 3 : index % 4 == 3 ? 1 : 0;
+                canvas.DrawRect(x, top + shortening, 3, 14 - shortening, ink);
+            }
+            for (var x = 600; x + 3 <= 680; x += 8) canvas.DrawRect(x, top, 3, 14, ink);
+            n++;
+        }
+        using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+        return data.ToArray();
+    }
+
+    [Theory]
+    [InlineData(0.2)]
+    [InlineData(0.4)]
+    [InlineData(0.6)]
+    [InlineData(0.8)]
+    [InlineData(1.0)]
+    public void Old_E3(double off)
+    {
+        var centers = Enumerable.Range(0, 10).Select(i => 200.0 + 24 * i).ToArray();
+        var lines = centers.Select((center, i) => new AiLayoutLine($"ARTICOLO {i} 1,{i}0",
+            new AiBoundingBox(0.125m, (decimal)Math.Round((center + off * 24 - 8) / 900, 6), 0.75m, (decimal)Math.Round(16.0 / 900, 6)),
+            AiBoxQuality.Estimated)).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(centers), new AiReceiptLayout(lines, false));
+        var sb = new StringBuilder();
+        for (var i = 0; i < result.Lines.Count; i++)
+        {
+            var box = result.Lines[i].Bbox!;
+            var (top, bottom) = ((double)box.Y * 900, (double)(box.Y + box.Height) * 900);
+            sb.Append(CultureInfo.InvariantCulture, $" {i}:{result.Lines[i].Quality.ToString()[0]}[{string.Join(',', centers.Select((c, at) => (c, at)).Where(p => p.c >= top && p.c <= bottom).Select(p => p.at))}]");
+        }
+        Log($"OLD E3 off {off}:" + sb);
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(2.0)]
+    [InlineData(2.5)]
+    [InlineData(3.0)]
+    [InlineData(-3.0)]
+    public void Old_E10(double angle)
+    {
+        var rows = SyntheticReceipt.Uniform(10, firstCenter: 340).Select(row => row with { End = 400 }).ToList();
+        double Y(SyntheticRow row, double x) { var r = angle * Math.PI / 180; return 450 + (x - 400) * Math.Sin(r) + (row.Center - 450) * Math.Cos(r); }
+        var descTop = Y(rows[0], 260) - 12;
+        var priceTop = Y(rows[0], 640) - 12;
+        var descriptions = SyntheticReceipt.Split(descTop, descTop + 240, Enumerable.Range(0, 10).Select(i => $"DESC {i}").ToArray())
+            .Select(line => line with { Bbox = line.Bbox! with { X = 0.125m, Width = 0.4m } }).ToArray();
+        var prices = SyntheticReceipt.Split(priceTop, priceTop + 240, Enumerable.Range(0, 10).Select(i => $"1,{i}0").ToArray())
+            .Select(line => line with { Bbox = line.Bbox! with { X = 0.72m, Width = 0.16m } }).ToArray();
+        var result = ReceiptBoxRefiner.Refine(SyntheticReceipt.Render(rows, angle: angle), new AiReceiptLayout([.. descriptions, .. prices], false));
+        var evidence = ReceiptEvidence.Build(result)!;
+        var lines = evidence.Fragments.Values.OrderBy(line => line.Order).ToArray();
+        var sb = new StringBuilder();
+        sb.Append(CultureInfo.InvariantCulture, $"refined desc {lines.Take(10).Count(l => l.BoxQuality == "Refined")}/10, price {lines.Skip(10).Count(l => l.BoxQuality == "Refined")}/10;");
+        for (var d = 0; d < 10; d++)
+        {
+            var others = lines.Take(10).Where((_, i) => i != d).ToArray();
+            for (var a = 0; a < 10; a++)
+            {
+                var outcome = ReceiptSpatialRules.Assess(lines[10 + a], [lines[d]], others);
+                if (outcome.Association == AiAmountAssociation.Verified || (a == d && outcome.Association != AiAmountAssociation.Unverified))
+                    sb.Append(CultureInfo.InvariantCulture, $" D{d}+P{a}={outcome.Association}");
+            }
+        }
+        Log($"OLD E10 angle {angle}: " + sb);
+    }
+}
