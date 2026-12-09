@@ -11116,7 +11116,7 @@
         "type": "string",
         "format": "binary"
       },
-      "JsonElement": {},
+      "JsonElement": { },
       "KeyStatusDto": {
         "required": [
           "usageUsd",
@@ -15995,6 +15995,31 @@
           }
         }
       },
+      "ReceiptLineSharedPriceView": {
+        "required": [
+          "amount",
+          "quantity",
+          "saleUnit"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "saleUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReceiptLineView": {
         "required": [
           "lineIdentityId",
@@ -16156,6 +16181,20 @@
           "amountAttestationAvailable": {
             "type": "boolean",
             "default": false
+          },
+          "sharedPriceHeldForDiscount": {
+            "type": "boolean",
+            "default": false
+          },
+          "sharedPrice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReceiptLineSharedPriceView"
+              }
+            ]
           }
         }
       },

@@ -74,7 +74,7 @@
             <ng-container *ngTemplateOutlet="chips; context: { $implicit: row }" />
             @if (row.check; as check) {
               @if (check.warn) { <span class="mini mini-warn">Importo da verificare</span> }
-              @else { <span class="mini">Prezzo da confermare</span> }
+              @else { <span class="mini">{{ sharedPriceToConfirm }}</span> }
             }
           </span>
         </button>
@@ -164,13 +164,15 @@
       </span>
     }
     @if (row.check; as check) {
-      <div class="amount-check" role="group" [attr.aria-labelledby]="'amount-check-' + row.key + (sheet ? '-sheet' : '')">
+      <div class="amount-check" [class.amount-check-info]="!check.warn" role="group" [attr.aria-labelledby]="'amount-check-' + row.key + (sheet ? '-sheet' : '')">
         <p class="amount-check-title" [id]="'amount-check-' + row.key + (sheet ? '-sheet' : '')">{{ check.title }}</p>
         <p>{{ check.hint }}</p>
         @for (ref of row.anomalies; track ref.index) {
           <p class="muted">Motivo: {{ ref.text }} <button class="text-button" type="button" (click)="anomaly.emit(ref.index)">Vedi anomalia</button></p>
         }
+        @if (check.shared) { <p class="muted block">{{ check.shared }}</p> }
         @switch (check.mode) {
+          @case ('published') { <p class="muted block">Lo scontrino è già confermato: per confermare o correggere l’importo crea una rettifica e intervieni sulla riga nella nuova bozza.</p> }
           @case ('missing') { <p class="muted">Manca l’importo: inserisci quello stampato sulla foto e salva la bozza.</p> }
           @case ('edited') { <p class="muted">Hai modificato l’importo: salva la bozza per aggiornare lo stato della riga.</p> }
           @case ('attest') {
@@ -184,6 +186,9 @@
       @for (ref of row.anomalies; track ref.index) {
         <p class="muted">Anomalia: {{ ref.text }} <button class="text-button" type="button" (click)="anomaly.emit(ref.index)">Vedi anomalia</button></p>
       }
+    }
+    @if (row.discountHeld) {
+      <p class="muted">Riga con sconto: mentre la condivisione automatica dei prezzi è sospesa il suo prezzo resta privato, perché lo sconto è letto dalla foto e non si può confermare. Lo scontrino si conferma normalmente.</p>
     }
     @if (row.ai) {
       <p class="muted">Nome suggerito dall’AI: non è un collegamento verificato al catalogo.</p>
