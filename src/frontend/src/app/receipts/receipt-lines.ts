@@ -11,8 +11,11 @@ export type LineField = 'kind' | 'quantity' | 'saleUnit' | 'unitPrice' | 'lineAm
 /** Stato mostrato nella prima colonna: simbolo più testo, mai solo colore. */
 export interface LineState { symbol: '!' | '?' | '+' | '✓'; tone: 'warn' | 'unknown' | 'ok'; text: string; }
 
-/** Blocco «Importo da verificare» del dettaglio, con le stesse condizioni della revisione a schede. */
+/** Blocco «Importo da verificare» (o «da confermare per i prezzi condivisi») del dettaglio, con le condizioni della revisione. */
 export interface AmountCheck {
+  /** true: il controllo di posizione segnala l'importo; false: solo la sospensione della pubblicazione automatica dei prezzi. */
+  warn: boolean;
+  title: string;
   hint: string;
   /** readonly: bozza non modificabile; missing: manca l'importo; edited: importo cambiato e non salvato; attest: si può confermare. */
   mode: 'readonly' | 'missing' | 'edited' | 'attest';

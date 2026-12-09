@@ -1360,6 +1360,7 @@ export type ReceiptLineView = {
     proposalBundleId?: null | string;
     proposalStatus?: null | string;
     amountAssociation?: string;
+    amountAttestationAvailable?: boolean;
 };
 
 export type ReceiptListItem = {

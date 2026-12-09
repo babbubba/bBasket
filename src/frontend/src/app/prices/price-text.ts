@@ -86,6 +86,7 @@ export const sourceReasonLabels: Record<string, string> = {
   SaleUnitUnknown: 'L’unità di vendita non è riconosciuta.',
   PriceUnknown: 'L’importo netto della riga non è noto.',
   AmountAssociationUnverified: 'Importo da verificare: apri lo scontrino e conferma o correggi l’importo della riga.',
+  AutomaticPublicationSuspended: 'Condivisione automatica dei prezzi sospesa: rettifica lo scontrino e conferma l’importo della riga dopo averlo confrontato con la foto.',
   AttributionUnknown: 'Non è chiaro se lo sconto è incluso nel prezzo della riga.',
   PersonalDiscountNotSeparable: 'Sconto personale non separabile: il prezzo non rappresenta lo scaffale.',
   FormatUnitUnknown: 'L’unità del formato di catalogo non è riconosciuta.',

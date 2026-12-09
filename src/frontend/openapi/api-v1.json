@@ -1185,7 +1185,7 @@
         "tags": [
           "Receipts"
         ],
-        "summary": "Owner attestation that an Unverified or Conflict line shows its printed amount (ADR-36); the amount is not changed.",
+        "summary": "Owner attestation that one line shows its printed amount (ADR-36): an Unverified or Conflict line, or a Verified or NotAssessed product line while the automatic price publication is suspended (amountAttestationAvailable). The amount is not changed.",
         "operationId": "AttestReceiptLineAmount",
         "parameters": [
           {
@@ -16152,6 +16152,10 @@
           "amountAssociation": {
             "type": "string",
             "default": "NotAssessed"
+          },
+          "amountAttestationAvailable": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
