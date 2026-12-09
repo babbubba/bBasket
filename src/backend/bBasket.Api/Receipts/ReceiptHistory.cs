@@ -89,11 +89,13 @@ internal sealed class ReceiptHistory(BasketDbContext db, IOptionsMonitor<PricePu
         var header = new ReceiptHeaderInput(revision.StoreId, revision.MerchantName, revision.MerchantAddress,
             revision.MerchantVatNumber, revision.ReceiptNumber, revision.PurchaseDate, revision.PurchaseTime,
             revision.TimeZone, revision.Currency, ReceiptInput.Format(revision.DeclaredTotal, 2));
+        var trusted = publication.CurrentValue.TrustExtractedAmounts;
+        var discounted = trusted ? [] : DiscountFacts.DiscountedLines(snapshot.Components);
         var view = new ReceiptRevisionView(receiptId, receipt.Status.ToString(), receipt.PublishedRevisionId == revisionId,
             revisionId, revision.RevisionNumber, revision.PreviousRevisionId, revision.ReconciliationStatus.ToString(),
             revision.PublishedAt, revision.Reason, header, ReceiptInput.Format(revision.ComputedDue, 2)!,
             ReceiptInput.Format(revision.ComputedDue - revision.DeclaredTotal, 2)!,
-            snapshot.Lines.Select(row => new ReceiptPublishedLine(ReceiptDraftLines.View(row, publication.CurrentValue.TrustExtractedAmounts),
+            snapshot.Lines.Select(row => new ReceiptPublishedLine(ReceiptDraftLines.View(row, trusted, discounted),
                 ReceiptInput.Format(row.NetAmount, 2), ReceiptInput.Format(row.ComputedUnitPrice, 4))).ToArray(),
             images, snapshot.Payments.Select(row => new ReceiptPaymentView(row.Kind.ToString(),
                 ReceiptInput.Format(row.AppliedAmount, 2)!, ReceiptInput.Format(row.Tendered, 2), ReceiptInput.Format(row.Change, 2))).ToArray(),

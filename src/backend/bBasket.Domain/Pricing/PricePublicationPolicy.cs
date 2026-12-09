@@ -20,13 +20,29 @@ public static class LineAmountAssociations
     /// <summary>
     /// Association of a line after an owner save. A new owner line with an amount is Manual. For an existing line only a real
     /// change of the amount it shows makes it Manual: saving it again with the same amount (editors send every line on each
-    /// save) never lifts an Unverified or Conflict line. Clearing the amount keeps the previous association (no price anyway).
+    /// save) never lifts an Unverified or Conflict line. Clearing the amount withdraws the owner's word: the line falls back to its
+    /// extracted <paramref name="printedAmount"/>, which nobody entered nor confirmed, so a Manual or Attested line becomes
+    /// Unverified (NotAssessed when nothing was printed either); any other association already describes the printed amount and
+    /// is kept.
     /// </summary>
-    public static LineAmountAssociation AfterOwnerSave(LineAmountAssociation? prior, decimal? shownAmount, decimal? savedAmount)
+    public static LineAmountAssociation AfterOwnerSave(LineAmountAssociation? prior, decimal? shownAmount, decimal? savedAmount,
+        decimal? printedAmount)
     {
         if (prior is not { } previous) return savedAmount.HasValue ? OwnerEnteredAmount() : LineAmountAssociation.NotAssessed;
-        return OwnerChangedAmount(shownAmount, savedAmount) ? OwnerEnteredAmount() : previous;
+        if (OwnerChangedAmount(shownAmount, savedAmount)) return OwnerEnteredAmount();
+        if (!savedAmount.HasValue && PricePublicationPolicy.OwnerVouched(previous))
+            return printedAmount.HasValue ? LineAmountAssociation.Unverified : LineAmountAssociation.NotAssessed;
+        return previous;
     }
+
+    /// <summary>
+    /// The association a stored line really has. Manual means the owner typed the amount the line shows, so a Manual line that shows
+    /// its extracted amount (no owner amount, a printed one) is read as Unverified: the state an owner save left behind before the
+    /// clearing rule of <see cref="AfterOwnerSave"/> existed. Every reader of the association (price projection, attestation, line
+    /// view, anomaly review, owner save) goes through this, so such rows stay private until the owner types or attests the amount.
+    /// </summary>
+    public static LineAmountAssociation Effective(LineAmountAssociation stored, decimal? manualAmount, decimal? printedAmount)
+        => stored == LineAmountAssociation.Manual && !manualAmount.HasValue && printedAmount.HasValue ? LineAmountAssociation.Unverified : stored;
 
     /// <summary>True only when the owner really changed the amount a line shows (a new amount over a different shown one).</summary>
     public static bool OwnerChangedAmount(decimal? shownAmount, decimal? savedAmount) => savedAmount.HasValue && savedAmount != shownAmount;
@@ -95,7 +111,8 @@ public sealed record PriceSourceFacts
     /// <summary>
     /// Deploy option <c>PricePublication:TrustExtractedAmounts</c> (ADR-36 addendum of 2026-12-09). False (the default, also for a
     /// caller that forgets it): only amounts the owner entered or attested (Manual, Attested) can be published; Verified and NotAssessed
-    /// stay PendingReview with <see cref="PriceSourceReasons.AutomaticPublicationSuspended"/>. True: exactly eligibility-v2.
+    /// stay PendingReview with <see cref="PriceSourceReasons.AutomaticPublicationSuspended"/>, and a line with a line discount stays
+    /// PendingReview with <see cref="PriceSourceReasons.DiscountPublicationSuspended"/>. True: exactly eligibility-v2.
     /// </summary>
     public bool ExtractedAmountsTrusted { get; init; }
 }
@@ -116,7 +133,8 @@ public enum PriceQuality { Normalized, PackPrice }
 /// private (PendingReview) until the owner edits or attests it; Verified, Manual, Attested and NotAssessed (history) follow the
 /// eligibility-v1 rules unchanged. ADR-36 addendum of 2026-12-09 (temporary, until R1, R2 and R3 are closed): unless the deploy
 /// trusts extracted amounts (<see cref="PriceSourceFacts.ExtractedAmountsTrusted"/>), Verified and NotAssessed amounts stay private
-/// too (AutomaticPublicationSuspended) until the owner attests or edits them. The rule version does not change: the reason tells
+/// too (AutomaticPublicationSuspended) until the owner attests or edits them, and so does every line with a line discount
+/// (DiscountPublicationSuspended: the discount is extracted and cannot be attested). The rule version does not change: the reason tells
 /// the mode, and with the option on every decision is exactly the eligibility-v2 one.
 /// </summary>
 public static class PricePublicationPolicy
@@ -140,6 +158,10 @@ public static class PricePublicationPolicy
         if (!facts.StoreVerified) return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.IdentitySuspended);
         if (facts.FormatId is not null && !facts.FormatVerified) return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.IdentitySuspended);
 
+        // ADR-36 addendum (2026-12-09, F2): a line discount is an extracted amount nobody can enter or attest; while extracted amounts
+        // are not trusted, a line whose net depends on one stays private, whatever the owner said about the line amount.
+        if (!facts.ExtractedAmountsTrusted && facts.LineDiscounts.Count > 0)
+            return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.DiscountPublicationSuspended);
         if (!AmountTrusted(facts.AmountAssociation)) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.AmountAssociationUnverified);
         if (!facts.ExtractedAmountsTrusted && !OwnerVouched(facts.AmountAssociation))
             return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.AutomaticPublicationSuspended);

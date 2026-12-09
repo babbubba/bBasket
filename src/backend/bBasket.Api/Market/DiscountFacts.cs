@@ -33,6 +33,23 @@ internal static class DiscountFacts
         return rows.ToLookup(row => row.SnapshotId);
     }
 
+    /// <summary>The Base and Discount components of one working draft (the attestation endpoint and the draft view).</summary>
+    public static async Task<ReceiptEconomicComponent[]> DraftComponentsAsync(IQueryable<ReceiptEconomicComponent> components,
+        Guid receiptId, Guid draftId, CancellationToken ct)
+        => await components.AsNoTracking().Where(row => row.ReceiptId == receiptId && row.SnapshotId == draftId && !row.IsPublished &&
+            (row.Kind == EconomicComponentKind.Base || row.Kind == EconomicComponentKind.Discount)).ToArrayAsync(ct);
+
+    /// <summary>
+    /// The line versions whose net depends on at least one line discount (<see cref="For"/>, so the same reading as the projection):
+    /// used to hold their shared price while extracted amounts are not trusted.
+    /// </summary>
+    public static HashSet<Guid> DiscountedLines(IEnumerable<ReceiptEconomicComponent> snapshotComponents)
+    {
+        var components = snapshotComponents.Where(row => row.Kind is EconomicComponentKind.Base or EconomicComponentKind.Discount).ToArray();
+        return components.Where(row => row.LineVersionId.HasValue).Select(row => row.LineVersionId!.Value).Distinct()
+            .Where(line => For(components, line).LineDiscounts.Length > 0).ToHashSet();
+    }
+
     /// <summary>The discount facts of one line from the published Base and Discount components of its revision.</summary>
     public static LineFacts For(IEnumerable<ReceiptEconomicComponent> revisionComponents, Guid lineVersionId)
     {

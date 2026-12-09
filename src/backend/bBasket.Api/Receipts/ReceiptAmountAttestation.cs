@@ -19,7 +19,8 @@ namespace bBasket.Api.Receipts;
 /// ADR-36 addendum of 2026-12-09: while the deploy does not trust extracted amounts (<see cref="PricePublicationOptions"/>), a
 /// Verified or NotAssessed product line is attestable too, one line per request (there is no bulk attestation). The attestation
 /// belongs to the amount it was given for: an owner change of the amount makes the line Manual (<see cref="LineAmountAssociations"/>),
-/// and a new extraction starts from fresh lines.
+/// and a new extraction starts from fresh lines. Clearing the amount withdraws the word: the line is Unverified again. A product line
+/// with a line discount is not attestable in that mode (409 price_held_for_discount): its price stays private anyway.
 /// </summary>
 internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkflow intake, ReceiptIdempotency idempotency,
     TimeProvider clock, RequestActor actor, IOptionsMonitor<PricePublicationOptions> publication, ILogger<ReceiptAmountAttestation> logger)
@@ -30,8 +31,25 @@ internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkfl
     /// shared prices, which only product lines can become: other kinds keep the eligibility-v2 rule (Unverified and Conflict only).
     /// </summary>
     internal static AmountAttestationOutcome OutcomeFor(ReceiptLineVersion line, bool extractedAmountsTrusted)
-        => LineAmountAssociations.Attest(line.AmountAssociation, line.ManualLineAmount ?? line.PrintedAmount,
+        => LineAmountAssociations.Attest(AssociationOf(line), line.ManualLineAmount ?? line.PrintedAmount,
             extractedAmountsTrusted || line.Kind != ReceiptLineKind.Product);
+
+    /// <summary>The association the line really has (<see cref="LineAmountAssociations.Effective"/>), for every reader.</summary>
+    internal static LineAmountAssociation AssociationOf(ReceiptLineVersion line)
+        => LineAmountAssociations.Effective(line.AmountAssociation, line.ManualLineAmount, line.PrintedAmount);
+
+    /// <summary>
+    /// While extracted amounts are not trusted, a product line whose net depends on a line discount cannot become a shared price
+    /// (<see cref="PriceSourceReasons.DiscountPublicationSuspended"/>): no attestation is offered nor accepted for it, since it
+    /// would not change the outcome. <paramref name="discounted"/> comes from <see cref="DiscountFacts.DiscountedLines"/>.
+    /// </summary>
+    internal static bool HeldForDiscount(ReceiptLineVersion line, bool extractedAmountsTrusted, bool discounted)
+        => !extractedAmountsTrusted && discounted && line.Kind == ReceiptLineKind.Product;
+
+    /// <summary>The line waits for the owner's word on its amount (<see cref="ReceiptLineView.AmountAttestationAvailable"/>).</summary>
+    internal static bool Available(ReceiptLineVersion line, bool extractedAmountsTrusted, bool discounted)
+        => !HeldForDiscount(line, extractedAmountsTrusted, discounted) &&
+           OutcomeFor(line, extractedAmountsTrusted) is AmountAttestationOutcome.Attested or AmountAttestationOutcome.AmountRequired;
 
     /// <summary>
     /// Application audit log line of an attestation: actor, receipt, draft, line and time, ids only, never content (no amount, no
@@ -48,7 +66,14 @@ internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkfl
             ReceiptWorkflow.EnsureEditable(receipt, draft);
             var line = await db.ReceiptLineVersions.SingleOrDefaultAsync(row => row.ReceiptId == receipt.Id && row.DraftId == draft.Id &&
                 row.LineIdentityId == lineIdentityId, token) ?? throw new ReceiptApiException(404, "not_found");
-            var outcome = OutcomeFor(line, publication.CurrentValue.TrustExtractedAmounts);
+            var trusted = publication.CurrentValue.TrustExtractedAmounts;
+            if (!trusted && line.Kind == ReceiptLineKind.Product)
+            {
+                var components = await DiscountFacts.DraftComponentsAsync(db.EconomicComponents, receipt.Id, draft.Id, token);
+                if (HeldForDiscount(line, trusted, DiscountFacts.DiscountedLines(components).Contains(line.Id)))
+                    throw new ReceiptApiException(409, "price_held_for_discount");
+            }
+            var outcome = OutcomeFor(line, trusted);
             switch (outcome)
             {
                 case AmountAttestationOutcome.NotRequired: throw new ReceiptApiException(409, "amount_attestation_not_required");

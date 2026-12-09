@@ -21,20 +21,45 @@ public sealed class PriceGatingRuleTests
     {
         foreach (var prior in new[] { LineAmountAssociation.Unverified, LineAmountAssociation.Conflict, LineAmountAssociation.Verified,
                      LineAmountAssociation.NotAssessed, LineAmountAssociation.Attested, LineAmountAssociation.Manual })
-        {
-            Assert.Equal(prior, LineAmountAssociations.AfterOwnerSave(prior, 2.50m, 2.50m));
-            // Clearing the amount keeps the association: there is no price to publish anyway.
-            Assert.Equal(prior, LineAmountAssociations.AfterOwnerSave(prior, 2.50m, null));
-        }
+            Assert.Equal(prior, LineAmountAssociations.AfterOwnerSave(prior, 2.50m, 2.50m, 2.50m));
+        // Clearing the amount of an extracted line keeps its association: the line still shows the amount it describes.
+        foreach (var prior in new[] { LineAmountAssociation.Unverified, LineAmountAssociation.Conflict, LineAmountAssociation.Verified,
+                     LineAmountAssociation.NotAssessed })
+            Assert.Equal(prior, LineAmountAssociations.AfterOwnerSave(prior, 2.50m, null, 2.50m));
+    }
+
+    [Fact]
+    public void Clearing_the_owner_amount_takes_the_owner_word_away_from_the_extracted_amount_it_falls_back_to()
+    {
+        // Review F1 (2026-12-09): Manual 0.95 over a printed 1.32, then cleared: the line shows 1.32 again, which nobody typed or confirmed.
+        Assert.Equal(LineAmountAssociation.Unverified, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Manual, 0.95m, null, 1.32m));
+        Assert.Equal(LineAmountAssociation.Unverified, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Attested, 1.32m, null, 1.32m));
+        // Nothing printed to fall back to: no amount at all, nothing the owner vouches for.
+        Assert.Equal(LineAmountAssociation.NotAssessed, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Manual, 3.00m, null, null));
+        // Typing the amount again is the owner's word once more.
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Unverified, 1.32m, 1.40m, 1.32m));
+    }
+
+    [Fact]
+    public void A_stored_manual_line_that_shows_its_extracted_amount_is_read_as_unverified()
+    {
+        // The state the old clearing rule left behind (dev before the 2026-12-09 review): read fail-closed by every reader.
+        Assert.Equal(LineAmountAssociation.Unverified, LineAmountAssociations.Effective(LineAmountAssociation.Manual, null, 1.32m));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.Effective(LineAmountAssociation.Manual, 0.95m, 1.32m));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.Effective(LineAmountAssociation.Manual, 3.00m, null));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.Effective(LineAmountAssociation.Manual, null, null));
+        foreach (var other in new[] { LineAmountAssociation.NotAssessed, LineAmountAssociation.Verified, LineAmountAssociation.Unverified,
+                     LineAmountAssociation.Conflict, LineAmountAssociation.Attested })
+            Assert.Equal(other, LineAmountAssociations.Effective(other, null, 1.32m));
     }
 
     [Fact]
     public void A_changed_or_newly_entered_amount_is_manual()
     {
-        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Unverified, 2.50m, 2.60m));
-        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Conflict, null, 1.20m));
-        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(null, null, 3.00m));
-        Assert.Equal(LineAmountAssociation.NotAssessed, LineAmountAssociations.AfterOwnerSave(null, null, null));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Unverified, 2.50m, 2.60m, 2.50m));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Conflict, null, 1.20m, null));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(null, null, 3.00m, null));
+        Assert.Equal(LineAmountAssociation.NotAssessed, LineAmountAssociations.AfterOwnerSave(null, null, null, null));
     }
 
     [Fact]
@@ -67,8 +92,8 @@ public sealed class PriceGatingRuleTests
     public void An_attested_amount_changed_by_the_owner_is_manual_and_a_plain_resave_keeps_the_attestation()
     {
         // The attestation belongs to the amount it was given for: a different amount is the owner's own entry (Manual).
-        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Attested, 2.50m, 2.60m));
-        Assert.Equal(LineAmountAssociation.Attested, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Attested, 2.50m, 2.50m));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Attested, 2.50m, 2.60m, 2.50m));
+        Assert.Equal(LineAmountAssociation.Attested, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Attested, 2.50m, 2.50m, 2.50m));
     }
 
     [Theory]
@@ -358,6 +383,11 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             await SetDraftAssociationAsync(verified, LineAmountAssociation.Verified);
             var line = await LineAsync(a, verified);
             Assert.Equal(("Verified", true), (line.GetProperty("amountAssociation").GetString(), line.GetProperty("amountAttestationAvailable").GetBoolean()));
+            // Review F4: the confirmation block shows what would be shared, from the values the projection reads (server-side).
+            var shared = line.GetProperty("sharedPrice");
+            Assert.Equal(("3.00", "1", "piece"), (shared.GetProperty("amount").GetString(), shared.GetProperty("quantity").GetString(),
+                shared.GetProperty("saleUnit").GetString()));
+            Assert.False(line.GetProperty("sharedPriceHeldForDiscount").GetBoolean());
 
             // Confirmation, grant (backfill + re-evaluation) and the owner's "Rivaluta": a Verified amount stays private every time.
             var (revision, receiptVersion) = await ConfirmAsync(a, verified);
@@ -402,6 +432,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             var manual = await NewReceiptAsync(a, catalog);
             var typed = await LineAsync(a, manual);
             Assert.Equal(("Manual", false), (typed.GetProperty("amountAssociation").GetString(), typed.GetProperty("amountAttestationAvailable").GetBoolean()));
+            Assert.False(typed.TryGetProperty("sharedPrice", out var none) && none.ValueKind != JsonValueKind.Null);
             await ConfirmAsync(a, manual);
             Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(Assert.Single(await SourcesAsync(manual.Receipt))));
             Assert.Equal(2, (await ObservationsAsync(catalog.Product)).Count(row => row.IsActive));
@@ -504,19 +535,236 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
     }
 
     /// <summary>
-    /// Invariant of the suspension (ADR-36 addendum), for the workspace under test: no Published source rests on an amount without the
-    /// owner's word (anything but Manual or Attested).
+    /// Invariant of the suspension (ADR-36 addendum, review 2026-12-09 F1/F2), for the workspace under test; the same query is in
+    /// runbook §13. The label is not enough: every Published source must share exactly the amount its line shows, that amount must be
+    /// the owner's (Manual with an owner amount, or Attested with its persisted attestation) and no line discount may change it.
     /// </summary>
     private async Task AssertOnlyOwnerAmountsPublishedAsync()
     {
         await using var connection = new NpgsqlConnection(factory.Connection);
         await connection.OpenAsync();
-        await using var command = new NpgsqlCommand("""
-            SELECT count(*) FROM personal.price_observation_sources s JOIN personal.receipt_line_versions l ON l.id = s.line_version_id
-            WHERE s.workspace_id = @workspace AND s.status = 'Published' AND l.amount_association NOT IN ('Manual', 'Attested')
+        await using var command = new NpgsqlCommand($"""
+            {OwnerAmountViolations}
+              AND s.workspace_id = @workspace
             """, connection);
         command.Parameters.AddWithValue("workspace", factory.AccountA.WorkspaceId!.Value);
         Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+    }
+
+    /// <summary>Published sources whose shared amount is not exactly the owner's word (runbook §13, «Verifica»).</summary>
+    private const string OwnerAmountViolations = """
+        SELECT count(*)
+        FROM personal.price_observation_sources s
+        JOIN personal.receipt_line_versions l ON l.id = s.line_version_id
+        LEFT JOIN pricing.price_observations o ON o.id = s.observation_id
+        WHERE s.status = 'Published'
+          AND NOT (
+            o.market_comparable_amount IS NOT DISTINCT FROM coalesce(l.manual_line_amount, l.printed_amount)
+            AND NOT EXISTS (SELECT 1 FROM personal.economic_components c
+                WHERE c.snapshot_id = l.snapshot_id AND c.is_published AND c.kind = 'Discount' AND c.line_version_id = l.id)
+            AND ((l.amount_association = 'Manual' AND l.manual_line_amount IS NOT NULL)
+              OR (l.amount_association = 'Attested' AND EXISTS (SELECT 1 FROM personal.receipt_amount_attestation_audit a
+                  WHERE a.receipt_id = l.receipt_id AND a.line_identity_id = l.line_identity_id AND a.decision = 'Attested'))))
+        """;
+
+    // ---- Review 2026-12-09 F1: clearing an owner amount never publishes the extracted amount it falls back to ----------
+
+    [PostgresTheory]
+    [InlineData(false, LineAmountAssociation.Verified)]
+    [InlineData(false, LineAmountAssociation.Attested)]
+    [InlineData(true, LineAmountAssociation.Conflict)]
+    [InlineData(true, LineAmountAssociation.Verified)]
+    public async Task Clearing_the_owner_amount_makes_the_extracted_amount_unverified_again_in_both_modes(bool trusted, LineAmountAssociation extracted)
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        factory.PricePublication.TrustExtractedAmounts = trusted;
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            // An extracted line: printed 3.00, no owner amount (Attested: the owner already confirmed that printed amount).
+            var draft = await NewReceiptAsync(a, catalog);
+            await ExecuteAsync("""
+                UPDATE personal.receipt_line_versions SET printed_amount = 3.00, manual_line_amount = NULL, amount_association = @value
+                WHERE snapshot_id = @draft AND NOT is_published
+                """, ("value", extracted.ToString()), ("draft", draft.Id));
+            Assert.Equal(extracted.ToString(), (await LineAsync(a, draft)).GetProperty("amountAssociation").GetString());
+
+            // The owner types 2.50 (Manual), then clears the field: the line shows the extracted 3.00 again, nobody's word on it.
+            draft = await ResaveAsync(a, catalog, draft, "2.50");
+            Assert.Equal("Manual", (await LineAsync(a, draft)).GetProperty("amountAssociation").GetString());
+            draft = await ResaveAsync(a, catalog, draft, null, declaredTotal: "3.00");
+            var cleared = await LineAsync(a, draft);
+            Assert.Equal(("3.00", "Unverified", true), (cleared.GetProperty("lineAmount").GetString(),
+                cleared.GetProperty("amountAssociation").GetString(), cleared.GetProperty("amountAttestationAvailable").GetBoolean()));
+
+            // A plain re-save of the shown amount does not lift it either; the confirmation keeps the price private.
+            draft = await ResaveAsync(a, catalog, draft, "3.00");
+            Assert.Equal("Unverified", (await LineAsync(a, draft)).GetProperty("amountAssociation").GetString());
+            await ConfirmAsync(a, draft);
+            Assert.Equal((PriceSourceStatus.PendingReview, PriceSourceReasons.AmountAssociationUnverified, (Guid?)null),
+                Triple(Assert.Single(await SourcesAsync(draft.Receipt))));
+            Assert.Empty(await ObservationsAsync(catalog.Product));
+            await AssertInvariantsAsync();
+            await AssertOnlyOwnerAmountsPublishedAsync();
+        }
+        finally
+        {
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task A_stored_manual_line_showing_its_extracted_amount_is_withdrawn_by_the_backfill_and_read_as_unverified()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            // Published before the fix (the old clearing rule): Manual label, no owner amount, the extracted amount shared.
+            var draft = await NewReceiptAsync(a, catalog);
+            await ConfirmAsync(a, draft);
+            var published = Assert.Single(await SourcesAsync(draft.Receipt));
+            Assert.Equal(PriceSourceStatus.Published, published.Status);
+            // Fixture only: published lines are immutable (trigger); the superuser test session bypasses it for this one update.
+            await ExecuteAsync("""
+                SET session_replication_role = replica;
+                UPDATE personal.receipt_line_versions SET printed_amount = manual_line_amount, manual_line_amount = NULL
+                WHERE receipt_id = @receipt;
+                SET session_replication_role = origin;
+                """, ("receipt", draft.Receipt));
+
+            // The SQL check of runbook §13 sees it, the label-only check did not; the next backfill withdraws it in either mode.
+            await using (var connection = new NpgsqlConnection(factory.Connection))
+            {
+                await connection.OpenAsync();
+                await using var command = new NpgsqlCommand($"{OwnerAmountViolations} AND s.receipt_id = @receipt", connection);
+                command.Parameters.AddWithValue("receipt", draft.Receipt);
+                Assert.Equal(1L, (long)(await command.ExecuteScalarAsync())!);
+            }
+            await DecideAsync(a, "Price", true);
+            Assert.Equal((published.Id, PriceSourceStatus.PendingReview, PriceSourceReasons.AmountAssociationUnverified),
+                (Assert.Single(await SourcesAsync(draft.Receipt)).Id, Assert.Single(await SourcesAsync(draft.Receipt)).Status,
+                    Assert.Single(await SourcesAsync(draft.Receipt)).Reason));
+            Assert.All(await ObservationsAsync(catalog.Product), row => Assert.False(row.IsActive));
+            await AssertInvariantsAsync();
+            await AssertOnlyOwnerAmountsPublishedAsync();
+        }
+        finally { await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync(); }
+    }
+
+    [PostgresFact]
+    public async Task A_draft_manual_line_showing_its_extracted_amount_offers_the_attestation_and_a_resave_stores_it_unverified()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        try
+        {
+            var draft = await NewReceiptAsync(a, catalog);
+            await ExecuteAsync("""
+                UPDATE personal.receipt_line_versions SET printed_amount = 3.00, manual_line_amount = NULL, amount_association = 'Manual'
+                WHERE snapshot_id = @draft AND NOT is_published
+                """, ("draft", draft.Id));
+            var line = await LineAsync(a, draft);
+            Assert.Equal(("Unverified", true), (line.GetProperty("amountAssociation").GetString(), line.GetProperty("amountAttestationAvailable").GetBoolean()));
+            draft = await ResaveAsync(a, catalog, draft, "3.00");
+            await using var scope = factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+            Assert.Equal(LineAmountAssociation.Unverified, (await db.ReceiptLineVersions.IgnoreQueryFilters().AsNoTracking()
+                .SingleAsync(row => row.SnapshotId == draft.Id && !row.IsPublished)).AmountAssociation);
+        }
+        finally { await WithdrawLeftoversAsync(); }
+    }
+
+    // ---- Review 2026-12-09 F2: a line discount keeps the price private while extracted amounts are not trusted ---------
+
+    [PostgresFact]
+    public async Task Suspended_mode_keeps_a_line_with_a_discount_private_without_blocking_the_ledger_and_the_option_lifts_it()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        using var peer = await LoginAsync(factory.PeerWorkspace);
+        var catalog = await SetupCatalogAsync(b);
+        factory.PricePublication.TrustExtractedAmounts = false;
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            // The owner typed 3.00 (Manual); the extraction attached a general discount of -1.80; the receipt total is 1.20.
+            var draft = await NewReceiptAsync(a, catalog, declaredTotal: "1.20");
+            await AddLineDiscountAsync(draft, -1.80m);
+            var line = await LineAsync(a, draft);
+            Assert.Equal((true, false), (line.GetProperty("sharedPriceHeldForDiscount").GetBoolean(), line.GetProperty("amountAttestationAvailable").GetBoolean()));
+            Assert.False(line.TryGetProperty("sharedPrice", out var price) && price.ValueKind != JsonValueKind.Null);
+
+            // No attestation either: it would not change the outcome (409, nothing written).
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Verified);
+            using (var refused = await AttestAsync(a, draft, draft.Version))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+                Assert.Contains("price_held_for_discount", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            }
+            Assert.Empty(await AuditAsync(draft.Receipt));
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Manual);
+
+            // The receipt is confirmed and reconciled as usual (ledger untouched); only the shared price is held.
+            var (revision, _) = await ConfirmAsync(a, draft);
+            Assert.Equal((PriceSourceStatus.PendingReview, PriceSourceReasons.DiscountPublicationSuspended, (Guid?)null),
+                Triple(Assert.Single(await SourcesAsync(draft.Receipt))));
+            Assert.Empty(await ObservationsAsync(catalog.Product));
+            var revisionView = await GetAsync(a, $"/api/v1/receipts/{draft.Receipt}/revisions/{revision}");
+            Assert.Equal("Reconciled", revisionView.GetProperty("reconciliationStatus").GetString());
+            Assert.True(revisionView.GetProperty("lines")[0].GetProperty("line").GetProperty("sharedPriceHeldForDiscount").GetBoolean());
+
+            // Option on plus the backfill: exactly eligibility-v2 (a general promotion price); off again: the same observation is deactivated.
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", true);
+            var live = Assert.Single(await SourcesAsync(draft.Receipt));
+            Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(live));
+            var observation = Assert.Single(await ObservationsAsync(catalog.Product));
+            Assert.Equal((true, PromotionKind.GeneralPromotion, 1.20m), (observation.IsActive, observation.PromotionKind, observation.MarketComparableAmount));
+            Assert.False((await LineAsync(a, draft)).TryGetProperty("sharedPriceHeldForDiscount", out var held) && held.GetBoolean());
+            factory.PricePublication.TrustExtractedAmounts = false;
+            await DecideAsync(a, "Price", true);
+            Assert.Equal((live.Id, PriceSourceStatus.PendingReview, PriceSourceReasons.DiscountPublicationSuspended, live.ObservationId),
+                (Assert.Single(await SourcesAsync(draft.Receipt)).Id, Assert.Single(await SourcesAsync(draft.Receipt)).Status,
+                    Assert.Single(await SourcesAsync(draft.Receipt)).Reason, Assert.Single(await SourcesAsync(draft.Receipt)).ObservationId));
+            Assert.False(Assert.Single(await ObservationsAsync(catalog.Product)).IsActive);
+            Assert.Empty((await GetAsync(peer, $"/api/v1/market/prices?productId={catalog.Product}&promo=Any")).GetProperty("items").EnumerateArray());
+            await AssertInvariantsAsync();
+            await AssertOnlyOwnerAmountsPublishedAsync();
+        }
+        finally
+        {
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync();
+        }
+    }
+
+    /// <summary>Fixture only (as in MarketPriceTests): a Base component of the line plus a general Discount attached to it, in the draft.</summary>
+    private async Task AddLineDiscountAsync(Draft draft, decimal discount)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
+        var line = await db.ReceiptLineVersions.IgnoreQueryFilters().SingleAsync(row => row.SnapshotId == draft.Id && !row.IsPublished);
+        var workspace = line.WorkspaceId;
+        var fragment = Guid.NewGuid();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO personal.raw_printed_fragments (id, workspace_id, receipt_id, snapshot_id, is_published, origin, sequence, raw_text, kind)
+            VALUES ({fragment}, {workspace}, {draft.Receipt}, {draft.Id}, false, 'Manual', 100, 'SCONTO', 'Discount')
+            """);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO personal.economic_components (id, workspace_id, receipt_id, snapshot_id, is_published, primary_source_fragment_id, line_version_id,
+                event_key, kind, signed_amount, inclusion, attribution)
+            VALUES ({Guid.NewGuid()}, {workspace}, {draft.Receipt}, {draft.Id}, false, {line.ManualSourceFragmentId}, {line.Id},
+                'fixture-base', 'Base', {line.ManualLineAmount ?? line.PrintedAmount}, 'Counted', 'Unknown'),
+                ({Guid.NewGuid()}, {workspace}, {draft.Receipt}, {draft.Id}, false, {fragment}, {line.Id},
+                'fixture-discount', 'Discount', {discount}, 'Counted', 'General')
+            """);
     }
 
     private static (PriceSourceStatus, string?, Guid?) Triple(PriceObservationSource source) => (source.Status, source.Reason, source.ObservationId);
@@ -815,12 +1063,12 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
         return new Catalog(store, product, format, name);
     }
 
-    private static async Task<Draft> NewReceiptAsync(Client client, Catalog catalog)
+    private static async Task<Draft> NewReceiptAsync(Client client, Catalog catalog, string declaredTotal = "3.00")
     {
         var body = new
         {
             header = new { storeId = catalog.Store, merchantName = "Synthetic shop", merchantAddress = "Synthetic location", purchaseDate = "2026-11-30",
-                currency = "EUR", receiptNumber = Guid.NewGuid().ToString("N"), declaredTotal = "3.00" },
+                currency = "EUR", receiptNumber = Guid.NewGuid().ToString("N"), declaredTotal },
             lines = new[] { new { description = catalog.Name, kind = "Product", quantity = "1", saleUnit = "piece", unitPrice = "3.00", lineAmount = "3.00",
                 resolutionChange = true, productId = (Guid?)catalog.Product, formatId = (Guid?)catalog.Format } }
         };
@@ -833,15 +1081,18 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
         return new Draft(receipt, draft, view.GetProperty("lines")[0].GetProperty("lineIdentityId").GetGuid(), view.GetProperty("draftVersion").GetInt64());
     }
 
-    /// <summary>Saves the only line again as the editor does; the declared total follows the amount so the ledger stays reconciled.</summary>
-    private static async Task<Draft> ResaveAsync(Client client, Catalog catalog, Draft draft, string amount)
+    /// <summary>
+    /// Saves the only line again as the editor does; the declared total follows the amount so the ledger stays reconciled. A null
+    /// amount is an emptied field (the editor sends null): pass the total of the amount the line falls back to.
+    /// </summary>
+    private static async Task<Draft> ResaveAsync(Client client, Catalog catalog, Draft draft, string? amount, string? declaredTotal = null)
     {
         var body = new
         {
             header = new { storeId = catalog.Store, merchantName = "Synthetic shop", merchantAddress = "Synthetic location", purchaseDate = "2026-11-30",
-                currency = "EUR", receiptNumber = Guid.NewGuid().ToString("N"), declaredTotal = amount },
+                currency = "EUR", receiptNumber = Guid.NewGuid().ToString("N"), declaredTotal = declaredTotal ?? amount },
             lines = new[] { new { lineIdentityId = (Guid?)draft.Line, description = catalog.Name, kind = "Product", quantity = "1", saleUnit = "piece",
-                unitPrice = amount, lineAmount = amount } }
+                unitPrice = amount ?? declaredTotal, lineAmount = amount } }
         };
         using var response = await SendAsync(client, HttpMethod.Patch, $"/api/v1/receipts/{draft.Receipt}/drafts/{draft.Id}", body, draft.Version);
         Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());

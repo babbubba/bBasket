@@ -228,7 +228,8 @@ public sealed class PricePublicationPolicyTests
             f => f with { Format = new FormatFact(400m, "xyz", null, null, null, null) },
             f => f with { Format = new FormatFact(1000m, "g", null, null, 6, 400m) },
             f => f with { Quantity = 0.000001m, NetAmount = 999_999_999m }, f => f with { Authorized = false },
-            f => f with { ExtractedAmountsTrusted = false }
+            f => f with { ExtractedAmountsTrusted = false },
+            f => f with { ExtractedAmountsTrusted = false, LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.General)] }
         };
         var reasons = changes.Select(change => PricePublicationPolicy.Decide(Eligible(change)).Reason).Distinct().Order().ToArray();
 
@@ -291,6 +292,41 @@ public sealed class PricePublicationPolicyTests
             Pair(Eligible(f => f with { QuantityKnown = false, AmountAssociation = LineAmountAssociation.Attested, ExtractedAmountsTrusted = false })));
         Assert.Equal(("PendingAuthorization", "PriceOptInRequired"),
             Pair(Eligible(f => f with { Authorized = false, AmountAssociation = LineAmountAssociation.Manual, ExtractedAmountsTrusted = false })));
+    }
+
+    [Theory]
+    [InlineData(LineAmountAssociation.Manual, DiscountOrigin.General)]
+    [InlineData(LineAmountAssociation.Attested, DiscountOrigin.General)]
+    [InlineData(LineAmountAssociation.Manual, DiscountOrigin.Personal)]
+    [InlineData(LineAmountAssociation.Verified, DiscountOrigin.Unknown)]
+    [InlineData(LineAmountAssociation.Unverified, DiscountOrigin.General)]
+    public void Suspended_mode_holds_every_line_whose_net_depends_on_a_line_discount(LineAmountAssociation association, DiscountOrigin origin)
+    {
+        // Review F2 (2026-12-09): the discount is extracted and nobody can enter or attest it, so the owner's word on the line amount
+        // does not cover the net. The price stays private (no value derived), with a reason the owner can read.
+        var discounted = (Func<PriceSourceFacts, PriceSourceFacts>)(f => f with
+        {
+            AmountAssociation = association, NetAmount = 1.20m, LineDiscounts = [new LineDiscountFact(-1.80m, origin)]
+        });
+        var held = PricePublicationPolicy.Decide(Eligible(f => discounted(f) with { ExtractedAmountsTrusted = false }));
+        Assert.Equal((PriceSourceOutcome.PendingReview, PriceSourceReasons.DiscountPublicationSuspended), (held.Outcome, held.Reason));
+        Assert.Null(held.Price);
+        Assert.Equal([PriceSourceAdvice.None], PriceSourceAdvice.For(held.Reason, new PriceSourceAdviceFacts(false, false, true, true)));
+        // Option on: exactly the eligibility-v2 decision, whatever it is for this discount.
+        Assert.NotEqual(PriceSourceReasons.DiscountPublicationSuspended, PricePublicationPolicy.Decide(Eligible(discounted)).Reason);
+    }
+
+    [Fact]
+    public void Suspended_mode_does_not_hold_an_owner_amount_for_a_document_discount_or_a_line_without_discounts()
+    {
+        Assert.Equal(("Published", "Eligible"),
+            Pair(Eligible(f => f with { AmountAssociation = LineAmountAssociation.Manual, ExtractedAmountsTrusted = false })));
+        // A document discount of unknown attribution keeps its eligibility-v2 reason: it is not a line discount.
+        Assert.Equal(PricePublicationPolicy.Decide(Eligible(f => f with { AmountAssociation = LineAmountAssociation.Manual, UnattributedDocumentDiscount = true })).Reason,
+            PricePublicationPolicy.Decide(Eligible(f => f with
+            {
+                AmountAssociation = LineAmountAssociation.Manual, UnattributedDocumentDiscount = true, ExtractedAmountsTrusted = false
+            })).Reason);
     }
 
     [Fact]

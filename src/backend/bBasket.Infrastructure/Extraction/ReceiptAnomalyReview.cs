@@ -20,7 +20,7 @@ public static class ReceiptAnomalyReview
     {
         var anomalies = details.Anomalies;
         // The segment-level "amount association unverified" warning stays active only while a line still needs the owner's word.
-        var warnings = lines.Any(line => line.AmountAssociation is LineAmountAssociation.Unverified or LineAmountAssociation.Conflict)
+        var warnings = lines.Any(line => AssociationOf(line) is LineAmountAssociation.Unverified or LineAmountAssociation.Conflict)
             ? details.Warnings : details.Warnings.Where(code => code != ReceiptExtractionWarnings.AmountAssociationUnverified).ToArray();
         if (anomalies is null || anomalies.Count == 0) return details with { ActiveWarnings = warnings };
 
@@ -70,8 +70,12 @@ public static class ReceiptAnomalyReview
     }
 
     private static string OfAssociation(ReceiptLineVersion line)
-        => line.AmountAssociation is LineAmountAssociation.Manual or LineAmountAssociation.Attested
+        => AssociationOf(line) is LineAmountAssociation.Manual or LineAmountAssociation.Attested
             ? ReceiptAnomalyStatus.ResolvedManual : ReceiptAnomalyStatus.Open;
+
+    /// <summary>The association the line really has: a Manual line showing its extracted amount reads as Unverified.</summary>
+    private static LineAmountAssociation AssociationOf(ReceiptLineVersion line)
+        => LineAmountAssociations.Effective(line.AmountAssociation, line.ManualLineAmount, line.PrintedAmount);
 
     private static string OfLine(ReceiptLineVersion line)
         => line.ManualLineAmount.HasValue || line.PrintedAmount.HasValue ? ReceiptAnomalyStatus.ResolvedManual : ReceiptAnomalyStatus.Open;

@@ -268,7 +268,8 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock, IO
                 UnattributedDocumentDiscount = discounts.UnattributedDocumentDiscount,
                 Authorized = authorization?.IsAuthorized == true,
                 // ADR-36 (D2): every trigger (publish, relink, backfill, grant, identity change) passes through this one gate.
-                AmountAssociation = line.AmountAssociation,
+                // A Manual line that shows its extracted amount is read as Unverified (LineAmountAssociations.Effective).
+                AmountAssociation = LineAmountAssociations.Effective(line.AmountAssociation, line.ManualLineAmount, line.PrintedAmount),
                 // ADR-36 addendum (2026-12-09): with the deploy default only the owner's word publishes an amount.
                 ExtractedAmountsTrusted = extractedAmountsTrusted
             };
