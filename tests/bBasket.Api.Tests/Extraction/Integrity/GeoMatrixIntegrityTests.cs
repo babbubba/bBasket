@@ -112,12 +112,12 @@ public sealed class GeoMatrixIntegrityTests(IntegrityDatabase database)
     [PostgresTheory]
     [InlineData("L-H0-jit3-a2.5", GeoSpace.Auto, Normalized)]
     [InlineData("L-H0-jit5-a-3", GeoSpace.Auto, Normalized)]
-    [InlineData("TL-H0-jit3-a2.5", GeoSpace.Auto, Derivative, Skip = IntegrityDefects.R2)]
-    [InlineData("TL-H0-jit3-a-3", GeoSpace.Auto, Derivative, Skip = IntegrityDefects.R2)]
-    [InlineData("L-H0-jit3-a2.5", GeoSpace.Derivative, Derivative, Skip = IntegrityDefects.R2)]
-    [InlineData("L-H0-jit3-a-3", GeoSpace.Derivative, Derivative, Skip = IntegrityDefects.R2)]
-    [InlineData("L-H0-jit5-a2.5", GeoSpace.Derivative, Derivative, Skip = IntegrityDefects.R2)]
-    [InlineData("L-H0-jit5-a-3", GeoSpace.Derivative, Derivative, Skip = IntegrityDefects.R2)]
+    [InlineData("TL-H0-jit3-a2.5", GeoSpace.Auto, Derivative)]
+    [InlineData("TL-H0-jit3-a-3", GeoSpace.Auto, Derivative)]
+    [InlineData("L-H0-jit3-a2.5", GeoSpace.Derivative, Derivative)]
+    [InlineData("L-H0-jit3-a-3", GeoSpace.Derivative, Derivative)]
+    [InlineData("L-H0-jit5-a2.5", GeoSpace.Derivative, Derivative)]
+    [InlineData("L-H0-jit5-a-3", GeoSpace.Derivative, Derivative)]
     public async Task Overlap_row_read_by_two_segments_is_counted_once(string name, GeoSpace space, string read)
     {
         var outcome = await RunAsync(name, space, read);

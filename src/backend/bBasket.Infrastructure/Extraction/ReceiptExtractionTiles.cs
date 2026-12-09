@@ -235,8 +235,10 @@ internal static partial class ReceiptTranscription
                 // One physical row read whole by one tile and split into several boxes by the other (a table row against its
                 // label and amount boxes): the reads of each side at the same place are compared as one row, so a difference
                 // of structure alone is never an economic disagreement (EVR1 addendum A).
-                var groupA = upper.Where(x => x == a || (!used.Contains(x) && x != a && SamePlace(x, b) && !lower.Any(y => y != b && !used.Contains(y) && Closer(x, y, b)))).ToArray();
-                var groupB = lower.Where(y => y == b || (!used.Contains(y) && y != b && SamePlace(a, y) && !upper.Any(x => x != a && !used.Contains(x) && Closer(y, x, a)))).ToArray();
+                // The boxes of one row split by a tile lie side by side: a read stacked on the other's (a neighbouring row whose
+                // tall box reaches it, as on a tilted page) is another printed row, never part of the group (GEO-INT R2).
+                var groupA = upper.Where(x => x == a || (!used.Contains(x) && x != a && SamePlace(x, b) && SideBySide(x, a) && !lower.Any(y => y != b && !used.Contains(y) && Closer(x, y, b)))).ToArray();
+                var groupB = lower.Where(y => y == b || (!used.Contains(y) && y != b && SamePlace(a, y) && SideBySide(y, b) && !upper.Any(x => x != a && !used.Contains(x) && Closer(y, x, a)))).ToArray();
                 if (groupA.Length > 1 || groupB.Length > 1)
                 {
                     foreach (var entry in groupA.Concat(groupB)) used.Add(entry);
@@ -270,13 +272,14 @@ internal static partial class ReceiptTranscription
                 incomplete |= ResolveDiscordant(a, b);
             }
 
-            // A read the cut drops that no read of the other tile can stand for (none at the same place, none with the same
+            // A read the cut drops that no kept read of the other tile can stand for (none at the same place, none with the same
             // text among those its box overlaps) is the only evidence of its row: kept, flagged. Misaligned tiles shift a row
-            // onto its neighbour's box without making it the same row (m7).
+            // onto its neighbour's box without making it the same row (m7). Only a kept read stands for it: two reads of one row
+            // both dropped by the cut (on either side of the middle) would otherwise lose the row in silence (GEO-INT R2).
             foreach (var (side, others) in new[] { (upper, lower), (lower, upper) })
                 foreach (var entry in side)
                     if (!entry.Keep && !used.Contains(entry) &&
-                        !others.Any(other => Math.Abs(other.Center!.Value - entry.Center!.Value) < (other.Height + entry.Height) / 2 &&
+                        !others.Any(other => other.Keep && Math.Abs(other.Center!.Value - entry.Center!.Value) < (other.Height + entry.Height) / 2 &&
                             (SamePlace(entry, other) || SameText(entry, other))))
                     {
                         entry.Keep = true;
@@ -378,6 +381,14 @@ internal static partial class ReceiptTranscription
 
     private static bool SamePlace(Entry a, Entry b)
         => Math.Abs(a.Center!.Value - b.Center!.Value) < Math.Min(a.Height, b.Height) / 2;
+
+    /// <summary>Two reads of one tile that can be boxes of one printed row: they overlap horizontally by less than half the narrower one.</summary>
+    private static bool SideBySide(Entry a, Entry b)
+    {
+        if (a.Line.Bbox is not { } left || b.Line.Bbox is not { } right) return false;
+        var overlap = Math.Min(left.X + left.Width, right.X + right.Width) - Math.Max(left.X, right.X);
+        return overlap < Math.Min(left.Width, right.Width) / 2;
+    }
 
 
     private static bool SameText(Entry a, Entry b) => Normalize(a.Line.Text) == Normalize(b.Line.Text);

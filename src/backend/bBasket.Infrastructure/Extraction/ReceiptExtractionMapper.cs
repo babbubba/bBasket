@@ -183,19 +183,28 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         var duplicated = input.GroupBy(row => row.FragmentId, StringComparer.Ordinal)
             .Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet(StringComparer.Ordinal);
         if (duplicated.Count > 0) MarkIncomplete("DuplicateFragmentReference");
-        foreach (var fragment in input.OrderBy(row => row.Order))
+        var ordered = input.OrderBy(row => row.Order).ToArray();
+        var priors = fragments.Where(prior => prior.Geometry.PageIndex == geometry.PageIndex &&
+            prior.Geometry.SegmentIndex != geometry.SegmentIndex && prior.Geometry.Top + prior.Geometry.Height > geometry.Top).ToArray();
+        // The band of the page read by this segment and by an earlier one: where a row may have been read twice.
+        var shared = priors.Length == 0 ? 0 : priors.Max(prior => prior.Geometry.Top + prior.Geometry.Height);
+        var identities = MatchOverlap(
+            priors.Select(prior => new OverlapRead(prior.Fragment.RawText, prior.Box, prior.NormalizedBox, prior.GeometryVersion,
+                prior.Centre >= geometry.Top && prior.Centre <= prior.Geometry.Top + prior.Geometry.Height)).ToArray(),
+            ordered.Select(fragment => new OverlapRead(fragment.RawText, ReceiptExtractionTiles.ToOriginal(fragment.Bbox, geometry),
+                fragment.NormalizedBbox, fragment.NormalizedBbox is null ? null : fragment.GeometryVersion,
+                Centre(fragment, geometry) is { } centre && centre <= shared)).ToArray());
+        for (var index = 0; index < ordered.Length; index++)
         {
+            var fragment = ordered[index];
             var kind = Enum.TryParse<FragmentKind>(fragment.Kind, out var recognized) ? recognized : FragmentKind.Unknown;
             var box = ReceiptExtractionTiles.ToOriginal(fragment.Bbox, geometry);
-            var overlaps = fragments.Where(prior => prior.Geometry.PageIndex == geometry.PageIndex &&
-                prior.Geometry.SegmentIndex != geometry.SegmentIndex && prior.Geometry.Top + prior.Geometry.Height > geometry.Top &&
-                prior.Fragment.RawText == fragment.RawText).ToArray();
-            var samePosition = overlaps.FirstOrDefault(prior => PositionOverlap(prior.Box, prior.NormalizedBox, prior.GeometryVersion, box,
-                fragment.NormalizedBbox, fragment.GeometryVersion) >= 0.8m);
-            var row = samePosition?.Fragment;
+            var row = identities[index].Prior is { } same ? priors[same].Fragment : null;
+            // The same text read by another segment where this read may be the same printed row, but not provably: never silent
+            // (a possible duplicate leaves the coverage incomplete).
+            if (identities[index].Doubtful) MarkIncomplete("UnresolvedOverlap");
             if (row is null)
             {
-                if (overlaps.Any(prior => prior.Box is null || box is null)) MarkIncomplete("UnresolvedOverlap");
                 row = new RawPrintedFragment
                 {
                     Id = Guid.NewGuid(), WorkspaceId = draft.WorkspaceId, ReceiptId = draft.ReceiptId, SnapshotId = draft.Id,
@@ -204,7 +213,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
                 };
                 db.RawPrintedFragments.Add(row);
                 fragments.Add(new PrintedSource(row, geometry, box, fragment.NormalizedBbox,
-                    fragment.NormalizedBbox is null ? null : fragment.GeometryVersion));
+                    fragment.NormalizedBbox is null ? null : fragment.GeometryVersion, Centre(fragment, geometry)));
             }
             else if (row.Kind == FragmentKind.Unknown) row.Kind = kind;
             else if (kind != FragmentKind.Unknown && row.Kind != kind) MarkIncomplete("ConflictingOverlapClaims");
@@ -537,6 +546,94 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         => priorExact is not null && exact is not null && version is not null && priorVersion == version
             ? OverlapRatio(priorExact, exact) : OverlapRatio(priorBox, box);
 
+    /// <summary>A read of printed text with its box on the stored page and, when read on a normalized page, its exact box there.</summary>
+    /// <summary><paramref name="Shared"/>: the box centre lies in the band of the page read by both segments.</summary>
+    internal sealed record OverlapRead(string? RawText, AiBoundingBox? Box, AiBoundingBox? NormalizedBox, string? GeometryVersion,
+        bool Shared = true);
+
+    /// <summary>How a read of a segment relates to the reads of the overlapping segments: the prior read it is, or a doubt.</summary>
+    internal sealed record OverlapMatch(int? Prior, bool Doubtful);
+
+    /// <summary>
+    /// GEO-INT R2: which reads of a segment are the same printed rows as reads of the overlapping segments of the page already
+    /// mapped (<paramref name="priors"/>). Identity is decided only between reads of the same printed text, by position, never by
+    /// box quality: a refined box in one segment and an estimated one in the other, or a few pixels of noise between the two
+    /// calls, still describe the same row.
+    /// <list type="number">
+    /// <item>Boxes overlapping by at least 80 % (G4c: exact boxes of the normalized page when both carry the same geometry
+    /// version, else the stored boxes) are the same read.</item>
+    /// <item>Otherwise the read is the same row as the only prior read of its text on the same row (centres closer than half the
+    /// smaller height, horizontal overlap at least half the narrower width), provided that prior read is on the same row of no
+    /// other read of the segment: a match is one to one, so two identical printed rows next to each other, even closer than the
+    /// noise, are never fused into one (a printed row lost in silence).</item>
+    /// <item>Two or more candidates, or a candidate also claimed by another read: not fused, Doubtful (the caller marks the
+    /// coverage incomplete with UnresolvedOverlap, so a duplicate is never silent). Doubtful as well, fused or not, when a read or
+    /// a prior read of the same text has no box, and, when no candidate is on its row, when a prior read of the same text has a
+    /// box touching its box (a row drawn far off its print, the same row or not).</item>
+    /// <item>A read of the band both segments read, left without a match while a prior read of the same text in that band is
+    /// left without one too: Doubtful (identical rows matched one row off because the noise exceeds their pitch, or a row drawn
+    /// far from its print).</item>
+    /// </list>
+    /// </summary>
+    internal static OverlapMatch[] MatchOverlap(IReadOnlyList<OverlapRead> priors, IReadOnlyList<OverlapRead> reads)
+    {
+        var strong = new int?[reads.Count];
+        var near = new int[reads.Count][];
+        var doubtful = new bool[reads.Count];
+        for (var index = 0; index < reads.Count; index++)
+        {
+            var read = reads[index];
+            var same = Enumerable.Range(0, priors.Count).Where(at => priors[at].RawText == read.RawText).ToArray();
+            near[index] = [];
+            if (same.Length == 0) continue;
+            var best = same.Select(at => (At: at, Ratio: PositionOverlap(priors[at].Box, priors[at].NormalizedBox, priors[at].GeometryVersion,
+                read.Box, read.NormalizedBox, read.GeometryVersion))).MaxBy(item => item.Ratio);
+            if (best.Ratio >= 0.8m)
+            {
+                strong[index] = best.At;
+                continue;
+            }
+            near[index] = same.Where(at => Place(priors[at], read) == RowPlace.SameRow).ToArray();
+            doubtful[index] = near[index].Length > 1 || same.Any(at => priors[at].Box is null || read.Box is null) ||
+                near[index].Length == 0 && same.Any(at => Place(priors[at], read) == RowPlace.Touching);
+        }
+        var claims = near.SelectMany(candidates => candidates).Concat(strong.Where(at => at.HasValue).Select(at => at!.Value))
+            .GroupBy(at => at).ToDictionary(group => group.Key, group => group.Count());
+        var matches = new OverlapMatch[reads.Count];
+        for (var index = 0; index < reads.Count; index++)
+        {
+            if (strong[index] is { } at) { matches[index] = new OverlapMatch(at, false); continue; }
+            var contested = near[index].Any(candidate => claims[candidate] > 1);
+            var unique = near[index].Length == 1 && !contested;
+            matches[index] = new OverlapMatch(unique ? near[index][0] : null, doubtful[index] || contested);
+        }
+        // A read of the shared band left alone while a prior read of the same text in the band is left alone too: identical
+        // rows matched one row off (noise larger than their pitch) or a row drawn far from its print. Which is which cannot be
+        // told, so the possible duplicate is never silent.
+        var matched = matches.Where(match => match.Prior.HasValue).Select(match => match.Prior!.Value).ToHashSet();
+        for (var index = 0; index < reads.Count; index++)
+            if (matches[index].Prior is null && !matches[index].Doubtful && reads[index].Shared &&
+                Enumerable.Range(0, priors.Count).Any(at => !matched.Contains(at) && priors[at].Shared && priors[at].RawText == reads[index].RawText))
+                matches[index] = matches[index] with { Doubtful = true };
+        return matches;
+    }
+
+    private enum RowPlace { Apart, Touching, SameRow }
+
+    /// <summary>Where two reads lie relative to each other, on the boxes <see cref="PositionOverlap"/> would compare.</summary>
+    private static RowPlace Place(OverlapRead prior, OverlapRead read)
+    {
+        var exact = prior.NormalizedBox is not null && read.NormalizedBox is not null && read.GeometryVersion is not null &&
+            prior.GeometryVersion == read.GeometryVersion;
+        var (left, right) = exact ? (prior.NormalizedBox, read.NormalizedBox) : (prior.Box, read.Box);
+        if (left is null || right is null || left.Width <= 0 || right.Width <= 0 || left.Height <= 0 || right.Height <= 0) return RowPlace.Apart;
+        var horizontal = Math.Min(left.X + left.Width, right.X + right.Width) - Math.Max(left.X, right.X);
+        if (horizontal < Math.Min(left.Width, right.Width) / 2) return RowPlace.Apart;
+        var centres = Math.Abs(left.Y + left.Height / 2 - (right.Y + right.Height / 2));
+        if (centres < Math.Min(left.Height, right.Height) / 2) return RowPlace.SameRow;
+        return Math.Min(left.Y + left.Height, right.Y + right.Height) > Math.Max(left.Y, right.Y) ? RowPlace.Touching : RowPlace.Apart;
+    }
+
     private static decimal OverlapRatio(AiBoundingBox? left, AiBoundingBox? right)
     {
         if (left is null || right is null) return 0;
@@ -545,8 +642,12 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         return intersection / (left.Width * left.Height + right.Width * right.Height - intersection);
     }
 
+    /// <summary>Centre of a read's box in pixel rows of the page as stored (the axis segments are planned on); null without a box.</summary>
+    private static decimal? Centre(AiReceiptFragment fragment, ReceiptSegmentGeometry geometry)
+        => fragment.Bbox is { } box ? geometry.Top + (box.Y + box.Height / 2) * geometry.Height : null;
+
     private sealed record PrintedSource(RawPrintedFragment Fragment, ReceiptSegmentGeometry Geometry, AiBoundingBox? Box,
-        AiBoundingBox? NormalizedBox = null, string? GeometryVersion = null);
+        AiBoundingBox? NormalizedBox = null, string? GeometryVersion = null, decimal? Centre = null);
     private sealed record HeaderClaims(string? Name, string? Address, string? Vat, string? Number, string? Date,
         string? Time, string? Currency, string? Total, string? StoreCode = null, string? LegalName = null);
 }
