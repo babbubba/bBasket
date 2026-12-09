@@ -1,0 +1,110 @@
+using bBasket.Domain.Pricing;
+using bBasket.Domain.Receipts;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace bBasket.Api.Tests.PublicationProbe;
+
+/// <summary>
+/// Analysis probe (GEO-INT publication review, 2026-12-09): which gates stop the wrong amounts of R1/R2/R3 before the shared market.
+/// Pure domain (ReceiptLedger + PricePublicationPolicy), synthetic amounts only. Not meant for the main line.
+/// </summary>
+public sealed class PublicationProbeTests(ITestOutputHelper output)
+{
+    private static PriceSourceFacts Facts(LineAmountAssociation association, decimal net, bool reconciled = true,
+        bool saleUnit = true, bool quantity = true, bool authorized = true) => new()
+    {
+        ReceiptActive = true, RevisionCurrent = true, Reconciled = reconciled, LineKind = PriceLineKind.Product,
+        ProductId = Guid.NewGuid(), ProductVerified = true, StoreId = Guid.NewGuid(), StoreVerified = true,
+        Currency = "EUR", Quantity = quantity ? 1m : null, QuantityKnown = quantity, SaleUnit = saleUnit ? "pz" : null,
+        NetAmount = net, Authorized = authorized, AmountAssociation = association
+    };
+
+    private static LedgerComponent Component(string key, decimal? amount, Guid line)
+        => new(Guid.NewGuid(), key, Guid.NewGuid(), LedgerComponentKind.Base, LedgerInclusion.Counted, amount, line);
+
+    private static ReceiptLedgerResult Ledger(decimal declared, params (Guid Line, decimal? Amount)[] lines)
+    {
+        var components = lines.Select((row, i) => Component("l" + i, row.Amount, row.Line)).ToArray();
+        return ReceiptLedger.Evaluate(new ReceiptLedgerInput(new DateOnly(2026, 11, 30), "EUR", declared,
+            components.Select(c => new LedgerFragment(c.PrimarySourceFragmentId, LedgerFragmentKind.Economic)).ToArray(),
+            lines.Select(row => new LedgerLine(row.Line, LedgerLineKind.Product, null, null, row.Amount)).ToArray(),
+            components, [], CoverageComplete: true, DuplicatePending: false, PaymentsComplete: false));
+    }
+
+    private void Log(string name, ReceiptLedgerResult ledger)
+        => output.WriteLine($"{name}: ledger {ledger.Status} due {ledger.ComputedDue} issues [{string.Join(',', ledger.Issues.Select(i => i.Code))}] " +
+                            $"normal {ledger.CanConfirmNormally} exception {ledger.CanConfirmWithException}");
+
+    [Fact]
+    public void R1_owner_balancing_the_unread_neighbour_reconciles_and_publishes_two_wrong_prices()
+    {
+        // Printed: A01 0,95 / A02 1,32 / A03 2,00, total 4,27. Extraction (R1): A01 Verified with A02's 1,32, A02 without amount.
+        Guid a1 = Guid.NewGuid(), a2 = Guid.NewGuid(), a3 = Guid.NewGuid();
+        var extracted = Ledger(4.27m, (a1, 1.32m), (a2, null), (a3, 2.00m));
+        Log("R1 as extracted", extracted);
+        Assert.False(extracted.CanConfirmNormally);
+
+        // Owner types the printed amount of A02 (1,32): the total does not reconcile, normal confirmation stays blocked.
+        var honest = Ledger(4.27m, (a1, 1.32m), (a2, 1.32m), (a3, 2.00m));
+        Log("R1 owner types A02 printed", honest);
+        Assert.Contains(honest.Issues, i => i.Code == LedgerIssueCode.TotalMismatch);
+        Assert.False(honest.CanConfirmNormally);
+        // Confirming with exception gives a Discrepancy revision: never a market price.
+        Assert.Equal(PriceSourceOutcome.Ineligible, PricePublicationPolicy.Decide(Facts(LineAmountAssociation.Verified, 1.32m, reconciled: false)).Outcome);
+
+        // Owner fills A02 with the difference to the total (0,95): Reconciled; A01 (Verified 1,32) and A02 (Manual 0,95) both publish, both wrong.
+        var balanced = Ledger(4.27m, (a1, 1.32m), (a2, 0.95m), (a3, 2.00m));
+        Log("R1 owner balances A02", balanced);
+        Assert.True(balanced.CanConfirmNormally);
+        var d1 = PricePublicationPolicy.Decide(Facts(LineAmountAssociation.Verified, 1.32m));
+        var d2 = PricePublicationPolicy.Decide(Facts(LineAmountAssociation.Manual, 0.95m));
+        output.WriteLine($"R1 balanced: A01 {d1.Outcome}/{d1.Reason} A02 {d2.Outcome}/{d2.Reason}");
+        Assert.Equal(PriceSourceOutcome.Published, d1.Outcome);
+        Assert.Equal(PriceSourceOutcome.Published, d2.Outcome);
+    }
+
+    [Fact]
+    public void R2_duplicate_row_is_stopped_by_the_declared_total_unless_the_total_is_doubled_too()
+    {
+        Guid a = Guid.NewGuid(), b = Guid.NewGuid(), c = Guid.NewGuid(), dup = Guid.NewGuid();
+        var doubled = Ledger(6.50m, (a, 1.00m), (b, 2.50m), (dup, 2.50m), (c, 3.00m));
+        Log("R2 printed total", doubled);
+        Assert.Contains(doubled.Issues, i => i.Code == LedgerIssueCode.TotalMismatch);
+        Assert.False(doubled.CanConfirmNormally);
+
+        var misreadTotal = Ledger(9.00m, (a, 1.00m), (b, 2.50m), (dup, 2.50m), (c, 3.00m));
+        Log("R2 total equal to the doubled sum", misreadTotal);
+        Assert.True(misreadTotal.CanConfirmNormally);
+        // Both copies carry the right unit price: two observations of the same purchase, not a wrong price.
+        Assert.Equal(PriceSourceOutcome.Published, PricePublicationPolicy.Decide(Facts(LineAmountAssociation.Verified, 2.50m)).Outcome);
+    }
+
+    [Fact]
+    public void R3_shift_reconciles_only_when_the_borrowed_and_the_orphan_amount_are_equal()
+    {
+        // Printed: DESC1 1,10 / DESC2 1,20 / DESC3 1,30 then a non-item row 0,40; total 3,60. R3: DESC k takes row k+1's amount.
+        Guid d1 = Guid.NewGuid(), d2 = Guid.NewGuid(), d3 = Guid.NewGuid();
+        var shifted = Ledger(3.60m, (d1, 1.20m), (d2, 1.30m), (d3, 0.40m));
+        Log("R3 shift, orphan 1,10", shifted);
+        Assert.False(shifted.CanConfirmNormally);
+
+        // Same layout where the borrowed row after the table equals the orphan (1,10): the sum is preserved and the ledger reconciles.
+        var equalSum = Ledger(3.60m, (d1, 1.20m), (d2, 1.30m), (d3, 1.10m));
+        Log("R3 shift, orphan equal to borrowed", equalSum);
+        Assert.True(equalSum.CanConfirmNormally);
+        Assert.Equal(PriceSourceOutcome.Published, PricePublicationPolicy.Decide(Facts(LineAmountAssociation.Verified, 1.20m)).Outcome);
+    }
+
+    [Fact]
+    public void Extracted_line_without_owner_quantity_and_sale_unit_never_publishes()
+    {
+        var noQuantity = PricePublicationPolicy.Decide(Facts(LineAmountAssociation.Verified, 1.32m, quantity: false, saleUnit: false));
+        var noUnit = PricePublicationPolicy.Decide(Facts(LineAmountAssociation.Verified, 1.32m, saleUnit: false));
+        var noOptIn = PricePublicationPolicy.Decide(Facts(LineAmountAssociation.Verified, 1.32m, authorized: false));
+        output.WriteLine($"no quantity {noQuantity.Outcome}/{noQuantity.Reason}; no unit {noUnit.Outcome}/{noUnit.Reason}; no opt-in {noOptIn.Outcome}/{noOptIn.Reason}");
+        Assert.Equal((PriceSourceOutcome.PendingReview, PriceSourceReasons.QuantityUncertain), (noQuantity.Outcome, noQuantity.Reason));
+        Assert.Equal((PriceSourceOutcome.PendingReview, PriceSourceReasons.SaleUnitUnknown), (noUnit.Outcome, noUnit.Reason));
+        Assert.Equal(PriceSourceOutcome.PendingAuthorization, noOptIn.Outcome);
+    }
+}
