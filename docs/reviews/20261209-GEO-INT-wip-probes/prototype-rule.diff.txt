@@ -1,0 +1,144 @@
+diff --git a/src/backend/bBasket.Infrastructure/Extraction/ReceiptBoxRefiner.cs b/src/backend/bBasket.Infrastructure/Extraction/ReceiptBoxRefiner.cs
+index 774a144..88ce6dd 100644
+--- a/src/backend/bBasket.Infrastructure/Extraction/ReceiptBoxRefiner.cs
++++ b/src/backend/bBasket.Infrastructure/Extraction/ReceiptBoxRefiner.cs
+@@ -49,10 +49,35 @@ internal static class ReceiptBoxRefiner
+             var gray = new Gray(scaled ?? decoded);
+             var lines = layout.Lines.ToList();
+             var changed = false;
++            var results = new List<(Group Group, AiLayoutLine[] Lines)>();
+             foreach (var group in groups)
+             {
+                 var refined = RefineGroup(gray, lines, group);
+                 if (refined is null) continue;
++                results.Add((group, refined));
++            }
++            // PROBE (plan GEO-INT, not product code): fail-closed rules R1 (tilt) and R3 (delimitation).
++            var valid = results.Where(r => r.Lines[0].Quality == AiBoxQuality.Refined).Select(r => r.Group).ToHashSet();
++            var skew = Math.Abs(Math.Tan(SkewDegrees(gray) * Math.PI / 180)) * gray.Width;
++            foreach (var r in results)
++                if (valid.Contains(r.Group) && Environment.GetEnvironmentVariable("PROBE_RULE_TILT") != "0" &&
++                    skew > 0.25 * (double)r.Lines[0].RawBbox!.Height * gray.Height) valid.Remove(r.Group);
++            if (Environment.GetEnvironmentVariable("PROBE_RULE_DELIM") != "0")
++                for (var again = true; again;)
++                {
++                    again = false;
++                    foreach (var r in results)
++                    {
++                        if (!valid.Contains(r.Group)) continue;
++                        if (Environment.GetEnvironmentVariable("PROBE_RULE_DELIM") == "multi" && r.Group.Count == 1) continue;
++                        if (Delimited(gray, layout.Lines, r, results.Where(o => valid.Contains(o.Group) && o.Group != r.Group).SelectMany(o => o.Lines))) continue;
++                        valid.Remove(r.Group);
++                        again = true;
++                    }
++                }
++            foreach (var (group, refined) in results)
++            {
++                if (refined[0].Quality == AiBoxQuality.Refined && !valid.Contains(group)) continue;
+                 for (var index = 0; index < group.Count; index++) lines[group.Start + index] = refined[index];
+                 changed = true;
+             }
+@@ -423,4 +448,70 @@ internal static class ReceiptBoxRefiner
+             return mask;
+         }
+     }
++
++    // ---- PROBE helpers (plan GEO-INT) ----
++    private static bool Delimited(Gray gray, IReadOnlyList<AiLayoutLine> original, (Group Group, AiLayoutLine[] Lines) r, IEnumerable<AiLayoutLine> validRefined)
++    {
++        // Run rule: walk the printed rows of the column outward from the group's rows; every row met before blank paper (a step
++        // longer than `reach` pitches) or the image edge must be claimed by some other layout line (any quality, its box centre
++        // within half a pitch, overlapping columns). An unclaimed inked row inside the run means the group may be shifted.
++        var (width, height) = (gray.Width, gray.Height);
++        var raw = r.Lines[0].RawBbox!;
++        var left = Math.Clamp((int)Math.Floor((double)raw.X * width), 0, width - 1);
++        var right = Math.Clamp((int)Math.Ceiling((double)(raw.X + raw.Width) * width), left + 1, width);
++        var pitch = (double)raw.Height * height;
++        var reach = r.Group.Count == 1 ? 2.0 : 1.5;
++        double C(AiBoundingBox b) => (double)(b.Y + b.Height / 2) * height;
++        var first = r.Lines.Min(l => C(l.Bbox!));
++        var last = r.Lines.Max(l => C(l.Bbox!));
++        var mask = gray.InkMask(left, right, 0, height);
++        var bands = FindBands(mask, right - left, height, pitch).Select(Center).ToList();
++        var others = original.Where((l, i) => (i < r.Group.Start || i >= r.Group.Start + r.Group.Count) && l.Bbox is { Height: > 0 }).Select(l => l.Bbox!).ToList();
++        bool XOverlap(AiBoundingBox b) => Math.Min(right, (double)(b.X + b.Width) * width) > Math.Max(left, (double)b.X * width);
++        var claimedOwn = new HashSet<int>();
++        bool Claimed(double y) => others.Any(b => XOverlap(b) && Math.Abs(C(b) - y) <= 0.5 * pitch);
++        // Up
++        var at = first;
++        foreach (var y in bands.Where(y => y < first - 0.6 * pitch).OrderByDescending(y => y))
++        {
++            if (at - y > reach * pitch) break;
++            if (!Claimed(y)) { if (Environment.GetEnvironmentVariable("PROBE_DIAG") == "1") System.IO.File.AppendAllText("<scratchpad>/diag.txt", $"{r.Lines[0].Text} col {left}-{right} pitch {pitch:0} unclaimed y {y:0} from {first:0}..{last:0}\n"); return false; }
++            at = y;
++        }
++        at = last;
++        foreach (var y in bands.Where(y => y > last + 0.6 * pitch).OrderBy(y => y))
++        {
++            if (y - at > reach * pitch) break;
++            if (!Claimed(y)) { if (Environment.GetEnvironmentVariable("PROBE_DIAG") == "1") System.IO.File.AppendAllText("<scratchpad>/diag.txt", $"{r.Lines[0].Text} col {left}-{right} pitch {pitch:0} unclaimed y {y:0} from {first:0}..{last:0}\n"); return false; }
++            at = y;
++        }
++        // Two other lines of overlapping columns on the group's own rows: contested.
++        foreach (var line in r.Lines)
++            if (Environment.GetEnvironmentVariable("PROBE_NOCONTEST") != "1" && r.Group.Count == 1 &&
++                others.Count(b => XOverlap(b) && Math.Abs(C(b) - C(line.Bbox!)) <= 0.5 * pitch) > 1) return false;
++        return true;
++    }
++
++    private static double SkewDegrees(Gray gray)
++    {
++        var step = Math.Max(1, Math.Max(gray.Width, gray.Height) / 800);
++        var mask = gray.InkMask(0, gray.Width, 0, gray.Height);
++        var points = new List<(int X, int Y)>();
++        for (var y = 0; y < gray.Height; y += step)
++            for (var x = 0; x < gray.Width; x += step)
++                if (mask[y * gray.Width + x]) points.Add((x, y));
++        if (points.Count < 50) return 0;
++        var best = (Score: double.MinValue, Angle: 0.0);
++        for (var tenth = -80; tenth <= 80; tenth++)
++        {
++            var t = Math.Tan(tenth / 10.0 * Math.PI / 180);
++            var offset = gray.Width / step + 2;
++            var profile = new int[gray.Height / step + 2 * offset + 4];
++            foreach (var (x, y) in points) profile[(int)Math.Floor((y - x * t) / step) + offset]++;
++            double score = 0;
++            foreach (var v in profile) score += (double)v * v;
++            if (score > best.Score) best = (score, tenth / 10.0);
++        }
++        return best.Angle;
++    }
+ }
+diff --git a/src/backend/bBasket.Infrastructure/Extraction/ReceiptExtractionMapper.cs b/src/backend/bBasket.Infrastructure/Extraction/ReceiptExtractionMapper.cs
+index 9fd8fa4..a873bc0 100644
+--- a/src/backend/bBasket.Infrastructure/Extraction/ReceiptExtractionMapper.cs
++++ b/src/backend/bBasket.Infrastructure/Extraction/ReceiptExtractionMapper.cs
+@@ -192,6 +192,14 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
+                 prior.Fragment.RawText == fragment.RawText).ToArray();
+             var samePosition = overlaps.FirstOrDefault(prior => PositionOverlap(prior.Box, prior.NormalizedBox, prior.GeometryVersion, box,
+                 fragment.NormalizedBbox, fragment.GeometryVersion) >= 0.8m);
++            // PROBE (plan GEO-INT, R2): a same-text read of the overlap whose box moved by less than half its height is the same row
++            // when it is the only candidate; two candidates are ambiguous (incomplete, never merged silently).
++            if (samePosition is null && Environment.GetEnvironmentVariable("PROBE_RULE_R2") != "0" && box is not null)
++            {
++                var near = overlaps.Where(prior => prior.Box is { } p && NearSame(p, box)).ToArray();
++                if (near.Length == 1) samePosition = near[0];
++                else if (near.Length > 1) MarkIncomplete("UnresolvedOverlap");
++            }
+             var row = samePosition?.Fragment;
+             if (row is null)
+             {
+@@ -537,6 +545,13 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
+         => priorExact is not null && exact is not null && version is not null && priorVersion == version
+             ? OverlapRatio(priorExact, exact) : OverlapRatio(priorBox, box);
+ 
++    private static bool NearSame(AiBoundingBox a, AiBoundingBox b)
++    {
++        var dy = Math.Abs(a.Y + a.Height / 2 - (b.Y + b.Height / 2));
++        var xOverlap = Math.Max(0, Math.Min(a.X + a.Width, b.X + b.Width) - Math.Max(a.X, b.X));
++        return dy < Math.Min(a.Height, b.Height) / 2 && xOverlap >= 0.5m * Math.Min(a.Width, b.Width);
++    }
++
+     private static decimal OverlapRatio(AiBoundingBox? left, AiBoundingBox? right)
+     {
+         if (left is null || right is null) return 0;

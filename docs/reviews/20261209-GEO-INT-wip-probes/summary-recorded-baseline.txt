@@ -1,0 +1,75 @@
+E7b truth: Dk on row k
+E7b got  : 0:E[1] 1:E[2] 2:E[3] 3:E[4] 4:E[5] 5:E[6] 6:E[7] 7:E[8] 8:D[0] 9:D[1] 10:D[2] 11:D[3] 12:D[4] 13:D[5] 14:D[6] 15:D[7] 16:D[8]
+E7b VERIFIED(0): 
+E7b unrefined VERIFIED(0): 
+E1b truth: 0..7 -> rows 0..7; 8,9,10 -> rows 9,10,11
+E1b got  : 0:E[0] 1:E[1] 2:E[2] 3:E[3] 4:E[4] 5:E[5,6] 6:E[7] 7:E[8] 8:E[9] 9:E[10] 10:E[11]
+E5b similar, estimated, exact positions: expected 6 lines no conflicts. lines 6 incomplete False: YOGURT FRAGOLA 0,59 A@t0/Single | YOGURT BANANA 0,59 A@t0/CutKept | YOGURT PESCA 0,59 A@t0/CutKept | YOGURT CAFFE 0,59 A@t1/CutKept | YOGURT COCCO 0,59 A@t1/CutKept | YOGURT MIRTILLO 0,59 A@t1/Single
+E10 angle 3: refined desc 10/10, price 10/10; Verified ok=1 FALSE=9 D1P0 D2P1 D3P2 D4P3 D5P4 D6P5 D7P6 D8P7 D9P8
+E10 angle 2: refined desc 10/10, price 10/10; Verified ok=0 FALSE=0 
+E10 angle -3: refined desc 10/10, price 10/10; Verified ok=0 FALSE=9 D0P1 D1P2 D2P3 D3P4 D4P5 D5P6 D6P7 D7P8 D8P9
+E10 angle 1: refined desc 10/10, price 10/10; Verified ok=10 FALSE=0 
+E10 angle 2,5: refined desc 10/10, price 10/10; Verified ok=1 FALSE=9 D1P0 D2P1 D3P2 D4P3 D5P4 D6P5 D7P6 D8P7 D9P8
+E5 identical, estimated, exact positions: expected 6 lines. lines 6 incomplete False: ACQUA 0,50@t0/Single | ACQUA 0,50@t0/CutKept | ACQUA 0,50@t0/CutKept | ACQUA 0,50@t1/CutKept | ACQUA 0,50@t1/CutKept | ACQUA 0,50@t1/Single
+E5 identical, refined: expected 6 lines. lines 6 incomplete False: ACQUA 0,50@t0/Single | ACQUA 0,50@t0/CutKept | ACQUA 0,50@t0/CutKept | ACQUA 0,50@t1/CutKept | ACQUA 0,50@t1/CutKept | ACQUA 0,50@t1/Single
+E5 identical, upper refined / lower estimated: expected 6 lines. lines 6 incomplete False: ACQUA 0,50@t0/Single | ACQUA 0,50@t0/CutKept | ACQUA 0,50@t0/CutKept | ACQUA 0,50@t1/CutKept | ACQUA 0,50@t1/CutKept | ACQUA 0,50@t1/Single
+E5c similar (2 of 4 words), estimated: expected 6 lines no conflicts. lines 6 incomplete False: YOGURT FRAGOLA A 0,59@t0/Single | YOGURT BANANA A 0,69@t0/CutKept | YOGURT PESCA A 0,79@t0/CutKept | YOGURT CAFFE A 0,89@t1/CutKept | YOGURT COCCO A 0,99@t1/CutKept | YOGURT MIRTILLO A 1,09@t1/Single
+E1 truth: 0..6 -> rows 0..6; 7,8,9 -> rows 8,9,10
+E1 got  : 0:E[0] 1:E[1] 2:E[2] 3:E[3] 4:E[4] 5:E[6] 6:E[7] 7:E[8] 8:E[9] 9:E[10]
+E2 shift 0,6: truth line i -> row i+1
+E2 got  : 0:E[2] 1:E[3] 2:E[4] 3:E[5] 4:E[6] 5:E[7] 6:E[8] 7:E[9] 8:E[10] 9:E[11] 10:E[12] 11:E[13]
+E2 shift -1,1: truth line i -> row i+1
+E2 got  : 0:R[0] 1:R[1] 2:R[2] 3:R[3] 4:R[4] 5:R[5] 6:R[6] 7:R[7] 8:R[8] 9:R[9] 10:R[10] 11:R[11]
+E2 shift 1,1: truth line i -> row i+1
+E2 got  : 0:R[2] 1:R[3] 2:R[4] 3:R[5] 4:R[6] 5:R[7] 6:R[8] 7:R[9] 8:R[10] 9:R[11] 10:R[12] 11:R[13]
+E8 truth: line i -> row i
+E8 got  : 0:E[0] 1:E[1] 2:E[2] 3:E[3] 4:E[4] 5:E[5] 6:E[6] 7:E[7] 8:E[8] 9:E[9]
+E3 off 0,6: truth line i -> row i
+E3 got  : 0:E[] 1:E[] 2:E[] 3:E[] 4:E[] 5:E[] 6:E[] 7:E[] 8:E[] 9:E[]
+E3 off 0,2: truth line i -> row i
+E3 got  : 0:R[0] 1:R[1] 2:R[2] 3:R[3] 4:R[4] 5:R[5] 6:R[6] 7:R[7] 8:R[8] 9:R[9]
+E3 off 1: truth line i -> row i
+E3 got  : 0:R[1] 1:R[2] 2:R[3] 3:R[4] 4:R[5] 5:R[6] 6:R[7] 7:R[8] 8:R[9] 9:E[]
+E3 off 0,8: truth line i -> row i
+E3 got  : 0:R[1] 1:R[2] 2:R[3] 3:R[4] 4:R[5] 5:R[6] 6:R[7] 7:R[8] 8:R[9] 9:E[]
+E3 off 0,4: truth line i -> row i
+E3 got  : 0:E[] 1:E[] 2:E[] 3:E[] 4:E[] 5:E[] 6:E[] 7:E[] 8:E[] 9:E[]
+E2b shift -0,6 mode 3: truth line i -> row i+1
+E2b got  : 0:E[0] 1:E[1] 2:E[2] 3:E[3] 4:E[4] 5:E[5] 6:E[6] 7:E[7] 8:E[8] 9:E[9] 10:E[10] 11:E[11]
+E2b shift 0,6 mode 2: truth line i -> row i+0
+E2b got  : 0:E[1] 1:E[2] 2:E[3] 3:E[4] 4:E[5] 5:E[6] 6:E[7] 7:E[8] 8:E[9] 9:E[10] 10:E[11] 11:E[12] 12:D[12]
+E2b shift 0,55 mode 1: truth line i -> row i+0
+E2b got  : 0:E[1] 1:E[2] 2:E[3] 3:E[4] 4:E[5] 5:E[6] 6:E[7] 7:E[8] 8:E[9] 9:E[10] 10:E[11] 11:E[12]
+E2b shift 0,6 mode 0: truth line i -> row i+0
+E2b got  : 0:E[1] 1:E[2] 2:E[3] 3:E[4] 4:E[5] 5:E[6] 6:E[7] 7:E[8] 8:E[9] 9:E[10] 10:E[11] 11:E[]
+E2b shift 0,6 mode 1: truth line i -> row i+0
+E2b got  : 0:E[1] 1:E[2] 2:E[3] 3:E[4] 4:E[5] 5:E[6] 6:E[7] 7:E[8] 8:E[9] 9:E[10] 10:E[11] 11:E[12]
+E7a truth: D0..D2 rows 0..2, qty row 3, D4 row 4, D5 row 5, D7 row 7, D8 row 8, D9 row 9
+E7a got  : 0:E[0] 1:E[1] 2:E[2] 3:E[3] 4:E[4,5] 5:E[6] 6:E[7] 7:E[8] 8:E[9] 9:D[0] 10:D[1] 11:D[2] 12:D[4] 13:D[5] 14:D[6] 15:D[7] 16:D[8] 17:D[9]
+E7a VERIFIED(0): 
+E8b truth: line i -> row i
+E8b got  : 0:E[0] 1:E[1] 2:E[2] 3:E[3] 4:E[4] 5:E[5] 6:E[6] 7:E[7] 8:E[8] 9:E[9]
+E4 truth: 0..5 -> rows 0..5 ; 6..9 -> rows 7..10 (row 6 unread)
+E4 got  : 0:R[1] 1:R[2] 2:R[3] 3:R[4] 4:R[5] 5:R[6] 6:R[7] 7:R[8] 8:R[9] 9:R[10]
+E6 truth: 0..7 -> rows 0..7; 8,9,10 -> rows 9,10,11
+E6 got  : 0:E[0] 1:E[1] 2:E[2] 3:E[3] 4:E[4] 5:E[5,6] 6:E[7] 7:E[8] 8:E[9] 9:E[10] 10:E[11]
+E5d price cell discordant same place, estimated: lines 1 incomplete True: 1,29@t0/ConflictKept!AiEvidenceConflict { Code = TileEconomicDisagreement, AlternativeText = 1,20 }
+E5d row discordant no common word, estimated: lines 1 incomplete True: PANE1,29@t0/ConflictKept!AiEvidenceConflict { Code = TileEconomicDisagreement, AlternativeText = PANE 1,20 }
+F2b SLOW (>10 s, abandoned) round 30: x=-5 y=0,001 w=50 h=1000000 lines=1
+F2b SLOW (>10 s, abandoned) round 273: x=0,001 y=0,5 w=1,5 h=1000000 lines=1
+F2b SLOW (>10 s, abandoned) round 371: x=0,5 y=0,0001 w=0,999 h=1000000 lines=1
+F2b failures (Refine(byte[])): 0 slow 3 
+E4b truth: 0..5 -> rows 0..5 ; 6..9 -> rows 6..9
+E4b got  : 0:R[1] 1:R[2] 2:R[3] 3:R[4] 4:R[5] 5:R[6] 6:R[6] 7:R[7] 8:R[8] 9:R[9]
+E7c shift -1,1: truth DESC k on row k (k=1..8), amount 1,k0 on row k
+E7c got  : 0:R[0] 1:R[1] 2:R[2] 3:R[3] 4:R[4] 5:R[5] 6:R[6] 7:R[7] 8:D[1] 9:D[2] 10:D[3] 11:D[4] 12:D[5] 13:D[6] 14:D[7] 15:D[8] 16:D[9]
+E7c shift -1,1 VERIFIED(9): DESC 2->r1 DESC 3->r2 DESC 4->r3 DESC 5->r4 DESC 6->r5 DESC 7->r6 DESC 8->r7 DESC 8->r8 DESC 8->r9
+E7c shift 1: truth DESC k on row k (k=1..8), amount 1,k0 on row k
+E7c got  : 0:R[2] 1:R[3] 2:R[4] 3:R[5] 4:R[6] 5:R[7] 6:R[8] 7:R[9] 8:D[1] 9:D[2] 10:D[3] 11:D[4] 12:D[5] 13:D[6] 14:D[7] 15:D[8] 16:D[9]
+E7c shift 1 VERIFIED(8): DESC 1->r2 DESC 2->r3 DESC 3->r4 DESC 4->r5 DESC 5->r6 DESC 6->r7 DESC 7->r8 DESC 8->r9
+E7c shift 0,8: truth DESC k on row k (k=1..8), amount 1,k0 on row k
+E7c got  : 0:R[2] 1:R[3] 2:R[4] 3:R[5] 4:R[6] 5:R[7] 6:R[8] 7:R[9] 8:D[1] 9:D[2] 10:D[3] 11:D[4] 12:D[5] 13:D[6] 14:D[7] 15:D[8] 16:D[9]
+E7c shift 0,8 VERIFIED(8): DESC 1->r2 DESC 2->r3 DESC 3->r4 DESC 4->r5 DESC 5->r6 DESC 6->r7 DESC 7->r8 DESC 8->r9
+E7c shift 1,1: truth DESC k on row k (k=1..8), amount 1,k0 on row k
+E7c got  : 0:R[2] 1:R[3] 2:R[4] 3:R[5] 4:R[6] 5:R[7] 6:R[8] 7:R[9] 8:D[1] 9:D[2] 10:D[3] 11:D[4] 12:D[5] 13:D[6] 14:D[7] 15:D[8] 16:D[9]
+E7c shift 1,1 VERIFIED(8): DESC 1->r2 DESC 2->r3 DESC 3->r4 DESC 4->r5 DESC 5->r6 DESC 6->r7 DESC 7->r8 DESC 8->r9

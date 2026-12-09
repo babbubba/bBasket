@@ -1,0 +1,30 @@
+import re,sys
+R=r'lines (\S+) V(\d+) U(\d+) C(\d+) N\d+ lost (\d+) dup (\d+) wrong (\d+) FALSEV (\d+) extra (\d+); declared (\S+) ledger (\S+) due (\S+) coverage (\S+)'
+def load(path):
+    main={};forced={}
+    for l in open(path):
+        f=l.startswith('  forced-derivative: ')
+        x=l[len('  forced-derivative: '):] if f else l
+        name=x.split(' [')[0].strip()
+        m=re.search(R,x)
+        g=m.groups() if m else ('EXC',)*13
+        (forced if f else main)[name]=g
+    return main,forced
+def s(g): return f"V{g[1]} FV{g[7]} lost{g[4]} dup{g[5]} wr{g[6]} {g[10][:5]} {g[12][:4]} {g[11]}"
+P=sys.argv[1]
+base,_=load(P+'/../20261208-GEO-integrity-probes/out-baseline-geo.txt')
+cand,candf=load(P+'/../20261208-GEO-integrity-probes/out-candidate-geo.txt')
+trees=[(n,load(f"{P}/out-geo-{n}.txt")) for n in sys.argv[2:]]
+tot={}
+print("case | base | cand(norm) | "+" | ".join(f"{n}(norm) | {n}(deriv)" for n,_ in trees))
+for name in sorted(base):
+    row=[s(base[name]),s(cand[name])]
+    for n,(m,f) in trees: row+= [s(m.get(name,('?',)*13)), s(f.get(name,('?',)*13))]
+    print(name+" | "+" | ".join(row))
+def agg(d):
+    V=sum(int(g[1]) for g in d.values() if g[1].isdigit()); FV=sum(int(g[7]) for g in d.values() if g[1].isdigit())
+    L=sum(int(g[4]) for g in d.values() if g[1].isdigit()); D=sum(int(g[5]) for g in d.values() if g[1].isdigit())
+    W=sum(int(g[6]) for g in d.values() if g[1].isdigit()); rec=sum(1 for g in d.values() if g[10]=='Reconciled')
+    return f"V{V} FALSEV{FV} lost{L} dup{D} wrong{W} reconciled{rec}/{len(d)}"
+print("TOTAL base",agg(base)); print("TOTAL cand norm",agg(cand)); print("TOTAL cand forced-deriv",agg(candf))
+for n,(m,f) in trees: print(f"TOTAL {n} norm",agg(m)); print(f"TOTAL {n} deriv",agg(f))
