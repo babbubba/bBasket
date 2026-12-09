@@ -21,6 +21,11 @@ public static class PriceSourceReasons
     public const string PriceUnknown = "PriceUnknown";
     /// <summary>eligibility-v2 (ADR-36): the line amount's association with its printed row is Unverified or in Conflict.</summary>
     public const string AmountAssociationUnverified = "AmountAssociationUnverified";
+    /// <summary>
+    /// ADR-36 addendum of 2026-12-09: the deploy does not trust extracted amounts (<c>PricePublication:TrustExtractedAmounts</c> false),
+    /// and the amount is neither entered nor attested by the owner (Verified or NotAssessed).
+    /// </summary>
+    public const string AutomaticPublicationSuspended = "AutomaticPublicationSuspended";
     public const string PersonalDiscountNotSeparable = "PersonalDiscountNotSeparable";
     public const string AttributionUnknown = "AttributionUnknown";
     public const string FormatUnitUnknown = "FormatUnitUnknown";
@@ -33,7 +38,7 @@ public static class PriceSourceReasons
     [
         Evaluating, MarketDerivationPending, ReceiptVoided, ReceiptRevisionSuperseded, ReceiptDiscrepancy, NotAProductLine,
         VerifiedIdentityRequired, IdentitySuspended, CurrencyUnknown, QuantityUncertain, SaleUnitUnknown, PriceUnknown,
-        AmountAssociationUnverified, PersonalDiscountNotSeparable, AttributionUnknown, FormatUnitUnknown, PriceOutsidePrecision,
+        AmountAssociationUnverified, AutomaticPublicationSuspended, PersonalDiscountNotSeparable, AttributionUnknown, FormatUnitUnknown, PriceOutsidePrecision,
         NormalizationUnknown, PriceOptInRequired, Eligible
     ];
 }
@@ -91,6 +96,8 @@ public static class PriceSourceAdvice
             [PriceSourceReasons.PriceUnknown] = _ => [CorrectPrice],
             // The owner opens the receipt and edits or confirms the line amount (attestation); retyping the same value is not enough.
             [PriceSourceReasons.AmountAssociationUnverified] = _ => [ReviewReceipt],
+            // The owner revises the receipt and attests (or corrects) the amount of the line, one line at a time.
+            [PriceSourceReasons.AutomaticPublicationSuspended] = _ => [ReviewReceipt],
             [PriceSourceReasons.PersonalDiscountNotSeparable] = _ => NoAction,
             [PriceSourceReasons.AttributionUnknown] = _ => [ReviewReceipt],
             [PriceSourceReasons.FormatUnitUnknown] = _ => [WaitForCuratorReview],

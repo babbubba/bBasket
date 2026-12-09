@@ -38,15 +38,37 @@ public sealed class PriceGatingRuleTests
     }
 
     [Fact]
-    public void Attestation_lifts_only_unverified_or_conflicting_lines_that_show_an_amount()
+    public void With_extracted_amounts_trusted_attestation_lifts_only_unverified_or_conflicting_lines_that_show_an_amount()
     {
-        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.Unverified, 1.00m));
-        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.Conflict, 1.00m));
-        Assert.Equal(AmountAttestationOutcome.AmountRequired, LineAmountAssociations.Attest(LineAmountAssociation.Conflict, null));
-        Assert.Equal(AmountAttestationOutcome.AlreadyEligible, LineAmountAssociations.Attest(LineAmountAssociation.Attested, 1.00m));
-        Assert.Equal(AmountAttestationOutcome.AlreadyEligible, LineAmountAssociations.Attest(LineAmountAssociation.Manual, 1.00m));
-        Assert.Equal(AmountAttestationOutcome.NotRequired, LineAmountAssociations.Attest(LineAmountAssociation.Verified, 1.00m));
-        Assert.Equal(AmountAttestationOutcome.NotRequired, LineAmountAssociations.Attest(LineAmountAssociation.NotAssessed, 1.00m));
+        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.Unverified, 1.00m, true));
+        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.Conflict, 1.00m, true));
+        Assert.Equal(AmountAttestationOutcome.AmountRequired, LineAmountAssociations.Attest(LineAmountAssociation.Conflict, null, true));
+        Assert.Equal(AmountAttestationOutcome.AlreadyEligible, LineAmountAssociations.Attest(LineAmountAssociation.Attested, 1.00m, true));
+        Assert.Equal(AmountAttestationOutcome.AlreadyEligible, LineAmountAssociations.Attest(LineAmountAssociation.Manual, 1.00m, true));
+        Assert.Equal(AmountAttestationOutcome.NotRequired, LineAmountAssociations.Attest(LineAmountAssociation.Verified, 1.00m, true));
+        Assert.Equal(AmountAttestationOutcome.NotRequired, LineAmountAssociations.Attest(LineAmountAssociation.NotAssessed, 1.00m, true));
+    }
+
+    [Fact]
+    public void With_the_automatic_publication_suspended_verified_and_not_assessed_amounts_are_attestable_too()
+    {
+        // ADR-36 addendum (2026-12-09): the owner's word is the only way to a shared price, so every extracted amount can receive it.
+        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.Verified, 1.00m, false));
+        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.NotAssessed, 1.00m, false));
+        Assert.Equal(AmountAttestationOutcome.AmountRequired, LineAmountAssociations.Attest(LineAmountAssociation.Verified, null, false));
+        Assert.Equal(AmountAttestationOutcome.Attested, LineAmountAssociations.Attest(LineAmountAssociation.Unverified, 1.00m, false));
+        Assert.Equal(AmountAttestationOutcome.AlreadyEligible, LineAmountAssociations.Attest(LineAmountAssociation.Attested, 1.00m, false));
+        Assert.Equal(AmountAttestationOutcome.AlreadyEligible, LineAmountAssociations.Attest(LineAmountAssociation.Manual, 1.00m, false));
+        // A value the rule does not know is never attestable (fail closed).
+        Assert.Equal(AmountAttestationOutcome.NotRequired, LineAmountAssociations.Attest((LineAmountAssociation)99, 1.00m, false));
+    }
+
+    [Fact]
+    public void An_attested_amount_changed_by_the_owner_is_manual_and_a_plain_resave_keeps_the_attestation()
+    {
+        // The attestation belongs to the amount it was given for: a different amount is the owner's own entry (Manual).
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Attested, 2.50m, 2.60m));
+        Assert.Equal(LineAmountAssociation.Attested, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Attested, 2.50m, 2.50m));
     }
 
     [Theory]
@@ -319,6 +341,185 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
         }
         finally { await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync(); }
     }
+
+    // ---- ADR-36 addendum (2026-12-09): automatic publication suspended (deploy default) ---------------------------
+
+    [PostgresFact]
+    public async Task Suspended_extracted_amounts_reach_the_market_only_after_the_owner_attests_them_line_by_line()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        factory.PricePublication.TrustExtractedAmounts = false;
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            var verified = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(verified, LineAmountAssociation.Verified);
+            var line = await LineAsync(a, verified);
+            Assert.Equal(("Verified", true), (line.GetProperty("amountAssociation").GetString(), line.GetProperty("amountAttestationAvailable").GetBoolean()));
+
+            // Confirmation, grant (backfill + re-evaluation) and the owner's "Rivaluta": a Verified amount stays private every time.
+            var (revision, receiptVersion) = await ConfirmAsync(a, verified);
+            Assert.Equal((PriceSourceStatus.PendingReview, PriceSourceReasons.AutomaticPublicationSuspended, (Guid?)null),
+                Triple(Assert.Single(await SourcesAsync(verified.Receipt))));
+            Assert.Empty(await ObservationsAsync(catalog.Product));
+            await DecideAsync(a, "Price", true);
+            using (var reevaluated = await SendAsync(a, HttpMethod.Post, "/api/v1/contributions/price-sources/reevaluate",
+                       new { receiptIds = new[] { verified.Receipt } }))
+                Assert.True(reevaluated.StatusCode == HttpStatusCode.OK, await reevaluated.Content.ReadAsStringAsync());
+            Assert.Equal((PriceSourceStatus.PendingReview, PriceSourceReasons.AutomaticPublicationSuspended, (Guid?)null),
+                Triple(Assert.Single(await SourcesAsync(verified.Receipt))));
+            Assert.Empty(await ObservationsAsync(catalog.Product));
+            var publishedLine = (await GetAsync(a, $"/api/v1/receipts/{verified.Receipt}/revisions/{revision}")).GetProperty("lines")[0].GetProperty("line");
+            Assert.True(publishedLine.GetProperty("amountAttestationAvailable").GetBoolean());
+
+            // Revision draft: the owner compares the line with the photo and attests it; only then the confirmation publishes it.
+            var next = await ReviseAsync(a, verified, receiptVersion);
+            Assert.True((await LineAsync(a, next)).GetProperty("amountAttestationAvailable").GetBoolean());
+            using (var attested = await AttestAsync(a, next, next.Version))
+            {
+                Assert.Equal(HttpStatusCode.OK, attested.StatusCode);
+                var body = await BodyAsync(attested);
+                Assert.Equal(("Attested", true), (body.GetProperty("amountAssociation").GetString(), body.GetProperty("changed").GetBoolean()));
+            }
+            var after = await LineAsync(a, next);
+            Assert.Equal(("Attested", false), (after.GetProperty("amountAssociation").GetString(), after.GetProperty("amountAttestationAvailable").GetBoolean()));
+            var (second, _) = await ConfirmAsync(a, next with { Version = next.Version + 1 }, basePublishedRevisionId: revision);
+            var live = Assert.Single(await SourcesAsync(verified.Receipt), row => row.Status == PriceSourceStatus.Published);
+            Assert.Equal((second, "Eligible"), (live.RevisionId, live.Reason));
+            Assert.True(Assert.Single(await ObservationsAsync(catalog.Product)).IsActive);
+            // The persisted audit names the owner who gave the word, linked to the revision that published it.
+            var audit = Assert.Single(await AuditAsync(verified.Receipt));
+            Assert.Equal((factory.AccountA.Id, (Guid?)second), (audit.ActorId, audit.RevisionId));
+
+            // History (NotAssessed) is held the same way; an amount the owner typed (Manual) is published as before.
+            var history = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(history, LineAmountAssociation.NotAssessed);
+            await ConfirmAsync(a, history);
+            Assert.Equal((PriceSourceStatus.PendingReview, PriceSourceReasons.AutomaticPublicationSuspended),
+                Pair(Assert.Single(await SourcesAsync(history.Receipt))));
+            var manual = await NewReceiptAsync(a, catalog);
+            var typed = await LineAsync(a, manual);
+            Assert.Equal(("Manual", false), (typed.GetProperty("amountAssociation").GetString(), typed.GetProperty("amountAttestationAvailable").GetBoolean()));
+            await ConfirmAsync(a, manual);
+            Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(Assert.Single(await SourcesAsync(manual.Receipt))));
+            Assert.Equal(2, (await ObservationsAsync(catalog.Product)).Count(row => row.IsActive));
+            await AssertInvariantsAsync();
+            await AssertOnlyOwnerAmountsPublishedAsync();
+        }
+        finally
+        {
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task The_option_reaches_existing_prices_on_the_next_backfill_and_turning_it_back_on_reactivates_the_same_observation()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        var catalog = await SetupCatalogAsync(b);
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            // Published under eligibility-v2 (option on): a Verified line and an owner-entered one.
+            var verified = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(verified, LineAmountAssociation.Verified);
+            await ConfirmAsync(a, verified);
+            var manual = await NewReceiptAsync(a, catalog);
+            await ConfirmAsync(a, manual);
+            var before = Assert.Single(await SourcesAsync(verified.Receipt));
+            Assert.Equal(PriceSourceStatus.Published, before.Status);
+            Assert.Equal(2, (await ObservationsAsync(catalog.Product)).Count(row => row.IsActive));
+
+            // Deploy with the default: the backfill of --migrate/--backfill-prices (grant path) withdraws the Verified price only.
+            factory.PricePublication.TrustExtractedAmounts = false;
+            await DecideAsync(a, "Price", true);
+            var held = Assert.Single(await SourcesAsync(verified.Receipt));
+            Assert.Equal((before.Id, PriceSourceStatus.PendingReview, PriceSourceReasons.AutomaticPublicationSuspended, before.ObservationId),
+                (held.Id, held.Status, held.Reason, held.ObservationId));
+            Assert.False(Assert.Single(await ObservationsAsync(catalog.Product), row => row.Id == before.ObservationId).IsActive);
+            Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(Assert.Single(await SourcesAsync(manual.Receipt))));
+            Assert.Single(await ObservationsAsync(catalog.Product), row => row.IsActive);
+            await AssertInvariantsAsync();
+            await AssertOnlyOwnerAmountsPublishedAsync();
+
+            // Rollback: option on again plus the backfill reactivates the same source and observation, no duplicate.
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", true);
+            var again = Assert.Single(await SourcesAsync(verified.Receipt));
+            Assert.Equal((before.Id, PriceSourceStatus.Published, before.ObservationId), (again.Id, again.Status, again.ObservationId));
+            Assert.Equal(2, (await ObservationsAsync(catalog.Product)).Count);
+            Assert.All(await ObservationsAsync(catalog.Product), row => Assert.True(row.IsActive));
+            await AssertInvariantsAsync();
+        }
+        finally
+        {
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync();
+        }
+    }
+
+    [PostgresFact]
+    public async Task A_suspended_attestation_belongs_to_its_amount_and_the_owner_cannot_attest_another_workspace_line()
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        using var peer = await LoginAsync(factory.PeerWorkspace);
+        var catalog = await SetupCatalogAsync(b);
+        factory.PricePublication.TrustExtractedAmounts = false;
+        try
+        {
+            var draft = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Verified);
+            using (var foreign = await AttestAsync(peer, draft, draft.Version)) Assert.Equal(HttpStatusCode.NotFound, foreign.StatusCode);
+            using (var stale = await AttestAsync(a, draft, draft.Version + 3)) Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
+            using (var attested = await AttestAsync(a, draft, draft.Version)) Assert.Equal(HttpStatusCode.OK, attested.StatusCode);
+
+            // A plain re-save keeps the attestation of the unchanged amount; a different amount is the owner's own entry (Manual).
+            draft = await ResaveAsync(a, catalog, draft with { Version = draft.Version + 1 }, "3.00");
+            Assert.Equal("Attested", (await LineAsync(a, draft)).GetProperty("amountAssociation").GetString());
+            draft = await ResaveAsync(a, catalog, draft, "3.40");
+            var changed = await LineAsync(a, draft);
+            Assert.Equal(("Manual", false), (changed.GetProperty("amountAssociation").GetString(), changed.GetProperty("amountAttestationAvailable").GetBoolean()));
+
+            // A Verified line without an amount cannot be attested: the owner types the amount (422, as for Conflict).
+            var empty = await NewReceiptAsync(a, catalog);
+            await ExecuteAsync("""
+                UPDATE personal.receipt_line_versions SET amount_association = 'Verified', manual_line_amount = NULL, printed_amount = NULL
+                WHERE snapshot_id = @draft AND NOT is_published
+                """, ("draft", empty.Id));
+            using (var missing = await AttestAsync(a, empty, empty.Version)) Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+
+            // With the option on the eligibility-v2 rule is back: a Verified line needs no attestation (409) and offers none.
+            factory.PricePublication.TrustExtractedAmounts = true;
+            var trusted = await NewReceiptAsync(a, catalog);
+            await SetDraftAssociationAsync(trusted, LineAmountAssociation.Verified);
+            Assert.False((await LineAsync(a, trusted)).GetProperty("amountAttestationAvailable").GetBoolean());
+            using (var notRequired = await AttestAsync(a, trusted, trusted.Version)) Assert.Equal(HttpStatusCode.Conflict, notRequired.StatusCode);
+        }
+        finally { factory.PricePublication.TrustExtractedAmounts = true; await WithdrawLeftoversAsync(); }
+    }
+
+    /// <summary>
+    /// Invariant of the suspension (ADR-36 addendum), for the workspace under test: no Published source rests on an amount without the
+    /// owner's word (anything but Manual or Attested).
+    /// </summary>
+    private async Task AssertOnlyOwnerAmountsPublishedAsync()
+    {
+        await using var connection = new NpgsqlConnection(factory.Connection);
+        await connection.OpenAsync();
+        await using var command = new NpgsqlCommand("""
+            SELECT count(*) FROM personal.price_observation_sources s JOIN personal.receipt_line_versions l ON l.id = s.line_version_id
+            WHERE s.workspace_id = @workspace AND s.status = 'Published' AND l.amount_association NOT IN ('Manual', 'Attested')
+            """, connection);
+        command.Parameters.AddWithValue("workspace", factory.AccountA.WorkspaceId!.Value);
+        Assert.Equal(0L, (long)(await command.ExecuteScalarAsync())!);
+    }
+
+    private static (PriceSourceStatus, string?, Guid?) Triple(PriceObservationSource source) => (source.Status, source.Reason, source.ObservationId);
 
     // ---- Persisted audit of the manual amount confirmations (ADR-36) ---------------------------------------------
 

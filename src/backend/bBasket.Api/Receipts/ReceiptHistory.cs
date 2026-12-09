@@ -1,13 +1,16 @@
 using System.Data;
 using System.Text.Json;
+using bBasket.Api.Market;
 using bBasket.Infrastructure.Imaging;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace bBasket.Api.Receipts;
 
-internal sealed class ReceiptHistory(BasketDbContext db, ReceiptNormalizationOptions? normalization = null)
+internal sealed class ReceiptHistory(BasketDbContext db, IOptionsMonitor<PricePublicationOptions> publication,
+    ReceiptNormalizationOptions? normalization = null)
 {
     internal static IQueryable<ReceiptRevision> ActiveRevisions(BasketDbContext db) =>
         from receipt in db.Receipts.AsNoTracking()
@@ -90,7 +93,7 @@ internal sealed class ReceiptHistory(BasketDbContext db, ReceiptNormalizationOpt
             revisionId, revision.RevisionNumber, revision.PreviousRevisionId, revision.ReconciliationStatus.ToString(),
             revision.PublishedAt, revision.Reason, header, ReceiptInput.Format(revision.ComputedDue, 2)!,
             ReceiptInput.Format(revision.ComputedDue - revision.DeclaredTotal, 2)!,
-            snapshot.Lines.Select(row => new ReceiptPublishedLine(ReceiptDraftLines.View(row),
+            snapshot.Lines.Select(row => new ReceiptPublishedLine(ReceiptDraftLines.View(row, publication.CurrentValue.TrustExtractedAmounts),
                 ReceiptInput.Format(row.NetAmount, 2), ReceiptInput.Format(row.ComputedUnitPrice, 4))).ToArray(),
             images, snapshot.Payments.Select(row => new ReceiptPaymentView(row.Kind.ToString(),
                 ReceiptInput.Format(row.AppliedAmount, 2)!, ReceiptInput.Format(row.Tendered, 2), ReceiptInput.Format(row.Change, 2))).ToArray(),

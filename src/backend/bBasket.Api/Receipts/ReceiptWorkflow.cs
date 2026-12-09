@@ -1,4 +1,5 @@
 using System.Data;
+using bBasket.Api.Market;
 using bBasket.Api.Security;
 using bBasket.Domain.Catalog;
 using bBasket.Infrastructure.Imaging;
@@ -6,12 +7,13 @@ using bBasket.Infrastructure.Persistence;
 using bBasket.Infrastructure.Processing;
 using bBasket.Infrastructure.Storage;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace bBasket.Api.Receipts;
 
 internal sealed class ReceiptWorkflow(
     BasketDbContext db, RequestActor actor, ReceiptIdempotency idempotency,
-    ReceiptUploadService uploads, IServiceProvider services, TimeProvider clock)
+    ReceiptUploadService uploads, IServiceProvider services, TimeProvider clock, IOptionsMonitor<PricePublicationOptions> publication)
 {
     private Guid Workspace => actor.WorkspaceId!.Value;
 
@@ -290,7 +292,7 @@ internal sealed class ReceiptWorkflow(
                 row.DerivedSha256)).ToArray(), ct);
         var payments = await db.ReceiptPayments.AsNoTracking().Where(row => row.DraftId == draft.Id)
             .OrderBy(row => row.Kind).ThenByDescending(row => row.AppliedAmount).ThenBy(row => row.Id).ToArrayAsync(ct);
-        var lineContext = await ReceiptDraftLines.LoadContextAsync(db, draft.Id, lines, ct);
+        var lineContext = await ReceiptDraftLines.LoadContextAsync(db, draft.Id, lines, publication.CurrentValue.TrustExtractedAmounts, ct);
         var extraction = await ReceiptExtractionStatus.ForDraftAsync(db, draft.Id, ct);
         return new ReceiptDraftView(draft.ReceiptId, draft.Id, draft.Version, draft.Status.ToString(), header,
             lines.Select(row => ReceiptDraftLines.View(row, lineContext)).ToArray(),

@@ -38,16 +38,22 @@ public static class LineAmountAssociations
     public static LineAmountAssociation OwnerAttestedAmount() => LineAmountAssociation.Attested;
 
     /// <summary>
-    /// Explicit owner attestation of the amount a line shows. Only Unverified and Conflict lines need it, and only when they show an
-    /// amount; Manual and Attested lines are already eligible (idempotent no-op); Verified and NotAssessed never need it.
+    /// Explicit owner attestation of the amount a line shows. Unverified and Conflict lines always need it; Verified and NotAssessed
+    /// lines need it only while the automatic publication of extracted amounts is suspended (<paramref name="extractedAmountsTrusted"/>
+    /// false, ADR-36 addendum of 2026-12-09); in both cases only when they show an amount. Manual and Attested lines are already
+    /// eligible (idempotent no-op). Any value this rule does not know is never attestable (fail closed).
     /// </summary>
-    public static AmountAttestationOutcome Attest(LineAmountAssociation current, decimal? shownAmount) => current switch
-    {
-        LineAmountAssociation.Manual or LineAmountAssociation.Attested => AmountAttestationOutcome.AlreadyEligible,
-        LineAmountAssociation.Unverified or LineAmountAssociation.Conflict => shownAmount.HasValue
-            ? AmountAttestationOutcome.Attested : AmountAttestationOutcome.AmountRequired,
-        _ => AmountAttestationOutcome.NotRequired
-    };
+    public static AmountAttestationOutcome Attest(LineAmountAssociation current, decimal? shownAmount, bool extractedAmountsTrusted)
+        => current switch
+        {
+            LineAmountAssociation.Manual or LineAmountAssociation.Attested => AmountAttestationOutcome.AlreadyEligible,
+            LineAmountAssociation.Unverified or LineAmountAssociation.Conflict => Shown(shownAmount),
+            LineAmountAssociation.Verified or LineAmountAssociation.NotAssessed when !extractedAmountsTrusted => Shown(shownAmount),
+            _ => AmountAttestationOutcome.NotRequired
+        };
+
+    private static AmountAttestationOutcome Shown(decimal? shownAmount)
+        => shownAmount.HasValue ? AmountAttestationOutcome.Attested : AmountAttestationOutcome.AmountRequired;
 }
 
 /// <summary>A counted discount component attached to the line. Inclusion/amount unknown means the line net is not reliable.</summary>
@@ -86,6 +92,12 @@ public sealed record PriceSourceFacts
     public bool Authorized { get; init; }
     /// <summary>Association of the line amount with its printed row; history keeps NotAssessed and its previous eligibility.</summary>
     public LineAmountAssociation AmountAssociation { get; init; } = LineAmountAssociation.NotAssessed;
+    /// <summary>
+    /// Deploy option <c>PricePublication:TrustExtractedAmounts</c> (ADR-36 addendum of 2026-12-09). False (the default, also for a
+    /// caller that forgets it): only amounts the owner entered or attested (Manual, Attested) can be published; Verified and NotAssessed
+    /// stay PendingReview with <see cref="PriceSourceReasons.AutomaticPublicationSuspended"/>. True: exactly eligibility-v2.
+    /// </summary>
+    public bool ExtractedAmountsTrusted { get; init; }
 }
 
 public sealed record PriceSourceDecision(PriceSourceOutcome Outcome, string Reason, PriceNormalization? Price = null,
@@ -102,7 +114,10 @@ public enum PriceQuality { Normalized, PackPrice }
 /// guessed: an unknown attribution or an unseparable personal discount never yields a market value.
 /// eligibility-v2 (ADR-36, decisions D2/D4): an amount whose association with its printed row is Unverified or in Conflict stays
 /// private (PendingReview) until the owner edits or attests it; Verified, Manual, Attested and NotAssessed (history) follow the
-/// eligibility-v1 rules unchanged.
+/// eligibility-v1 rules unchanged. ADR-36 addendum of 2026-12-09 (temporary, until R1, R2 and R3 are closed): unless the deploy
+/// trusts extracted amounts (<see cref="PriceSourceFacts.ExtractedAmountsTrusted"/>), Verified and NotAssessed amounts stay private
+/// too (AutomaticPublicationSuspended) until the owner attests or edits them. The rule version does not change: the reason tells
+/// the mode, and with the option on every decision is exactly the eligibility-v2 one.
 /// </summary>
 public static class PricePublicationPolicy
 {
@@ -126,6 +141,8 @@ public static class PricePublicationPolicy
         if (facts.FormatId is not null && !facts.FormatVerified) return new(PriceSourceOutcome.PendingIdentity, PriceSourceReasons.IdentitySuspended);
 
         if (!AmountTrusted(facts.AmountAssociation)) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.AmountAssociationUnverified);
+        if (!facts.ExtractedAmountsTrusted && !OwnerVouched(facts.AmountAssociation))
+            return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.AutomaticPublicationSuspended);
         if (facts.Currency is not { Length: 3 } currency || !currency.All(char.IsAsciiLetter))
             return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.CurrencyUnknown);
         if (!facts.QuantityKnown || facts.Quantity is not > 0m) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.QuantityUncertain);
@@ -170,6 +187,9 @@ public static class PricePublicationPolicy
     /// </summary>
     public static bool AmountTrusted(LineAmountAssociation association) => association is LineAmountAssociation.NotAssessed or
         LineAmountAssociation.Verified or LineAmountAssociation.Manual or LineAmountAssociation.Attested;
+
+    /// <summary>True only for an amount the owner entered (Manual) or explicitly attested (Attested): the owner's word on the amount.</summary>
+    public static bool OwnerVouched(LineAmountAssociation association) => association is LineAmountAssociation.Manual or LineAmountAssociation.Attested;
 
     // Both numeric(18,4) and numeric(24,10) have fourteen integer digits. PostgreSQL rounds ties away from zero.
     private static bool FitsMarketNumeric(decimal? value, int scale) => value is { } amount &&

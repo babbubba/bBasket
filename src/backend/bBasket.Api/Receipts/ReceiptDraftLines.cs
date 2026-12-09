@@ -200,16 +200,17 @@ internal static class ReceiptDraftLines
     /// <summary>Names and proposal states the draft view needs next to the lines (loaded once per view).</summary>
     internal sealed class ViewContext
     {
-        public static readonly ViewContext Empty = new();
         public Dictionary<Guid, string> ProductNames { get; init; } = [];
         public Dictionary<Guid, (Guid BundleId, ProposalStatus Status)> Proposals { get; init; } = [];
         public Dictionary<Guid, ReceiptLineResolution> Resolution { get; init; } = [];
+        /// <summary>Deploy option PricePublication:TrustExtractedAmounts; false (the default) is the fail-closed mode.</summary>
+        public bool ExtractedAmountsTrusted { get; init; }
     }
 
     private sealed record ResolutionOnly(ReceiptResolutionReview? Resolution);
 
     public static async Task<ViewContext> LoadContextAsync(BasketDbContext db, Guid draftId, IReadOnlyList<ReceiptLineVersion> lines,
-        CancellationToken ct)
+        bool extractedAmountsTrusted, CancellationToken ct)
     {
         var productIds = lines.Where(row => row.ProductId.HasValue).Select(row => row.ProductId!.Value).Distinct().ToArray();
         var names = productIds.Length == 0 ? [] : await db.CommercialProducts.AsNoTracking()
@@ -227,11 +228,12 @@ internal static class ReceiptDraftLines
             if (json is not null && JsonSerializer.Deserialize<ResolutionOnly>(json, JsonSerializerOptions.Web)?.Resolution is { } review)
                 foreach (var entry in review.Lines) resolution[entry.LineIdentityId] = entry;
         }
-        return new ViewContext { ProductNames = names, Proposals = proposals, Resolution = resolution };
+        return new ViewContext { ProductNames = names, Proposals = proposals, Resolution = resolution, ExtractedAmountsTrusted = extractedAmountsTrusted };
     }
 
     // The editable description is one line; printed lines of a multi-fragment item stay intact in RawText.
-    public static ReceiptLineView View(ReceiptLineVersion line) => View(line, ViewContext.Empty);
+    public static ReceiptLineView View(ReceiptLineVersion line, bool extractedAmountsTrusted)
+        => View(line, new ViewContext { ExtractedAmountsTrusted = extractedAmountsTrusted });
 
     public static ReceiptLineView View(ReceiptLineVersion line, ViewContext context)
     {
@@ -254,6 +256,7 @@ internal static class ReceiptDraftLines
             line.QuantitySource.ToString(), line.UnitPriceSource.ToString(), line.ManualSourceFragmentId,
             line.ProductId, line.FormatId, line.ResolutionSource.ToString(),
             printed, name, source, edited, ReceiptLineText.OccurrenceKey(line), line.ProposalId, proposal?.BundleId, proposal?.Status.ToString(),
-            line.AmountAssociation.ToString());
+            line.AmountAssociation.ToString(),
+            ReceiptAmountAttestation.OutcomeFor(line, context.ExtractedAmountsTrusted) is AmountAttestationOutcome.Attested or AmountAttestationOutcome.AmountRequired);
     }
 }

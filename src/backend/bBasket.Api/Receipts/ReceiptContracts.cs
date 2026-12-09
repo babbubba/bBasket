@@ -22,13 +22,18 @@ internal sealed record ReceiptDraftView(Guid ReceiptId, Guid DraftId, long Draft
     Guid? BasePublishedRevisionId, Guid? PreviousWorkingDraftId, ReceiptPaymentView[]? Payments = null,
     Guid? ExtractionJobId = null, string? ExtractionOutcome = null, string? ExtractionErrorCode = null,
     ReceiptExtractionFailureView? ExtractionFailure = null);
+/// <summary>
+/// One line of a draft or revision. AmountAttestationAvailable (computed by the server, ADR-36 and its 2026-12-09 addendum): the line
+/// amount waits for the owner's word (the per-line attestation, or an amount when it has none) before it can become a shared price,
+/// under the deploy's current publication mode; whether the draft can be edited now is a separate fact.
+/// </summary>
 internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, int Sequence, string Kind,
     string? Description, string? RawText, string? Quantity, string? SaleUnit, string? UnitPrice, string? LineAmount,
     string QuantitySource, string UnitPriceSource, Guid? ManualSourceFragmentId,
     Guid? ProductId = null, Guid? FormatId = null, string? ResolutionSource = null,
     string? PrintedDescription = null, string? DisplayName = null, string? NameSource = null, bool DescriptionEdited = false,
     string? OccurrenceKey = null, Guid? ProposalId = null, Guid? ProposalBundleId = null, string? ProposalStatus = null,
-    string AmountAssociation = "NotAssessed");
+    string AmountAssociation = "NotAssessed", bool AmountAttestationAvailable = false);
 /// <summary>Outcome of the owner's attestation of a line amount (ADR-36): Changed is false when the line was already eligible.</summary>
 internal sealed record ReceiptAmountAttestationResponse(Guid ReceiptId, Guid DraftId, long DraftVersion, Guid LineIdentityId,
     string AmountAssociation, bool Changed);

@@ -372,6 +372,78 @@ public sealed class MarketPriceTests(IdentityDatabase factory)
     }
 
     [PostgresFact]
+    public async Task With_the_automatic_publication_suspended_a_reinstated_identity_republishes_only_owner_entered_amounts()
+    {
+        // ADR-36 addendum (2026-12-09): the curator's reinstatement is a catalog trigger, never the owner's word on an amount.
+        var owner = await factory.NewOwnerAsync();
+        using var a = await LoginAsync(owner);
+        using var b = await LoginAsync(factory.AccountB);
+        using var peer = await LoginAsync(factory.PeerWorkspace);
+        var sfx = Suffix();
+        var (chain, store) = await ChainAndStoreAsync(b, sfx);
+        await DecideAsync(a, "Catalog", true);
+        await DecideAsync(a, "Price", true);
+        factory.PricePublication.TrustExtractedAmounts = false;
+        try
+        {
+            using var bundle = await SendAsync(a, HttpMethod.Post, "/api/v1/catalog/proposals", new
+            {
+                items = new object[]
+                {
+                    new { key = "p", type = "CommercialProduct", name = $"Sospensione {sfx}" },
+                    new { key = "f", type = "ProductFormat", productKey = "p", netQuantity = 500m, netUnit = "g", saleUnit = "pz", validFrom = "2026-01-01" }
+                }
+            });
+            Assert.Equal(HttpStatusCode.Created, bundle.StatusCode);
+            var bundleId = (await BodyAsync(bundle)).GetProperty("id").GetGuid();
+            using var submitted = await SendAsync(a, HttpMethod.Post, $"/api/v1/catalog/proposal-bundles/{bundleId}/submit", new { });
+            var version = (await BodyAsync(submitted)).GetProperty("version").GetInt64();
+            using var approved = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/proposal-bundles/{bundleId}/approve", new { expectedVersion = version });
+            Assert.Equal(HttpStatusCode.OK, approved.StatusCode);
+            var ids = (await BodyAsync(approved)).GetProperty("mappings").EnumerateArray()
+                .ToDictionary(row => row.GetProperty("key").GetString()!, row => row.GetProperty("canonicalId").GetGuid());
+            var catalog = new Catalog(chain, store, ids["p"], ids["f"], $"Sospensione {sfx}");
+
+            var extracted = await NewReceiptAsync(a, catalog);
+            await using (var scope = factory.Services.CreateAsyncScope())
+                await scope.ServiceProvider.GetRequiredService<BasketDbContext>().Database.ExecuteSqlAsync(
+                    $"UPDATE personal.receipt_line_versions SET amount_association = 'Verified' WHERE snapshot_id = {extracted.Draft} AND NOT is_published");
+            var typed = await NewReceiptAsync(a, catalog, "2.00");
+            await ConfirmAsync(a, extracted);
+            await ConfirmAsync(a, typed);
+            Assert.Equal((PriceSourceStatus.PendingReview, "AutomaticPublicationSuspended", (Guid?)null),
+                Triple(Assert.Single(await SourcesAsync(extracted.Id))));
+            var published = Assert.Single(await SourcesAsync(typed.Id));
+            Assert.Equal(PriceSourceStatus.Published, published.Status);
+            Assert.Equal(1, (await MarketAsync(peer, catalog.Product)).GetProperty("observationCount").GetInt32());
+
+            await DecideAsync(a, "Catalog", false);
+            Assert.All((await SourcesAsync(extracted.Id)).Concat(await SourcesAsync(typed.Id)),
+                row => Assert.Equal((PriceSourceStatus.PendingIdentity, "IdentitySuspended"), (row.Status, row.Reason)));
+            foreach (var record in new[] { catalog.Product, catalog.Format })
+            {
+                var item = Assert.Single((await GetAsync(b, "/api/v1/catalog/review/items?limit=100")).EnumerateArray(), row => row.GetProperty("entityId").GetGuid() == record);
+                using var reinstated = await SendAsync(b, HttpMethod.Post, $"/api/v1/catalog/review/items/{item.GetProperty("id").GetGuid()}/resolve", new { resolution = "Reinstate" });
+                Assert.Equal(HttpStatusCode.OK, reinstated.StatusCode);
+            }
+            Assert.Equal((PriceSourceStatus.PendingReview, "AutomaticPublicationSuspended", (Guid?)null),
+                Triple(Assert.Single(await SourcesAsync(extracted.Id))));
+            var back = Assert.Single(await SourcesAsync(typed.Id));
+            Assert.Equal((PriceSourceStatus.Published, published.ObservationId), (back.Status, back.ObservationId));
+            Assert.Single(await ObservationsAsync(catalog.Product));
+            Assert.Equal(1, (await MarketAsync(peer, catalog.Product)).GetProperty("observationCount").GetInt32());
+            await AssertInvariantsAsync();
+        }
+        finally
+        {
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", false); await DecideAsync(a, "Catalog", false);
+        }
+    }
+
+    private static (PriceSourceStatus, string?, Guid?) Triple(PriceObservationSource source) => (source.Status, source.Reason, source.ObservationId);
+
+    [PostgresFact]
     public async Task Publishing_racing_a_revocation_never_leaves_an_active_observation_without_authorization()
     {
         var owner = await factory.NewOwnerAsync();
