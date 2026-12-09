@@ -158,3 +158,18 @@ Prima della trascrizione ogni pagina viene analizzata (OpenCV, solo pixel già d
 - **Costo:** una pagina normalizzata non richiede mai più segmenti né chiamate del derivato (ADR-37 §10).
 - **Log:** esito, motivo, dimensioni e tempi dell'analisi; mai contenuto.
 - **Aggiornamenti:** un aggiornamento di OpenCvSharp4/runtime nativo o di SkiaSharp richiede l'incremento della versione della geometria (ADR-37 §12); non riusare righe calcolate con librerie diverse.
+
+## 13. Sospensione della pubblicazione automatica dei prezzi (ADR-36, addendum 2026-12-09)
+
+Opzione di solo deploy `PricePublication:TrustExtractedAmounts`, non modificabile dal pannello né da API. Decisione temporanea fino alla chiusura di R1, R2 e R3 ([review 2026-12-08](../reviews/20261208-GEO-consolidated-amount-integrity.md), [analisi 2026-12-09](../reviews/20261209-GEO-INT-price-publication.md)).
+
+| Valore | Effetto |
+|---|---|
+| assente o `false` (default) | Nei prezzi condivisi entrano solo gli importi digitati (`Manual`) o confermati riga per riga (`Attested`) dal proprietario. Le righe `Verified` e `NotAssessed` restano `PendingReview` con motivo `AutomaticPublicationSuspended`; il proprietario può confermarle una alla volta dalla revisione dello scontrino («Confermo l'importo»), con audit persistente |
+| `true` | Comportamento `eligibility-v2` identico a prima |
+
+- **Dove si imposta.** Variabile `BBASKET_PRICE_TRUST_EXTRACTED_AMOUNTS` dello stack (file `.env`, variabili dello stack Portainer, `bbasket.env` del rilascio). Il compose la passa come `PricePublication__TrustExtractedAmounts` **sia a `migrate` sia ad `api`**: i due servizi devono vedere lo stesso valore, perché il backfill di `--migrate` rivaluta tutte le fonti. Non metterla in `ai.env`: lì sarebbe ignorata (vince la voce `environment` del compose, cioè il default sicuro). Un valore non booleano impedisce l'avvio dell'API.
+- **Default sicuro senza modifiche.** Con la variabile non impostata il compose passa `false`: non serve cambiare nulla per ottenere la sospensione.
+- **Applicarla alle fonti esistenti.** Dopo ogni cambio del valore, ricreare lo stack (`docker compose --project-name <progetto> up -d --wait`): il servizio `migrate` esegue `--migrate`, che include `--backfill-prices` e rivaluta le fonti dei workspace con l'opt-in prezzi attivo. In alternativa, solo la rivalutazione: `docker compose --project-name <progetto> run --rm migrate --backfill-prices`, poi riavviare `api`. Con `false` le osservazioni nate da righe `Verified`/`NotAssessed` vengono disattivate (fonte `PendingReview`), quelle `Manual`/`Attested` restano.
+- **Tornare indietro.** Impostare `BBASKET_PRICE_TRUST_EXTRACTED_AMOUNTS=true`, ricreare lo stack (o `run --rm migrate --backfill-prices` + riavvio di `api`): le stesse fonti tornano `Published` e riattivano la stessa osservazione (stesso id, nessun duplicato). Farlo solo dopo la chiusura di R1–R3 o con decisione esplicita del committente.
+- **Verifica.** `GET /api/v1/contributions/price-sources?reason=AutomaticPublicationSuspended` (diagnostica del proprietario) elenca le fonti sospese; in SQL di sola lettura: nessuna fonte `Published` su una riga con `amount_association` diversa da `Manual`/`Attested` mentre l'opzione è `false`.
