@@ -32,7 +32,9 @@ internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, 
 /// <summary>Outcome of the owner's attestation of a line amount (ADR-36): Changed is false when the line was already eligible.</summary>
 internal sealed record ReceiptAmountAttestationResponse(Guid ReceiptId, Guid DraftId, long DraftVersion, Guid LineIdentityId,
     string AmountAssociation, bool Changed);
-internal sealed record ReceiptImageView(Guid Id, int PageIndex, string MimeType, long Bytes, string Href);
+/// <summary>Normalized is present only when the page geometry is Applied (contract C, see ReceiptNormalizedImageView).</summary>
+internal sealed record ReceiptImageView(Guid Id, int PageIndex, string MimeType, long Bytes, string Href,
+    ReceiptNormalizedImageView? Normalized = null);
 internal sealed record ReceiptDuplicateView(bool Pending, Guid[] CandidateReceiptIds, string? Decision = null,
     Guid? CandidateReceiptId = null);
 internal sealed record ReceiptMutationResponse(Guid ReceiptId, Guid DraftId, long DraftVersion,

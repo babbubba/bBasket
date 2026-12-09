@@ -12,6 +12,9 @@ import { explain } from './receipt-problems';
 interface Page { file: File; url: string; }
 type Mode = 'Manual' | 'Ai';
 
+/** Longer side below which a photo is likely a downscaled copy (screenshot, messaging app) rather than the camera original. */
+const LOW_RESOLUTION_SIDE = 2400;
+
 @Component({
   selector: 'receipt-capture',
   imports: [IonIcon, IonProgressBar, PageHeader],
@@ -54,6 +57,8 @@ export class ReceiptCapture {
   protected readonly finalizing = signal(false);
   protected readonly progress = signal(0);
   protected readonly feedback = signal('');
+  /** Non-blocking advice: a page whose longer side is small was probably resized or re-encoded before upload. */
+  protected readonly lowResolution = signal(false);
   protected readonly mode = signal<Mode | null>(null);
   protected readonly icons = { arrowDownOutline, arrowUpOutline, cameraOutline, imagesOutline, trashOutline };
   readonly completed = output<ReceiptMutationResponse>();
@@ -86,6 +91,23 @@ export class ReceiptCapture {
       this.urls.add(url);
       return { file, url };
     })]);
+    void this.checkResolution(files);
+  }
+
+  private async checkResolution(files: File[]): Promise<void> {
+    for (const file of files) {
+      try {
+        const bitmap = await createImageBitmap(file);
+        const longest = Math.max(bitmap.width, bitmap.height);
+        bitmap.close();
+        if (longest < LOW_RESOLUTION_SIDE) {
+          this.lowResolution.set(true);
+          return;
+        }
+      } catch {
+        // Only advice: an image the browser cannot decode here is still uploaded and checked by the server.
+      }
+    }
   }
 
   protected move(index: number, offset: number): void {
@@ -102,6 +124,7 @@ export class ReceiptCapture {
     this.pages.update(pages => pages.filter(item => item !== page));
     URL.revokeObjectURL(page.url);
     this.urls.delete(page.url);
+    if (!this.pages().length) this.lowResolution.set(false);
   }
 
   protected async upload(mode: Mode): Promise<void> {

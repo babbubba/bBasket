@@ -144,7 +144,14 @@ public sealed class AiResult<T> where T : class
     public static AiResult<T> Fail(AiFailure failure) => new(null, failure);
 }
 
-public sealed record AiEvidence(string FieldPath, int PageIndex, string? PrintedText, AiBoundingBox? Bbox, string ReadStatus);
+/// <summary>
+/// NormalizedBbox/GeometryVersion (GEO-G4b, additive, omitted when null): on a page transcribed on its normalized image, the
+/// exact box as read, in unit coordinates of the whole normalized page, and the page geometry version; Bbox is then the
+/// enclosing rectangle in the derivative band (contract C). Null for pages read on the current derivative and older checkpoints.
+/// </summary>
+public sealed record AiEvidence(string FieldPath, int PageIndex, string? PrintedText, AiBoundingBox? Bbox, string ReadStatus,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiBoundingBox? NormalizedBbox = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GeometryVersion = null);
 public sealed record AiBoundingBox(decimal X, decimal Y, decimal Width, decimal Height);
 public sealed record AiReceiptMerchant(string? ChainName, string? LegalName, string? VatNumber, string? StoreAddress,
     string? StoreCode, IReadOnlyList<AiEvidence> Evidence);
@@ -157,6 +164,7 @@ public sealed record AiReceiptCoverage(IReadOnlyList<int> Pages, bool Incomplete
 /// Role is an AiLayoutRole name, Cells the printed table cells in column order ("" kept), TranscriberText the transcriber's own
 /// text of the row when it differs from the canonical RawText, RawBbox the box before refinement, Provenance where the row
 /// was read, Conflicts the disagreements found while reading it. TranscriberText and conflict texts are private printed content.
+/// NormalizedBbox/GeometryVersion: as on <see cref="AiEvidence"/> (GEO-G4b), the exact box of Bbox on the normalized page.
 /// </summary>
 public sealed record AiReceiptFragment(string FragmentId, int PageIndex, string? SegmentId, int Order, string RawText,
     string Kind, AiBoundingBox? Bbox, string? BoxQuality = null,
@@ -165,7 +173,9 @@ public sealed record AiReceiptFragment(string FragmentId, int PageIndex, string?
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TranscriberText = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiBoundingBox? RawBbox = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiEvidenceProvenance? Provenance = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AiEvidenceConflict>? Conflicts = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<AiEvidenceConflict>? Conflicts = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] AiBoundingBox? NormalizedBbox = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? GeometryVersion = null);
 /// <summary>
 /// AnnotationFragmentIds: printed annotation rows (promotion label, offer text) that belong to this line; null in checkpoints
 /// written before X2. AmountAssociation: AiAmountAssociation name of the spatial check of the line's amount (ADR-36); null =

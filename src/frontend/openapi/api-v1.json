@@ -945,6 +945,30 @@
         }
       }
     },
+    "/api/v1/receipt-images/{id}/normalized": {
+      "get": {
+        "tags": [
+          "Receipt storage"
+        ],
+        "summary": "Download the normalized derivative of an attached page (only when its geometry is Applied).",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
+      }
+    },
     "/api/v1/receipts": {
       "post": {
         "tags": [
@@ -15292,6 +15316,38 @@
           }
         }
       },
+      "ReceiptExtractionLineLink": {
+        "required": [
+          "lineIdentityId",
+          "linkedLineIdentityId",
+          "fragmentIds",
+          "kind"
+        ],
+        "type": "object",
+        "properties": {
+          "lineIdentityId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "linkedLineIdentityId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "fragmentIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "kind": {
+            "type": "string"
+          }
+        }
+      },
       "ReceiptExtractionLineSource": {
         "required": [
           "lineIdentityId",
@@ -15375,6 +15431,22 @@
             "type": "string"
           },
           "boxQuality": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "normalizedBox": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AiBoundingBox"
+              }
+            ]
+          },
+          "geometryVersion": {
             "type": [
               "null",
               "string"
@@ -15538,6 +15610,16 @@
           },
           "href": {
             "type": "string"
+          },
+          "normalized": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReceiptNormalizedImageView"
+              }
+            ]
           }
         }
       },
@@ -16284,6 +16366,63 @@
           }
         }
       },
+      "ReceiptNormalizedImageView": {
+        "required": [
+          "href",
+          "geometryVersion",
+          "toDerivative",
+          "fromDerivative",
+          "width",
+          "height"
+        ],
+        "type": "object",
+        "properties": {
+          "href": {
+            "type": "string"
+          },
+          "geometryVersion": {
+            "type": "string"
+          },
+          "toDerivative": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+              "type": [
+                "number",
+                "string"
+              ],
+              "format": "double"
+            }
+          },
+          "fromDerivative": {
+            "type": "array",
+            "items": {
+              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?(?:[eE][+-]?\\d+)?$",
+              "type": [
+                "number",
+                "string"
+              ],
+              "format": "double"
+            }
+          },
+          "width": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "height": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
       "ReceiptPaymentView": {
         "required": [
           "kind",
@@ -16657,6 +16796,15 @@
             ],
             "items": {
               "type": "string"
+            }
+          },
+          "lineLinks": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReceiptExtractionLineLink"
             }
           }
         }

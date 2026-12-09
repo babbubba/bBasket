@@ -1,0 +1,94 @@
+using bBasket.Api.Tests.Extraction.AmountMatrix;
+using Xunit;
+
+namespace bBasket.Api.Tests.IntegrityProbe;
+
+/// <summary>
+/// Differential amount-integrity probe (review 2026-12-08). Run with PROBE_OUT=file and BBASKET_TEST_POSTGRES set; identical source
+/// on both trees. Output: one line per case and page space (derivative = what the baseline reads; normalized = candidate G4 path).
+/// </summary>
+public sealed class GeoProbeTests
+{
+    private static readonly string Out = Environment.GetEnvironmentVariable("PROBE_OUT") ?? "/tmp/geo-probe.txt";
+    private static readonly object Sync = new();
+
+    private static void Log(string text) { lock (Sync) File.AppendAllText(Out, text + "\n"); }
+
+    // Short receipt: 12 articles, paper 560x738 on an 800x1000 photo (edges visible: the analyzer may normalize).
+    private static ProbeShot Short(double angle, double keystone = 0) => new(800, 1000, angle, keystone);
+    // Paper wider than the frame: side edges not visible, the analyzer must skip (candidate reads the derivative).
+    private static ProbeShot Touch(double angle) => new(520, 1000, angle);
+    // Long receipt: 40 articles, paper 560x1578 on a 760x2000 photo: 2 segments, the first in 2 tiles.
+    private static ProbeShot Long(double angle, double keystone = 0) => new(760, 2000, angle, keystone);
+    // Long paper wider than the frame (close-up of a long receipt): not normalizable, candidate = baseline.
+    private static ProbeShot LongTouch(double angle) => new(520, 2000, angle);
+
+    private static IEnumerable<GeoCase> All()
+    {
+        foreach (var angle in new[] { 0.0, 1.0, 2.0, 2.5, 3.0, -3.0, 5.0 })
+        {
+            yield return new GeoCase($"S-H2-a{angle}", 12, Short(angle), "H2");
+            yield return new GeoCase($"S-H2-NEIGH-a{angle}", 12, Short(angle), "H2", OracleQuirk.NeighbourAmount);
+        }
+        foreach (var angle in new[] { 0.0, 3.0 })
+        {
+            yield return new GeoCase($"S-H0-a{angle}", 12, Short(angle), "H0");
+            yield return new GeoCase($"S-H0-NEIGH-a{angle}", 12, Short(angle), "H0", OracleQuirk.NeighbourAmount);
+        }
+        foreach (var angle in new[] { 0.0, 2.5 })
+        {
+            yield return new GeoCase($"S-H2-pshift45-a{angle}", 12, Short(angle), "H2", PriceShift: 0.45);
+            yield return new GeoCase($"S-H2-pshift45-NEIGH-a{angle}", 12, Short(angle), "H2", OracleQuirk.NeighbourAmount, PriceShift: 0.45);
+        }
+        foreach (var (angle, keystone) in new[] { (0.0, 0.08), (1.0, 0.08), (2.5, 0.12) })
+        {
+            yield return new GeoCase($"S-H2-key{keystone}-a{angle}", 12, Short(angle, keystone), "H2");
+            yield return new GeoCase($"S-H2-NEIGH-key{keystone}-a{angle}", 12, Short(angle, keystone), "H2", OracleQuirk.NeighbourAmount);
+        }
+        foreach (var angle in new[] { 0.0, 2.5, -3.0 })
+        {
+            yield return new GeoCase($"T-H2-a{angle}", 12, Touch(angle), "H2");
+            yield return new GeoCase($"T-H2-NEIGH-a{angle}", 12, Touch(angle), "H2", OracleQuirk.NeighbourAmount);
+        }
+        foreach (var angle in new[] { 0.0, 2.5, -3.0 })
+        {
+            yield return new GeoCase($"L-H2-a{angle}", 40, Long(angle), "H2");
+            yield return new GeoCase($"L-H2-NEIGH-a{angle}", 40, Long(angle), "H2", OracleQuirk.NeighbourAmount);
+            yield return new GeoCase($"L-H0-a{angle}", 40, Long(angle), "H0");
+        }
+        yield return new GeoCase("L-H2-key0.08-a1", 40, Long(1, 0.08), "H2");
+        // Reads of the overlap rows that disagree by a few pixels between calls (fragment dedup across segments and tiles).
+        foreach (var jitter in new[] { 3.0, 5.0 })
+            foreach (var angle in new[] { 0.0, 2.5, -3.0 })
+            {
+                yield return new GeoCase($"L-H2-jit{jitter}-a{angle}", 40, Long(angle), "H2", Jitter: jitter);
+                yield return new GeoCase($"L-H0-jit{jitter}-a{angle}", 40, Long(angle), "H0", Jitter: jitter);
+            }
+        // Residuals when the page is not normalized (side edges outside the frame).
+        foreach (var angle in new[] { 2.5, -3.0 })
+        {
+            yield return new GeoCase($"TL-H0-jit3-a{angle}", 40, LongTouch(angle), "H0", Jitter: 3);
+            yield return new GeoCase($"TL-H2-NEIGH-a{angle}", 40, LongTouch(angle), "H2", OracleQuirk.NeighbourAmount);
+        }
+    }
+
+    private static readonly Dictionary<string, GeoCase> ByName = All().ToDictionary(item => item.Name);
+
+    public static IEnumerable<object[]> Cases() => ByName.Keys.Select(name => new object[] { name });
+
+    [Theory]
+    [MemberData(nameof(Cases))]
+    public async Task Probe(string name)
+    {
+        var item = ByName[name];
+        string result;
+        try { result = await GeoProbePipeline.RunAsync(item); }
+        catch (Exception exception) { result = $"{item.Name} EXCEPTION {exception.GetType().Name}: {exception.Message} {exception.StackTrace?.Split('\n').FirstOrDefault()}"; }
+        Log(result);
+        if (GeoProbePipeline.Normalize is not null)
+        {
+            try { Log("  forced-derivative: " + await GeoProbePipeline.RunAsync(item, forceDerivative: true)); }
+            catch (Exception exception) { Log($"  forced-derivative EXCEPTION {exception.GetType().Name}: {exception.Message}"); }
+        }
+    }
+}

@@ -1,0 +1,205 @@
+@if (!mobile()) {
+  <table class="lines">
+    <caption class="sr-only">Voci dello scontrino nell’ordine stampato. Alt+Freccia giù o su: riga successiva o precedente; Alt+Invio: dettagli della riga.</caption>
+    <colgroup>
+      <col class="c-state"><col class="c-desc"><col class="c-kind"><col class="c-qty"><col class="c-unit"><col class="c-price"><col class="c-amount"><col class="c-expand">
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col"><span class="sr-only">Stato</span></th>
+        <th scope="col">Descrizione</th>
+        <th scope="col" class="c-kind">Tipo</th>
+        <th scope="col" class="num">Q.tà</th>
+        <th scope="col" class="c-unit">Un.</th>
+        <th scope="col" class="num">Prezzo un.</th>
+        <th scope="col" class="num">Importo</th>
+        <th scope="col"><span class="sr-only">Dettagli</span></th>
+      </tr>
+    </thead>
+    <tbody>
+      @for (row of rows(); track row.key) {
+        @let open = expanded().has(row.key);
+        <tr class="line-row" [id]="'line-' + row.key" data-line-row [class.flagged]="row.flagged"
+          [attr.aria-current]="selected() === row.key ? 'true' : null" (focusin)="rowFocus(row)" (click)="rowClick(row, $event)"
+          (mouseenter)="lineHover.emit(row.key)" (mouseleave)="lineHover.emit(null)">
+          <td class="c-state"><ng-container *ngTemplateOutlet="stateMark; context: { $implicit: row }" /></td>
+          <td>
+            <div class="desc">
+              <input class="cell cell-description" maxlength="400" placeholder="Nuova riga" [attr.aria-label]="'Descrizione, riga ' + row.position"
+                [ngModel]="row.name" (ngModelChange)="describe.emit({ key: row.key, value: $event })" [disabled]="disabled()">
+              <ng-container *ngTemplateOutlet="chips; context: { $implicit: row }" />
+            </div>
+          </td>
+          <td class="c-kind">
+            <select class="cell" [attr.aria-label]="'Tipo, riga ' + row.position" [ngModel]="row.line.kind"
+              (ngModelChange)="setField(row, 'kind', $event)" [disabled]="disabled()">
+              @for (kind of kinds(); track kind[0]) { <option [value]="kind[0]">{{ kind[1] }}</option> }
+            </select>
+          </td>
+          <td><input class="cell num" inputmode="decimal" maxlength="24" [attr.aria-label]="'Quantità, riga ' + row.position"
+            [ngModel]="row.line.quantity" (ngModelChange)="setField(row, 'quantity', $event)" [disabled]="disabled()"></td>
+          <td class="c-unit"><input class="cell" maxlength="16" [attr.aria-label]="'Unità di vendita, riga ' + row.position"
+            [ngModel]="row.line.saleUnit" (ngModelChange)="setField(row, 'saleUnit', $event)" [disabled]="disabled()"></td>
+          <td><input class="cell num" inputmode="decimal" maxlength="24" [attr.aria-label]="'Prezzo unitario, riga ' + row.position"
+            [ngModel]="row.line.unitPrice" (ngModelChange)="setField(row, 'unitPrice', $event)" [disabled]="disabled()"></td>
+          <td><input class="cell num cell-amount" inputmode="decimal" maxlength="20" placeholder="—"
+            [attr.aria-label]="'Importo della riga, riga ' + row.position" [ngModel]="row.line.lineAmount"
+            (ngModelChange)="setField(row, 'lineAmount', $event)" [disabled]="disabled()"></td>
+          <td class="c-expand">
+            <button class="expand" type="button" [attr.aria-expanded]="open" [attr.aria-controls]="'line-detail-' + row.key"
+              [attr.aria-label]="'Dettagli riga ' + row.position" aria-keyshortcuts="Alt+Enter" (click)="lineToggle.emit(row.key)">
+              <span aria-hidden="true">▸</span>
+            </button>
+          </td>
+        </tr>
+        @if (open) {
+          <tr class="line-detail" [id]="'line-detail-' + row.key" [class.flagged]="row.flagged">
+            <td colspan="8"><ng-container *ngTemplateOutlet="details; context: { $implicit: row, sheet: false }" /></td>
+          </tr>
+        }
+      }
+    </tbody>
+  </table>
+} @else {
+  <ul class="m-list" aria-label="Voci dello scontrino">
+    @for (row of rows(); track row.key) {
+      <li [id]="'line-' + row.key" data-line-row [class.flagged]="row.flagged">
+        <button type="button" class="m-row" aria-haspopup="dialog" [attr.aria-current]="selected() === row.key ? 'true' : null"
+          (click)="openSheet(row)">
+          <span class="m-state"><ng-container *ngTemplateOutlet="stateMark; context: { $implicit: row }" /></span>
+          <span class="m-name">{{ row.name || 'Nuova riga' }}</span>
+          <span class="m-amount">{{ row.amountText }}</span>
+          <span class="m-meta">
+            <span class="m-qty">{{ row.line.quantity ?? '—' }} {{ row.line.saleUnit ?? '' }} × {{ row.unitPriceText }}</span>
+            <ng-container *ngTemplateOutlet="chips; context: { $implicit: row }" />
+            @if (row.check) { <span class="mini mini-warn">Importo da verificare</span> }
+          </span>
+        </button>
+      </li>
+    }
+  </ul>
+
+  <dialog #sheet class="line-sheet" aria-labelledby="line-sheet-title" (close)="sheetClosed()">
+    @if (sheetRow(); as row) {
+      <header class="sheet-head">
+        <button class="icon-button" type="button" aria-label="Riga precedente" [disabled]="sheetIndex() <= 0" (click)="sheetStep(-1)">‹</button>
+        <h2 id="line-sheet-title" tabindex="-1">{{ row.name || 'Nuova riga' }}</h2>
+        <span class="muted sheet-position" aria-live="polite">{{ sheetIndex() + 1 }}/{{ rows().length }}</span>
+        <button class="icon-button" type="button" aria-label="Riga successiva" [disabled]="sheetIndex() >= rows().length - 1"
+          (click)="sheetStep(1)">›</button>
+      </header>
+      <div class="sheet-body">
+        @if (feedback()) { <p class="receipt-feedback sheet-message" role="alert">{{ feedback() }}</p> }
+        @else if (notice()) { <p class="receipt-feedback success sheet-message" role="status">{{ notice() }}</p> }
+        <ng-container *ngTemplateOutlet="details; context: { $implicit: row, sheet: true }" />
+        <div class="sheet-fields">
+          <label class="sheet-field full">
+            <span>Descrizione <ng-container *ngTemplateOutlet="chips; context: { $implicit: row }" /></span>
+            <input maxlength="400" placeholder="Nuova riga" [ngModel]="row.name" (ngModelChange)="describe.emit({ key: row.key, value: $event })"
+              [disabled]="disabled()">
+          </label>
+          <label class="sheet-field">Tipo
+            <select [ngModel]="row.line.kind" (ngModelChange)="setField(row, 'kind', $event)" [disabled]="disabled()">
+              @for (kind of kinds(); track kind[0]) { <option [value]="kind[0]">{{ kind[1] }}</option> }
+            </select>
+          </label>
+          <label class="sheet-field">Unità di vendita
+            <input maxlength="16" [ngModel]="row.line.saleUnit" (ngModelChange)="setField(row, 'saleUnit', $event)" [disabled]="disabled()">
+          </label>
+          <label class="sheet-field">Quantità
+            <input inputmode="decimal" maxlength="24" [ngModel]="row.line.quantity" (ngModelChange)="setField(row, 'quantity', $event)"
+              [disabled]="disabled()">
+          </label>
+          <label class="sheet-field">Prezzo unitario
+            <input inputmode="decimal" maxlength="24" [ngModel]="row.line.unitPrice" (ngModelChange)="setField(row, 'unitPrice', $event)"
+              [disabled]="disabled()">
+          </label>
+          <label class="sheet-field full">Importo della riga
+            <input inputmode="decimal" maxlength="20" [ngModel]="row.line.lineAmount" (ngModelChange)="setField(row, 'lineAmount', $event)"
+              [disabled]="disabled()">
+          </label>
+        </div>
+      </div>
+      <footer class="sheet-actions">
+        <button class="btn btn-secondary" type="button" (click)="photoFromSheet(row.key)">Mostra nella foto</button>
+        <button class="btn btn-danger" type="button" [disabled]="disabled()" (click)="removeFromSheet(row.key)">Rimuovi riga</button>
+        <button class="btn btn-primary" type="button" (click)="closeSheet()">Fatto</button>
+      </footer>
+    }
+  </dialog>
+}
+
+<ng-template #stateMark let-row>
+  @if (row.state; as state) {
+    <span class="state" [class]="'state state-' + state.tone" aria-hidden="true" [title]="state.text">{{ state.symbol }}</span>
+    <span class="sr-only">{{ state.text }}</span>
+  }
+</ng-template>
+
+<ng-template #chips let-row>
+  @if (row.ai) { <span class="mini mini-ai" title="Nome suggerito dall’AI: non è un collegamento verificato al catalogo">AI</span> }
+  @if (row.notes.length) { <span class="mini mini-promo" [title]="'Annotazione stampata: ' + row.notes.join(' · ')">promo</span> }
+  @for (relation of row.relations; track $index) {
+    @if (relation.kind === 'Discount') { <span class="mini mini-promo" [title]="relation.label + ': ' + relation.text">sconto</span> }
+    @else if (relation.kind === 'Article') { <span class="mini" [title]="relation.label + ' ' + relation.position">↳ {{ relation.position }}</span> }
+  }
+</ng-template>
+
+<ng-template #details let-row let-sheet="sheet">
+  <div class="line-details">
+    @if (row.printed) { <p class="printed"><span class="detail-label">Stampato</span> <code>{{ row.printed }}</code></p> }
+    @if (!sheet) {
+      <span class="narrow-fields">
+        <label>Tipo
+          <select class="cell" [ngModel]="row.line.kind" (ngModelChange)="setField(row, 'kind', $event)" [disabled]="disabled()">
+            @for (kind of kinds(); track kind[0]) { <option [value]="kind[0]">{{ kind[1] }}</option> }
+          </select>
+        </label>
+        <label>Un.
+          <input class="cell" maxlength="16" [ngModel]="row.line.saleUnit" (ngModelChange)="setField(row, 'saleUnit', $event)" [disabled]="disabled()">
+        </label>
+      </span>
+    }
+    @if (row.check; as check) {
+      <div class="amount-check" role="group" [attr.aria-labelledby]="'amount-check-' + row.key + (sheet ? '-sheet' : '')">
+        <p class="amount-check-title" [id]="'amount-check-' + row.key + (sheet ? '-sheet' : '')">Importo da verificare</p>
+        <p>{{ check.hint }}</p>
+        @for (ref of row.anomalies; track ref.index) {
+          <p class="muted">Motivo: {{ ref.text }} <button class="text-button" type="button" (click)="anomaly.emit(ref.index)">Vedi anomalia</button></p>
+        }
+        @switch (check.mode) {
+          @case ('missing') { <p class="muted">Manca l’importo: inserisci quello stampato sulla foto e salva la bozza.</p> }
+          @case ('edited') { <p class="muted">Hai modificato l’importo: salva la bozza per aggiornare lo stato della riga.</p> }
+          @case ('attest') {
+            <p class="muted">Hai controllato la foto? Conferma che {{ check.amount }} è l’importo stampato per questa voce. Nessun dato della riga cambia.</p>
+            <button class="btn btn-secondary" type="button" [disabled]="locked()" (click)="attest.emit(row.key)">Confermo l’importo</button>
+            @if (dirty()) { <small class="muted block">Salva le modifiche alla bozza prima di confermare.</small> }
+          }
+        }
+      </div>
+    } @else {
+      @for (ref of row.anomalies; track ref.index) {
+        <p class="muted">Anomalia: {{ ref.text }} <button class="text-button" type="button" (click)="anomaly.emit(ref.index)">Vedi anomalia</button></p>
+      }
+    }
+    @if (row.ai) {
+      <p class="muted">Nome suggerito dall’AI: non è un collegamento verificato al catalogo.</p>
+    } @else if (row.badge) {
+      <p class="muted">Nome: {{ row.badge }}</p>
+    }
+    @for (note of row.notes; track $index) { <p class="muted"><span class="detail-label">Annotazione</span> <code>{{ note }}</code></p> }
+    @for (relation of row.relations; track $index) {
+      <p class="muted"><span class="detail-label">{{ relation.label }}</span>
+        @if (relation.text) { <code>{{ relation.text }}</code> }
+        @if (relation.target) { <button class="text-button" type="button" (click)="jump.emit(relation.target)">Vai alla riga {{ relation.position }}</button> }
+      </p>
+    }
+    @if (row.product) { <p class="muted">{{ row.product }}</p> }
+    @if (!sheet) {
+      <span class="detail-actions">
+        <button class="text-button" type="button" (click)="photo.emit(row.key)">Mostra nella foto</button>
+        <button class="text-button danger" type="button" [disabled]="disabled()" (click)="remove.emit(row.key)">Rimuovi riga</button>
+      </span>
+    }
+  </div>
+</ng-template>
