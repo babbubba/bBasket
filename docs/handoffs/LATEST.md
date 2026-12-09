@@ -1,4 +1,14 @@
-# Ultimo checkpoint — PR #3 (GEO senza G1/G2) al gate di approvazione (2026-12-08 notte)
+# Ultimo checkpoint — GEO in `dev`, correzioni di integrità in corso (2026-12-09, 04:00)
+
+- **Fatto:** PR #3 unita in `dev` con merge commit `cc17bd2`, [CI verde](https://github.com/babbubba/bBasket/actions/runs/48198751011); `dev` locale di bStation avanzato senza riscritture, branch di recupero intatti, `main` invariato.
+- **In corso (subagenti, branch non ancora uniti):** `feature/geo-int-tests` (sonde diventate test in CI), `feature/geo-int-publication-hold` (pubblicazione dei prezzi solo da importi inseriti o attestati, default di deploy), `feature/geo-int-overlap` e poi `feature/geo-int-refiner` (R2, poi R3/R1).
+- **Piano:** [GEO-INT-PLAN](../execution/GEO-INT-PLAN.md). Il WIP G1/G2 non va completato (reintroduce B4 e S4): serve la conferma del committente (Q1). Nessun branch va cancellato.
+- **Demo:** non aggiornata. Attende la copia del backup cifrato fuori da bStation e la passphrase salvata dal committente; la copia del 2026-12-08 risulta ancora attuale (stessi conteggi di riga). Nella demo: 0 prezzi condivisi, opt-in prezzi attivo.
+- **Vietato senza autorizzazione:** release, `main`, chiamate AI a pagamento.
+
+---
+
+# Checkpoint precedente — PR #3 (GEO senza G1/G2) al gate di approvazione (2026-12-08 notte)
 
 Branch `integration/geo-safe`, [PR #3](https://github.com/babbubba/bBasket/pull/3) pronta per la decisione del committente. Verifiche, sicurezza, backup e restore drill fatti; **integrità degli importi: MERGEABLE WITH RESIDUALS**, completa sui casi sintetici ([report](../reviews/20261208-GEO-consolidated-amount-integrity.md)): nessun caso economicamente peggiore di `dev`, bloccanti B1–B4 di G1/G2 rimossi. [Handoff](20261208-GEO-consolidation-coordinator.md), [piano di deploy, residui e G1/G2](../execution/GEO-NEXT-PLAN.md). Nessun merge né deploy.
 

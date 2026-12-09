@@ -1,0 +1,14 @@
+import sys,re
+for line in open(sys.argv[1]):
+    line=line.rstrip("\n")
+    if " assess:" in line:
+        tag,rest=line.split(" assess:",1)
+        v=re.findall(r"desc\d+\(([^)]*)\)\+amountOnRow(\d+)=Verified",rest)
+        print(f"{tag} VERIFIED({len(v)}): "+" ".join(f"{d}->r{a}" for d,a in v))
+    elif line.startswith("E10 angle"):
+        head,_,rest=line.partition(";")
+        v=re.findall(r"D(\d)\+P(\d)=Verified",rest)
+        bad=[f"D{d}P{p}" for d,p in v if d!=p]; good=[d for d,p in v if d==p]
+        print(f"{head}; Verified ok={len(good)} FALSE={len(bad)} {' '.join(bad)}")
+    elif "visual rows" in line: continue
+    else: print(line[:400])
