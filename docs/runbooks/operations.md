@@ -165,11 +165,29 @@ Opzione di solo deploy `PricePublication:TrustExtractedAmounts`, non modificabil
 
 | Valore | Effetto |
 |---|---|
-| assente o `false` (default) | Nei prezzi condivisi entrano solo gli importi digitati (`Manual`) o confermati riga per riga (`Attested`) dal proprietario. Le righe `Verified` e `NotAssessed` restano `PendingReview` con motivo `AutomaticPublicationSuspended`; il proprietario può confermarle una alla volta dalla revisione dello scontrino («Confermo l'importo»), con audit persistente |
+| assente o `false` (default) | Nei prezzi condivisi entrano solo gli importi digitati (`Manual`) o confermati riga per riga (`Attested`) dal proprietario. Le righe `Verified` e `NotAssessed` restano `PendingReview` con motivo `AutomaticPublicationSuspended`; il proprietario può confermarle una alla volta dalla revisione dello scontrino («Confermo l'importo»), con audit persistente. Le righe con uno sconto di riga restano `PendingReview` con motivo `DiscountPublicationSuspended` (lo sconto è estratto e non si può confermare): per loro non c'è conferma, lo scontrino si conferma normalmente |
 | `true` | Comportamento `eligibility-v2` identico a prima |
 
 - **Dove si imposta.** Variabile `BBASKET_PRICE_TRUST_EXTRACTED_AMOUNTS` dello stack (file `.env`, variabili dello stack Portainer, `bbasket.env` del rilascio). Il compose la passa come `PricePublication__TrustExtractedAmounts` **sia a `migrate` sia ad `api`**: i due servizi devono vedere lo stesso valore, perché il backfill di `--migrate` rivaluta tutte le fonti. Non metterla in `ai.env`: lì sarebbe ignorata (vince la voce `environment` del compose, cioè il default sicuro). Un valore non booleano impedisce l'avvio dell'API.
 - **Default sicuro senza modifiche.** Con la variabile non impostata il compose passa `false`: non serve cambiare nulla per ottenere la sospensione.
 - **Applicarla alle fonti esistenti.** Dopo ogni cambio del valore, ricreare lo stack (`docker compose --project-name <progetto> up -d --wait`): il servizio `migrate` esegue `--migrate`, che include `--backfill-prices` e rivaluta le fonti dei workspace con l'opt-in prezzi attivo. In alternativa, solo la rivalutazione: `docker compose --project-name <progetto> run --rm migrate --backfill-prices`, poi riavviare `api`. Con `false` le osservazioni nate da righe `Verified`/`NotAssessed` vengono disattivate (fonte `PendingReview`), quelle `Manual`/`Attested` restano.
 - **Tornare indietro.** Impostare `BBASKET_PRICE_TRUST_EXTRACTED_AMOUNTS=true`, ricreare lo stack (o `run --rm migrate --backfill-prices` + riavvio di `api`): le stesse fonti tornano `Published` e riattivano la stessa osservazione (stesso id, nessun duplicato). Farlo solo dopo la chiusura di R1–R3 o con decisione esplicita del committente.
-- **Verifica.** `GET /api/v1/contributions/price-sources?reason=AutomaticPublicationSuspended` (diagnostica del proprietario) elenca le fonti sospese; in SQL di sola lettura: nessuna fonte `Published` su una riga con `amount_association` diversa da `Manual`/`Attested` mentre l'opzione è `false`.
+- **Importo svuotato.** In entrambe le modalità, svuotare l'importo di una riga digitata o confermata la riporta a `Unverified` (l'importo estratto torna visibile e va confermato di nuovo). Le righe salvate prima di questa correzione con `Manual` ma senza importo del proprietario sono lette come `Unverified`: il backfill successivo al deploy (servizio `migrate`) le ritira dal mercato.
+- **Verifica.** `GET /api/v1/contributions/price-sources?reason=AutomaticPublicationSuspended` (e `reason=DiscountPublicationSuspended`, diagnostica del proprietario) elenca le fonti sospese. In SQL di sola lettura, mentre l'opzione è `false` la query seguente deve restituire 0. L'etichetta `Manual`/`Attested` da sola non basta: la query controlla che l'importo condiviso sia esattamente quello della riga, che sia del proprietario (digitato, oppure confermato con audit) e che nessuno sconto di riga lo modifichi. La stessa query è nei test (`PriceGatingTests`).
+
+  ```sql
+  SELECT count(*)
+  FROM personal.price_observation_sources s
+  JOIN personal.receipt_line_versions l ON l.id = s.line_version_id
+  LEFT JOIN pricing.price_observations o ON o.id = s.observation_id
+  WHERE s.status = 'Published'
+    AND NOT (
+      o.market_comparable_amount IS NOT DISTINCT FROM coalesce(l.manual_line_amount, l.printed_amount)
+      AND NOT EXISTS (SELECT 1 FROM personal.economic_components c
+          WHERE c.snapshot_id = l.snapshot_id AND c.is_published AND c.kind = 'Discount' AND c.line_version_id = l.id)
+      AND ((l.amount_association = 'Manual' AND l.manual_line_amount IS NOT NULL)
+        OR (l.amount_association = 'Attested' AND EXISTS (SELECT 1 FROM personal.receipt_amount_attestation_audit a
+            WHERE a.receipt_id = l.receipt_id AND a.line_identity_id = l.line_identity_id AND a.decision = 'Attested'))));
+  ```
+
+  Un valore diverso da 0 con l'opzione `false` indica fonti pubblicate prima del deploy: eseguire `run --rm migrate --backfill-prices` e ripetere la query.

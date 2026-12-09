@@ -57,7 +57,7 @@ Commit (oltre a quello di questo handoff):
 - `332bbc5` feat(receipts): OpenAPI e SDK rigenerati; UI (`receipt-detail.ts`, `receipt-lines.*`, `price-text.ts`).
 - `019f2a8` docs: addendum ADR-36, runbook §13.
 
-Scelte: `RuleVersion` invariata (`eligibility-v2`); la sospensione riguarda solo righe prodotto (le altre tengono la regola v2); nella UI le righe sospese non sono «da verificare» (marcatore neutro «?», chip «Prezzo da confermare», nessun flag nel filtro), le righe Unverified/Conflict restano avvisi. Il compose passa l'opzione anche a `migrate` perché il suo backfill rivaluta tutte le fonti; una voce in `ai.env` è sovrascritta dal default sicuro (verificato).
+Scelte: `RuleVersion` invariata (`eligibility-v2`); la sospensione riguarda solo righe prodotto (le altre tengono la regola v2); nella UI le righe sospese non sono «da verificare» (marcatore «?» con lo stile rosso di errore, chip «Prezzo da confermare», nessun flag nel filtro; tono e diciture corretti dopo la review indipendente, vedi `20261209-GEO-INT-publication-hold-fixes.md`), le righe Unverified/Conflict restano avvisi. Il compose passa l'opzione anche a `migrate` perché il suo backfill rivaluta tutte le fonti; una voce in `ai.env` è sovrascritta dal default sicuro (verificato).
 
 ## Test ed evidenze
 
@@ -78,7 +78,7 @@ Test non eseguiti: end-to-end di una nuova elaborazione dopo un'attestazione (ve
 
 ## Blocchi/rischi
 
-- Residuo: sconti di riga/documento non hanno un'associazione propria e concorrono al netto della riga attestata (dichiarato nell'addendum).
+- Residuo (chiuso dalla correzione F2 della review, vedi `20261209-GEO-INT-publication-hold-fixes.md`): sconti di riga/documento non hanno un'associazione propria e concorrono al netto della riga attestata.
 - Con l'opzione spenta tutte le righe estratte richiedono un clic per riga per entrare nel mercato (scontrini lunghi: valutare la variante con spunta unica solo con decisione del committente).
 - L'addendum ADR-36 registra l'istruzione del committente del 2026-12-09; il coordinatore deve confermarlo nel registro decisioni.
 - Al primo deploy con questa versione, `migrate` disattiva le osservazioni nate da righe Verified/NotAssessed (nella demo oggi 0 osservazioni).
