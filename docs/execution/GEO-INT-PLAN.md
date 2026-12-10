@@ -244,3 +244,5 @@ Per tutti: suite completa con PostgreSQL e smoke Compose verdi, condizione neces
 - **Q1.** Abbandonare come obiettivo di prodotto l'allineatore ordinato G1 e l'unione per sequenza con tagli G2 (WIP `b43500a`), sostituiti dal veto PA. Inoltre: archiviare o cancellare il branch remoto `feature/geo-rows-fix`. La cancellazione richiede l'autorizzazione esplicita.
 - **Q2.** Se A0 dimostra R1 anche con box `Detected`, PA modifica la regola versionata `ReceiptSpatialRules` (`spatial-v3`, tolleranza per la deriva fra colonne) nella stessa PR. È una modifica di una regola d'integrità versionata (ADR-36): serve conferma che rientri nel mandato senza un nuovo ADR, oppure una nota ADR.
 - **Q3.** Autorizzazione per le PR 1–5 verso `dev`, una alla volta, nell'ordine del §5.
+
+**Risposte (2026-12-10).** Q1: il committente conferma di non completare il WIP G1/G2; il branch resta, senza cancellazioni. Q2 e Q3: rientrano nell'esecuzione autonoma richiesta il 2026-12-09 (nota ADR se serve `spatial-v3`; PR verso `dev`, mai `main`).
