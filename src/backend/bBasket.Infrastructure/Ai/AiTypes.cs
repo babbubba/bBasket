@@ -301,13 +301,15 @@ public enum AiMergeOutcome { Single, CutKept, FusedFuller, ConflictKept }
 /// <summary>
 /// Where a printed row was read. TranscriberContract is the pinned transcriber contract version (receipt-layout-v1 or
 /// receipt-layout-json-v1), Provider an AiProviderKind name, TileIndex/TileCount the tile of the segment (null = unknown),
-/// MergeOutcome an AiMergeOutcome name. No free model identifier beyond the pin already recorded.
+/// MergeOutcome an AiMergeOutcome name, Refiner the box refiner rule the boxes went through (refine-v2; null = unknown or none).
+/// No free model identifier beyond the pin already recorded.
 /// </summary>
 public sealed record AiEvidenceProvenance(string TranscriberContract,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Provider = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TileIndex = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? TileCount = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MergeOutcome = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? MergeOutcome = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Refiner = null);
 
 /// <summary>
 /// A disagreement found while reading a printed row (code from AiEvidenceConflictCodes), never discarded silently.

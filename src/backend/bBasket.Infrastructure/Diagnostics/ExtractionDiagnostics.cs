@@ -22,6 +22,8 @@ public static class ExtractionDiagnosticStages
     public const string TranscriberRaw = "transcriber-raw";
     public const string LayoutParsed = "layout-parsed";
     public const string LayoutRefined = "layout-refined";
+    /// <summary>Why the box refiner kept boxes of a tile Estimated (refine-v2 veto: reason, line range, drift, pitch; no text).</summary>
+    public const string RefinerVetoes = "refiner-vetoes";
     public const string LayoutMerged = "layout-merged";
     /// <summary>Canonical evidence of the segment (lines, cells, tokens, boxes, provenance, conflicts).</summary>
     public const string Evidence = "evidence";

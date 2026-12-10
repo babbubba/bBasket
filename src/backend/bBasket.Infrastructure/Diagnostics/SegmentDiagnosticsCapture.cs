@@ -23,6 +23,9 @@ internal sealed class SegmentDiagnosticsCapture(IExtractionDiagnostics sink, Ext
         Add(tile, ExtractionDiagnosticStages.LayoutRefined, refined);
     }
 
+    /// <summary>Veto observer of <see cref="Extraction.ReceiptTranscription"/>: why the refiner kept boxes of one tile Estimated.</summary>
+    public void ObserveVetoes(int tile, IReadOnlyList<Extraction.RefinerVeto> vetoes) => Add(tile, ExtractionDiagnosticStages.RefinerVetoes, vetoes);
+
     /// <summary>Harness observer for one call; the images (if any) are the call's input, recorded as hash and size.</summary>
     public Func<AiRawExchange, Task> Exchange(params AiImage[] images)
     {

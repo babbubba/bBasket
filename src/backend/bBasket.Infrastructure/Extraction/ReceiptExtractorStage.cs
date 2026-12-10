@@ -116,12 +116,14 @@ internal sealed class HarnessReceiptExtractor(AiHarness harness, ReceiptExtracti
         var layout = input.Images.Count == 1
             ? await ReceiptTranscription.ReadAsync(input.Images[0], TranscriptionFor(transcription, input.Images[0], planningWidth),
                 (image, token) => harness.RunForJobAsync(execution, contract, new AiInput("", [image]), token, capture?.Exchange(image)),
-                ct, capture is null ? null : capture.ObserveTile)
+                ct, capture is null ? null : capture.ObserveTile, capture is null ? null : capture.ObserveVetoes)
             : await harness.RunForJobAsync(execution, contract, new AiInput("", input.Images), ct, capture?.Exchange(input.Images.ToArray()));
         if (layout.Value is null) return AiResult<AiReceiptExtraction>.Fail(layout.Failure!);
         capture?.Add(null, ExtractionDiagnosticStages.LayoutMerged, layout.Value);
         // Segment-level provenance of the canonical evidence (ADR-36): the pinned transcriber contract and provider.
-        var provenance = new AiEvidenceProvenance(contract.Version, provider?.ToString(), TileCount: layout.Value.TileCount);
+        // refine-v2 (GEO-INT PA): the refiner rule that decided which boxes are Refined, only where the boxes went through it.
+        var provenance = new AiEvidenceProvenance(contract.Version, provider?.ToString(), TileCount: layout.Value.TileCount,
+            Refiner: input.Images.Count == 1 ? ReceiptBoxRefiner.Version : null);
         if (ReceiptReferenceAssembler.Prepare(layout.Value, provenance) is not { } evidence)
             return AiResult<AiReceiptExtraction>.Fail(new AiFailure(AiFailureCode.ContextLimit));
         capture?.Add(null, ExtractionDiagnosticStages.Evidence, evidence);

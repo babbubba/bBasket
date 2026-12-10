@@ -130,11 +130,12 @@ internal static partial class ReceiptTranscription
     /// with that tile's failure, exactly like the single call of an untiled segment.
     /// <paramref name="observeTile"/> (optional, ADR-36 diagnostics seam) is called once per successfully read tile, in order,
     /// with the tile index (0 for an untiled segment), the layout as parsed and the layout after refinement, both in tile
-    /// coordinates. It must not throw and cannot change the result.
+    /// coordinates. It must not throw and cannot change the result. <paramref name="observeVetoes"/> (optional, diagnostics only)
+    /// receives, per tile, why the refiner kept boxes Estimated (<see cref="RefinerVeto"/>: reasons and measures, never text).
     /// </summary>
     public static async Task<AiResult<AiReceiptLayout>> ReadAsync(AiImage segment, ReceiptTranscriptionOptions options,
         Func<AiImage, CancellationToken, Task<AiResult<AiReceiptLayout>>> read, CancellationToken ct,
-        Action<int, AiReceiptLayout, AiReceiptLayout>? observeTile = null)
+        Action<int, AiReceiptLayout, AiReceiptLayout>? observeTile = null, Action<int, IReadOnlyList<RefinerVeto>>? observeVetoes = null)
     {
         var bytes = segment.Bytes.ToArray();
         IReadOnlyList<TranscriptionBand> bands = [];
@@ -144,8 +145,10 @@ internal static partial class ReceiptTranscription
         {
             var whole = await read(segment, ct);
             if (whole.Value is not { } layout) return whole;
-            var refined = ReceiptBoxRefiner.Refine(bytes, layout);
+            var vetoes = observeVetoes is null ? null : new List<RefinerVeto>();
+            var refined = ReceiptBoxRefiner.Refine(bytes, layout, vetoes);
             observeTile?.Invoke(0, layout, refined);
+            if (vetoes is { Count: > 0 }) observeVetoes!(0, vetoes);
             return AiResult<AiReceiptLayout>.Success(refined);
         }
 
@@ -156,8 +159,10 @@ internal static partial class ReceiptTranscription
             ct.ThrowIfCancellationRequested();
             var part = await read(new AiImage(crops[index], "image/jpeg"), ct);
             if (part.Value is null) return part;
-            var refined = ReceiptBoxRefiner.Refine(crops[index], part.Value);
+            var vetoes = observeVetoes is null ? null : new List<RefinerVeto>();
+            var refined = ReceiptBoxRefiner.Refine(crops[index], part.Value, vetoes);
             observeTile?.Invoke(index, part.Value, refined);
+            if (vetoes is { Count: > 0 }) observeVetoes!(index, vetoes);
             tiles.Add(new TileLayout(bands[index], refined));
         }
         return AiResult<AiReceiptLayout>.Success(Merge(tiles, height));
