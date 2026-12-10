@@ -1,13 +1,16 @@
 using System.Data;
 using System.Text.Json;
+using bBasket.Api.Market;
 using bBasket.Infrastructure.Imaging;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace bBasket.Api.Receipts;
 
-internal sealed class ReceiptHistory(BasketDbContext db, ReceiptNormalizationOptions? normalization = null)
+internal sealed class ReceiptHistory(BasketDbContext db, IOptionsMonitor<PricePublicationOptions> publication,
+    ReceiptNormalizationOptions? normalization = null)
 {
     internal static IQueryable<ReceiptRevision> ActiveRevisions(BasketDbContext db) =>
         from receipt in db.Receipts.AsNoTracking()
@@ -86,11 +89,15 @@ internal sealed class ReceiptHistory(BasketDbContext db, ReceiptNormalizationOpt
         var header = new ReceiptHeaderInput(revision.StoreId, revision.MerchantName, revision.MerchantAddress,
             revision.MerchantVatNumber, revision.ReceiptNumber, revision.PurchaseDate, revision.PurchaseTime,
             revision.TimeZone, revision.Currency, ReceiptInput.Format(revision.DeclaredTotal, 2));
+        var trusted = publication.CurrentValue.TrustExtractedAmounts;
+        // A published line whose evaluated net is not the amount it shows is held too (re-review N1), as in the projection.
+        var adjusted = trusted ? [] : DiscountFacts.AdjustedLines(snapshot.Components);
+        if (!trusted) adjusted.UnionWith(snapshot.Lines.Where(row => row.NetAmount != (row.ManualLineAmount ?? row.PrintedAmount)).Select(row => row.Id));
         var view = new ReceiptRevisionView(receiptId, receipt.Status.ToString(), receipt.PublishedRevisionId == revisionId,
             revisionId, revision.RevisionNumber, revision.PreviousRevisionId, revision.ReconciliationStatus.ToString(),
             revision.PublishedAt, revision.Reason, header, ReceiptInput.Format(revision.ComputedDue, 2)!,
             ReceiptInput.Format(revision.ComputedDue - revision.DeclaredTotal, 2)!,
-            snapshot.Lines.Select(row => new ReceiptPublishedLine(ReceiptDraftLines.View(row),
+            snapshot.Lines.Select(row => new ReceiptPublishedLine(ReceiptDraftLines.View(row, trusted, adjusted),
                 ReceiptInput.Format(row.NetAmount, 2), ReceiptInput.Format(row.ComputedUnitPrice, 4))).ToArray(),
             images, snapshot.Payments.Select(row => new ReceiptPaymentView(row.Kind.ToString(),
                 ReceiptInput.Format(row.AppliedAmount, 2)!, ReceiptInput.Format(row.Tendered, 2), ReceiptInput.Format(row.Change, 2))).ToArray(),

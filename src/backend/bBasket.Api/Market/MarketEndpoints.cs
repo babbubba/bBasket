@@ -18,6 +18,9 @@ internal static class MarketEndpoints
     public static void AddMarket(this IServiceCollection services)
     {
         services.TryAddSingleton(TimeProvider.System);
+        // Deploy-only (ADR-36 addendum of 2026-12-09): absent means false, so the safe default needs no configuration. A value that
+        // is not a boolean fails the start of the host instead of a later publication.
+        services.AddOptions<PricePublicationOptions>().BindConfiguration(PricePublicationOptions.SectionName).ValidateOnStart();
         services.AddScoped<PriceProjection>();
         services.AddScoped<MarketQuery>();
         services.AddScoped<PriceSourceDiagnostics>();

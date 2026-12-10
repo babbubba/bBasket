@@ -40,6 +40,9 @@ services:
     command: [--migrate]
     environment:
       BBASKET_CONFIG_DIRECTORY: /run/secrets
+      # ADR-36 addendum (2026-12-09): shared prices only from owner-entered or attested amounts unless set to true. The same value
+      # goes to migrate (its price backfill re-evaluates every source) and api; set it here, never in ai.env.
+      PricePublication__TrustExtractedAmounts: ${BBASKET_PRICE_TRUST_EXTRACTED_AMOUNTS:-false}
       Logging__LogLevel__Microsoft.EntityFrameworkCore: ${BBASKET_EF_LOG_LEVEL:-Warning}
     secrets:
       - source: migration_connection
@@ -66,6 +69,7 @@ services:
       Storage__RootPath: /app/receipt-storage
       Processing__Enabled: "true"
       Logging__LogLevel__Microsoft.EntityFrameworkCore: ${BBASKET_EF_LOG_LEVEL:-Warning}
+      PricePublication__TrustExtractedAmounts: ${BBASKET_PRICE_TRUST_EXTRACTED_AMOUNTS:-false}
     secrets:
       - source: runtime_connection
         target: ConnectionStrings__Basket

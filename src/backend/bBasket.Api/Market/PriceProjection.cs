@@ -1,6 +1,7 @@
 using bBasket.Domain.Pricing;
 using bBasket.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace bBasket.Api.Market;
 
@@ -15,8 +16,12 @@ namespace bBasket.Api.Market;
 /// A decision takes the workspace lock exclusively, including the first grant when no authorization row exists. Catalog
 /// changes that can re-evaluate prices take the catalog gate exclusively before touching catalog or authorization rows.
 /// Within those locks a publisher reads the current authorization version and holds it through commit.
+///
+/// The deploy option <see cref="PricePublicationOptions.TrustExtractedAmounts"/> (ADR-36 addendum of 2026-12-09) is read once per
+/// evaluation and passed to the policy with the facts: every trigger above (confirm, relink, grant, catalog change, backfill,
+/// owner re-evaluation) goes through <see cref="ReevaluateAsync"/>, the only writer of Published sources and of active observations.
 /// </summary>
-internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
+internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock, IOptionsMonitor<PricePublicationOptions> publication)
 {
     /// <summary>A revision being published in the caller's transaction (its receipt row is not yet updated).</summary>
     internal sealed record Publishing(Guid ReceiptId, Guid RevisionId);
@@ -197,6 +202,7 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
     {
         if (sourceIds.Length == 0) return new Reevaluation(0, 0);
         var now = clock.GetUtcNow();
+        var extractedAmountsTrusted = publication.CurrentValue.TrustExtractedAmounts;
         var refs = await db.Database.SqlQuery<IdentityRefRow>($"""
             SELECT s.workspace_id AS "WorkspaceId", l.product_id AS "ProductId", l.format_id AS "FormatId", r.store_id AS "StoreId"
             FROM personal.price_observation_sources s
@@ -259,10 +265,16 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock)
                 QuantityKnown = line.QuantitySource != ValueOrigin.Unknown, SaleUnit = line.SaleUnit,
                 PrintedUnitPrice = line.PrintedUnitPrice, NetAmount = line.NetAmount,
                 LineDiscounts = discounts.LineDiscounts,
+                // Re-review N1: what the owner's word covers, and whatever else is attached to the line.
+                ShownAmount = line.ManualLineAmount ?? line.PrintedAmount,
+                OtherLineComponents = DiscountFacts.HasOtherComponents(components[source.RevisionId], line.Id),
                 UnattributedDocumentDiscount = discounts.UnattributedDocumentDiscount,
                 Authorized = authorization?.IsAuthorized == true,
                 // ADR-36 (D2): every trigger (publish, relink, backfill, grant, identity change) passes through this one gate.
-                AmountAssociation = line.AmountAssociation
+                // A Manual line that shows its extracted amount is read as Unverified (LineAmountAssociations.Effective).
+                AmountAssociation = LineAmountAssociations.Effective(line.AmountAssociation, line.ManualLineAmount, line.PrintedAmount),
+                // ADR-36 addendum (2026-12-09): with the deploy default only the owner's word publishes an amount.
+                ExtractedAmountsTrusted = extractedAmountsTrusted
             };
             decisions.Add((source, revision, line, PricePublicationPolicy.Decide(facts), authorization?.Id));
         }

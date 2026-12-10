@@ -1185,7 +1185,7 @@
         "tags": [
           "Receipts"
         ],
-        "summary": "Owner attestation that an Unverified or Conflict line shows its printed amount (ADR-36); the amount is not changed.",
+        "summary": "Owner attestation that one line shows its printed amount (ADR-36): an Unverified or Conflict line, or a Verified or NotAssessed product line while the automatic price publication is suspended (amountAttestationAvailable). The amount is not changed.",
         "operationId": "AttestReceiptLineAmount",
         "parameters": [
           {
@@ -11116,7 +11116,7 @@
         "type": "string",
         "format": "binary"
       },
-      "JsonElement": {},
+      "JsonElement": { },
       "KeyStatusDto": {
         "required": [
           "usageUsd",
@@ -15995,6 +15995,31 @@
           }
         }
       },
+      "ReceiptLineSharedPriceView": {
+        "required": [
+          "amount",
+          "quantity",
+          "saleUnit"
+        ],
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "saleUnit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "ReceiptLineView": {
         "required": [
           "lineIdentityId",
@@ -16152,6 +16177,24 @@
           "amountAssociation": {
             "type": "string",
             "default": "NotAssessed"
+          },
+          "amountAttestationAvailable": {
+            "type": "boolean",
+            "default": false
+          },
+          "sharedPriceHeldForAdjustment": {
+            "type": "boolean",
+            "default": false
+          },
+          "sharedPrice": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ReceiptLineSharedPriceView"
+              }
+            ]
           }
         }
       },

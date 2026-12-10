@@ -53,9 +53,11 @@ public sealed class EvOpsReviewTests
     public void Amount_association_anomalies_are_resolved_only_by_the_owner_on_the_line_itself()
     {
         Guid edited = Guid.NewGuid(), attested = Guid.NewGuid(), untouched = Guid.NewGuid(), unlinked = Guid.NewGuid(), gone = Guid.NewGuid();
+        // A Manual line carries the amount the owner typed (a Manual line showing only its printed amount reads as Unverified).
         ReceiptLineVersion Line(Guid id, LineAmountAssociation association) => new()
         {
-            LineIdentityId = id, AmountAssociation = association, PrintedAmount = 3m, Sequence = 1
+            LineIdentityId = id, AmountAssociation = association, PrintedAmount = 3m, Sequence = 1,
+            ManualLineAmount = association == LineAmountAssociation.Manual ? 3.20m : null
         };
         ReceiptAnomaly Anomaly(Guid? line) => new(ReceiptAnomalyCodes.AmountAssociationConflict, "Purchase", null, null, 0, 0, [], "RowConflict", line);
         var details = new ReceiptReviewDetails([ReceiptExtractionWarnings.AmountAssociationUnverified], [], [], Anomalies:
@@ -73,6 +75,11 @@ public sealed class EvOpsReviewTests
         Assert.Contains(ReceiptExtractionWarnings.AmountAssociationUnverified, reviewed.ActiveWarnings!);
         var settled = ReceiptAnomalyReview.Apply(details, lines.Take(2).ToArray(), new Dictionary<Guid, (int? Page, int? Segment)>());
         Assert.DoesNotContain(ReceiptExtractionWarnings.AmountAssociationUnverified, settled.ActiveWarnings!);
+        // Review F1 (2026-12-09): an owner amount cleared under the old rule (Manual, no owner amount) does not resolve anything.
+        lines[0].ManualLineAmount = null;
+        var cleared = ReceiptAnomalyReview.Apply(details, lines.Take(2).ToArray(), new Dictionary<Guid, (int? Page, int? Segment)>());
+        Assert.Equal(ReceiptAnomalyStatus.Open, cleared.Anomalies![0].Status);
+        Assert.Contains(ReceiptExtractionWarnings.AmountAssociationUnverified, cleared.ActiveWarnings!);
     }
 
     [Fact]
@@ -83,11 +90,11 @@ public sealed class EvOpsReviewTests
         Assert.True(LineAmountAssociations.OwnerChangedAmount(3m, 4m));
         Assert.False(LineAmountAssociations.OwnerChangedAmount(3m, 3m));
         Assert.False(LineAmountAssociations.OwnerChangedAmount(3m, null));
-        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(null, null, 3m));
-        Assert.Equal(LineAmountAssociation.NotAssessed, LineAmountAssociations.AfterOwnerSave(null, null, null));
-        Assert.Equal(LineAmountAssociation.Unverified, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Unverified, 3m, 3m));
-        Assert.Equal(LineAmountAssociation.Unverified, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Unverified, 3m, null));
-        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Conflict, 3m, 3.5m));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(null, null, 3m, null));
+        Assert.Equal(LineAmountAssociation.NotAssessed, LineAmountAssociations.AfterOwnerSave(null, null, null, null));
+        Assert.Equal(LineAmountAssociation.Unverified, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Unverified, 3m, 3m, 3m));
+        Assert.Equal(LineAmountAssociation.Unverified, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Unverified, 3m, null, 3m));
+        Assert.Equal(LineAmountAssociation.Manual, LineAmountAssociations.AfterOwnerSave(LineAmountAssociation.Conflict, 3m, 3.5m, 3m));
     }
 
     private sealed class CancellingSink : IExtractionDiagnostics

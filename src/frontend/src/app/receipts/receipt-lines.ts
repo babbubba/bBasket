@@ -9,14 +9,25 @@ export interface EditorLine extends ReceiptLineInput { key: string; source?: Rec
 export type LineField = 'kind' | 'quantity' | 'saleUnit' | 'unitPrice' | 'lineAmount';
 
 /** Stato mostrato nella prima colonna: simbolo più testo, mai solo colore. */
-export interface LineState { symbol: '!' | '?' | '+' | '✓'; tone: 'warn' | 'unknown' | 'ok'; text: string; }
+export interface LineState { symbol: '!' | '?' | '+' | '✓' | 'i'; tone: 'warn' | 'unknown' | 'ok' | 'info'; text: string; }
 
-/** Blocco «Importo da verificare» del dettaglio, con le stesse condizioni della revisione a schede. */
+/** Testo comune di chip, stato e titolo del blocco per una riga che attende solo la conferma per i prezzi condivisi. */
+export const sharedPriceToConfirm = 'Prezzo condiviso: da confermare';
+
+/** Blocco «Importo da verificare» (o «da confermare per i prezzi condivisi») del dettaglio, con le condizioni della revisione. */
 export interface AmountCheck {
+  /** true: il controllo di posizione segnala l'importo; false: solo la sospensione della pubblicazione automatica dei prezzi. */
+  warn: boolean;
+  title: string;
   hint: string;
-  /** readonly: bozza non modificabile; missing: manca l'importo; edited: importo cambiato e non salvato; attest: si può confermare. */
-  mode: 'readonly' | 'missing' | 'edited' | 'attest';
+  /**
+   * published: bozza già confermata (serve una rettifica); readonly: bozza non modificabile ora (per esempio in elaborazione);
+   * missing: manca l'importo; edited: importo cambiato e non salvato; attest: si può confermare.
+   */
+  mode: 'published' | 'readonly' | 'missing' | 'edited' | 'attest';
   amount: string;
+  /** Prezzo che la conferma renderebbe condiviso, con i valori della riga scelti dal server (`sharedPrice`); null se non disponibile. */
+  shared: string | null;
 }
 
 export interface LineRelation { kind: 'Discount' | 'QuantityDetail' | 'Article'; label: string; text: string; target: string | null; position: number | null; }
@@ -34,6 +45,8 @@ export interface LineRow {
   state: LineState | null;
   printed: string | null;
   check: AmountCheck | null;
+  /** Condivisione automatica sospesa e riga con sconto o altro componente (arrotondamento): il prezzo resta privato, nulla da confermare. */
+  adjustmentHeld: boolean;
   anomalies: { index: number; text: string }[];
   notes: string[];
   relations: LineRelation[];
@@ -89,6 +102,7 @@ export class ReceiptLines {
   readonly photo = output<string>();
   /** Vai a un'altra riga (sconto o articolo collegato): selezione con riga in vista e fuoco. */
   readonly jump = output<string>();
+  protected readonly sharedPriceToConfirm = sharedPriceToConfirm;
   protected readonly sheetOpen = signal(false);
   protected readonly sheetRow = computed(() => this.sheetOpen() ? this.rows().find(row => row.key === this.selected()) ?? null : null);
   protected readonly sheetIndex = computed(() => this.rows().findIndex(row => row.key === this.selected()));

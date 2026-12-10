@@ -73,6 +73,8 @@ select.cell { padding-inline: .125rem; }
 }
 .state-warn { border: 1px solid var(--color-warning); background: var(--color-warning-bg); color: var(--color-warning); }
 .state-unknown { border: 1px solid var(--color-error); background: var(--color-error-bg); color: var(--color-error); }
+/* Informazione, non problema: contorno sottile e nessun fondo, meno evidente dell'avviso ambra «Importo da verificare». */
+.state-info { border: 1px solid var(--color-border); color: var(--color-info); font-style: italic; }
 .state-ok { color: var(--color-success); }
 
 .mini {
@@ -144,6 +146,8 @@ select.cell { padding-inline: .125rem; }
   border-radius: .375rem;
   background: var(--color-warning-bg);
 }
+/* Solo conferma per i prezzi condivisi (nessun problema dell'importo): bordo informativo, fondo neutro. */
+.line-details .amount-check.amount-check-info { border-inline-start-color: var(--color-info); background: var(--color-surface-subtle); }
 .line-details .amount-check p { flex: 1 1 16rem; }
 .line-details .amount-check .amount-check-title { flex: none; font-weight: 700; }
 .line-details .amount-check .amount-check-title + p { flex: 1 1 calc(100% - 12rem); }
@@ -184,8 +188,9 @@ select.cell { padding-inline: .125rem; }
 .m-meta {
   grid-column: 2 / 4;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: .375rem;
+  gap: .125rem .375rem;
   min-inline-size: 0;
   overflow: hidden;
   color: var(--color-text-secondary);
