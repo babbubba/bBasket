@@ -1,6 +1,6 @@
 # Handoff GEO-INT-publication-review / review indipendente PR #4 (sospensione della pubblicazione automatica dei prezzi) / subagent
 
-- Timestamp UTC: 2026-12-09
+- Timestamp UTC: 2026-12-09 (prima review); 2026-12-10 (ri-review delle correzioni)
 - Parent session ID / task packet path: sessione coordinatore GEO (packet nel prompt, nessun file)
 - Handoff file destination and transfer to coordinator (source + canonical path): `docs/handoffs/20261209-GEO-INT-publication-review.md` nel worktree `.claude/worktrees/geo-int-publication`, **non committato**; il coordinatore lo integra
 - Active lock paths / claimed UTC: nessuno
@@ -10,7 +10,7 @@
 - Usage metrics: NOT AVAILABLE
 - Branch/worktree, start HEAD, end HEAD (or uncommitted diff): `feature/geo-int-publication-hold`, HEAD `659a0cc` invariato; file non tracciati: questo handoff e `docs/reviews/20261209-GEO-INT-publication-hold-review.md`
 - Assigned task, R IDs, gate, owner: review di sicurezza e integrità dei prezzi della PR #4 (addendum ADR-36, legato a R1/R2/R3); nessun gate; owner coordinatore
-- Stato proposto: REVIEW completata, verdetto **REQUEST CHANGES**
+- Stato proposto: REVIEW completata. Prima review: **REQUEST CHANGES**. Ri-review del delta `659a0cc..77ddf57`: **APPROVE WITH RESIDUALS** (N1 aperto, media)
 - Handoff precedenti consultati: `20261209-GEO-INT-publication-hold.md`
 - Spec/ADR e versione consultate: ADR-36 e addendum del 2026-12-09, review 2026-12-08 (R1–R3), analisi 2026-12-09, runbook §13
 
@@ -59,3 +59,19 @@ Test non eseguiti: suite completa (già verde sullo stesso SHA, 1326/1326); veri
 Prossimo passo: lo sviluppatore corregge F1 in `src/backend/bBasket.Api/Receipts/ReceiptDraftLines.cs` (+ `LineAmountAssociations.AfterOwnerSave`), aggiunge un PostgresTheory nelle due modalità, corregge F3 in `receipt-detail.ts`/`receipt-lines.css` e aggiorna runbook §13 e handoff. Il coordinatore porta F2 al committente. Dopo la correzione serve una nuova review mirata a F1/F3. Non rifare: verifica dei percorsi di scrittura, del default su compose e release e dell'equivalenza con l'opzione `true` (tutto PASS).
 
 Checklist: diff reviewed sì; tests recorded sì; secrets excluded sì; handoff persisted sì (non committato, come richiesto); coordinator notified tramite il report finale.
+
+## Aggiornamento 2026-12-10 — ri-review delle correzioni
+
+- Branch e HEAD: `feature/geo-int-publication-hold` a `2e9f291` (il coordinatore ha committato solo `DECISIONS.md` sopra `77ddf57`). Le modifiche di questa ri-review a questo handoff e al rapporto **non sono committate**.
+- Esito: F1, F3, F4, F5 chiusi; F2 chiuso per gli sconti (decisione del committente). Nuovo **N1 (media)**: un `Rounding` contato collegato alla riga prodotto modifica il netto pubblicato. Con l'opzione `false` resta `Published` come prezzo `Regular` (sonda: 3,00 − 1,80 → 1,2000, visibile con il filtro di default), e `sharedPrice` non lo mostra. Dettaglio e correzione proposta nel rapporto, sezione «Ri-review».
+
+| Comando/ID test | Ambiente/versione | Exit code | Esito | Evidenza |
+|---|---|---|---|---|
+| Integrità (PR #5) + prezzi, filtro mirato, albero unito `77ddf57` | .NET 10, PostgreSQL 18.7 `bbasket-pubreview-pg` | 0 | 222 superati / 0 falliti / 26 ignorati (difetti noti R1/R2/R3/W1/S*) | console |
+| Sonde: `Rounding` e `Discount` di riga con opzione `false` | idem | 0 | `Rounding` → `Published` 1,2000 `Regular`; `Discount` → `DiscountPublicationSuspended` | console (N1, F2) |
+| Sonde: stato vecchio F1 + rettifica, opzione `false`/`true` | idem | 0 | sempre `Unverified`/`PendingReview`, 0 osservazioni attive | console (F1) |
+| Sonda: `sharedPrice` contro l'osservazione | idem | 1, poi 0 | primo tentativo con fixture incoerente (422); poi `{3.00, 2, piece}` = osservazione 3,0000 × 2 | console (F4) |
+
+Sonde rimosse; container `bbasket-pubreview-pg` rimosso a fine lavoro. Nessuna chiamata AI.
+
+Prossimo passo: lo sviluppatore chiude N1. Con l'opzione `false`, ogni riga prodotto il cui netto dipende da un componente contato della riga diverso dal `Base` va trattenuta (o si confronta `NetAmount` con l'importo mostrato/attestato), e `sharedPrice` va allineato. Serve un PostgresFact con un `Rounding` di riga. In alternativa il committente accetta N1 come residuo e si integra la PR. Non rifare: F1–F5 (chiusi), percorsi di scrittura, default di compose e release.

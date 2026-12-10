@@ -110,3 +110,50 @@ Ho scritto due file di test non tracciati, copie delle classi `MarketPriceTests`
 | F1 svuotamento importo (2 varianti) | `dotnet test tests/bBasket.Api.Tests --filter "FullyQualifiedName~ZzPubReviewGatingProbe.ZzProbe"` | 0 | 2/2: `Manual` 1.32 pubblicato in entrambe le modalità |
 
 Non ho rieseguito la suite completa, già verde sullo stesso SHA (1326/1326). Non ho verificato F1 nel browser e non ho controllato il tema scuro.
+
+---
+
+## Ri-review delle correzioni (2026-12-10, delta `659a0cc..77ddf57`)
+
+- Oggetto: correzioni `cf860ae`, `2c9a221`, `91b0070`, `da603c7`; merge di `origin/dev` `d25318e` in `77ddf57`, che porta i test di integrità della PR #5. Ho letto anche `2e9f291` (solo `DECISIONS.md`, conferma del committente).
+- Il committente ha confermato che, durante la sospensione, le righe scontate restano non condivise.
+
+### Verdetto aggiornato: **APPROVE WITH RESIDUALS**
+
+F1, F3, F4 e F5 sono chiusi. F2 è chiuso per gli sconti, ma ho trovato un percorso equivalente non coperto: un arrotondamento collegato alla riga (N1, media). Non lo ritengo bloccante, perché richiede che l'estrazione colleghi un `Rounding` contato a una riga prodotto. Va però chiuso prima di affidarsi ai prezzi condivisi su dati reali, con la stessa regola già scelta per gli sconti.
+
+### Esito dei rilievi precedenti
+
+| Rilievo | Esito | Prova |
+|---|---|---|
+| F1 importo svuotato | **Chiuso.** `AfterOwnerSave` riporta una riga `Manual`/`Attested` svuotata a `Unverified` (`NotAssessed` se non c'è importo stampato). `LineAmountAssociations.Effective` legge come `Unverified` lo stato vecchio (`Manual` senza importo del proprietario ma con un importo stampato). È usato da proiezione, attestazione, vista della riga, salvataggio del proprietario e revisione delle anomalie. Gli altri lettori del valore grezzo sono innocui: la copia dello snapshot conserva il valore memorizzato, che `Effective` rilegge; l'audit di `LinkAmountAttestationsAsync` cerca solo `Attested`; l'estrazione non scrive mai `Manual`. | Sonda: stato vecchio iniettato su una bozza, opzione `false` e `true`. Vista `Unverified`, attestabile. Conferma → `PendingReview/AmountAssociationUnverified`. Rettifica + risalvataggio identico → ancora `Unverified`. Conferma della rettifica → `PendingReview`. 0 osservazioni attive |
+| F2 sconti di riga | **Chiuso per gli sconti** (decisione confermata). Con `false` la riga va in `PendingReview/DiscountPublicationSuspended` e l'attestazione risponde 409. Gli sconti di documento non attribuiti restano `AttributionUnknown`. Gli sconti `IncludedInOther` non entrano nel netto. Gli sconti personali di documento non hanno riga e non toccano il netto | Sonda: `Discount` −1,80 contato sulla riga → `DiscountPublicationSuspended`, mercato vuoto |
+| F3 tono del marcatore | **Chiuso.** «i» `state-info` (contorno grigio, testo blu, nessun fondo); blocco con bordo informativo su fondo neutro; la riga sospetta resta ambra | `fix-desktop-1440-A.png`, `fix-mobile-390-A-list.png` |
+| F4 prezzo condiviso | **Chiuso**, salvo N1. `sharedPrice` (importo, quantità se la fonte è nota, unità) coincide con l'osservazione pubblicata | Sonda: riga `Verified`, quantità stampata 2, importo 3,00 → `sharedPrice {3.00, 2, piece}`; attestazione 200; osservazione comparabile 3,0000, quantità 2, prezzo unitario 1,50 |
+| F5 diciture | **Chiuso.** Chip e titolo unificati («Prezzo condiviso: da confermare»); modalità `published` che indica la rettifica; nota per la riga con sconto senza pulsante | lettura + screenshot |
+
+Nota: con `true` il comportamento non è più identico in tutto a `eligibility-v2`. Le righe nello stato vecchio di F1 (`Manual` che mostra l'importo estratto) ora restano private anche con l'opzione accesa. È la correzione voluta di un difetto preesistente, dichiarata nell'addendum, e va bene così. Per ogni altra riga la decisione non cambia.
+
+### N1 — MEDIA (nuovo; meccanismo preesistente, non coperto dalla regola F2) — Un arrotondamento estratto collegato alla riga cambia il netto pubblicato
+
+- Origine nell'estrazione: `src/backend/bBasket.Infrastructure/Extraction/ReceiptExtractionMapper.cs:304`. Un aggiustamento `Rounding` con `LineSequence` riceve `LineVersionId` della riga prodotto, con inclusione `Counted`.
+- Calcolo del netto: `src/backend/bBasket.Domain/Receipts/ReceiptLedger.cs:214`. Il netto della riga somma **tutti** i componenti contati della riga, di qualunque tipo.
+- Regola F2: `src/backend/bBasket.Api/Market/DiscountFacts.cs:32,40,46` e `src/backend/bBasket.Domain/Pricing/PricePublicationPolicy.cs:163` leggono solo `Base`/`Discount`. Un `Rounding` non rende la riga «scontata» e quindi non la trattiene.
+- `sharedPrice`: `src/backend/bBasket.Api/Receipts/ReceiptDraftLines.cs:253` mostra `ManualLineAmount ?? PrintedAmount` e ignora i componenti. Su una riga attestabile con un arrotondamento collegato, il prezzo annunciato prima della conferma (3,00) è diverso da quello pubblicato (1,20). Questo è dedotto dal codice; il percorso di pubblicazione è provato.
+- **Prova** (sonda usa e getta, opzione `false`): riga prodotto `Manual` 3,00, `Rounding` −1,80 `Counted` sulla riga, totale 1,20. Vista: `sharedPriceHeldForDiscount=false`. Conferma: `Published/Eligible`, osservazione attiva con comparabile **1,2000**, classificata **`Regular`**, visibile a un altro workspace **con il filtro di default**. La variante identica con `Discount` è invece trattenuta.
+- Un modello che classifica uno sconto come `Rounding` (o che collega alla riga sbagliata un arrotondamento di documento, meccanismo R1/R3) supera quindi la regola F2. Il prezzo esce persino come prezzo regolare.
+- **Correzione proposta:** con l'opzione `false`, trattenere ogni riga prodotto il cui netto dipende da un componente contato della riga diverso dal suo `Base`. In pratica `DiscountedLines` va esteso a tutti i tipi, oppure si confronta `NetAmount` con l'importo della riga: se il netto differisce dall'importo mostrato o attestato, la riga resta privata. Allineare `sharedPrice` al netto oppure nasconderlo nello stesso caso. Con `true` resta il comportamento `eligibility-v2`: è un tema a parte, preesistente.
+
+### Residui che restano (accettati o fuori perimetro)
+
+- Il prezzo unitario stampato è salvato nell'osservazione come dato informativo e non è esposto dal mercato (come indica l'handoff dello sviluppatore). Non l'ho verificato oltre la lettura.
+- Test fixture: l'opzione resta `true` per la suite intera (F6, invariato).
+
+### Test eseguiti sull'albero unito (`77ddf57`)
+
+| Comando | Ambiente | Exit | Esito |
+|---|---|---|---|
+| `dotnet test tests/bBasket.Api.Tests --filter "FullyQualifiedName~Extraction.Integrity\|…~PriceGating\|…~MarketPrice\|…~PricePublication\|…~ReceiptAmountIntegrity\|…~PriceSourceAdvice\|…~EvOpsReview\|…~SpendingAndPriceDiagnostics"` | .NET 10 SDK, PostgreSQL 18.7 usa e getta `bbasket-pubreview-pg` | 0 | 222 superati, 0 falliti, 26 ignorati: tutti `Skip = IntegrityDefects.R1/R2/R3/W1/S*`, i difetti noti marcati dalla PR #5. Nessun conflitto semantico fra i test di integrità e la sospensione |
+| Sonde di ri-review (2 file di test non tracciati, poi rimossi): arrotondamento/sconto di riga, stato vecchio + rettifica in entrambe le modalità, `sharedPrice` contro l'osservazione | idem | 0 dopo un tentativo fallito (fixture della quantità senza prezzo unitario coerente: 422 `confirmation_requires_review`) | come descritto sopra |
+
+Non ho eseguito la suite completa (la CI della PR la esegue). Non ho verificato la UI nel browser di persona: mi sono basato sugli screenshot dello sviluppatore (`fix-*.png`) e sulla lettura del codice. Tema scuro non verificato.
