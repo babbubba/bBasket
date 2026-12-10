@@ -1,4 +1,15 @@
-# Ultimo checkpoint — GEO in `dev`, correzioni di integrità in corso (2026-12-09, 04:00)
+# Ultimo checkpoint — decisioni confermate, ripresa delle correzioni (2026-12-10 notte)
+
+- **Decisioni del committente:** il WIP G1/G2 non va completato (branch conservato); con la pubblicazione sospesa le righe con sconto non si condividono; addendum ADR-36 approvato.
+- **In `dev`:** GEO (PR #3) e test di regressione (PR #5).
+- **PR aperte:** [#6](https://github.com/babbubba/bBasket/pull/6) (su `dev` l'immagine API non si costruisce per `NU1902`: bump 10.0.16 e controllo in CI) e [#4](https://github.com/babbubba/bBasket/pull/4) (blocco della pubblicazione, in ri-review).
+- **Branch non finiti:** `feature/geo-int-overlap` (R2 pushato, da rivedere); `feature/geo-int-refiner` (R3/R1 a metà, non committato).
+- **Demo:** non aggiornata; serve la PR #6 e il backup cifrato fuori da bStation (committente).
+- **Limite d'uso:** i subagenti si sono interrotti due volte; ora uno alla volta.
+
+---
+
+# Checkpoint precedente — GEO in `dev`, correzioni di integrità in corso (2026-12-09, 04:00)
 
 - **Fatto:** PR #3 unita in `dev` con merge commit `cc17bd2`, [CI verde](https://github.com/babbubba/bBasket/actions/runs/48198751011); `dev` locale di bStation avanzato senza riscritture, branch di recupero intatti, `main` invariato.
 - **In corso (subagenti, branch non ancora uniti):** `feature/geo-int-tests` (sonde diventate test in CI), `feature/geo-int-publication-hold` (pubblicazione dei prezzi solo da importi inseriti o attestati, default di deploy), `feature/geo-int-overlap` e poi `feature/geo-int-refiner` (R2, poi R3/R1).
