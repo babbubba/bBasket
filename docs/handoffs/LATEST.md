@@ -1,3 +1,13 @@
+# Ultimo checkpoint — demo aggiornata con GEO e sospensione dei prezzi (2026-12-10, notte)
+
+- **In `dev` (`fc74672`, CI verde):** PR #3, #5, #6 (dipendenze: l'immagine API non si costruiva per `NU1902`) e #4 (pubblicazione automatica dei prezzi sospesa).
+- **Demo `bbasket_dev` ridistribuita** da Portainer a `fc74672`. Prima: backup fresco `bbasket_dev-20261210-pre-geo-deploy` e immagini conservate come `bbasket-api:pre-geo` / `bbasket-web:pre-geo`. Copia cifrata del 2026-12-08 portata fuori da bStation dal committente, passphrase salvata; rispetto a quella copia mancano solo le 90 diagnostiche scadute (TTL 72 h).
+- **Controlli senza AI superati:** `/api/v1/ready` 200 e UI 200; 30 migrazioni; conteggi di riga invariati salvo le due migrazioni e la nuova tabella vuota `receipt_page_geometries`; originali identici per hash; `PricePublication__TrustExtractedAmounts=false` su `api` e `migrate`; 0 prezzi condivisi; nessun errore nei log di `api`.
+- **Resta al committente:** aprire nel browser uno scontrino esistente e il suo originale. Il collaudo con AI (a pagamento) richiede autorizzazione.
+- **Correzioni R1/R2/R3:** [review](../reviews/20261210-GEO-INT-integrity-fix-review.md) (su `feature/geo-int-refiner`) **REQUEST CHANGES**: nuovi doppi conteggi segnalati (M1) e casi residui; correzioni in corso, non unite. La sospensione dei prezzi resta.
+
+---
+
 # Ultimo checkpoint — decisioni confermate, ripresa delle correzioni (2026-12-10 notte)
 
 - **Decisioni del committente:** il WIP G1/G2 non va completato (branch conservato); con la pubblicazione sospesa le righe con sconto non si condividono; addendum ADR-36 approvato.
