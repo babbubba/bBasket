@@ -404,7 +404,7 @@ export class ReceiptDetail implements OnInit {
           title: this.amountSuspect(line) ? 'Importo da verificare' : sharedPriceToConfirm,
           hint: this.amountCheckHint(line), amount: this.amount(line.source?.lineAmount, currency), shared: this.sharedPriceText(line, currency),
           mode: !editable ? (publishedStatuses.has(this.draft()?.data.status ?? '') ? 'published' : 'readonly') : !line.source?.lineAmount ? 'missing' : this.amountEdited(line) ? 'edited' : 'attest' } : null,
-        discountHeld: line.source?.sharedPriceHeldForDiscount === true,
+        adjustmentHeld: line.source?.sharedPriceHeldForAdjustment === true,
         anomalies: (this.lineAnomalies().get(line.key) ?? []).map(ref => ({ index: ref.index, text: this.anomalyDetail(ref.anomaly) })),
         notes: this.annotations().get(line.key) ?? [],
         relations: relations.get(line.key) ?? [],

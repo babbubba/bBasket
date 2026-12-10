@@ -16,7 +16,7 @@ public sealed class PricePublicationPolicyTests
             ReceiptActive = true, RevisionCurrent = true, Reconciled = true, LineKind = PriceLineKind.Product,
             ProductId = Guid.NewGuid(), ProductVerified = true, StoreId = Guid.NewGuid(), StoreVerified = true,
             FormatId = Guid.NewGuid(), FormatVerified = true, Format = Grams400, Currency = "EUR",
-            Quantity = 1m, QuantityKnown = true, SaleUnit = "piece", PrintedUnitPrice = 3m, NetAmount = 3m, Authorized = true,
+            Quantity = 1m, QuantityKnown = true, SaleUnit = "piece", PrintedUnitPrice = 3m, NetAmount = 3m, ShownAmount = 3m, Authorized = true,
             // The eligibility-v2 table below runs with the deploy option on; the suspension (its default) has its own section.
             ExtractedAmountsTrusted = true
         };
@@ -229,7 +229,8 @@ public sealed class PricePublicationPolicyTests
             f => f with { Format = new FormatFact(1000m, "g", null, null, 6, 400m) },
             f => f with { Quantity = 0.000001m, NetAmount = 999_999_999m }, f => f with { Authorized = false },
             f => f with { ExtractedAmountsTrusted = false },
-            f => f with { ExtractedAmountsTrusted = false, LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.General)] }
+            f => f with { ExtractedAmountsTrusted = false, LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.General)] },
+            f => f with { ExtractedAmountsTrusted = false, OtherLineComponents = true }
         };
         var reasons = changes.Select(change => PricePublicationPolicy.Decide(Eligible(change)).Reason).Distinct().Order().ToArray();
 
@@ -314,6 +315,38 @@ public sealed class PricePublicationPolicyTests
         Assert.Equal([PriceSourceAdvice.None], PriceSourceAdvice.For(held.Reason, new PriceSourceAdviceFacts(false, false, true, true)));
         // Option on: exactly the eligibility-v2 decision, whatever it is for this discount.
         Assert.NotEqual(PriceSourceReasons.DiscountPublicationSuspended, PricePublicationPolicy.Decide(Eligible(discounted)).Reason);
+    }
+
+    [Theory]
+    [InlineData(LineAmountAssociation.Manual, 1.20, true)]
+    [InlineData(LineAmountAssociation.Attested, 3.40, true)]
+    [InlineData(LineAmountAssociation.Manual, 1.20, false)]
+    [InlineData(LineAmountAssociation.Attested, 3.40, false)]
+    public void Suspended_mode_holds_a_line_whose_net_is_not_the_amount_the_owner_vouched_for(LineAmountAssociation association, double net,
+        bool otherComponent)
+    {
+        // Re-review N1 (2026-12-10): a rounding tied to the line (or any other reason the net is not the shown 3.00) must not reach
+        // the market as the owner's price, and not as a regular price either.
+        var facts = (Func<PriceSourceFacts, PriceSourceFacts>)(f => f with
+        {
+            AmountAssociation = association, NetAmount = (decimal)net, OtherLineComponents = otherComponent
+        });
+        var held = PricePublicationPolicy.Decide(Eligible(f => facts(f) with { ExtractedAmountsTrusted = false }));
+        Assert.Equal((PriceSourceOutcome.PendingReview, PriceSourceReasons.AdjustmentPublicationSuspended), (held.Outcome, held.Reason));
+        Assert.Null(held.Price);
+        Assert.Equal([PriceSourceAdvice.None], PriceSourceAdvice.For(held.Reason, new PriceSourceAdviceFacts(false, false, true, true)));
+        // Option on: eligibility-v2 unchanged (the net is published as before).
+        Assert.Equal(("Published", "Eligible"), Pair(Eligible(facts)));
+    }
+
+    [Fact]
+    public void Suspended_mode_holds_a_line_when_the_caller_does_not_say_which_amount_it_shows()
+    {
+        // Fail closed: a caller that forgets the shown amount never publishes in the suspended mode.
+        Assert.Equal(("PendingReview", "AdjustmentPublicationSuspended"), Pair(Eligible(f => f with
+        {
+            AmountAssociation = LineAmountAssociation.Manual, ShownAmount = null, ExtractedAmountsTrusted = false
+        })));
     }
 
     [Fact]

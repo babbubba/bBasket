@@ -16182,7 +16182,7 @@
             "type": "boolean",
             "default": false
           },
-          "sharedPriceHeldForDiscount": {
+          "sharedPriceHeldForAdjustment": {
             "type": "boolean",
             "default": false
           },

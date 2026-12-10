@@ -88,6 +88,7 @@ export const sourceReasonLabels: Record<string, string> = {
   AmountAssociationUnverified: 'Importo da verificare: apri lo scontrino e conferma o correggi l’importo della riga.',
   AutomaticPublicationSuspended: 'Condivisione automatica dei prezzi sospesa: rettifica lo scontrino e conferma l’importo della riga dopo averlo confrontato con la foto.',
   DiscountPublicationSuspended: 'Riga con sconto: mentre la condivisione automatica dei prezzi è sospesa il prezzo resta privato, perché lo sconto è letto dalla foto e non si può confermare.',
+  AdjustmentPublicationSuspended: 'Il prezzo della riga non coincide con l’importo inserito o confermato (per esempio per un arrotondamento letto dalla foto): mentre la condivisione automatica dei prezzi è sospesa resta privato.',
   AttributionUnknown: 'Non è chiaro se lo sconto è incluso nel prezzo della riga.',
   PersonalDiscountNotSeparable: 'Sconto personale non separabile: il prezzo non rappresenta lo scaffale.',
   FormatUnitUnknown: 'L’unità del formato di catalogo non è riconosciuta.',

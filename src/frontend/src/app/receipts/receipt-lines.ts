@@ -45,8 +45,8 @@ export interface LineRow {
   state: LineState | null;
   printed: string | null;
   check: AmountCheck | null;
-  /** Condivisione automatica sospesa e riga con sconto: il prezzo resta privato e non c'è nulla da confermare. */
-  discountHeld: boolean;
+  /** Condivisione automatica sospesa e riga con sconto o altro componente (arrotondamento): il prezzo resta privato, nulla da confermare. */
+  adjustmentHeld: boolean;
   anomalies: { index: number; text: string }[];
   notes: string[];
   relations: LineRelation[];

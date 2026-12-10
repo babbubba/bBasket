@@ -265,6 +265,9 @@ internal sealed class PriceProjection(BasketDbContext db, TimeProvider clock, IO
                 QuantityKnown = line.QuantitySource != ValueOrigin.Unknown, SaleUnit = line.SaleUnit,
                 PrintedUnitPrice = line.PrintedUnitPrice, NetAmount = line.NetAmount,
                 LineDiscounts = discounts.LineDiscounts,
+                // Re-review N1: what the owner's word covers, and whatever else is attached to the line.
+                ShownAmount = line.ManualLineAmount ?? line.PrintedAmount,
+                OtherLineComponents = DiscountFacts.HasOtherComponents(components[source.RevisionId], line.Id),
                 UnattributedDocumentDiscount = discounts.UnattributedDocumentDiscount,
                 Authorized = authorization?.IsAuthorized == true,
                 // ADR-36 (D2): every trigger (publish, relink, backfill, grant, identity change) passes through this one gate.

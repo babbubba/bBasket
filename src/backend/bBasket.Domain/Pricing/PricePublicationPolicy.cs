@@ -103,6 +103,13 @@ public sealed record PriceSourceFacts
     public decimal? PrintedUnitPrice { get; init; }
     public decimal? NetAmount { get; init; }
     public IReadOnlyList<LineDiscountFact> LineDiscounts { get; init; } = [];
+    /// <summary>
+    /// The amount the line shows (the owner's amount, or the printed one): the amount an attestation or an owner entry vouches for.
+    /// While extracted amounts are not trusted, a net that differs from it (or a missing one) keeps the price private.
+    /// </summary>
+    public decimal? ShownAmount { get; init; }
+    /// <summary>A component of the line other than its Base and its discounts (a rounding, for instance) is attached to it.</summary>
+    public bool OtherLineComponents { get; init; }
     /// <summary>A counted document-level discount whose attribution is unknown: the line prices may or may not include it.</summary>
     public bool UnattributedDocumentDiscount { get; init; }
     public bool Authorized { get; init; }
@@ -112,7 +119,8 @@ public sealed record PriceSourceFacts
     /// Deploy option <c>PricePublication:TrustExtractedAmounts</c> (ADR-36 addendum of 2026-12-09). False (the default, also for a
     /// caller that forgets it): only amounts the owner entered or attested (Manual, Attested) can be published; Verified and NotAssessed
     /// stay PendingReview with <see cref="PriceSourceReasons.AutomaticPublicationSuspended"/>, and a line with a line discount stays
-    /// PendingReview with <see cref="PriceSourceReasons.DiscountPublicationSuspended"/>. True: exactly eligibility-v2.
+    /// PendingReview with <see cref="PriceSourceReasons.DiscountPublicationSuspended"/>; any other line component, or a net that is not
+    /// the shown amount, gives <see cref="PriceSourceReasons.AdjustmentPublicationSuspended"/>. True: exactly eligibility-v2.
     /// </summary>
     public bool ExtractedAmountsTrusted { get; init; }
 }
@@ -162,6 +170,10 @@ public static class PricePublicationPolicy
         // are not trusted, a line whose net depends on one stays private, whatever the owner said about the line amount.
         if (!facts.ExtractedAmountsTrusted && facts.LineDiscounts.Count > 0)
             return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.DiscountPublicationSuspended);
+        // Re-review N1 (2026-12-10): the shared price must be exactly the amount the owner entered or confirmed. Any other component
+        // attached to the line (a rounding the extraction tied to it) or a net that is not the shown amount keeps it private.
+        if (!facts.ExtractedAmountsTrusted && (facts.OtherLineComponents || facts.NetAmount != facts.ShownAmount))
+            return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.AdjustmentPublicationSuspended);
         if (!AmountTrusted(facts.AmountAssociation)) return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.AmountAssociationUnverified);
         if (!facts.ExtractedAmountsTrusted && !OwnerVouched(facts.AmountAssociation))
             return new(PriceSourceOutcome.PendingReview, PriceSourceReasons.AutomaticPublicationSuspended);

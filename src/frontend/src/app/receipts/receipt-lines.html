@@ -187,8 +187,8 @@
         <p class="muted">Anomalia: {{ ref.text }} <button class="text-button" type="button" (click)="anomaly.emit(ref.index)">Vedi anomalia</button></p>
       }
     }
-    @if (row.discountHeld) {
-      <p class="muted">Riga con sconto: mentre la condivisione automatica dei prezzi è sospesa il suo prezzo resta privato, perché lo sconto è letto dalla foto e non si può confermare. Lo scontrino si conferma normalmente.</p>
+    @if (row.adjustmentHeld) {
+      <p class="muted">Riga con sconto o arrotondamento: mentre la condivisione automatica dei prezzi è sospesa il suo prezzo resta privato, perché la correzione è letta dalla foto e non si può confermare. Lo scontrino si conferma normalmente.</p>
     }
     @if (row.ai) {
       <p class="muted">Nome suggerito dall’AI: non è un collegamento verificato al catalogo.</p>

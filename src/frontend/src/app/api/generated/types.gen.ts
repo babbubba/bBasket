@@ -1367,7 +1367,7 @@ export type ReceiptLineView = {
     proposalStatus?: null | string;
     amountAssociation?: string;
     amountAttestationAvailable?: boolean;
-    sharedPriceHeldForDiscount?: boolean;
+    sharedPriceHeldForAdjustment?: boolean;
     sharedPrice?: null | ReceiptLineSharedPriceView;
 };
 

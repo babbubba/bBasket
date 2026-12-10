@@ -31,6 +31,11 @@ public static class PriceSourceReasons
     /// is always extracted (the owner can neither enter nor attest one). Lifted only by turning the option on.
     /// </summary>
     public const string DiscountPublicationSuspended = "DiscountPublicationSuspended";
+    /// <summary>
+    /// Re-review N1 of 2026-12-10: the deploy does not trust extracted amounts and the line net is not exactly the amount the line shows
+    /// (another component, such as a rounding, is attached to the line, or the net differs). Lifted only by turning the option on.
+    /// </summary>
+    public const string AdjustmentPublicationSuspended = "AdjustmentPublicationSuspended";
     public const string PersonalDiscountNotSeparable = "PersonalDiscountNotSeparable";
     public const string AttributionUnknown = "AttributionUnknown";
     public const string FormatUnitUnknown = "FormatUnitUnknown";
@@ -43,7 +48,7 @@ public static class PriceSourceReasons
     [
         Evaluating, MarketDerivationPending, ReceiptVoided, ReceiptRevisionSuperseded, ReceiptDiscrepancy, NotAProductLine,
         VerifiedIdentityRequired, IdentitySuspended, CurrencyUnknown, QuantityUncertain, SaleUnitUnknown, PriceUnknown,
-        AmountAssociationUnverified, AutomaticPublicationSuspended, DiscountPublicationSuspended, PersonalDiscountNotSeparable, AttributionUnknown, FormatUnitUnknown, PriceOutsidePrecision,
+        AmountAssociationUnverified, AutomaticPublicationSuspended, DiscountPublicationSuspended, AdjustmentPublicationSuspended, PersonalDiscountNotSeparable, AttributionUnknown, FormatUnitUnknown, PriceOutsidePrecision,
         NormalizationUnknown, PriceOptInRequired, Eligible
     ];
 }
@@ -105,6 +110,7 @@ public static class PriceSourceAdvice
             [PriceSourceReasons.AutomaticPublicationSuspended] = _ => [ReviewReceipt],
             // Nothing the owner can do: the discount is extracted and stays out of the shared prices while the suspension lasts.
             [PriceSourceReasons.DiscountPublicationSuspended] = _ => NoAction,
+            [PriceSourceReasons.AdjustmentPublicationSuspended] = _ => NoAction,
             [PriceSourceReasons.PersonalDiscountNotSeparable] = _ => NoAction,
             [PriceSourceReasons.AttributionUnknown] = _ => [ReviewReceipt],
             [PriceSourceReasons.FormatUnitUnknown] = _ => [WaitForCuratorReview],

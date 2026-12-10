@@ -25,9 +25,9 @@ internal sealed record ReceiptDraftView(Guid ReceiptId, Guid DraftId, long Draft
 /// <summary>
 /// One line of a draft or revision. AmountAttestationAvailable (computed by the server, ADR-36 and its 2026-12-09 addendum): the line
 /// amount waits for the owner's word (the per-line attestation, or an amount when it has none) before it can become a shared price,
-/// under the deploy's current publication mode; whether the draft can be edited now is a separate fact. SharedPriceHeldForDiscount:
-/// while the automatic publication is suspended, the line has a line discount (extracted, not attestable), so its price stays
-/// private and no attestation is offered. SharedPrice: present with AmountAttestationAvailable, the values the shared price would
+/// under the deploy's current publication mode; whether the draft can be edited now is a separate fact. SharedPriceHeldForAdjustment:
+/// while the automatic publication is suspended, the line net does not rest on its own amount alone (a line discount or another
+/// component such as a rounding, extracted and not attestable), so its price stays private and no attestation is offered. SharedPrice: present with AmountAttestationAvailable, the values the shared price would
 /// be computed from (amount, quantity when known, sale unit).
 /// </summary>
 internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, int Sequence, string Kind,
@@ -36,7 +36,7 @@ internal sealed record ReceiptLineView(Guid LineIdentityId, Guid LineVersionId, 
     Guid? ProductId = null, Guid? FormatId = null, string? ResolutionSource = null,
     string? PrintedDescription = null, string? DisplayName = null, string? NameSource = null, bool DescriptionEdited = false,
     string? OccurrenceKey = null, Guid? ProposalId = null, Guid? ProposalBundleId = null, string? ProposalStatus = null,
-    string AmountAssociation = "NotAssessed", bool AmountAttestationAvailable = false, bool SharedPriceHeldForDiscount = false,
+    string AmountAssociation = "NotAssessed", bool AmountAttestationAvailable = false, bool SharedPriceHeldForAdjustment = false,
     ReceiptLineSharedPriceView? SharedPrice = null);
 /// <summary>Line values a shared price would be computed from (ADR-36 addendum): Quantity is null when its source is unknown.</summary>
 internal sealed record ReceiptLineSharedPriceView(string Amount, string? Quantity, string? SaleUnit);

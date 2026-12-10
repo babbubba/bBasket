@@ -209,8 +209,8 @@ internal static class ReceiptDraftLines
         public Dictionary<Guid, ReceiptLineResolution> Resolution { get; init; } = [];
         /// <summary>Deploy option PricePublication:TrustExtractedAmounts; false (the default) is the fail-closed mode.</summary>
         public bool ExtractedAmountsTrusted { get; init; }
-        /// <summary>Line versions whose net depends on a line discount (<see cref="DiscountFacts.DiscountedLines"/>).</summary>
-        public HashSet<Guid> DiscountedLines { get; init; } = [];
+        /// <summary>Line versions whose net does not rest on their own amount alone (<see cref="DiscountFacts.AdjustedLines"/>).</summary>
+        public HashSet<Guid> AdjustedLines { get; init; } = [];
     }
 
     private sealed record ResolutionOnly(ReceiptResolutionReview? Resolution);
@@ -235,19 +235,19 @@ internal static class ReceiptDraftLines
                 foreach (var entry in review.Lines) resolution[entry.LineIdentityId] = entry;
         }
         // Only the suspended mode reads the discounts (held lines); the trusted mode keeps the eligibility-v2 view unchanged.
-        var discounted = extractedAmountsTrusted || lines.Count == 0 ? [] : DiscountFacts.DiscountedLines(
+        var adjusted = extractedAmountsTrusted || lines.Count == 0 ? [] : DiscountFacts.AdjustedLines(
             await DiscountFacts.DraftComponentsAsync(db.EconomicComponents, lines[0].ReceiptId, draftId, ct));
         return new ViewContext { ProductNames = names, Proposals = proposals, Resolution = resolution, ExtractedAmountsTrusted = extractedAmountsTrusted,
-            DiscountedLines = discounted };
+            AdjustedLines = adjusted };
     }
 
     // The editable description is one line; printed lines of a multi-fragment item stay intact in RawText.
-    public static ReceiptLineView View(ReceiptLineVersion line, bool extractedAmountsTrusted, HashSet<Guid> discountedLines)
-        => View(line, new ViewContext { ExtractedAmountsTrusted = extractedAmountsTrusted, DiscountedLines = discountedLines });
+    public static ReceiptLineView View(ReceiptLineVersion line, bool extractedAmountsTrusted, HashSet<Guid> adjustedLines)
+        => View(line, new ViewContext { ExtractedAmountsTrusted = extractedAmountsTrusted, AdjustedLines = adjustedLines });
 
     /// <summary>
     /// What the attestation of a line would make shared, from the same line values the price projection reads: the shown amount
-    /// (no line discount can apply, see <see cref="ReceiptAmountAttestation.HeldForDiscount"/>), the quantity only when its source is
+    /// (no line discount nor other component can apply, see <see cref="ReceiptAmountAttestation.HeldForAdjustment"/>), the quantity only when its source is
     /// known (otherwise the price stays private) and the sale unit. Present only while the line waits for the owner's word.
     /// </summary>
     private static ReceiptLineSharedPriceView? SharedPrice(ReceiptLineVersion line, bool available)
@@ -270,8 +270,8 @@ internal static class ReceiptDraftLines
         else if (printed is not null) (name, source) = (printed, "Printed");
         else (name, source) = (description, "Raw");
         var proposal = line.ProposalId is { } id && context.Proposals.TryGetValue(id, out var found) ? found : ((Guid BundleId, ProposalStatus Status)?)null;
-        var discounted = context.DiscountedLines.Contains(line.Id);
-        var available = ReceiptAmountAttestation.Available(line, context.ExtractedAmountsTrusted, discounted);
+        var adjusted = context.AdjustedLines.Contains(line.Id);
+        var available = ReceiptAmountAttestation.Available(line, context.ExtractedAmountsTrusted, adjusted);
         return new ReceiptLineView(line.LineIdentityId, line.Id, line.Sequence, line.Kind.ToString(), description,
             line.RawText, ReceiptInput.Format(line.Quantity, 6), line.SaleUnit,
             ReceiptInput.Format(line.ManualUnitPrice ?? line.PrintedUnitPrice ?? line.ComputedUnitPrice, 4),
@@ -280,6 +280,6 @@ internal static class ReceiptDraftLines
             line.ProductId, line.FormatId, line.ResolutionSource.ToString(),
             printed, name, source, edited, ReceiptLineText.OccurrenceKey(line), line.ProposalId, proposal?.BundleId, proposal?.Status.ToString(),
             ReceiptAmountAttestation.AssociationOf(line).ToString(), available,
-            ReceiptAmountAttestation.HeldForDiscount(line, context.ExtractedAmountsTrusted, discounted), SharedPrice(line, available));
+            ReceiptAmountAttestation.HeldForAdjustment(line, context.ExtractedAmountsTrusted, adjusted), SharedPrice(line, available));
     }
 }

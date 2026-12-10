@@ -387,7 +387,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             var shared = line.GetProperty("sharedPrice");
             Assert.Equal(("3.00", "1", "piece"), (shared.GetProperty("amount").GetString(), shared.GetProperty("quantity").GetString(),
                 shared.GetProperty("saleUnit").GetString()));
-            Assert.False(line.GetProperty("sharedPriceHeldForDiscount").GetBoolean());
+            Assert.False(line.GetProperty("sharedPriceHeldForAdjustment").GetBoolean());
 
             // Confirmation, grant (backfill + re-evaluation) and the owner's "Rivaluta": a Verified amount stays private every time.
             var (revision, receiptVersion) = await ConfirmAsync(a, verified);
@@ -561,7 +561,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
           AND NOT (
             o.market_comparable_amount IS NOT DISTINCT FROM coalesce(l.manual_line_amount, l.printed_amount)
             AND NOT EXISTS (SELECT 1 FROM personal.economic_components c
-                WHERE c.snapshot_id = l.snapshot_id AND c.is_published AND c.kind = 'Discount' AND c.line_version_id = l.id)
+                WHERE c.snapshot_id = l.snapshot_id AND c.is_published AND c.kind <> 'Base' AND c.line_version_id = l.id)
             AND ((l.amount_association = 'Manual' AND l.manual_line_amount IS NOT NULL)
               OR (l.amount_association = 'Attested' AND EXISTS (SELECT 1 FROM personal.receipt_amount_attestation_audit a
                   WHERE a.receipt_id = l.receipt_id AND a.line_identity_id = l.line_identity_id AND a.decision = 'Attested'))))
@@ -698,7 +698,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             var draft = await NewReceiptAsync(a, catalog, declaredTotal: "1.20");
             await AddLineDiscountAsync(draft, -1.80m);
             var line = await LineAsync(a, draft);
-            Assert.Equal((true, false), (line.GetProperty("sharedPriceHeldForDiscount").GetBoolean(), line.GetProperty("amountAttestationAvailable").GetBoolean()));
+            Assert.Equal((true, false), (line.GetProperty("sharedPriceHeldForAdjustment").GetBoolean(), line.GetProperty("amountAttestationAvailable").GetBoolean()));
             Assert.False(line.TryGetProperty("sharedPrice", out var price) && price.ValueKind != JsonValueKind.Null);
 
             // No attestation either: it would not change the outcome (409, nothing written).
@@ -706,7 +706,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             using (var refused = await AttestAsync(a, draft, draft.Version))
             {
                 Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-                Assert.Contains("price_held_for_discount", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+                Assert.Contains("price_held_for_adjustment", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
             }
             Assert.Empty(await AuditAsync(draft.Receipt));
             await SetDraftAssociationAsync(draft, LineAmountAssociation.Manual);
@@ -718,7 +718,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             Assert.Empty(await ObservationsAsync(catalog.Product));
             var revisionView = await GetAsync(a, $"/api/v1/receipts/{draft.Receipt}/revisions/{revision}");
             Assert.Equal("Reconciled", revisionView.GetProperty("reconciliationStatus").GetString());
-            Assert.True(revisionView.GetProperty("lines")[0].GetProperty("line").GetProperty("sharedPriceHeldForDiscount").GetBoolean());
+            Assert.True(revisionView.GetProperty("lines")[0].GetProperty("line").GetProperty("sharedPriceHeldForAdjustment").GetBoolean());
 
             // Option on plus the backfill: exactly eligibility-v2 (a general promotion price); off again: the same observation is deactivated.
             factory.PricePublication.TrustExtractedAmounts = true;
@@ -727,7 +727,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(live));
             var observation = Assert.Single(await ObservationsAsync(catalog.Product));
             Assert.Equal((true, PromotionKind.GeneralPromotion, 1.20m), (observation.IsActive, observation.PromotionKind, observation.MarketComparableAmount));
-            Assert.False((await LineAsync(a, draft)).TryGetProperty("sharedPriceHeldForDiscount", out var held) && held.GetBoolean());
+            Assert.False((await LineAsync(a, draft)).TryGetProperty("sharedPriceHeldForAdjustment", out var held) && held.GetBoolean());
             factory.PricePublication.TrustExtractedAmounts = false;
             await DecideAsync(a, "Price", true);
             Assert.Equal((live.Id, PriceSourceStatus.PendingReview, PriceSourceReasons.DiscountPublicationSuspended, live.ObservationId),
@@ -745,8 +745,76 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
         }
     }
 
+    // ---- Re-review 2026-12-10 N1: a rounding tied to the line keeps the price private while extracted amounts are not trusted -----
+
+    [PostgresTheory]
+    [InlineData("-1.80", "1.20")]
+    [InlineData("0.40", "3.40")]
+    public async Task Suspended_mode_keeps_a_line_with_a_rounding_private_and_the_option_lifts_it(string rounding, string total)
+    {
+        using var a = await LoginAsync(factory.AccountA);
+        using var b = await LoginAsync(factory.AccountB);
+        using var peer = await LoginAsync(factory.PeerWorkspace);
+        var catalog = await SetupCatalogAsync(b);
+        factory.PricePublication.TrustExtractedAmounts = false;
+        await DecideAsync(a, "Price", true);
+        try
+        {
+            // The owner typed 3.00 (Manual); the extraction tied a counted rounding to the line; the receipt total follows the net.
+            var draft = await NewReceiptAsync(a, catalog, declaredTotal: total);
+            await AddLineComponentAsync(draft, "Rounding", decimal.Parse(rounding, System.Globalization.CultureInfo.InvariantCulture), "Unknown");
+            var line = await LineAsync(a, draft);
+            Assert.Equal((true, false), (line.GetProperty("sharedPriceHeldForAdjustment").GetBoolean(), line.GetProperty("amountAttestationAvailable").GetBoolean()));
+            Assert.False(line.TryGetProperty("sharedPrice", out var price) && price.ValueKind != JsonValueKind.Null);
+
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Verified);
+            using (var refused = await AttestAsync(a, draft, draft.Version))
+            {
+                Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+                Assert.Contains("price_held_for_adjustment", await refused.Content.ReadAsStringAsync(), StringComparison.Ordinal);
+            }
+            Assert.Empty(await AuditAsync(draft.Receipt));
+            await SetDraftAssociationAsync(draft, LineAmountAssociation.Manual);
+
+            // Confirmed and reconciled as usual; before the fix this published the net as the owner's regular price.
+            var (revision, _) = await ConfirmAsync(a, draft);
+            Assert.Equal((PriceSourceStatus.PendingReview, PriceSourceReasons.AdjustmentPublicationSuspended, (Guid?)null),
+                Triple(Assert.Single(await SourcesAsync(draft.Receipt))));
+            Assert.Empty(await ObservationsAsync(catalog.Product));
+            Assert.Empty((await GetAsync(peer, $"/api/v1/market/prices?productId={catalog.Product}")).GetProperty("items").EnumerateArray());
+            var revisionView = await GetAsync(a, $"/api/v1/receipts/{draft.Receipt}/revisions/{revision}");
+            Assert.Equal("Reconciled", revisionView.GetProperty("reconciliationStatus").GetString());
+            Assert.True(revisionView.GetProperty("lines")[0].GetProperty("line").GetProperty("sharedPriceHeldForAdjustment").GetBoolean());
+            await AssertOnlyOwnerAmountsPublishedAsync();
+
+            // Option on plus the backfill: eligibility-v2 unchanged (the net is published); off again: the same observation is deactivated.
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", true);
+            var live = Assert.Single(await SourcesAsync(draft.Receipt));
+            Assert.Equal((PriceSourceStatus.Published, "Eligible"), Pair(live));
+            Assert.Equal(decimal.Parse(total, System.Globalization.CultureInfo.InvariantCulture),
+                Assert.Single(await ObservationsAsync(catalog.Product)).MarketComparableAmount);
+            factory.PricePublication.TrustExtractedAmounts = false;
+            await DecideAsync(a, "Price", true);
+            var held = Assert.Single(await SourcesAsync(draft.Receipt));
+            Assert.Equal((live.Id, PriceSourceStatus.PendingReview, PriceSourceReasons.AdjustmentPublicationSuspended, live.ObservationId),
+                (held.Id, held.Status, held.Reason, held.ObservationId));
+            Assert.False(Assert.Single(await ObservationsAsync(catalog.Product)).IsActive);
+            await AssertInvariantsAsync();
+            await AssertOnlyOwnerAmountsPublishedAsync();
+        }
+        finally
+        {
+            factory.PricePublication.TrustExtractedAmounts = true;
+            await DecideAsync(a, "Price", false); await AssertNoStaleAuthorizationAsync(); await WithdrawLeftoversAsync();
+        }
+    }
+
     /// <summary>Fixture only (as in MarketPriceTests): a Base component of the line plus a general Discount attached to it, in the draft.</summary>
-    private async Task AddLineDiscountAsync(Draft draft, decimal discount)
+    private Task AddLineDiscountAsync(Draft draft, decimal discount) => AddLineComponentAsync(draft, "Discount", discount, "General");
+
+    /// <summary>Fixture only: a Base component of the line plus one counted component of the given kind attached to it, in the draft.</summary>
+    private async Task AddLineComponentAsync(Draft draft, string kind, decimal amount, string attribution)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<BasketDbContext>();
@@ -755,7 +823,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
         var fragment = Guid.NewGuid();
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO personal.raw_printed_fragments (id, workspace_id, receipt_id, snapshot_id, is_published, origin, sequence, raw_text, kind)
-            VALUES ({fragment}, {workspace}, {draft.Receipt}, {draft.Id}, false, 'Manual', 100, 'SCONTO', 'Discount')
+            VALUES ({fragment}, {workspace}, {draft.Receipt}, {draft.Id}, false, 'Manual', 100, {kind.ToUpperInvariant()}, {kind})
             """);
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO personal.economic_components (id, workspace_id, receipt_id, snapshot_id, is_published, primary_source_fragment_id, line_version_id,
@@ -763,7 +831,7 @@ public sealed class PriceGatingTests(IdentityDatabase factory)
             VALUES ({Guid.NewGuid()}, {workspace}, {draft.Receipt}, {draft.Id}, false, {line.ManualSourceFragmentId}, {line.Id},
                 'fixture-base', 'Base', {line.ManualLineAmount ?? line.PrintedAmount}, 'Counted', 'Unknown'),
                 ({Guid.NewGuid()}, {workspace}, {draft.Receipt}, {draft.Id}, false, {fragment}, {line.Id},
-                'fixture-discount', 'Discount', {discount}, 'Counted', 'General')
+                'fixture-adjustment', {kind}, {amount}, 'Counted', {attribution})
             """);
     }
 

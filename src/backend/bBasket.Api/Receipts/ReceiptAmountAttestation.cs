@@ -20,7 +20,8 @@ namespace bBasket.Api.Receipts;
 /// Verified or NotAssessed product line is attestable too, one line per request (there is no bulk attestation). The attestation
 /// belongs to the amount it was given for: an owner change of the amount makes the line Manual (<see cref="LineAmountAssociations"/>),
 /// and a new extraction starts from fresh lines. Clearing the amount withdraws the word: the line is Unverified again. A product line
-/// with a line discount is not attestable in that mode (409 price_held_for_discount): its price stays private anyway.
+/// whose net does not rest on its own amount alone (a line discount or another component such as a rounding) is not attestable in
+/// that mode (409 price_held_for_adjustment): its price stays private anyway.
 /// </summary>
 internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkflow intake, ReceiptIdempotency idempotency,
     TimeProvider clock, RequestActor actor, IOptionsMonitor<PricePublicationOptions> publication, ILogger<ReceiptAmountAttestation> logger)
@@ -39,16 +40,17 @@ internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkfl
         => LineAmountAssociations.Effective(line.AmountAssociation, line.ManualLineAmount, line.PrintedAmount);
 
     /// <summary>
-    /// While extracted amounts are not trusted, a product line whose net depends on a line discount cannot become a shared price
-    /// (<see cref="PriceSourceReasons.DiscountPublicationSuspended"/>): no attestation is offered nor accepted for it, since it
-    /// would not change the outcome. <paramref name="discounted"/> comes from <see cref="DiscountFacts.DiscountedLines"/>.
+    /// While extracted amounts are not trusted, a product line whose net depends on a line discount or on another component of the
+    /// line cannot become a shared price (<see cref="PriceSourceReasons.DiscountPublicationSuspended"/>,
+    /// <see cref="PriceSourceReasons.AdjustmentPublicationSuspended"/>): no attestation is offered nor accepted for it, since it would
+    /// not change the outcome. <paramref name="adjusted"/> comes from <see cref="DiscountFacts.AdjustedLines"/>.
     /// </summary>
-    internal static bool HeldForDiscount(ReceiptLineVersion line, bool extractedAmountsTrusted, bool discounted)
-        => !extractedAmountsTrusted && discounted && line.Kind == ReceiptLineKind.Product;
+    internal static bool HeldForAdjustment(ReceiptLineVersion line, bool extractedAmountsTrusted, bool adjusted)
+        => !extractedAmountsTrusted && adjusted && line.Kind == ReceiptLineKind.Product;
 
     /// <summary>The line waits for the owner's word on its amount (<see cref="ReceiptLineView.AmountAttestationAvailable"/>).</summary>
-    internal static bool Available(ReceiptLineVersion line, bool extractedAmountsTrusted, bool discounted)
-        => !HeldForDiscount(line, extractedAmountsTrusted, discounted) &&
+    internal static bool Available(ReceiptLineVersion line, bool extractedAmountsTrusted, bool adjusted)
+        => !HeldForAdjustment(line, extractedAmountsTrusted, adjusted) &&
            OutcomeFor(line, extractedAmountsTrusted) is AmountAttestationOutcome.Attested or AmountAttestationOutcome.AmountRequired;
 
     /// <summary>
@@ -70,8 +72,8 @@ internal sealed class ReceiptAmountAttestation(BasketDbContext db, ReceiptWorkfl
             if (!trusted && line.Kind == ReceiptLineKind.Product)
             {
                 var components = await DiscountFacts.DraftComponentsAsync(db.EconomicComponents, receipt.Id, draft.Id, token);
-                if (HeldForDiscount(line, trusted, DiscountFacts.DiscountedLines(components).Contains(line.Id)))
-                    throw new ReceiptApiException(409, "price_held_for_discount");
+                if (HeldForAdjustment(line, trusted, DiscountFacts.AdjustedLines(components).Contains(line.Id)))
+                    throw new ReceiptApiException(409, "price_held_for_adjustment");
             }
             var outcome = OutcomeFor(line, trusted);
             switch (outcome)
