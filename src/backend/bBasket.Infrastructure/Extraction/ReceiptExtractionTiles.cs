@@ -171,7 +171,10 @@ internal static partial class ReceiptTranscription
     private sealed class Entry(AiLayoutLine line, decimal? center, decimal height, int tile, decimal tileTop, decimal tileBottom)
     {
         public AiLayoutLine Line { get; set; } = line;
-        public decimal? Center { get; } = center;
+        /// <summary>Box centre in segment coordinates, registered on the tile above (<see cref="Shift"/>) for every comparison.</summary>
+        public decimal? Center => center + Shift;
+        /// <summary>Offset of the tile's drawing against the tile above, measured on rows both read (GEO-INT review M1/R-D).</summary>
+        public decimal Shift { get; set; }
         public decimal Height { get; } = height;
         public bool Keep { get; set; } = true;
         public int Tile { get; set; } = tile;
@@ -208,6 +211,10 @@ internal static partial class ReceiptTranscription
             var bottom = (tiles[index].Band.Top + tiles[index].Band.Height) / height;
             return (Top: top, Bottom: bottom, Middle: (top + bottom) / 2);
         }).ToArray();
+
+        for (var cut = 0; cut < cuts.Length; cut++)
+            if (Register(entries[cut], entries[cut + 1], cuts[cut].Top, cuts[cut].Bottom) is { } offset)
+                foreach (var entry in entries[cut + 1]) entry.Shift = offset;
 
         var incomplete = tiles.Any(tile => tile.Layout.Incomplete);
         for (var index = 0; index < entries.Count; index++)
@@ -277,6 +284,8 @@ internal static partial class ReceiptTranscription
                 incomplete |= ResolveDiscordant(a, b);
             }
 
+            incomplete |= RepeatedRowsUnpaired(upper, lower);
+
             // A read the cut drops that no kept read of the other tile can stand for (none at the same place, none with the same
             // text among those its box overlaps) is the only evidence of its row: kept, flagged. Misaligned tiles shift a row
             // onto its neighbour's box without making it the same row (m7). Only a kept read stands for it: two reads of one row
@@ -293,6 +302,61 @@ internal static partial class ReceiptTranscription
         }
 
         return new AiReceiptLayout([.. entries.SelectMany(tile => tile.Where(entry => entry.Keep).Select(Finish))], incomplete, tiles.Count);
+    }
+
+    /// <summary>
+    /// The offset of the lower tile's drawing against the upper tile's (added to the lower tile's centres), or null. A model draws
+    /// all the boxes of a call shifted alike, and two calls can differ by more than half a short box: rows then pair with their
+    /// neighbours. Anchors are the texts read exactly once by each tile in the overlap, in one column, at most two box heights
+    /// apart (their identity does not depend on the offset); at least three anchors agreeing within a quarter of the smallest
+    /// anchor height give the offset (their median). Otherwise the tiles are compared as drawn.
+    /// </summary>
+    private static decimal? Register(List<Entry> upperTile, List<Entry> lowerTile, decimal top, decimal bottom)
+    {
+        if (bottom <= top) return null;
+        var upper = InBand(upperTile, top, bottom);
+        var lower = InBand(lowerTile, top, bottom);
+        var offsets = new List<(decimal Offset, decimal Height)>();
+        foreach (var group in upper.GroupBy(entry => Normalize(entry.Line.Text), StringComparer.Ordinal))
+        {
+            if (group.Count() != 1) continue;
+            var others = lower.Where(entry => Normalize(entry.Line.Text) == group.Key).ToArray();
+            if (others.Length != 1) continue;
+            var (a, b) = (group.Single(), others[0]);
+            if (!SharedColumn(a, b) || a.Line.Bbox is null || b.Line.Bbox is null) continue;
+            var offset = a.Center!.Value - b.Center!.Value;
+            if (Math.Abs(offset) > 2 * Math.Max(a.Height, b.Height)) continue;
+            offsets.Add((offset, Math.Min(a.Height, b.Height)));
+        }
+        if (offsets.Count < 3) return null;
+        var sorted = offsets.Select(item => item.Offset).Order().ToArray();
+        if (sorted[^1] - sorted[0] > offsets.Min(item => item.Height) / 4) return null;
+        var median = sorted[sorted.Length / 2];
+        return median == 0 ? null : median;
+    }
+
+    /// <summary>
+    /// GEO-INT review R-D: identical printed rows (the same article bought several times) read by both tiles in their overlap.
+    /// With a tile drawn shifted as a whole, a read of one row lands on its identical neighbour's place and the cut keeps or drops
+    /// the wrong copies: a row counted twice or lost, with nothing to tell. True (the layout is incomplete) when a text read at
+    /// least twice by one tile in the overlap is read a different number of times by the other, or its reads do not pair one to
+    /// one at the same place.
+    /// </summary>
+    private static bool RepeatedRowsUnpaired(Entry[] upper, Entry[] lower)
+    {
+        foreach (var text in upper.Concat(lower).Select(entry => Normalize(entry.Line.Text)).Distinct(StringComparer.Ordinal))
+        {
+            var a = upper.Where(entry => Normalize(entry.Line.Text) == text).ToList();
+            var b = lower.Where(entry => Normalize(entry.Line.Text) == text).ToList();
+            if (Math.Max(a.Count, b.Count) < 2) continue;
+            if (a.Count != b.Count) return true;
+            var pairs = (from x in a from y in b where SamePlace(x, y) orderby Math.Abs(x.Center!.Value - y.Center!.Value) select (x, y)).ToList();
+            var used = new HashSet<Entry>();
+            foreach (var (x, y) in pairs)
+                if (!used.Contains(x) && !used.Contains(y)) { used.Add(x); used.Add(y); }
+            if (used.Count != a.Count + b.Count) return true;
+        }
+        return false;
     }
 
     /// <summary>Two discordant reads of one physical row: exactly one survives and carries the other as a conflict. True when the layout must be incomplete.</summary>

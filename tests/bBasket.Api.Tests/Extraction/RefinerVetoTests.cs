@@ -145,6 +145,41 @@ public sealed class RefinerVetoTests
         Assert.Equal(0, ForeignVerified(result, rows.Count));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_row_cut_by_the_edge_and_read_by_another_column_is_an_unread_row_of_a_shifted_column(bool cutAtTop)
+    {
+        // Review 2026-12-10 (M2): 38 printed rows, the first (or the last) cut by the image edge and read by its description cell;
+        // every price cell drawn one pitch off, so the cut row's price lands on the next row and the cut row is left without one.
+        var rows = Uniform(38, firstCenter: cutAtTop ? 4 : 4 - 8);
+        var shift = cutAtTop ? 24 : -24;
+        var descriptions = rows.Select((row, index) => Cell($"DESC {index}", row.Center)).Where(line => line.Bbox!.Y >= 0 && line.Bbox.Y + line.Bbox.Height <= 1).ToArray();
+        var described = rows.Select((row, index) => index).Where(index => rows[index].Center - 9 >= 0 && rows[index].Center + 9 <= PageHeight).ToArray();
+        var priced = described.Where(index => rows[index].Center + shift - 8 >= 0 && rows[index].Center + shift + 8 <= PageHeight).ToArray();
+        var prices = priced.Select(index => new AiLayoutLine($"1,{index}0",
+            new AiBoundingBox(0.745m, (decimal)((rows[index].Center + shift - 8) / PageHeight), 0.11m, 16m / PageHeight), AiBoxQuality.Estimated)).ToArray();
+        var result = ReceiptBoxRefiner.Refine(Render(rows), new AiReceiptLayout([.. descriptions, .. prices], false));
+        Assert.Equal(0, ForeignVerified(result, described, priced));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Rows_tilted_up_and_down_on_one_image_are_measured_by_the_steepest(bool detected)
+    {
+        // Review 2026-12-10 (R-B), curled paper: rows 0-3 at +3°, 4-6 straight, 7-10 at -3°, each turned on its own centre. The
+        // median slope is ~0; the steepest row decides.
+        var rows = Uniform(11);
+        double AngleOf(int index) => index <= 3 ? 3 : index <= 6 ? 0 : -3;
+        var quality = detected ? AiBoxQuality.Detected : AiBoxQuality.Estimated;
+        var descriptions = rows.Select((row, index) => new AiLayoutLine($"DESC {index}", Enclosing(row.Center, 120, row.End, row.Height, AngleOf(index), row.Center), quality)).ToArray();
+        var amounts = rows.Select((row, index) => new AiLayoutLine($"1,{index}0", Enclosing(row.Center, 600, row.AmountEnd, row.Height, AngleOf(index), row.Center), quality)).ToArray();
+        var result = ReceiptBoxRefiner.Refine(RenderTurned(rows, AngleOf), new AiReceiptLayout([.. descriptions, .. amounts], false));
+        int[] all = [.. Enumerable.Range(0, rows.Count)];
+        Assert.Equal(0, ForeignVerified(result, all, all));
+    }
+
     [Fact]
     public void The_refiner_version_is_pinned()
         => Assert.Equal("refine-v2", ReceiptBoxRefiner.Version);
@@ -164,15 +199,37 @@ public sealed class RefinerVetoTests
 
     /// <summary>The axis-aligned box around the ink of a cell [left, right] of the row at <paramref name="center"/>, rotated like Render.</summary>
     private static AiBoundingBox Enclosing(double center, double left, double right, int height, double angle)
+        => Enclosing(center, left, right, height, angle, PageHeight / 2.0);
+
+    /// <summary>As above, turned around (page centre, <paramref name="pivot"/>).</summary>
+    private static AiBoundingBox Enclosing(double center, double left, double right, int height, double angle, double pivot)
     {
         var (sin, cos) = Math.SinCos(angle * Math.PI / 180);
         var corners = new[] { (left, center - height / 2.0), (right, center - height / 2.0), (left, center + height / 2.0), (right, center + height / 2.0) }
-            .Select(point => (X: Width / 2.0 + (point.Item1 - Width / 2.0) * cos - (point.Item2 - PageHeight / 2.0) * sin,
-                Y: PageHeight / 2.0 + (point.Item1 - Width / 2.0) * sin + (point.Item2 - PageHeight / 2.0) * cos)).ToArray();
+            .Select(point => (X: Width / 2.0 + (point.Item1 - Width / 2.0) * cos - (point.Item2 - pivot) * sin,
+                Y: pivot + (point.Item1 - Width / 2.0) * sin + (point.Item2 - pivot) * cos)).ToArray();
         var (x0, x1, y0, y1) = (corners.Min(p => p.X), corners.Max(p => p.X), corners.Min(p => p.Y), corners.Max(p => p.Y));
         return new AiBoundingBox(Round(x0 / Width), Round(y0 / PageHeight), Round((x1 - x0) / Width), Round((y1 - y0) / PageHeight));
 
         static decimal Round(double value) => Math.Round((decimal)value, 6);
+    }
+
+    /// <summary>
+    /// Amount lines Verified with the description of another printed row: the layout holds the descriptions of the printed rows
+    /// <paramref name="described"/>, then the amounts of the printed rows <paramref name="priced"/>, in order.
+    /// </summary>
+    private static int ForeignVerified(AiReceiptLayout result, int[] described, int[] priced)
+    {
+        var lines = ReceiptEvidence.Build(result)!.Fragments.Values.OrderBy(line => line.Order).ToArray();
+        var count = described.Length;
+        var wrong = 0;
+        for (var d = 0; d < count; d++)
+        {
+            var others = lines.Take(count).Where((_, i) => i != d).ToArray();
+            for (var a = 0; a < priced.Length; a++)
+                if (priced[a] != described[d] && ReceiptSpatialRules.Assess(lines[count + a], [lines[d]], others).Association == AiAmountAssociation.Verified) wrong++;
+        }
+        return wrong;
     }
 
     /// <summary>Amount lines (after <paramref name="count"/> descriptions) Verified with the description of another row.</summary>
@@ -187,6 +244,35 @@ public sealed class RefinerVetoTests
                 if (a != d && ReceiptSpatialRules.Assess(lines[count + a], [lines[d]], others).Association == AiAmountAssociation.Verified) wrong++;
         }
         return wrong;
+    }
+
+    /// <summary>As <see cref="IntegrityPage.Render"/>, every row turned by its own angle around (page centre, row centre).</summary>
+    private static byte[] RenderTurned(IReadOnlyList<IntegrityRow> rows, Func<int, double> angleOf)
+    {
+        using var bitmap = new SKBitmap(Width, PageHeight);
+        using (var canvas = new SKCanvas(bitmap))
+        using (var ink = new SKPaint { Color = new SKColor(30, 30, 30), IsAntialias = true })
+        {
+            canvas.Clear(SKColors.White);
+            for (var index = 0; index < rows.Count; index++)
+            {
+                var row = rows[index];
+                canvas.Save();
+                canvas.RotateDegrees((float)angleOf(index), Width / 2f, (float)row.Center);
+                var top = (float)(row.Center - row.Height / 2.0);
+                var stroke = 0;
+                for (var x = row.Start; x + 3 <= row.End; x += 7, stroke++)
+                {
+                    if (stroke % 6 == 5) { x += 6; continue; }
+                    var shortening = stroke % 4 == 1 ? 3 : stroke % 4 == 3 ? 1 : 0;
+                    canvas.DrawRect(x, top + shortening, 3, row.Height - shortening, ink);
+                }
+                for (var x = 600; x + 3 <= row.AmountEnd; x += 8) canvas.DrawRect(x, top, 3, row.Height, ink);
+                canvas.Restore();
+            }
+        }
+        using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 90);
+        return data.ToArray();
     }
 
     /// <summary>As <see cref="IntegrityPage.Render"/>, with the wood around the receipt above <paramref name="paperTop"/>.</summary>

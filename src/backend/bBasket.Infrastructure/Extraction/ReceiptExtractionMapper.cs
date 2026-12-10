@@ -574,8 +574,9 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     /// left without one too: Doubtful (identical rows matched one row off because the noise exceeds their pitch, or a row drawn
     /// far from its print).</item>
     /// <item>Registration: a segment read in one call is often drawn shifted as a whole against the other (the transcriber's
-    /// offset, larger than a short box). When at least three reads matched one to one without doubt and their vertical offsets
-    /// agree within a quarter of the smallest of their heights, the matching is repeated with the reads moved by the median
+    /// offset, larger than a short box). Anchors are the reads whose text is read once by each side, in one column, at most two
+    /// box heights apart: their identity does not depend on the offset (a repeated text never anchors). When at least three
+    /// anchors agree on the vertical offset within a quarter of the smallest of their heights, the matching is repeated with the reads moved by the median
     /// offset; identical rows stay one to one, so a register never fuses two printed rows.</item>
     /// </list>
     /// </summary>
@@ -585,10 +586,10 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         var offsets = new List<(decimal Offset, decimal Height)>();
         for (var index = 0; index < reads.Count; index++)
         {
-            if (first[index] is not { Prior: { } at, Doubtful: false }) continue;
-            var (prior, read) = Compared(priors[at], reads[index]);
-            if (prior is null || read is null) continue;
-            offsets.Add((prior.Y + prior.Height / 2 - (read.Y + read.Height / 2), Math.Min(prior.Height, read.Height)));
+            if (UniquePair(index) is not { } prior) continue;
+            var (left, right) = Compared(priors[prior], reads[index]);
+            if (left is null || right is null) continue;
+            offsets.Add((left.Y + left.Height / 2 - (right.Y + right.Height / 2), Math.Min(left.Height, right.Height)));
         }
         if (offsets.Count < 3 || first.All(match => match.Prior.HasValue && !match.Doubtful)) return first;
         var sorted = offsets.Select(item => item.Offset).Order().ToArray();
@@ -597,10 +598,27 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
         AiBoundingBox? Move(AiBoundingBox? box) => box is null ? null : box with { Y = box.Y + median };
         var moved = reads.Select(read => read with { Box = Move(read.Box), NormalizedBox = Move(read.NormalizedBox) }).ToArray();
         var second = MatchOnce(priors, moved);
-        // The register is kept only when it loses no match of the first pass (it only resolves what the offset left apart).
+        // The register is kept only when it loses no match of a unique text made by the first pass. Reads of a text repeated
+        // on a side (identical rows) may change partner: on position alone they were matched by proximity, possibly a row off.
         for (var index = 0; index < reads.Count; index++)
-            if (first[index] is { Prior: { } at, Doubtful: false } && second[index].Prior != at) return first;
+            if (first[index] is { Prior: { } at, Doubtful: false } && UniquePair(index) is not null && second[index].Prior != at) return first;
         return second;
+
+        // A text read once by this segment and once by the prior ones, the two boxes in one column and at most two box heights
+        // apart: the same printed row whatever the offset between the calls (an anchor of the register only, never a match).
+        int? UniquePair(int index)
+        {
+            var read = reads[index];
+            if (read.RawText is null || reads.Count(other => other.RawText == read.RawText) != 1) return null;
+            var same = Enumerable.Range(0, priors.Count).Where(at => priors[at].RawText == read.RawText).ToArray();
+            if (same.Length != 1) return null;
+            var (left, right) = Compared(priors[same[0]], read);
+            if (left is null || right is null || left.Height <= 0 || right.Height <= 0) return null;
+            var horizontal = Math.Min(left.X + left.Width, right.X + right.Width) - Math.Max(left.X, right.X);
+            if (horizontal < Math.Min(left.Width, right.Width) / 2) return null;
+            var distance = Math.Abs(left.Y + left.Height / 2 - (right.Y + right.Height / 2));
+            return distance <= 2 * Math.Max(left.Height, right.Height) ? same[0] : null;
+        }
     }
 
     /// <summary>The two boxes <see cref="Place"/> compares (exact ones of the normalized page, or the stored ones).</summary>

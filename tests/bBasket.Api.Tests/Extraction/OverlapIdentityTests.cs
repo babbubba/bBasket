@@ -147,7 +147,58 @@ public sealed class OverlapIdentityTests(IntegrityDatabase database)
             "Every printed row exactly once: " + show);
     }
 
+    [PostgresFact]
+    public async Task Identical_rows_of_the_shared_band_read_16_px_apart_are_registered_on_the_unique_rows()
+    {
+        // Review 2026-12-10 (M1): three identical printed rows between unique ones, 14 px cells, the two calls 16 px apart (more
+        // than half a box: no row matches on position alone). The unique rows give the offset; each row counts once.
+        string[] texts = ["C1 PANE 1,10", "BIRRA CHIARA 33CL 1,25", "BIRRA CHIARA 33CL 1,25", "BIRRA CHIARA 33CL 1,25", "C2 LATTE 1,29", "C3 UOVA 2,40"];
+        var centres = texts.Select((_, i) => 930.0 + 18 * i).ToArray();
+        var result = await MapAsync([.. texts.Select((t, i) => Row(t, centres[i] + 8, 14))], [.. texts.Select((t, i) => Row(t, centres[i] - 8, 14))]);
+        Assert.True(result.Lines.Count == texts.Length && result.Complete, "Each printed row once, nothing to review: " + result);
+    }
+
+    [Theory]
+    [InlineData(12)]
+    [InlineData(16)]
+    [InlineData(-24)]
+    public void Tile_merge_of_identical_rows_with_a_tile_shifted_as_a_whole_is_never_silent(int shift)
+    {
+        // Review 2026-12-10 (R-D), E5 between tiles: six identical printed rows 24 px apart across the overlap 720..840; the lower
+        // tile draws every box `shift` px off. A copy counted twice or lost must leave the layout incomplete.
+        var upperBand = new TranscriptionBand(0, 840);
+        var lowerBand = new TranscriptionBand(720, 800);
+        double[] centres = [708, 732, 756, 780, 804, 828];
+        var merged = ReceiptTranscription.Merge(
+        [
+            new TileLayout(upperBand, new AiReceiptLayout([.. centres.Select(c => At("ACQUA 0,50", c, 24, upperBand))], false)),
+            new TileLayout(lowerBand, new AiReceiptLayout([.. centres.Where(c => c + shift - 12 >= 720).Select(c => At("ACQUA 0,50", c + shift, 24, lowerBand))], false))
+        ], 1520);
+        Assert.True(merged.Lines.Count == centres.Length || merged.Incomplete,
+            $"Six printed rows, {merged.Lines.Count} kept: a copy counted twice or lost is never silent.");
+    }
+
+    [Fact]
+    public void Tile_merge_does_not_take_a_cell_of_another_column_for_the_same_read()
+    {
+        // B3: on a tilted page the amount cell of one row sits level with the description of the next. The upper tile read the
+        // amount only, the lower tile the description only, both near the cut: two printed rows, both kept.
+        var upperBand = new TranscriptionBand(0, 840);
+        var lowerBand = new TranscriptionBand(720, 800);
+        var merged = ReceiptTranscription.Merge(
+        [
+            new TileLayout(upperBand, new AiReceiptLayout([Cell("4,65", 760, 19, 0.78m, 0.05m, upperBand)], false)),
+            new TileLayout(lowerBand, new AiReceiptLayout([Cell("A11 SPAGHETTI N.5 500G", 762, 27, 0.13m, 0.24m, lowerBand)], false))
+        ], 1520);
+        var texts = merged.Lines.Select(line => line.Text).ToArray();
+        Assert.True(texts.Contains("4,65") && texts.Contains("A11 SPAGHETTI N.5 500G") && merged.Lines.Count == 2,
+            "Two printed rows in two columns, both kept: " + string.Join(" | ", texts));
+    }
+
     // ---- helpers ----
+
+    private static AiLayoutLine Cell(string text, double centre, double height, decimal x, decimal width, TranscriptionBand band)
+        => new(text, new AiBoundingBox(x, Round((centre - height / 2 - band.Top) / band.Height), width, Round(height / band.Height)), AiBoxQuality.Estimated);
 
     private sealed record Read(string Text, double Centre, double Height, AiBoxQuality Quality);
 

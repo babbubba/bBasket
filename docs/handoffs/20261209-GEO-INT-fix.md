@@ -121,3 +121,17 @@ Non eseguiti:
   - test registrati;
   - handoff persistito;
   - TASKBOARD e LATEST non toccati: li aggiorna il coordinatore.
+
+## Correzioni della review 2026-12-10 (checkpoint interrotto per limite d'uso)
+- Fatto, verificato solo con i filtri mirati (157 superati, 2 falliti) prima dell'ultima modifica:
+  - M1: registrazione dell'offset nel mapper da ancore a testo univoco;
+  - M2: la riga tagliata dal bordo vale come delimitazione solo se nessuna colonna la legge;
+  - R-B: deriva come massimo fra la pendenza mediana e la seconda riga più ripida, sulla sua larghezza d'inchiostro;
+  - R-D: nel merge, righe identiche non appaiate o in numero diverso rendono il layout incompleto;
+  - B3: test permanente per `SharedColumn`;
+  - nuovi test permanenti M1, M2, R-B, R-D e casi `L-H2/L-H0/TL-H0-jit8-a2.5`.
+- Resta da fare:
+  - compilare e verificare la registrazione dell'offset fra tile nel merge (`Register`/`Entry.Shift`, non ancora compilata). Serve a chiudere la perdita silenziosa di `L-H0-jit8-a2.5` e `TL-H0-jit8-a2.5`, che fallisce anche su dev;
+  - confermare che i test nuovi falliscano su origin/dev;
+  - misura combinata estesa contro `matrix-dev.tsv` (scratch: 125 casi × 2 spazi già misurati su origin/dev fc74672);
+  - build `-warnaserror`, suite completa con PostgreSQL, aggiornamento delle tabelle di questo handoff.

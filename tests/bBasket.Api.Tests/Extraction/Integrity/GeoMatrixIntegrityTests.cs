@@ -50,6 +50,10 @@ public sealed class GeoMatrixIntegrityTests(IntegrityDatabase database)
         ["L-H0-jit5-a2.5"] = new(40, Long(2.5), "H0", Jitter: 5),
         ["L-H0-jit5-a-3"] = new(40, Long(-3), "H0", Jitter: 5),
         ["TL-H0-jit3-a2.5"] = new(40, LongTouch(2.5), "H0", Jitter: 3),
+        // Review 2026-12-10 (M1): 16 px between the calls, more than half of a cell box.
+        ["L-H2-jit8-a2.5"] = new(40, Long(2.5), "H2", Jitter: 8),
+        ["L-H0-jit8-a2.5"] = new(40, Long(2.5), "H0", Jitter: 8),
+        ["TL-H0-jit8-a2.5"] = new(40, LongTouch(2.5), "H0", Jitter: 8),
         ["TL-H0-jit3-a-3"] = new(40, LongTouch(-3), "H0", Jitter: 3),
         ["TL-H2-NEIGH-a-3"] = new(40, LongTouch(-3), "H2", OracleQuirk.NeighbourAmount),
     };
@@ -118,6 +122,9 @@ public sealed class GeoMatrixIntegrityTests(IntegrityDatabase database)
     [InlineData("L-H0-jit3-a-3", GeoSpace.Derivative, Derivative)]
     [InlineData("L-H0-jit5-a2.5", GeoSpace.Derivative, Derivative)]
     [InlineData("L-H0-jit5-a-3", GeoSpace.Derivative, Derivative)]
+    [InlineData("L-H2-jit8-a2.5", GeoSpace.Derivative, Derivative)]
+    [InlineData("L-H0-jit8-a2.5", GeoSpace.Derivative, Derivative)]
+    [InlineData("TL-H0-jit8-a2.5", GeoSpace.Auto, Derivative)]
     public async Task Overlap_row_read_by_two_segments_is_counted_once(string name, GeoSpace space, string read)
     {
         var outcome = await RunAsync(name, space, read);

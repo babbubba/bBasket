@@ -31,13 +31,13 @@ public static class RefinerVetoReasons
 /// "precision AND row identity proven"; the refiner's band matching proves only the precision. A group whose ink matched stays
 /// Refined only when, on the image it was read on:
 /// <list type="number">
-/// <item>Tilt: the page slope measured by <see cref="ReceiptRowDetector"/> makes a row drift by at most a quarter of the row
-/// pitch across the image width (two columns refined independently cannot then sit on neighbouring rows: R1/S1).</item>
+/// <item>Tilt: the page slope, or the slope of the steep rows (curled paper), measured by <see cref="ReceiptRowDetector"/>,
+/// makes a row drift by at most a quarter of the row pitch across the image width (two columns refined independently cannot then sit on neighbouring rows: R1/S1).</item>
 /// <item>Multi-row group, delimitation (R3, S2): at each end of its rows there is blank paper for more than 1.5 pitches, the edge
 /// of the image with no ink cut by it, or a printed row occupied by a line that is not an estimate (a Detected box, or a group
 /// that stays Refined) in an overlapping column. An unoccupied ink row next to the group means it may sit one row off.</item>
 /// <item>Single-row box, sequence (R3, S3): walking the printed rows of its column outward until blank paper, the image edge or
-/// a row the edge cuts, every row met is read by some other layout line (its box centre within half a pitch, overlapping
+/// a row the edge cuts and no line reads, every row met is read by some other layout line (its box centre within half a pitch, overlapping
 /// column). One unread full row invalidates the box.</item>
 /// <item>Contested (S2): no two refined boxes of overlapping columns on one printed row.</item>
 /// </list>
@@ -78,7 +78,7 @@ internal static class RefinerVetoRule
         foreach (var candidate in candidates)
             for (var index = candidate.Start; index < candidate.Start + candidate.Count; index++) owner[index] = candidate;
         var valid = new HashSet<Candidate>();
-        var drift = Math.Abs(Math.Tan(model.AngleDegrees * Math.PI / 180)) * width;
+        var drift = Drift(model, width);
         foreach (var candidate in candidates)
         {
             var pitch = PitchOf(candidate);
@@ -165,6 +165,20 @@ internal static class RefinerVetoRule
         // A printed row the image edge cuts (touching the first or last two pixel rows).
         bool Cut(Row row) => row.Top <= 2 || row.Bottom >= height - 2;
 
+        // A line other than the candidate's own, in any column, whose box centre lies on the visible part of the cut row (a read of
+        // a row the edge cuts is drawn on what the image shows of it).
+        bool ReadAnywhere(Candidate candidate, Row row)
+        {
+            for (var index = 0; index < original.Count; index++)
+            {
+                if (index >= candidate.Start && index < candidate.Start + candidate.Count) continue;
+                if (CurrentBox(index) is not { Width: > 0, Height: > 0 } box) continue;
+                var center = CenterOf(box);
+                if (center >= row.Top - 1 && center <= row.Bottom + 1) return true;
+            }
+            return false;
+        }
+
         // Ink cut by the image edge in the column (a printed row the image does not show whole).
         bool CutAtEdge((double Left, double Right) column, bool top)
         {
@@ -195,9 +209,10 @@ internal static class RefinerVetoRule
                     if (blank > BlankPitch * pitch) { delimited = true; break; }
                     if (!Claimed(candidate, row.Center, column, pitch, strict: multi))
                     {
-                        // A single box's run that ends on a row cut by the image edge is delimited by the edge: no full row of
-                        // the run is left unread, so the run cannot have slid onto it without leaving its other end unread.
-                        if (!multi && Cut(row)) { delimited = true; break; }
+                        // A single box's run that ends on a row cut by the image edge, read by no line of any column, is
+                        // delimited by the edge (the neighbouring tile or segment reads that row whole). A cut row another column
+                        // reads was read: this column left it uncovered, possibly one row off (GEO-INT review M2).
+                        if (!multi && Cut(row) && !ReadAnywhere(candidate, row)) { delimited = true; break; }
                         return multi ? RefinerVetoReasons.Undelimited : RefinerVetoReasons.UnreadRow;
                     }
                     if (multi) { delimited = true; break; }
@@ -229,8 +244,23 @@ internal static class RefinerVetoRule
     public static double? TiltDrift(PrintedRowModel model, int width)
     {
         if (model.Rows.Count == 0 || model.Pitch <= 0) return null;
-        var drift = Math.Abs(Math.Tan(model.AngleDegrees * Math.PI / 180)) * width;
+        var drift = Drift(model, width);
         return drift > MaxDriftPitch * model.Pitch ? drift : null;
+    }
+
+    /// <summary>
+    /// The drift that decides the tilt: the larger of the page slope (median row angle) across the image width and the drift of
+    /// the steep rows across their own ink width, taken at the second steepest row (GEO-INT review R-B). On curled paper or a fan
+    /// of perspective the slopes of the top and the bottom cancel out in the median while each of those rows drifts; a single
+    /// steep row is not enough, because the local angle of one row is pulled by any ink next to it (a stamp, a logo).
+    /// </summary>
+    private static double Drift(PrintedRowModel model, int width)
+    {
+        if (model.Rows.Count == 0) return 0;
+        var page = Math.Abs(Math.Tan(model.AngleDegrees * Math.PI / 180)) * width;
+        var rows = model.Rows.Select(row => Math.Abs(Math.Tan(row.AngleDegrees * Math.PI / 180)) * Math.Max(0, row.Right - row.Left))
+            .OrderDescending().ToArray();
+        return Math.Max(page, rows.Length >= 2 ? rows[1] : 0);
     }
 
     /// <summary>More than one printed row (lines with the same refined box are pieces of one row).</summary>
