@@ -5,6 +5,7 @@
 - **Piano:** [GEO-INT-PLAN](../execution/GEO-INT-PLAN.md). Il WIP G1/G2 non va completato (reintroduce B4 e S4): serve la conferma del committente (Q1). Nessun branch va cancellato.
 - **Demo:** non aggiornata. Attende la copia del backup cifrato fuori da bStation e la passphrase salvata dal committente; la copia del 2026-12-08 risulta ancora attuale (stessi conteggi di riga). Nella demo: 0 prezzi condivisi, opt-in prezzi attivo.
 - **Vietato senza autorizzazione:** release, `main`, chiamate AI a pagamento.
+- **Epic OR (aggiornamento 2026-12-10, esecuzione pianificata):** integrata in `dev` la chiusura di OR05 (branch `docs/or05-close`, verifica in browser su API simulata di ricerca, filtri, prezzi, selezione e salvataggio dei modelli; [handoff](20261208-OR05-catalog-browser.md); nessuna modifica al codice). OR01–OR07, OR09, OR10, OR12 DONE; OR11 in REVIEW (accettazione del committente). **OR08 e i gate OR-G2/G3/G4 restano BLOCKED**: lo smoke live richiede una chiave OpenRouter dedicata con limite e un'autorizzazione scritta di spesa (modelli, MaxCalls, MaxSpendUsd) — [handoff OR08](20261202-OR08-liveprep.md). Nessun altro task OR eseguibile senza quell'autorizzazione.
 
 ---
 
