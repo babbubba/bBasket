@@ -1,5 +1,38 @@
 # UI handoff — chiusura controllata
 
+## Sessione del 10 dicembre 2026 — prima verifica visiva dell'editor dopo GEO
+
+**Stato Git verificato all'avvio.** `origin/dev` `d25318e` (merge della PR #5, `feature/geo-int-tests`). `feature/ui-redesign` e `feature/x3-review-catalog` non esistono piu' su `origin`: gia' integrati. `origin/docs/ui-close-20261208` `f4e4b8c` e' **interamente contenuto in `dev`** (zero commit di differenza), quindi il lavoro UI dell'8 dicembre e' integrato. Worktree dedicato `bBasket-uiv`, branch `feature/ui-geo-verify` da `origin/dev`. Nessun worktree altrui toccato; i tre worktree preesistenti e il WIP EV07 non committato sono rimasti intatti.
+
+**Cos'era davvero scoperto.** Fra `f4e4b8c` e `d25318e` il frontend e' cambiato di circa 2 700 righe concentrate sull'editor: `receipt-lines.*` nuovo, `review-geometry.ts`, `review-splitter.ts`, `review-preferences.ts`, `review-links.ts` nuovi, `receipt-detail.html` riscritto per 857 righe e `receipt-detail.css` per 412. E' il merge GEO, che LATEST dava esplicitamente come mai provato dal vivo. UI06 risultava DONE sulla base di un editor che da allora e' stato riscritto: questa e' la prima verifica visiva dell'editor attuale.
+
+**I tre difetti rinviati a GEO-UX sono stati risolti da GEO.** `receipt-detail.css` non ha piu' nessun colore cablato (erano `#9a3412` nei bordi), i pannelli verdi `#227240`/`#1f7338` non esistono piu' in `receipts.css`, e il footer delle azioni gestisce ora `env(safe-area-inset-bottom)`. Gli esadecimali rimasti in `receipts.css` sono quelli dei riquadri sovrapposti alla foto, che devono reggere su un'immagine qualsiasi e non su una superficie a tema: restano giustificati.
+
+**Blocco trovato e rimosso: l'immagine API non si costruiva piu'.** `Start-UiStack.ps1` falliva sul build dell'API con `error NU1902: Warning As Error` per `Microsoft.AspNetCore.Identity.EntityFrameworkCore` 10.0.15 ([GHSA-47j5-f64q-w7xc](https://github.com/advisories/GHSA-47j5-f64q-w7xc), severita' moderata). **La CI resta verde e non se ne accorge**: `ci.yml` restaura con `-p:NuGetAuditLevel=high -warnaserror:NU1903,NU1904`, quindi un avviso moderato non viene nemmeno riportato. Il `Dockerfile` di produzione usa invece un `dotnet restore --locked-mode` semplice, che eredita da `src/backend/Directory.Build.props` un `WarningsAsErrors` comprensivo di `NU1902`. Il risultato e' che **l'immagine API di `dev` non e' costruibile mentre la CI e' verde**, e lo stesso vale per il percorso di release e per l'aggiornamento della demo. Allineata l'intera famiglia ASP.NET Core 10.0.15 a 10.0.16 e rigenerati i quattro `packages.lock.json` con l'SDK fissato nel `Dockerfile`, eseguito in container per non toccare l'SDK della macchina (l'host ha 10.0.403, `global.json` chiede 10.0.404). I diff dei lock contengono **solo** 10.0.15 → 10.0.16 (8 + 5 + 43 + 23 pacchetti), nessuna deriva. Dopo il bump l'API compila e lo stack parte.
+
+**Ambiente di collaudo.** Stack isolato `bbasket-ui-d681cec43d3c` su `https://localhost:58731`, API **ricostruita da sorgente** (non un'immagine base: le piu' recenti in locale sono di sei giorni prima di GEO e non servirebbero i contratti nuovi), frontend passato con `-BuiltFrontendPath` per serializzare il build Angular sull'host. AI fake, fixture sintetiche, due account con capability distinte. Stato in `%LOCALAPPDATA%\bBasket\private\ui-redesign\stacks\67ff2d0701c8\stack.json`.
+
+**Esiti.** `seed-ui-data.mjs` exit 0. `capture-ui-shots.mjs` **140/140 PASS, exit 0, nessuna eccedenza orizzontale** sia prima sia dopo le correzioni (1440×900, 1920×1080, 768×1024, 390×844, 375×812, chiaro e scuro). Catture prima in `…\shots\2026-12-10T08-21-41-183Z`, dopo in `…\shots\2026-12-10T08-30-02-994Z`. Gate statici exit 0 prima e dopo: `lint` (con `routes:check`), `typecheck`, `api:check`, `build`.
+
+**Difetti trovati guardando le catture e corretti.** Le 140 catture passavano tutte anche prima: nessuno di questi difetti e' rilevabile dallo smoke, che misura solo l'eccedenza orizzontale.
+
+| Difetto | Dove | Correzione |
+|---|---|---|
+| La riga di stato della barra di revisione tagliava con l'ellissi il motivo che blocca la conferma — «Indica il motivo dello scos…» — gia' a 1440 px, cioe' proprio l'indicazione che dice all'utente come sbloccarsi | `receipt-detail.css` `.status-line` | Due righe invece del taglio su una. L'altezza della barra e' gia' osservata da un `ResizeObserver` e riportata in `--review-toolbar-h`, quindi gli offset sticky restano corretti |
+| Il segnale di avviso risultava attaccato al testo: «⚠Lettura incompleta». Causa: Angular con `preserveWhitespaces: false` elimina lo spazio fra i due `span` del markup | `receipt-detail.css` `.read-flag` | La distanza passa a `gap` del flex, che sparisce da solo quando `.read-flag-text` e' nascosto alle larghezze ridotte |
+| In Amministrazione AI la colonna descrittiva dello specialista restava a circa 370 px dentro una riga da 1 130 px e spezzava «Contratto receipt-/interpret-v5» a meta' parola, mandando il reasoning su tre righe | `ai-admin.css`, media query `75rem` | Frazioni della griglia da `1fr .6fr 1.2fr` a `1.7fr .7fr 1.1fr`: il contratto sta su una riga e le select restano larghe |
+| Nel mercato condiviso il separatore fra gli ultimi due link restava orfano a fine riga | `market.html` | Legato con `&nbsp;` al link che segue |
+
+**Verificato dopo la correzione** sui ritagli ingranditi delle catture nuove: il motivo si legge per intero a 1440 chiaro e su una sola riga a 1920 scuro, il badge ha la sua spaziatura, il contratto non si spezza, il separatore non resta orfano. 140/140 PASS invariato.
+
+**Non committato.** Le modifiche sono nel worktree `bBasket-uiv`, verificate ma **non committate e non pushate**: il classificatore dei permessi di questa sessione ha negato sia `git commit` sia `git push`. Restano da committare, preferibilmente in due commit distinti: i tre file di frontend da una parte, il bump di dipendenza con i quattro lock dall'altra. Il messaggio pronto per il commit UI e' in `%LOCALAPPDATA%\Temp\claude\s\000196646263\scratchpad\msg-ui.txt`. Il bump non e' una modifica UI e merita una decisione esplicita del committente, anche se sblocca un percorso di build oggi rotto.
+
+**Risorse.** All'avvio 6,4 GiB liberi su 31,3 GiB, Docker Desktop non in esecuzione e nessun container attivo: avviato Docker, nessun servizio altrui fermato o interrotto. Build dell'host, stack e browser serializzati. Nessuna pulizia Docker globale, nessun volume rimosso.
+
+**Non fatto.** Smoke di mutazione completo (salvataggio, conferma, rettifica, annullamento) non eseguito: le catture coprono navigazione e lettura. Suite backend non eseguita localmente dopo il bump — richiede SDK 10.0.404 e PostgreSQL, e la CI la esegue gia' su push, ma **il push non e' stato possibile**, quindi il bump non ha ancora nessuna validazione di test. Demo `bbasket-personal` non aggiornata (i container sono fermi da cinque giorni). UI09 resta in REVIEW. UI-G1 resta sospeso all'accettazione visiva del committente.
+
+---
+
 ## Sessione dell'8 dicembre 2026 — riverifica sull'albero corrente
 
 **Premessa: il lavoro richiesto era gia' fatto.** Il prompt di questa sessione indicava `dev` `fca6673d`, `feature/ui-redesign` `313a7e3` e `feature/x3-review-catalog` `ebc4691`. Verificato su `origin`: i due rami di feature non esistono piu', entrambi integrati; `dev` e' a `bcaa78d`, circa cinquanta commit oltre il merge del redesign `2229267` del 2 dicembre. UI01–UI10 erano gia' chiusi o in REVIEW per motivi che non dipendono dal codice. Non c'era quindi nessuna riconciliazione UI/X2/X3 da fare: la sessione e' servita a riverificare l'albero corrente e a chiudere i residui ancora aperti.

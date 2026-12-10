@@ -1,6 +1,6 @@
 # UI taskboard — indipendente dal parser
 
-Owner unico coordinatore UI. Aggiornato l'8 dicembre 2026. X2 e X3 sono gia' integrati in `dev` (`cb3b652`); il redesign e' integrato dal merge `2229267` del 2 dicembre, e i rami `feature/ui-redesign` e `feature/x3-review-catalog` non esistono piu' su `origin`. [Evidenze e ripresa](UI-HANDOFF.md).
+Owner unico coordinatore UI. Aggiornato il 10 dicembre 2026 su `origin/dev` `d25318e`. X2 e X3 sono gia' integrati in `dev` (`cb3b652`); il redesign e' integrato dal merge `2229267` del 2 dicembre, e i rami `feature/ui-redesign` e `feature/x3-review-catalog` non esistono piu' su `origin`. Anche il ramo di chiusura UI dell'8 dicembre (`docs/ui-close-20261208`) e' interamente contenuto in `dev`. [Evidenze e ripresa](UI-HANDOFF.md).
 
 | ID | Stato | Note |
 |---|---|---|
@@ -9,15 +9,34 @@ Owner unico coordinatore UI. Aggiornato l'8 dicembre 2026. X2 e X3 sono gia' int
 | UI03 | DONE | Shell desktop/tablet/mobile, sidebar, bottom nav, Account e tema verificati in browser. |
 | UI04 | DONE | Componenti `shared/ui` adottati nelle schermate catturate. |
 | UI05 | DONE | Panoramica, scontrini e acquisizione verificate in browser. |
-| UI06 | DONE | Editor riconciliato con la semantica X3. Split view, quadratura sticky, quattro schede, foto mobile e azioni verificate a 1440/1920/768/390/375 in chiaro e scuro. |
+| UI06 | DONE | Editor riconciliato con la semantica X3. Split view, quadratura sticky, quattro schede, foto mobile e azioni verificate a 1440/1920/768/390/375 in chiaro e scuro. **Riverificato il 10 dicembre sull'editor riscritto da GEO** (circa 2 700 righe arrivate dopo la verifica precedente, mai provate dal vivo): due difetti di leggibilita' corretti, vedi sotto. |
 | UI07 | DONE | Spesa, storico e mercato. Riverificati l'8 dicembre sull'albero corrente: i due ambiti di «Prezzi» erano fuori dallo smoke da settimane, vedi sotto. |
 | UI08 | DONE | Catalogo, proposte, nutrizione, curatela, admin AI, login e impostazioni catturate senza eccedenza orizzontale. |
 | UI09 | REVIEW | Fallback shell per le route client integrata (`ngsw-config.json`). Installazione PWA standalone e launcher Android non provati. |
 | UI10 | DONE | Smoke sintetico allineato: 140/140 catture PASS, exit 0, nessuna eccedenza orizzontale. |
-| UI-STACK | DONE | Stack isolato, seed, catture e stop verificati con bundle del ramo di integrazione e immagine API compatibile. |
+| UI-STACK | DONE | Stack isolato, seed, catture e stop verificati con bundle del ramo di integrazione e immagine API compatibile. Il 10 dicembre lo stack e' stato rifatto con **API ricostruita da sorgente**, dopo aver rimosso il blocco NU1902 descritto sotto. |
 | UI-G1 | PENDING | Accettazione visiva del committente; non altera G0–G6. |
 
-## Difetti trovati in browser e corretti in questa sessione
+## Blocco fuori perimetro UI trovato il 10 dicembre: immagine API non costruibile
+
+`Start-UiStack.ps1` non riusciva piu' a costruire l'API: `error NU1902: Warning As Error` su `Microsoft.AspNetCore.Identity.EntityFrameworkCore` 10.0.15 ([GHSA-47j5-f64q-w7xc](https://github.com/advisories/GHSA-47j5-f64q-w7xc), moderata). **La CI non lo vede**: `ci.yml` restaura con `-p:NuGetAuditLevel=high -warnaserror:NU1903,NU1904`, mentre il `Dockerfile` di produzione usa un `dotnet restore --locked-mode` semplice che eredita `WarningsAsErrors` con `NU1902` da `src/backend/Directory.Build.props`. Quindi **la CI e' verde ma l'immagine di `dev` non si costruisce**, e lo stesso vale per release e demo.
+
+Correzione applicata nel worktree: famiglia ASP.NET Core da 10.0.15 a 10.0.16 e quattro `packages.lock.json` rigenerati con l'SDK del `Dockerfile` in container (l'host ha 10.0.403, `global.json` chiede 10.0.404). I diff dei lock contengono solo 10.0.15 → 10.0.16. **Non committato e senza validazione di test**: va deciso dal committente e fatto passare dalla CI.
+
+## Difetti trovati e corretti il 10 dicembre 2026 (editor riscritto da GEO)
+
+Le 140 catture passavano tutte anche prima di queste correzioni: lo smoke misura solo l'eccedenza orizzontale, nessuno di questi difetti e' rilevabile senza guardare le immagini.
+
+| Difetto | Dove | Correzione |
+|---|---|---|
+| La riga di stato della barra di revisione tagliava con l'ellissi il motivo che blocca la conferma — «Indica il motivo dello scos…» — gia' a 1440 px, cioe' proprio l'indicazione che dice all'utente come sbloccarsi | `receipt-detail.css` `.status-line` | Due righe invece del taglio su una. L'altezza della barra e' gia' osservata da un `ResizeObserver` e scritta in `--review-toolbar-h`, quindi gli offset sticky restano corretti |
+| Segnale di avviso attaccato al testo: «⚠Lettura incompleta». Angular con `preserveWhitespaces: false` elimina lo spazio fra i due `span` | `receipt-detail.css` `.read-flag` | La distanza passa a `gap` del flex, che sparisce da solo quando `.read-flag-text` e' nascosto alle larghezze ridotte |
+| In Amministrazione AI la colonna descrittiva dello specialista restava a circa 370 px dentro una riga da 1 130 px: «Contratto receipt-/interpret-v5» spezzato a meta' parola e reasoning su tre righe | `ai-admin.css`, media query `75rem` | Frazioni della griglia da `1fr .6fr 1.2fr` a `1.7fr .7fr 1.1fr` |
+| Nel mercato condiviso il separatore fra gli ultimi due link restava orfano a fine riga | `market.html` | Legato con `&nbsp;` al link che segue |
+
+**Gia' risolti da GEO**, erano i tre rinviati dalla sessione dell'8 dicembre: niente piu' colori cablati in `receipt-detail.css`, niente piu' pannelli verdi in `receipts.css`, footer delle azioni con `env(safe-area-inset-bottom)`. Gli esadecimali rimasti in `receipts.css` sono quelli dei riquadri sovrapposti alla foto e restano giustificati: devono reggere su un'immagine qualsiasi, non su una superficie a tema.
+
+## Difetti trovati in browser e corretti nella sessione dell'8 dicembre
 
 | Difetto | Dove | Correzione |
 |---|---|---|

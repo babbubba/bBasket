@@ -63,6 +63,7 @@
   .specialist-info { grid-column: 1 / -1; }
 }
 @media (min-width: 75rem) {
-  .specialist { grid-template-columns: minmax(0, 1fr) minmax(0, .6fr) minmax(0, 1.2fr) max-content; }
+  /* La colonna descrittiva porta contratto, reasoning e budget: senza spazio spezzava i token a meta'. */
+  .specialist { grid-template-columns: minmax(0, 1.7fr) minmax(0, .7fr) minmax(0, 1.1fr) max-content; }
   .specialist-info { grid-column: auto; align-self: center; }
 }
