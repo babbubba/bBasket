@@ -24,6 +24,9 @@ services:
     command: [--migrate]
     environment:
       BBASKET_CONFIG_DIRECTORY: /run/secrets
+      # ADR-36 addendum (2026-12-09): shared prices only from owner-entered or attested amounts unless set to true. The same value
+      # goes to migrate (its price backfill re-evaluates every source) and api; set it here, never in ai.env.
+      PricePublication__TrustExtractedAmounts: ${BBASKET_PRICE_TRUST_EXTRACTED_AMOUNTS:-false}
     secrets:
       - source: migration_connection
         target: ConnectionStrings__Basket
@@ -48,6 +51,7 @@ services:
       Processing__Enabled: "true"
       # OpenRouter (cloud) is opt-in and needs its API key; local development leaves it off.
       Ai__OpenRouter__Enabled: ${BBASKET_OPENROUTER_ENABLED:-false}
+      PricePublication__TrustExtractedAmounts: ${BBASKET_PRICE_TRUST_EXTRACTED_AMOUNTS:-false}
     secrets:
       - source: runtime_connection
         target: ConnectionStrings__Basket

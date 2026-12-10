@@ -16,7 +16,9 @@ public sealed class PricePublicationPolicyTests
             ReceiptActive = true, RevisionCurrent = true, Reconciled = true, LineKind = PriceLineKind.Product,
             ProductId = Guid.NewGuid(), ProductVerified = true, StoreId = Guid.NewGuid(), StoreVerified = true,
             FormatId = Guid.NewGuid(), FormatVerified = true, Format = Grams400, Currency = "EUR",
-            Quantity = 1m, QuantityKnown = true, SaleUnit = "piece", PrintedUnitPrice = 3m, NetAmount = 3m, Authorized = true
+            Quantity = 1m, QuantityKnown = true, SaleUnit = "piece", PrintedUnitPrice = 3m, NetAmount = 3m, ShownAmount = 3m, Authorized = true,
+            // The eligibility-v2 table below runs with the deploy option on; the suspension (its default) has its own section.
+            ExtractedAmountsTrusted = true
         };
         return change is null ? facts : change(facts);
     }
@@ -225,7 +227,10 @@ public sealed class PricePublicationPolicyTests
             f => f with { LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.Unknown)] },
             f => f with { Format = new FormatFact(400m, "xyz", null, null, null, null) },
             f => f with { Format = new FormatFact(1000m, "g", null, null, 6, 400m) },
-            f => f with { Quantity = 0.000001m, NetAmount = 999_999_999m }, f => f with { Authorized = false }
+            f => f with { Quantity = 0.000001m, NetAmount = 999_999_999m }, f => f with { Authorized = false },
+            f => f with { ExtractedAmountsTrusted = false },
+            f => f with { ExtractedAmountsTrusted = false, LineDiscounts = [new LineDiscountFact(-0.5m, DiscountOrigin.General)] },
+            f => f with { ExtractedAmountsTrusted = false, OtherLineComponents = true }
         };
         var reasons = changes.Select(change => PricePublicationPolicy.Decide(Eligible(change)).Reason).Distinct().Order().ToArray();
 
@@ -236,6 +241,148 @@ public sealed class PricePublicationPolicyTests
         var constants = typeof(PricePublicationPolicy).GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
             .Where(field => field is { IsLiteral: true, FieldType.Name: nameof(String) }).Select(field => field.Name).Order().ToArray();
         Assert.Equal([nameof(PricePublicationPolicy.PolicyVersion), nameof(PricePublicationPolicy.RuleVersion)], constants);
+    }
+
+    // ---- ADR-36 addendum (2026-12-09): automatic publication suspended until R1, R2 and R3 are closed ----------------------
+
+    [Fact]
+    public void Facts_that_do_not_say_otherwise_never_trust_an_extracted_amount()
+    {
+        var facts = new PriceSourceFacts { ReceiptActive = true, RevisionCurrent = true, Reconciled = true, LineKind = PriceLineKind.Product };
+        Assert.False(facts.ExtractedAmountsTrusted);
+    }
+
+    [Theory]
+    [InlineData(LineAmountAssociation.Verified)]
+    [InlineData(LineAmountAssociation.NotAssessed)]
+    public void Suspended_extracted_and_history_amounts_stay_private_pending_review_without_a_price(LineAmountAssociation association)
+    {
+        var decision = PricePublicationPolicy.Decide(Eligible(f => f with { AmountAssociation = association, ExtractedAmountsTrusted = false }));
+        Assert.Equal((PriceSourceOutcome.PendingReview, PriceSourceReasons.AutomaticPublicationSuspended), (decision.Outcome, decision.Reason));
+        Assert.Null(decision.Price);
+        Assert.False(decision.IsPublished);
+        // Nothing is derived for a later grant either: the review comes before the authorization.
+        Assert.Equal(("PendingReview", "AutomaticPublicationSuspended"),
+            Pair(Eligible(f => f with { AmountAssociation = association, ExtractedAmountsTrusted = false, Authorized = false })));
+        Assert.Equal([PriceSourceAdvice.ReviewReceipt], PriceSourceAdvice.For(decision.Reason, new PriceSourceAdviceFacts(false, false, true, true)));
+    }
+
+    [Theory]
+    [InlineData(LineAmountAssociation.Manual)]
+    [InlineData(LineAmountAssociation.Attested)]
+    public void Suspended_mode_still_publishes_the_amounts_the_owner_entered_or_attested(LineAmountAssociation association)
+    {
+        var held = PricePublicationPolicy.Decide(Eligible(f => f with { AmountAssociation = association, ExtractedAmountsTrusted = false }));
+        var trusted = PricePublicationPolicy.Decide(Eligible(f => f with { AmountAssociation = association }));
+        Assert.Equal((PriceSourceOutcome.Published, "Eligible"), (held.Outcome, held.Reason));
+        Assert.Equal(trusted.Price!.NormalizedValue, held.Price!.NormalizedValue);
+    }
+
+    [Fact]
+    public void Suspended_mode_keeps_the_eligibility_v2_reasons_of_unverified_lines_and_the_earlier_gates()
+    {
+        foreach (var association in new[] { LineAmountAssociation.Unverified, LineAmountAssociation.Conflict, (LineAmountAssociation)99 })
+            Assert.Equal(("PendingReview", "AmountAssociationUnverified"),
+                Pair(Eligible(f => f with { AmountAssociation = association, ExtractedAmountsTrusted = false })));
+        Assert.Equal(("Ineligible", "ReceiptDiscrepancy"),
+            Pair(Eligible(f => f with { Reconciled = false, AmountAssociation = LineAmountAssociation.Verified, ExtractedAmountsTrusted = false })));
+        Assert.Equal(("PendingIdentity", "VerifiedIdentityRequired"),
+            Pair(Eligible(f => f with { ProductId = null, AmountAssociation = LineAmountAssociation.Verified, ExtractedAmountsTrusted = false })));
+        // An owner amount still goes through every later gate: the suspension never lifts one.
+        Assert.Equal(("PendingReview", "QuantityUncertain"),
+            Pair(Eligible(f => f with { QuantityKnown = false, AmountAssociation = LineAmountAssociation.Attested, ExtractedAmountsTrusted = false })));
+        Assert.Equal(("PendingAuthorization", "PriceOptInRequired"),
+            Pair(Eligible(f => f with { Authorized = false, AmountAssociation = LineAmountAssociation.Manual, ExtractedAmountsTrusted = false })));
+    }
+
+    [Theory]
+    [InlineData(LineAmountAssociation.Manual, DiscountOrigin.General)]
+    [InlineData(LineAmountAssociation.Attested, DiscountOrigin.General)]
+    [InlineData(LineAmountAssociation.Manual, DiscountOrigin.Personal)]
+    [InlineData(LineAmountAssociation.Verified, DiscountOrigin.Unknown)]
+    [InlineData(LineAmountAssociation.Unverified, DiscountOrigin.General)]
+    public void Suspended_mode_holds_every_line_whose_net_depends_on_a_line_discount(LineAmountAssociation association, DiscountOrigin origin)
+    {
+        // Review F2 (2026-12-09): the discount is extracted and nobody can enter or attest it, so the owner's word on the line amount
+        // does not cover the net. The price stays private (no value derived), with a reason the owner can read.
+        var discounted = (Func<PriceSourceFacts, PriceSourceFacts>)(f => f with
+        {
+            AmountAssociation = association, NetAmount = 1.20m, LineDiscounts = [new LineDiscountFact(-1.80m, origin)]
+        });
+        var held = PricePublicationPolicy.Decide(Eligible(f => discounted(f) with { ExtractedAmountsTrusted = false }));
+        Assert.Equal((PriceSourceOutcome.PendingReview, PriceSourceReasons.DiscountPublicationSuspended), (held.Outcome, held.Reason));
+        Assert.Null(held.Price);
+        Assert.Equal([PriceSourceAdvice.None], PriceSourceAdvice.For(held.Reason, new PriceSourceAdviceFacts(false, false, true, true)));
+        // Option on: exactly the eligibility-v2 decision, whatever it is for this discount.
+        Assert.NotEqual(PriceSourceReasons.DiscountPublicationSuspended, PricePublicationPolicy.Decide(Eligible(discounted)).Reason);
+    }
+
+    [Theory]
+    [InlineData(LineAmountAssociation.Manual, 1.20, true)]
+    [InlineData(LineAmountAssociation.Attested, 3.40, true)]
+    [InlineData(LineAmountAssociation.Manual, 1.20, false)]
+    [InlineData(LineAmountAssociation.Attested, 3.40, false)]
+    public void Suspended_mode_holds_a_line_whose_net_is_not_the_amount_the_owner_vouched_for(LineAmountAssociation association, double net,
+        bool otherComponent)
+    {
+        // Re-review N1 (2026-12-10): a rounding tied to the line (or any other reason the net is not the shown 3.00) must not reach
+        // the market as the owner's price, and not as a regular price either.
+        var facts = (Func<PriceSourceFacts, PriceSourceFacts>)(f => f with
+        {
+            AmountAssociation = association, NetAmount = (decimal)net, OtherLineComponents = otherComponent
+        });
+        var held = PricePublicationPolicy.Decide(Eligible(f => facts(f) with { ExtractedAmountsTrusted = false }));
+        Assert.Equal((PriceSourceOutcome.PendingReview, PriceSourceReasons.AdjustmentPublicationSuspended), (held.Outcome, held.Reason));
+        Assert.Null(held.Price);
+        Assert.Equal([PriceSourceAdvice.None], PriceSourceAdvice.For(held.Reason, new PriceSourceAdviceFacts(false, false, true, true)));
+        // Option on: eligibility-v2 unchanged (the net is published as before).
+        Assert.Equal(("Published", "Eligible"), Pair(Eligible(facts)));
+    }
+
+    [Fact]
+    public void Suspended_mode_holds_a_line_when_the_caller_does_not_say_which_amount_it_shows()
+    {
+        // Fail closed: a caller that forgets the shown amount never publishes in the suspended mode.
+        Assert.Equal(("PendingReview", "AdjustmentPublicationSuspended"), Pair(Eligible(f => f with
+        {
+            AmountAssociation = LineAmountAssociation.Manual, ShownAmount = null, ExtractedAmountsTrusted = false
+        })));
+    }
+
+    [Fact]
+    public void Suspended_mode_does_not_hold_an_owner_amount_for_a_document_discount_or_a_line_without_discounts()
+    {
+        Assert.Equal(("Published", "Eligible"),
+            Pair(Eligible(f => f with { AmountAssociation = LineAmountAssociation.Manual, ExtractedAmountsTrusted = false })));
+        // A document discount of unknown attribution keeps its eligibility-v2 reason: it is not a line discount.
+        Assert.Equal(PricePublicationPolicy.Decide(Eligible(f => f with { AmountAssociation = LineAmountAssociation.Manual, UnattributedDocumentDiscount = true })).Reason,
+            PricePublicationPolicy.Decide(Eligible(f => f with
+            {
+                AmountAssociation = LineAmountAssociation.Manual, UnattributedDocumentDiscount = true, ExtractedAmountsTrusted = false
+            })).Reason);
+    }
+
+    [Fact]
+    public void With_the_option_on_every_decision_is_exactly_the_eligibility_v2_one()
+    {
+        // Same facts, option on: the decision depends only on the eligibility-v2 rules (the table above), for every association.
+        foreach (var association in Enum.GetValues<LineAmountAssociation>())
+        foreach (var change in new Func<PriceSourceFacts, PriceSourceFacts>[]
+                 {
+                     f => f, f => f with { Authorized = false }, f => f with { ProductId = null }, f => f with { Reconciled = false },
+                     f => f with { NetAmount = null }, f => f with { QuantityKnown = false }
+                 })
+        {
+            var on = PricePublicationPolicy.Decide(Eligible(change) with { AmountAssociation = association });
+            // eligibility-v2: receipt state and identity first; then an Unverified/Conflict amount is held; otherwise the v1 rules.
+            var facts = Eligible(change);
+            var earlierGate = !facts.Reconciled || facts.ProductId is null;
+            var expected = earlierGate || PricePublicationPolicy.AmountTrusted(association)
+                ? PricePublicationPolicy.Decide(facts)
+                : new PriceSourceDecision(PriceSourceOutcome.PendingReview, PriceSourceReasons.AmountAssociationUnverified);
+            Assert.Equal((expected.Outcome, expected.Reason, expected.Price?.NormalizedValue), (on.Outcome, on.Reason, on.Price?.NormalizedValue));
+        }
+        Assert.Equal("price-norm-v1+eligibility-v2", PricePublicationPolicy.RuleVersion);
     }
 
     [Theory]

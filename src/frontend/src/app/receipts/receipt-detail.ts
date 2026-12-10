@@ -15,7 +15,7 @@ import { ApiClient, RequestFailed } from '../shared/api-client';
 import { explainProblem } from '../shared/problems';
 import { storeSection } from '../shared/receipt-link';
 import { LineEvidence, ReceiptEvidence, RelatedFragments } from './receipt-evidence';
-import { EditorLine, LineEdit, LineRelation, LineRow, LineState, ReceiptLines } from './receipt-lines';
+import { EditorLine, LineEdit, LineRelation, LineRow, LineState, ReceiptLines, sharedPriceToConfirm } from './receipt-lines';
 import { readLineLinks } from './review-links';
 import { readReviewPreferences, writeReviewPreferences } from './review-preferences';
 import { ReviewSplitter } from './review-splitter';
@@ -47,6 +47,8 @@ const issueFields: Record<string, string> = {
 const kinds = [ ['Product', 'Prodotto'], ['Service', 'Servizio'], ['Deposit', 'Deposito'],
   ['Return', 'Reso'], ['Unknown', 'Da classificare'] ] as const;
 const editableStatuses = new Set(['Draft', 'NeedsReview', 'Failed']);
+/** Bozze già confermate (o sostituite da una revisione successiva): l'importo si conferma solo da una rettifica. */
+const publishedStatuses = new Set(['Published', 'Superseded']);
 /**
  * Motivi di revisione scritti dal sistema (revisioni non economiche): il campo `reason` contiene altrimenti il testo scritto
  * dall'utente alla conferma, mostrato così com'è.
@@ -154,12 +156,17 @@ const anomalyReasons: Record<string, string> = {
 const anomalyStatusLabels: Record<string, string> = {
   Open: 'Da controllare', NeedsVerification: 'Da verificare', ResolvedManual: 'Risolta manualmente', ResolvedAuto: 'Risolta automaticamente',
 };
-/** Stati di `ReceiptLineView.amountAssociation` per cui l'importo della riga attende la parola del proprietario (ADR-36, D2). */
+/** Stati di `ReceiptLineView.amountAssociation` in cui il controllo di posizione segnala un problema dell'importo (ADR-36, D2). */
 const amountCheckStates: ReadonlySet<string> = new Set(['Unverified', 'Conflict']);
 const amountCheckHints: Readonly<Record<string, string>> = {
   Unverified: 'Sulla foto non è stato possibile verificare che questo importo sia stampato accanto alla voce.',
   Conflict: 'Sulla foto questo importo risulta stampato in una posizione che non corrisponde alla voce.',
 };
+/**
+ * Riga senza problemi segnalati, ma con la pubblicazione automatica dei prezzi sospesa dal server (addendum ADR-36 del
+ * 2026-12-09): l'importo letto diventa un prezzo condiviso solo dopo la conferma del proprietario, una riga alla volta.
+ */
+const amountSuspendedHint = 'La condivisione automatica dei prezzi è sospesa: questo importo entra nei prezzi osservati solo se lo confronti con la foto e lo confermi. Lo scontrino si conferma anche senza.';
 /** Testi propri della conferma dell'importo di una riga; gli altri codici vengono dal catalogo comune di `shared/problems`. */
 const attestationCodes: Readonly<Record<string, string>> = {
   not_found: 'La riga non esiste più in questa bozza. Ricarica lo scontrino.',
@@ -393,8 +400,11 @@ export class ReceiptDetail implements OnInit {
       return {
         key: line.key, position: positions.get(line.key) ?? 0, line, name: this.shownName(line), badge,
         ai: badge === nameSourceLabels['Ai'], flagged: this.isFlagged(line), state: this.lineState(line), printed: this.printed(line),
-        check: needsCheck ? { hint: this.amountCheckHint(line), amount: this.amount(line.source?.lineAmount, currency),
-          mode: !editable ? 'readonly' : !line.source?.lineAmount ? 'missing' : this.amountEdited(line) ? 'edited' : 'attest' } : null,
+        check: needsCheck ? { warn: this.amountSuspect(line),
+          title: this.amountSuspect(line) ? 'Importo da verificare' : sharedPriceToConfirm,
+          hint: this.amountCheckHint(line), amount: this.amount(line.source?.lineAmount, currency), shared: this.sharedPriceText(line, currency),
+          mode: !editable ? (publishedStatuses.has(this.draft()?.data.status ?? '') ? 'published' : 'readonly') : !line.source?.lineAmount ? 'missing' : this.amountEdited(line) ? 'edited' : 'attest' } : null,
+        adjustmentHeld: line.source?.sharedPriceHeldForAdjustment === true,
         anomalies: (this.lineAnomalies().get(line.key) ?? []).map(ref => ({ index: ref.index, text: this.anomalyDetail(ref.anomaly) })),
         notes: this.annotations().get(line.key) ?? [],
         relations: relations.get(line.key) ?? [],
@@ -627,12 +637,35 @@ export class ReceiptDetail implements OnInit {
     return anomaly.amountText ? `Importo stampato ${anomaly.amountText} · ${reason}` : reason;
   }
 
-  /** La riga attende la parola del proprietario sull'importo (stato letto dal server: mai dedotto dal client). */
+  /**
+   * La riga attende la parola del proprietario sull'importo prima di poter diventare un prezzo condiviso: lo decide il server
+   * (`amountAttestationAvailable`, secondo la modalità di pubblicazione del deploy), mai dedotto dal client.
+   */
   protected needsAmountCheck(line: EditorLine): boolean {
-    return amountCheckStates.has(line.source?.amountAssociation ?? '');
+    return line.source?.amountAttestationAvailable === true;
   }
 
-  protected amountCheckHint(line: EditorLine): string { return amountCheckHints[line.source?.amountAssociation ?? ''] ?? ''; }
+  /** Il controllo di posizione ha segnalato l'importo (non solo la sospensione): la riga è da controllare anche per lo scontrino. */
+  protected amountSuspect(line: EditorLine): boolean {
+    return this.needsAmountCheck(line) && amountCheckStates.has(line.source?.amountAssociation ?? '');
+  }
+
+  protected amountCheckHint(line: EditorLine): string {
+    return amountCheckHints[line.source?.amountAssociation ?? ''] ?? amountSuspendedHint;
+  }
+
+  /**
+   * Prezzo che la conferma renderebbe condiviso, con importo, quantità e unità scelti dal server (`sharedPrice`): il client li
+   * mostra soltanto. Senza quantità documentata il prezzo resta privato anche dopo la conferma.
+   */
+  protected sharedPriceText(line: EditorLine, currency?: string | null): string | null {
+    const shared = line.source?.sharedPrice;
+    if (!shared) return null;
+    const amount = this.amount(shared.amount, currency);
+    return shared.quantity
+      ? `Prezzo condiviso dopo la conferma: ${amount} per ${shared.quantity.replace('.', ',')} ${shared.saleUnit ?? ''}`.trim() + '. Controlla anche quantità e unità.'
+      : `Prezzo condiviso dopo la conferma: ${amount}, ma la quantità non è indicata: senza quantità il prezzo resta privato.`;
+  }
 
   protected isAmountAttested(line: EditorLine): boolean { return line.source?.amountAssociation === 'Attested'; }
 
@@ -859,10 +892,12 @@ export class ReceiptDetail implements OnInit {
     if (!source) return { symbol: '+', tone: 'warn', text: 'Nuova riga da salvare' };
     if (source.kind === 'Unknown') return { symbol: '?', tone: 'unknown', text: 'Tipo da classificare' };
     if (!source.lineAmount) return { symbol: '!', tone: 'warn', text: 'Importo mancante' };
-    if (this.needsAmountCheck(line)) return { symbol: '!', tone: 'warn', text: 'Importo da verificare' };
+    if (this.amountSuspect(line)) return { symbol: '!', tone: 'warn', text: 'Importo da verificare' };
     if (!(source.description || source.rawText)) return { symbol: '!', tone: 'warn', text: 'Descrizione mancante' };
     if (this.review()?.issues.some(issue => issue.entityId === source.lineVersionId)) return { symbol: '!', tone: 'warn', text: 'Riga da verificare' };
     if (this.isAmountAttested(line)) return { symbol: '✓', tone: 'ok', text: 'Importo confermato' };
+    // Sospensione della pubblicazione automatica: non è un problema della riga, quindi non la segnala fra quelle da controllare.
+    if (this.needsAmountCheck(line)) return { symbol: 'i', tone: 'info', text: sharedPriceToConfirm };
     return null;
   }
 
@@ -973,7 +1008,7 @@ export class ReceiptDetail implements OnInit {
   protected isFlagged(line: EditorLine): boolean {
     const source = line.source;
     return !source || source.kind === 'Unknown' || !source.lineAmount || !(source.description || source.rawText)
-      || this.needsAmountCheck(line) || !!this.review()?.issues.some(issue => issue.entityId === source.lineVersionId);
+      || this.amountSuspect(line) || !!this.review()?.issues.some(issue => issue.entityId === source.lineVersionId);
   }
 
   protected async save(): Promise<void> {

@@ -153,7 +153,7 @@ export const completeReceiptUpload = <ThrowOnError extends boolean = false>(opti
 export const readReceiptJob = <ThrowOnError extends boolean = false>(options: Options<ReadReceiptJobData, ThrowOnError>): RequestResult<ReadReceiptJobResponses, ReadReceiptJobErrors, ThrowOnError> => (options.client ?? client).get<ReadReceiptJobResponses, ReadReceiptJobErrors, ThrowOnError>({ url: '/api/v1/jobs/{id}', ...options });
 
 /**
- * Owner attestation that an Unverified or Conflict line shows its printed amount (ADR-36); the amount is not changed.
+ * Owner attestation that one line shows its printed amount (ADR-36): an Unverified or Conflict line, or a Verified or NotAssessed product line while the automatic price publication is suspended (amountAttestationAvailable). The amount is not changed.
  */
 export const attestReceiptLineAmount = <ThrowOnError extends boolean = false>(options: Options<AttestReceiptLineAmountData, ThrowOnError>): RequestResult<AttestReceiptLineAmountResponses, AttestReceiptLineAmountErrors, ThrowOnError> => (options.client ?? client).post<AttestReceiptLineAmountResponses, AttestReceiptLineAmountErrors, ThrowOnError>({ url: '/api/v1/receipts/{receiptId}/drafts/{draftId}/lines/{lineIdentityId}/amount-attestation', ...options });
 

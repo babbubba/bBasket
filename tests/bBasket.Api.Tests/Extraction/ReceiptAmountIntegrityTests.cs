@@ -381,7 +381,9 @@ public sealed class ReceiptAmountIntegrityTests
         ProductId = Guid.NewGuid(), ProductVerified = true, StoreId = Guid.NewGuid(), StoreVerified = true,
         FormatId = Guid.NewGuid(), FormatVerified = true, Format = new FormatFact(400m, "g", null, null, null, null), Currency = "EUR",
         Quantity = 1m, QuantityKnown = true, SaleUnit = "piece", PrintedUnitPrice = decimal.Parse(line.LineAmount!, CultureInfo.InvariantCulture),
-        NetAmount = decimal.Parse(line.LineAmount!, CultureInfo.InvariantCulture), Authorized = true, AmountAssociation = ReceiptExtractionMapper.AssociationOf(line.AmountAssociation, checkpoint.SpatialRule is not null)
+        NetAmount = decimal.Parse(line.LineAmount!, CultureInfo.InvariantCulture), Authorized = true, AmountAssociation = ReceiptExtractionMapper.AssociationOf(line.AmountAssociation, checkpoint.SpatialRule is not null),
+        // eligibility-v2 as such: the ADR-36 addendum suspension (deploy default) is covered by PricePublicationPolicyTests.
+        ExtractedAmountsTrusted = true
     });
 
     [Fact]

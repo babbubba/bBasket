@@ -395,12 +395,18 @@ public sealed class IdentityDatabase : WebApplicationFactory<Program>, IAsyncLif
             services.AddScoped<IProductModelRunner, FixtureProductRunner>();
             services.AddScoped<IMerchandiseModelRunner, FixtureMerchandiseRunner>();
             services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(AttestationLog);
+            // ADR-36 addendum (2026-12-09): the deploy option as a switch the price tests flip; on by default here so the
+            // eligibility-v2 tests run unchanged (regression), the suspension tests turn it off in a try/finally.
+            services.AddSingleton<Microsoft.Extensions.Options.IOptionsMonitor<bBasket.Api.Market.PricePublicationOptions>>(PricePublication);
             // G4c: scripted page geometry failures per derivative size, the real analyzer otherwise.
             services.AddSingleton<Imaging.GeometryFaults>();
             services.AddSingleton<bBasket.Infrastructure.Imaging.IReceiptGeometryAnalyzer>(provider => new Imaging.FaultyGeometryAnalyzer(
                 provider.GetRequiredService<Imaging.GeometryFaults>(), new bBasket.Infrastructure.Imaging.OpenCvReceiptGeometryAnalyzer(
                     provider.GetRequiredService<bBasket.Infrastructure.Imaging.ReceiptNormalizationOptions>())));
         });
+
+    /// <summary>PricePublication:TrustExtractedAmounts of the host under test (true unless a suspension test turns it off).</summary>
+    internal PricePublicationSwitch PricePublication { get; } = new();
 
     /// <summary>Captures the structured amount-attestation audit log events (ADR-36) of the host under test.</summary>
     internal AttestationLogCapture AttestationLog { get; } = new();

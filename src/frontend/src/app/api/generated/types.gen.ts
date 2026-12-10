@@ -1334,6 +1334,12 @@ export type ReceiptLineResolution = {
     identityHash?: null | string;
 };
 
+export type ReceiptLineSharedPriceView = {
+    amount: string;
+    quantity: null | string;
+    saleUnit: null | string;
+};
+
 export type ReceiptLineView = {
     lineIdentityId: string;
     lineVersionId: string;
@@ -1360,6 +1366,9 @@ export type ReceiptLineView = {
     proposalBundleId?: null | string;
     proposalStatus?: null | string;
     amountAssociation?: string;
+    amountAttestationAvailable?: boolean;
+    sharedPriceHeldForAdjustment?: boolean;
+    sharedPrice?: null | ReceiptLineSharedPriceView;
 };
 
 export type ReceiptListItem = {

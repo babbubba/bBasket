@@ -29,8 +29,39 @@ internal static class DiscountFacts
     {
         if (revisionIds.Length == 0) return Array.Empty<ReceiptEconomicComponent>().ToLookup(row => row.SnapshotId);
         var rows = await components.AsNoTracking().Where(row => receiptIds.Contains(row.ReceiptId) && revisionIds.Contains(row.SnapshotId) &&
-            row.IsPublished && (row.Kind == EconomicComponentKind.Base || row.Kind == EconomicComponentKind.Discount)).ToListAsync(ct);
+            row.IsPublished).ToListAsync(ct);
         return rows.ToLookup(row => row.SnapshotId);
+    }
+
+    /// <summary>The economic components of one working draft (the attestation endpoint and the draft view).</summary>
+    public static async Task<ReceiptEconomicComponent[]> DraftComponentsAsync(IQueryable<ReceiptEconomicComponent> components,
+        Guid receiptId, Guid draftId, CancellationToken ct)
+        => await components.AsNoTracking().Where(row => row.ReceiptId == receiptId && row.SnapshotId == draftId && !row.IsPublished)
+            .ToArrayAsync(ct);
+
+    /// <summary>
+    /// True when a component other than the line's Base and its discounts (a rounding, a return, ...) is attached to the line, directly
+    /// or inside its Base: the line net may then differ from the amount the line shows (re-review N1).
+    /// </summary>
+    public static bool HasOtherComponents(IEnumerable<ReceiptEconomicComponent> revisionComponents, Guid lineVersionId)
+    {
+        var components = revisionComponents as IReadOnlyCollection<ReceiptEconomicComponent> ?? revisionComponents.ToArray();
+        var bases = components.Where(row => row.Kind == EconomicComponentKind.Base && row.LineVersionId == lineVersionId)
+            .Select(row => row.Id).ToHashSet();
+        return components.Any(row => row.Kind is not (EconomicComponentKind.Base or EconomicComponentKind.Discount) &&
+            (row.LineVersionId == lineVersionId || row.ParentComponentId is { } parent && bases.Contains(parent)));
+    }
+
+    /// <summary>
+    /// The line versions whose net does not rest on their own amount alone: a line discount (<see cref="For"/>, the same reading as
+    /// the projection) or another component (<see cref="HasOtherComponents"/>). Used to hold their shared price, and to offer no
+    /// attestation for them, while extracted amounts are not trusted.
+    /// </summary>
+    public static HashSet<Guid> AdjustedLines(IEnumerable<ReceiptEconomicComponent> snapshotComponents)
+    {
+        var components = snapshotComponents as IReadOnlyCollection<ReceiptEconomicComponent> ?? snapshotComponents.ToArray();
+        return components.Where(row => row.LineVersionId.HasValue).Select(row => row.LineVersionId!.Value).Distinct()
+            .Where(line => For(components, line).LineDiscounts.Length > 0 || HasOtherComponents(components, line)).ToHashSet();
     }
 
     /// <summary>The discount facts of one line from the published Base and Discount components of its revision.</summary>

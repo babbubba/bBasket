@@ -1,0 +1,15 @@
+  Superato bBasket.Api.Tests.PublicationProbe.PublicationProbeTests.R1_owner_balancing_the_unread_neighbour_reconciles_and_publishes_two_wrong_prices [22 ms]
+ R1 as extracted: ledger Invalid due  issues [MissingLineAmount] normal False exception False
+ R1 owner types A02 printed: ledger NeedsReview due 4,64 issues [TotalMismatch] normal False exception True
+ R1 owner balances A02: ledger Reconciled due 4,27 issues [] normal True exception False
+ R1 balanced: A01 Published/Eligible A02 Published/Eligible
+  Superato bBasket.Api.Tests.PublicationProbe.PublicationProbeTests.R2_duplicate_row_is_stopped_by_the_declared_total_unless_the_total_is_doubled_too [< 1 ms]
+ R2 printed total: ledger NeedsReview due 9,00 issues [TotalMismatch] normal False exception True
+ R2 total equal to the doubled sum: ledger Reconciled due 9,00 issues [] normal True exception False
+  Superato bBasket.Api.Tests.PublicationProbe.PublicationProbeTests.R3_shift_reconciles_only_when_the_borrowed_and_the_orphan_amount_are_equal [< 1 ms]
+ R3 shift, orphan 1,10: ledger NeedsReview due 2,90 issues [TotalMismatch] normal False exception True
+ R3 shift, orphan equal to borrowed: ledger Reconciled due 3,60 issues [] normal True exception False
+  Superato bBasket.Api.Tests.PublicationProbe.PublicationProbeTests.Extracted_line_without_owner_quantity_and_sale_unit_never_publishes [2 ms]
+ no quantity PendingReview/QuantityUncertain; no unit PendingReview/SaleUnitUnknown; no opt-in PendingAuthorization/PriceOptInRequired
+Totale test: 4
+     Superati: 4
