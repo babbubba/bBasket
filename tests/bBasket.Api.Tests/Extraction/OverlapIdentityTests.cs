@@ -41,6 +41,19 @@ public sealed class OverlapIdentityTests(IntegrityDatabase database)
     }
 
     [PostgresFact]
+    public async Task A_segment_read_shifted_as_a_whole_is_registered_on_its_tall_rows()
+    {
+        // The lower call draws every box 8 px low (the transcriber's offset), more than half of a short 12 px box: the tall
+        // rows still match and agree on the offset, so the short rows are matched once the offset is taken out.
+        double[] centres = [930, 952, 974, 996];
+        int[] heights = [28, 12, 28, 12];
+        Read[] Reads(int offset) => [.. centres.Select((c, i) => Row($"B{i} ARTICOLO 2,{i}0", c + offset, heights[i])),
+            Row("B9 ARTICOLO 3,00", 1012 + offset, 28)];
+        var result = await MapAsync(Reads(0), Reads(8));
+        Assert.True(result.Lines.Count == 5 && result.Complete, "Each printed row once, nothing to review: " + result);
+    }
+
+    [PostgresFact]
     public async Task A_refined_box_and_an_estimated_box_of_the_same_row_count_once()
     {
         // The upper tile refined the row to its glyph band; the lower call kept the model's taller estimate, 4 px off.
