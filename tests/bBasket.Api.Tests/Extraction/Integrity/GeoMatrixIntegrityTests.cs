@@ -95,10 +95,10 @@ public sealed class GeoMatrixIntegrityTests(IntegrityDatabase database)
     [InlineData("S-H2-NEIGH-key0.08-a1", GeoSpace.Auto, Normalized)]
     [InlineData("L-H2-NEIGH-a-3", GeoSpace.Auto, Normalized)]
     [InlineData("S-H2-NEIGH-a0", GeoSpace.Derivative, Derivative)]
-    [InlineData("T-H2-NEIGH-a-3", GeoSpace.Auto, Derivative, Skip = IntegrityDefects.R1)]
-    [InlineData("TL-H2-NEIGH-a-3", GeoSpace.Auto, Derivative, Skip = IntegrityDefects.R1)]
-    [InlineData("S-H2-NEIGH-a-3", GeoSpace.Derivative, Derivative, Skip = IntegrityDefects.R1)]
-    [InlineData("L-H2-NEIGH-a-3", GeoSpace.Derivative, Derivative, Skip = IntegrityDefects.R1)]
+    [InlineData("T-H2-NEIGH-a-3", GeoSpace.Auto, Derivative)]
+    [InlineData("TL-H2-NEIGH-a-3", GeoSpace.Auto, Derivative)]
+    [InlineData("S-H2-NEIGH-a-3", GeoSpace.Derivative, Derivative)]
+    [InlineData("L-H2-NEIGH-a-3", GeoSpace.Derivative, Derivative)]
     public async Task Neighbour_amount_cited_by_the_interpreter_is_never_a_false_Verified(string name, GeoSpace space, string read)
     {
         var outcome = await RunAsync(name, space, read);

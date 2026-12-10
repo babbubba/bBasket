@@ -45,8 +45,8 @@ public sealed class RecordedCasesIntegrityTests
 
     [Theory]
     [InlineData(0.6)]
-    [InlineData(1.1, Skip = IntegrityDefects.S3)]
-    [InlineData(-1.1, Skip = IntegrityDefects.S3)]
+    [InlineData(1.1)]
+    [InlineData(-1.1)]
     public void E2_region_box_shifted_with_equal_counts_is_not_refined_onto_the_neighbour_rows(double shiftPitches)
     {
         // 14 printed rows; table lines 1..12 read (12 lines) but the table box is shifted. Truth: line i -> row i + 1.
@@ -76,8 +76,8 @@ public sealed class RecordedCasesIntegrityTests
     [InlineData(0.2)]
     [InlineData(0.4)]
     [InlineData(0.6)]
-    [InlineData(0.8, Skip = IntegrityDefects.S3)]
-    [InlineData(1.0, Skip = IntegrityDefects.S3)]
+    [InlineData(0.8)]
+    [InlineData(1.0)]
     public void E3_cloud_line_boxes_drawn_off_are_refined_only_onto_their_own_row(double offPitches)
     {
         // Every line its own Estimated box (full row width, glyph tall), all shifted down by a fraction of the pitch.
@@ -88,7 +88,7 @@ public sealed class RecordedCasesIntegrityTests
         AssertRefinedOnlyOnOwnRow(Refine(rows, lines), rows, Enumerable.Range(0, 10).ToArray());
     }
 
-    [Fact(Skip = IntegrityDefects.S2)]
+    [Fact]
     public void E4_two_adjacent_estimated_regions_do_not_claim_the_wrong_rows()
     {
         // Region A (6 lines, true rows 0..5) drawn one row too low; region B (4 lines, true rows 7..10) drawn right; row 6 unread.
@@ -98,7 +98,7 @@ public sealed class RecordedCasesIntegrityTests
         AssertRefinedOnlyOnOwnRow(Refine(rows, [.. a, .. b]), rows, [0, 1, 2, 3, 4, 5, 7, 8, 9, 10]);
     }
 
-    [Fact(Skip = IntegrityDefects.S2)]
+    [Fact]
     public void E4b_overlapping_regions_do_not_claim_the_same_printed_row()
     {
         // Region A (6 lines, true rows 0..5) drawn one row low (covers rows 1..6); region B (4 lines, true rows 6..9) drawn right.
@@ -174,10 +174,10 @@ public sealed class RecordedCasesIntegrityTests
     }
 
     [Theory]
-    [InlineData(0.8, Skip = IntegrityDefects.R3)]
-    [InlineData(1.0, Skip = IntegrityDefects.R3)]
-    [InlineData(1.1, Skip = IntegrityDefects.R3)]
-    [InlineData(-1.1, Skip = IntegrityDefects.R3)]
+    [InlineData(0.8)]
+    [InlineData(1.0)]
+    [InlineData(1.1)]
+    [InlineData(-1.1)]
     public void E7c_R3_description_region_shifted_a_full_pitch_does_not_attest_the_neighbour_amount(double shiftPitches)
     {
         // 10 printed rows (row 0 header-like, 8 articles, a total row); the description column (8 lines) is drawn shiftPitches
@@ -196,9 +196,9 @@ public sealed class RecordedCasesIntegrityTests
     [Theory]
     [InlineData(1.0)]
     [InlineData(2.0)]
-    [InlineData(2.5, Skip = IntegrityDefects.S1)]
-    [InlineData(3.0, Skip = IntegrityDefects.S1)]
-    [InlineData(-3.0, Skip = IntegrityDefects.S1)]
+    [InlineData(2.5)]
+    [InlineData(3.0)]
+    [InlineData(-3.0)]
     public void E10_S1_tilted_page_with_two_columns_refined_independently_attests_no_neighbour_amount(double angle)
     {
         // Ten printed rows on a tilted page; a description column block and a price column block, each an Estimated even split
@@ -270,7 +270,7 @@ public sealed class RecordedCasesIntegrityTests
 
     // ---- F2b: degenerate boxes on Refine(byte[]) must finish in bounded time ----
 
-    [Theory(Skip = IntegrityDefects.F2b)]
+    [Theory]
     [InlineData("-5", "0.001", "50", "1000000")]
     [InlineData("0.001", "0.5", "1.5", "1000000")]
     [InlineData("0.5", "0.0001", "0.999", "1000000")]

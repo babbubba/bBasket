@@ -573,9 +573,45 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     /// <item>A read of the band both segments read, left without a match while a prior read of the same text in that band is
     /// left without one too: Doubtful (identical rows matched one row off because the noise exceeds their pitch, or a row drawn
     /// far from its print).</item>
+    /// <item>Registration: a segment read in one call is often drawn shifted as a whole against the other (the transcriber's
+    /// offset, larger than a short box). When at least three reads matched one to one without doubt and their vertical offsets
+    /// agree within a quarter of the smallest of their heights, the matching is repeated with the reads moved by the median
+    /// offset; identical rows stay one to one, so a register never fuses two printed rows.</item>
     /// </list>
     /// </summary>
     internal static OverlapMatch[] MatchOverlap(IReadOnlyList<OverlapRead> priors, IReadOnlyList<OverlapRead> reads)
+    {
+        var first = MatchOnce(priors, reads);
+        var offsets = new List<(decimal Offset, decimal Height)>();
+        for (var index = 0; index < reads.Count; index++)
+        {
+            if (first[index] is not { Prior: { } at, Doubtful: false }) continue;
+            var (prior, read) = Compared(priors[at], reads[index]);
+            if (prior is null || read is null) continue;
+            offsets.Add((prior.Y + prior.Height / 2 - (read.Y + read.Height / 2), Math.Min(prior.Height, read.Height)));
+        }
+        if (offsets.Count < 3 || first.All(match => match.Prior.HasValue && !match.Doubtful)) return first;
+        var sorted = offsets.Select(item => item.Offset).Order().ToArray();
+        var median = sorted[sorted.Length / 2];
+        if (sorted[^1] - sorted[0] > offsets.Min(item => item.Height) / 4 || median == 0) return first;
+        AiBoundingBox? Move(AiBoundingBox? box) => box is null ? null : box with { Y = box.Y + median };
+        var moved = reads.Select(read => read with { Box = Move(read.Box), NormalizedBox = Move(read.NormalizedBox) }).ToArray();
+        var second = MatchOnce(priors, moved);
+        // The register is kept only when it loses no match of the first pass (it only resolves what the offset left apart).
+        for (var index = 0; index < reads.Count; index++)
+            if (first[index] is { Prior: { } at, Doubtful: false } && second[index].Prior != at) return first;
+        return second;
+    }
+
+    /// <summary>The two boxes <see cref="Place"/> compares (exact ones of the normalized page, or the stored ones).</summary>
+    private static (AiBoundingBox? Prior, AiBoundingBox? Read) Compared(OverlapRead prior, OverlapRead read)
+    {
+        var exact = prior.NormalizedBox is not null && read.NormalizedBox is not null && read.GeometryVersion is not null &&
+            prior.GeometryVersion == read.GeometryVersion;
+        return exact ? (prior.NormalizedBox, read.NormalizedBox) : (prior.Box, read.Box);
+    }
+
+    private static OverlapMatch[] MatchOnce(IReadOnlyList<OverlapRead> priors, IReadOnlyList<OverlapRead> reads)
     {
         var strong = new int?[reads.Count];
         var near = new int[reads.Count][];
@@ -623,9 +659,7 @@ internal sealed class ReceiptExtractionMapper(BasketDbContext db, ReceiptDraft d
     /// <summary>Where two reads lie relative to each other, on the boxes <see cref="PositionOverlap"/> would compare.</summary>
     private static RowPlace Place(OverlapRead prior, OverlapRead read)
     {
-        var exact = prior.NormalizedBox is not null && read.NormalizedBox is not null && read.GeometryVersion is not null &&
-            prior.GeometryVersion == read.GeometryVersion;
-        var (left, right) = exact ? (prior.NormalizedBox, read.NormalizedBox) : (prior.Box, read.Box);
+        var (left, right) = Compared(prior, read);
         if (left is null || right is null || left.Width <= 0 || right.Width <= 0 || left.Height <= 0 || right.Height <= 0) return RowPlace.Apart;
         var horizontal = Math.Min(left.X + left.Width, right.X + right.Width) - Math.Max(left.X, right.X);
         if (horizontal < Math.Min(left.Width, right.Width) / 2) return RowPlace.Apart;

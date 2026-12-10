@@ -280,7 +280,7 @@ internal static partial class ReceiptTranscription
                 foreach (var entry in side)
                     if (!entry.Keep && !used.Contains(entry) &&
                         !others.Any(other => other.Keep && Math.Abs(other.Center!.Value - entry.Center!.Value) < (other.Height + entry.Height) / 2 &&
-                            (SamePlace(entry, other) || SameText(entry, other))))
+                            SharedColumn(entry, other) && (SamePlace(entry, other) || SameText(entry, other))))
                     {
                         entry.Keep = true;
                         incomplete = true;
@@ -379,8 +379,17 @@ internal static partial class ReceiptTranscription
     private static Entry[] InBand(List<Entry> entries, decimal top, decimal bottom)
         => [.. entries.Where(entry => entry.Center is { } center && center >= top && center <= bottom)];
 
+    /// <summary>
+    /// Two reads at the same place: centres closer than half the smaller height, in a shared column (horizontal overlap). On a
+    /// tilted page the cells of one column drift a row against another column's, so a cell of another column at the same height
+    /// is another printed row, never the same read (GEO-INT R1/R2). Reads without a box horizontally are compared by height only.
+    /// </summary>
     private static bool SamePlace(Entry a, Entry b)
-        => Math.Abs(a.Center!.Value - b.Center!.Value) < Math.Min(a.Height, b.Height) / 2;
+        => Math.Abs(a.Center!.Value - b.Center!.Value) < Math.Min(a.Height, b.Height) / 2 && SharedColumn(a, b);
+
+    private static bool SharedColumn(Entry a, Entry b)
+        => a.Line.Bbox is not { } left || b.Line.Bbox is not { } right ||
+           Math.Min(left.X + left.Width, right.X + right.Width) > Math.Max(left.X, right.X);
 
     /// <summary>Two reads of one tile that can be boxes of one printed row: they overlap horizontally by less than half the narrower one.</summary>
     private static bool SideBySide(Entry a, Entry b)

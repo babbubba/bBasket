@@ -1,4 +1,5 @@
 using bBasket.Infrastructure.Ai;
+using bBasket.Infrastructure.Imaging;
 using SkiaSharp;
 
 namespace bBasket.Infrastructure.Extraction;
@@ -7,7 +8,8 @@ namespace bBasket.Infrastructure.Extraction;
 /// Deterministic refinement of Estimated layout boxes against the image actually sent to the transcriber (bands of printed
 /// ink). Contract: returns a layout with the same lines in the same order and the same text; a line may only change from
 /// Estimated to Refined, and only when the refinement is coherent, or keep Estimated with a better estimate (partial snapping,
-/// below). Detected boxes and lines without a box are never changed. A line whose box changes keeps the transcriber's box as
+/// below). Lines without a box are never changed; a Detected box keeps its position and becomes Estimated only on an image
+/// tilted beyond the drift limit (<see cref="RefinerVetoRule"/>, GEO-INT A0). A line whose box changes keeps the transcriber's box as
 /// <see cref="AiLayoutLine.RawBbox"/> (unchanged lines keep RawBbox null: their box is the raw one).
 /// Coordinates are normalized to the given image.
 ///
@@ -22,6 +24,9 @@ namespace bBasket.Infrastructure.Extraction;
 /// the regular run of bands from the top of the region is snapped row by row and the rest of the region is shared again
 /// among the remaining rows: those lines move but stay Estimated, because the row count was not confirmed by the ink. A run
 /// that ends without a fused band (an extra or missing transcribed line) changes nothing.
+///
+/// refine-v2 (GEO-INT PA): a group the ink confirmed becomes Refined only past the fail-closed veto of
+/// <see cref="RefinerVetoRule"/> (tilt, delimitation, sequence, contested rows); a vetoed group keeps its Estimated boxes.
 /// </summary>
 internal static class ReceiptBoxRefiner
 {
@@ -34,10 +39,23 @@ internal static class ReceiptBoxRefiner
     private const double MaxSplitHeightPitch = 0.95;
     private const decimal Epsilon = 0.0005m;
 
-    public static AiReceiptLayout Refine(byte[] jpeg, AiReceiptLayout layout)
+    /// <summary>
+    /// Version of the refinement rule, recorded in the provenance of the evidence (ADR-36): refine-v2 adds the fail-closed veto on
+    /// the promotion to Refined (GEO-INT PA). Any change of what may become Refined bumps it.
+    /// </summary>
+    public const string Version = "refine-v2";
+
+    public static AiReceiptLayout Refine(byte[] jpeg, AiReceiptLayout layout) => Refine(jpeg, layout, null);
+
+    /// <summary>
+    /// As <see cref="Refine(byte[], AiReceiptLayout)"/>; <paramref name="vetoes"/> (diagnostics only, optional) receives why a
+    /// group that matched its ink was not promoted to Refined. It never changes the result.
+    /// </summary>
+    public static AiReceiptLayout Refine(byte[] jpeg, AiReceiptLayout layout, List<RefinerVeto>? vetoes)
     {
         var groups = FindGroups(layout.Lines);
-        if (groups.Count == 0) return layout;
+        var detected = layout.Lines.Any(line => line.Quality == AiBoxQuality.Detected && line.Bbox is not null);
+        if (groups.Count == 0 && !detected) return layout;
         try
         {
             using var data = SKData.CreateCopy(jpeg);
@@ -46,15 +64,41 @@ internal static class ReceiptBoxRefiner
             using var decoded = SKBitmap.Decode(codec);
             if (decoded is null || decoded.Width < 8 || decoded.Height < 8) return layout;
             using var scaled = Scale(decoded);
-            var gray = new Gray(scaled ?? decoded);
+            var image = scaled ?? decoded;
+            var gray = new Gray(image);
+            PrintedRowModel? model = null;
+            PrintedRowModel Model() => model ??= ReceiptRowDetector.Detect(GrayImage.FromBitmap(image));
             var lines = layout.Lines.ToList();
-            var changed = false;
+            var results = new List<(Group Group, AiLayoutLine[] Lines)>();
             foreach (var group in groups)
+                if (RefineGroup(gray, lines, group) is { } refined) results.Add((group, refined));
+            var promoted = results.Where(result => result.Lines[0].Quality == AiBoxQuality.Refined).ToList();
+            HashSet<int> vetoed = promoted.Count == 0 ? [] : RefinerVetoRule.Apply(Model(), image.Width, image.Height, gray.InkPixels,
+                layout.Lines, promoted.Select(result => new RefinerVetoRule.Candidate(result.Group.Start, result.Group.Count, result.Lines)).ToList(), vetoes);
+            var changed = false;
+            foreach (var (group, refined) in results)
             {
-                var refined = RefineGroup(gray, lines, group);
-                if (refined is null) continue;
+                // A vetoed promotion keeps the transcriber's own Estimated boxes: the ink matched, the row identity was not proven.
+                if (vetoed.Contains(group.Start)) continue;
                 for (var index = 0; index < group.Count; index++) lines[group.Start + index] = refined[index];
                 changed = true;
+            }
+            // GEO-INT A0: on a tilted image a Detected box is axis aligned around a slanted row, and a cell of another column
+            // sits up to a row off it: no box of the image can attest a row shared across columns, so they become Estimated.
+            if (detected && RefinerVetoRule.TiltDrift(Model(), image.Width) is { } drift)
+            {
+                var downgraded = 0;
+                for (var index = 0; index < lines.Count; index++)
+                {
+                    if (lines[index].Quality != AiBoxQuality.Detected || lines[index].Bbox is null) continue;
+                    lines[index] = lines[index] with { Quality = AiBoxQuality.Estimated };
+                    downgraded++;
+                }
+                if (downgraded > 0)
+                {
+                    vetoes?.Add(new RefinerVeto(0, lines.Count, RefinerVetoReasons.TiltDetected, Math.Round(drift, 2), Math.Round(Model().Pitch, 2)));
+                    changed = true;
+                }
             }
             return changed ? layout with { Lines = lines } : layout;
         }
@@ -116,6 +160,8 @@ internal static class ReceiptBoxRefiner
         var left = (int)Math.Floor((double)first.X * width);
         var right = (int)Math.Ceiling((double)(first.X + first.Width) * width);
         var pitch = (double)first.Height * height;
+        // F2b: a row taller than half the image is no printed row (a degenerate box); it also bounds the work below.
+        if (pitch > height / 2.0) return null;
         var regionTop = (double)first.Y * height;
         // Printed rows of the region: consecutive lines with the same box are one row.
         var rowOf = new int[group.Count];
@@ -243,7 +289,8 @@ internal static class ReceiptBoxRefiner
             for (var x = 0; x < width; x++) if (mask[row + x]) count++;
             profile[y] = count;
         }
-        var radius = Math.Max(1, (int)Math.Round(pitch / 14));
+        // F2b: the smoothing window never exceeds the profile (cost O(height x radius)).
+        var radius = Math.Clamp((int)Math.Round(pitch / 14), 1, Math.Max(1, height / 4));
         var smooth = new float[height];
         for (var y = 0; y < height; y++)
         {
@@ -401,6 +448,15 @@ internal static class ReceiptBoxRefiner
 
         public int Width { get; }
         public int Height { get; }
+
+        /// <summary>Ink pixels of a rectangle (clamped to the image), with the mask of <see cref="InkMask"/>.</summary>
+        public int InkPixels(int left, int right, int top, int bottom)
+        {
+            (left, right) = (Math.Clamp(left, 0, Width), Math.Clamp(right, 0, Width));
+            (top, bottom) = (Math.Clamp(top, 0, Height), Math.Clamp(bottom, 0, Height));
+            if (right <= left || bottom <= top) return 0;
+            return InkMask(left, right, top, bottom).Count(ink => ink);
+        }
 
         public bool[] InkMask(int left, int right, int top, int bottom)
         {
