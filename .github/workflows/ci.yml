@@ -29,6 +29,9 @@ jobs:
       BBASKET_REQUIRE_POSTGRES: "true"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      # Same restore as the API Dockerfile: there Directory.Build.props turns even moderate NuGet advisories into errors, which the
+      # relaxed restore below does not report. Without this step CI stays green while the API image can no longer be built.
+      - run: dotnet restore src/backend/bBasket.Api/bBasket.Api.csproj --locked-mode
       - run: dotnet restore src/backend/bBasket.sln --locked-mode -p:NuGetAuditMode=all -p:NuGetAuditLevel=high -warnaserror:NU1903,NU1904
       - run: dotnet build src/backend/bBasket.sln --configuration Release --no-restore
       - run: dotnet test tests/bBasket.Api.Tests/bBasket.Api.Tests.csproj --configuration Release --no-build --no-restore
