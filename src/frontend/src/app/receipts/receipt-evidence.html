@@ -29,8 +29,8 @@
       <label class="evidence-toggle"><input type="checkbox" [checked]="marks()" (change)="marks.set(markToggle.checked)" #markToggle> Riquadri</label>
       <button class="evidence-icon" type="button" popovertarget="evidence-legend" aria-label="Legenda dei riquadri" title="Legenda dei riquadri">ⓘ</button>
       <div popover id="evidence-legend" class="evidence-legend" role="note">
-        <p><span class="legend-swatch legend-precise" aria-hidden="true"></span> Riquadro arancione pieno: posizione rilevata sulla foto.</p>
-        <p><span class="legend-swatch legend-estimated" aria-hidden="true"></span> Barra tratteggiata «posizione stimata»: posizione approssimata, da verificare a occhio.</p>
+        <p><span class="legend-swatch legend-precise" aria-hidden="true"></span> Evidenziazione arancione: posizione rilevata sulla foto.</p>
+        <p><span class="legend-swatch legend-estimated" aria-hidden="true"></span> Barra tratteggiata: posizione approssimata, da verificare a occhio.</p>
         <p>I riquadri compaiono per la riga selezionata e per quella sotto il puntatore, insieme ai suoi sconti e alle sue note. Clic su una riga stampata: la seleziona nell’elenco.</p>
       </div>
     }
@@ -48,9 +48,10 @@
           <svg class="mark-shapes" viewBox="0 0 1 1" preserveAspectRatio="none" aria-hidden="true">
             @for (mark of visibleMarks(); track mark.key) {
               @if (mark.quad && mark.exact && isLit(mark, active)) {
-                <polygon class="shape-halo" [attr.points]="points(mark.quad)" />
                 <polygon class="shape" [class.selected-shape]="mark.lines.includes(selection()?.id ?? '')"
                   [class.linked-shape]="linkedOnly(mark, active)" [attr.points]="points(mark.quad)" />
+                <line class="shape-edge" [attr.x1]="mark.quad[0]?.x" [attr.y1]="mark.quad[0]?.y"
+                  [attr.x2]="mark.quad[3]?.x" [attr.y2]="mark.quad[3]?.y" />
               }
             }
           </svg>

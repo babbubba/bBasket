@@ -171,8 +171,8 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 .image-layer img { display: block; inline-size: 100%; height: auto; image-orientation: from-image; }
 /*
  * Riquadri delle evidenze (U1). Il colore indica soltanto se la posizione è rilevata o stimata. A riposo i riquadri sono aree
- * cliccabili invisibili: evidenza piena solo per la riga selezionata, per quella sotto il puntatore e per i loro sconti o note.
- * Una posizione stimata non diventa mai un rettangolo: solo una barra tratteggiata al margine con l'etichetta «posizione stimata».
+ * cliccabili invisibili: evidenziazione leggera per la riga selezionata, quella sotto il puntatore e i loro sconti o note.
+ * Una posizione stimata non diventa mai un rettangolo: solo una barra tratteggiata al margine; lo stato è nella striscia sotto la foto.
  * Colori fissi e non token del tema: sono disegnati sulla foto (carta chiara) in entrambi i temi.
  */
 .image-mark {
@@ -187,38 +187,28 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 .image-mark:focus-visible { z-index: 2; outline: 2px solid var(--color-focus); outline-offset: 1px; }
 .image-mark:not(.uncertain-mark):is(:hover, .lit-mark) {
   z-index: 1;
-  outline: 2px solid #c2410c;
-  outline-offset: 1px;
-  box-shadow: 0 0 0 4px rgb(255 255 255 / 85%);
-  background: rgb(249 115 22 / 22%);
+  background: rgb(249 115 22 / 12%);
 }
-.image-mark:not(.uncertain-mark).selected-mark { outline-width: 3px; background: rgb(249 115 22 / 32%); }
-.image-mark:not(.uncertain-mark).linked-mark { outline-color: #9a3412; background: rgb(249 115 22 / 12%); }
+.image-mark:not(.uncertain-mark).selected-mark { background: rgb(249 115 22 / 16%); }
+.image-mark:not(.uncertain-mark).linked-mark { background: rgb(249 115 22 / 8%); }
+.image-mark:not(.uncertain-mark, .quad-mark):is(:hover, .lit-mark)::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 2px;
+  background: #9a3412;
+}
 .image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible) { z-index: 1; }
 .image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible)::before {
   content: "";
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
-  inline-size: 5px;
+  inline-size: 3px;
   border-radius: 2px;
   background: repeating-linear-gradient(to bottom, #9a3412 0 5px, transparent 5px 8px);
-  box-shadow: 0 0 0 2px rgb(255 255 255 / 85%);
-}
-.image-mark.uncertain-mark:is(:hover, .lit-mark, :focus-visible)::after {
-  content: "posizione stimata";
-  position: absolute;
-  /* Sopra la banda, non sulla riga stampata: il testo da confrontare resta leggibile. */
-  inset-block-end: calc(100% + 2px);
-  inset-inline-start: 0;
-  padding: 0 .3rem;
-  border-radius: 3px;
-  background: #9a3412;
-  color: #fff;
-  font-size: .6875rem;
-  font-weight: 700;
-  line-height: 1.5;
-  white-space: nowrap;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 85%);
 }
 /*
  * Normalizzata (contratto C): un riquadro noto solo sull'originale arriva sulla pagina raddrizzata come quadrilatero, disegnato
@@ -227,10 +217,10 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 .image-layer img.normalized-image { image-orientation: none; }
 .mark-shapes { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; pointer-events: none; }
 .mark-shapes polygon { vector-effect: non-scaling-stroke; stroke-linejoin: round; }
-.mark-shapes .shape-halo { fill: none; stroke: rgb(255 255 255 / 85%); stroke-width: 7px; }
-.mark-shapes .shape { fill: rgb(249 115 22 / 22%); stroke: #c2410c; stroke-width: 2px; }
-.mark-shapes .shape.selected-shape { fill: rgb(249 115 22 / 32%); stroke-width: 3px; }
-.mark-shapes .shape.linked-shape { fill: rgb(249 115 22 / 12%); stroke: #9a3412; }
+.mark-shapes .shape { fill: rgb(249 115 22 / 12%); }
+.mark-shapes .shape.selected-shape { fill: rgb(249 115 22 / 16%); }
+.mark-shapes .shape.linked-shape { fill: rgb(249 115 22 / 8%); }
+.mark-shapes .shape-edge { stroke: #9a3412; stroke-width: 2px; vector-effect: non-scaling-stroke; }
 .image-mark.quad-mark:not(.uncertain-mark):is(:hover, .lit-mark, .selected-mark, .linked-mark) {
   outline: 0;
   box-shadow: none;
@@ -330,7 +320,7 @@ summary { min-height: 2.75rem; padding-block: .65rem; cursor: pointer; color: va
 .evidence-legend p { margin: 0 0 .5rem; }
 .evidence-legend p:last-child { margin: 0; }
 .legend-swatch { display: inline-block; inline-size: 1.5rem; block-size: .875rem; vertical-align: -2px; border-radius: 2px; }
-.legend-precise { outline: 2px solid #c2410c; background: rgb(249 115 22 / 32%); }
+.legend-precise { border-inline-start: 2px solid #9a3412; background: rgb(249 115 22 / 16%); }
 .legend-estimated { inline-size: 5px; background: repeating-linear-gradient(to bottom, #9a3412 0 5px, transparent 5px 8px); }
 .evidence-message { margin: .5rem; }
 .fragment-strip {
